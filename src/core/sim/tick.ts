@@ -6,6 +6,8 @@ import type { Command, ValidationResult } from '../rules/commands.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
 import { isMonthStart } from './clock.ts';
+import { economySystem } from './economy.ts';
+import { notificationsSystem } from './notifications.ts';
 
 /** Systems see the tick being processed through `state.tick` and report through `ctx`. */
 export type SystemStep = (state: GameState, ctx: ApplyContext) => void;
@@ -21,8 +23,9 @@ export interface SimSystem {
 /**
  * Fixed order of systems; a new system is one line here. Planned order:
  * growth (daily) → utilities → fields → economy → notifications (monthly).
+ * growth (T08), utilities (T06) and fields (T07) go before economy.
  */
-export const SYSTEMS: readonly SimSystem[] = [];
+export const SYSTEMS: readonly SimSystem[] = [economySystem, notificationsSystem];
 
 export interface CommandOutcome {
   cmd: Command;

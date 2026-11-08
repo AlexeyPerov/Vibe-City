@@ -127,14 +127,19 @@ export const BALANCE = {
     /** Denominator floors of raw demand: max(current, floor). */
     rawFloor: { R: 40, C: 20, I: 20 },
     rawWeight: 0.8,
+    /** Weight of last month's demand: demand = smoothing · previous + (1 − smoothing) · target. */
     smoothing: 0.5,
+    /** taxMod(t) = linear · (neutralRate − t) − quadratic · max(0, t − highFrom)²: 0% → +21, 7% → 0, 20% → −167. */
     tax: { neutralRate: 7, linear: 3, highFrom: 12, quadratic: 2 },
+    /** R only: desirabilityFactor · (average desirability of R tiles − desirability.base). */
     desirabilityFactor: 0.2,
+    /** Added to every zone while power or water demand exceeds supply. */
     shortagePenalty: -10,
   },
 
   economy: {
     startingFunds: 20000,
+    /** Percent. Each month the effective rate moves `catchUp` of the way to the set rate. */
     tax: { min: 0, max: 20, default: 7, catchUp: 0.35 },
     /** Monthly income per resident / filled job at 100% tax. */
     incomePerUnit: { R: 10, C: 14, I: 12 },
@@ -143,6 +148,7 @@ export const BALANCE = {
   },
 
   notifications: {
+    /** A notification slot fires at most once per this many months. */
     cooldownMonths: 6,
     populationMilestones: [100, 500, 1000, 2500, 5000, 10000, 25000],
     fundsLow: 2000,
@@ -151,6 +157,8 @@ export const BALANCE = {
     noAccessTiles: 10,
     highUnemployment: 0.15,
     workerShortageJobFill: 0.7,
+    /** Labour warnings wait for a real labour market: high_unemployment needs W ≥ this, worker_shortage J ≥ this. */
+    laborMinCount: 50,
     highTaxRate: 12,
     abandonedPerMonth: 3,
   },

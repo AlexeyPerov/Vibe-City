@@ -3,21 +3,28 @@
 import { BALANCE } from './config/balance.ts';
 import { fork, seedRng, type RngState } from './rng.ts';
 import { recomputeRoadNetwork } from './rules/roads.ts';
-import type { MapSize, ZoneKey } from './types.ts';
+import type { MapSize, StageKey, ZoneKey } from './types.ts';
 import type { Building } from './world/buildings.ts';
 import { generateMap, MAPGEN_SALT } from './world/mapgen.ts';
 import { createWorld, type World } from './world/world.ts';
 
 export type PerZone<T> = Record<ZoneKey, T>;
 
-/** One closed month of the budget (GAME_DESIGN §9.4). Filled by the economy system (T05). */
+/** Budget lines of the monthly expenses (GAME_DESIGN §9.4). */
+export type ExpenseItem = 'roads' | 'power' | 'water';
+
+/** One closed month of the budget (GAME_DESIGN §9.4). Written by the economy system (sim/economy.ts). */
 export interface MonthReport {
   /** Tick of the first day of the month this report covers. */
   monthStartTick: number;
+  /** Funds after the month was closed. */
   funds: number;
+  /** Whole dollars per zone. */
   income: PerZone<number>;
-  expenses: { roads: number; power: number; water: number };
+  /** Whole dollars per budget line. */
+  expenses: Record<ExpenseItem, number>;
   population: number;
+  /** Demand after this month's update. */
   demand: PerZone<number>;
 }
 
@@ -29,17 +36,37 @@ export interface EconomyState {
   effectiveTaxRates: PerZone<number>;
   /** −100..100. */
   demand: PerZone<number>;
+  /** The last closed month; `null` until the first month ends. Same record as the last `history` entry. */
   lastMonth: MonthReport | null;
   /** Up to `BALANCE.economy.historyMonths` reports, oldest first. */
   history: MonthReport[];
+  /** Consecutive closed months with income < expenses; reset by a month that is not in deficit. */
+  deficitStreak: number;
 }
 
+/** Count of buildings per row of the stage tables. */
+export type StageCounts = Record<StageKey, number>;
+
+/**
+ * City totals (GAME_DESIGN §9.1). Population and jobs count only `active` buildings and are refreshed
+ * by the economy system once a month; power and water are written by the utilities system (T06).
+ */
 export interface CityStats {
+  /** P: residents of active R buildings. */
   population: number;
+  /** Jc, Ji: jobs of active C and I buildings. */
   jobsC: number;
   jobsI: number;
+  /** W = round(workforceShare · P). */
   workforce: number;
+  /** min(W, Jc + Ji). */
   employed: number;
+  /** (W − employed) / max(W, 1), 0..1. */
+  unemployment: number;
+  /** employed / max(Jc + Ji, 1), 0..1. */
+  jobFill: number;
+  /** Active R/C/I buildings by stage (`big` — merged 2×2), for the UI. */
+  buildingsByLevel: PerZone<StageCounts>;
   powerSupply: number;
   powerDemand: number;
   waterSupply: number;
@@ -62,8 +89,10 @@ export interface GameState {
   nextBuildingId: number;
   economy: EconomyState;
   stats: CityStats;
-  /** One-off milestones and notification bookkeeping. */
+  /** One-off milestones: notification slots that fire once (sim/notifications.ts). */
   flags: Record<string, boolean>;
+  /** Notification slot → month index (`monthIndexOf`) it last fired in, for cooldowns (sim/notifications.ts). */
+  cooldowns: Record<string, number>;
 }
 
 export interface NewGameOptions {
@@ -73,8 +102,29 @@ export interface NewGameOptions {
   createdAt?: string;
 }
 
-function perZone<T>(value: T): PerZone<T> {
-  return { R: value, C: value, I: value };
+export function perZone<T>(make: () => T): PerZone<T> {
+  return { R: make(), C: make(), I: make() };
+}
+
+export function emptyStageCounts(): StageCounts {
+  return { 1: 0, 2: 0, 3: 0, big: 0 };
+}
+
+export function emptyStats(): CityStats {
+  return {
+    population: 0,
+    jobsC: 0,
+    jobsI: 0,
+    workforce: 0,
+    employed: 0,
+    unemployment: 0,
+    jobFill: 0,
+    buildingsByLevel: perZone(emptyStageCounts),
+    powerSupply: 0,
+    powerDemand: 0,
+    waterSupply: 0,
+    waterDemand: 0,
+  };
 }
 
 export function isMapSize(value: number): value is MapSize {
@@ -107,23 +157,15 @@ export function createNewGame(options: NewGameOptions): GameState {
     nextBuildingId: 1,
     economy: {
       funds: BALANCE.economy.startingFunds,
-      taxRates: perZone(tax),
-      effectiveTaxRates: perZone(tax),
-      demand: perZone(0),
+      taxRates: perZone(() => tax),
+      effectiveTaxRates: perZone(() => tax),
+      demand: perZone(() => 0),
       lastMonth: null,
       history: [],
+      deficitStreak: 0,
     },
-    stats: {
-      population: 0,
-      jobsC: 0,
-      jobsI: 0,
-      workforce: 0,
-      employed: 0,
-      powerSupply: 0,
-      powerDemand: 0,
-      waterSupply: 0,
-      waterDemand: 0,
-    },
+    stats: emptyStats(),
     flags: {},
+    cooldowns: {},
   };
 }

@@ -45,6 +45,8 @@ export type RoadType = (typeof RoadType)[keyof typeof RoadType];
 export type UtilityKind = 'power_plant' | 'water_pump';
 export type BuildingKind = ZoneKey | UtilityKind;
 export type BuildingLevel = 1 | 2 | 3;
+/** Row of the per-stage balance tables: stage 1..3 of a 1×1 building, or `big` for a merged 2×2. */
+export type StageKey = BuildingLevel | 'big';
 export type BuildingState = 'construction' | 'active' | 'abandoned';
 
 /** Map sizes offered by the new-game dialog and `?size=`. */

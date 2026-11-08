@@ -67,11 +67,11 @@ describe('GameSession', () => {
     const batches: SimEvent[][] = [];
     const off = s.onEvents((events) => batches.push(events));
     s.step(60);
-    expect(batches).toEqual([
-      [
-        { kind: 'monthStarted', tick: 30 },
-        { kind: 'monthStarted', tick: 60 },
-      ],
+    expect(batches).toHaveLength(1);
+    // Monthly systems add their own events (the budget, notifications) to the same batch.
+    expect(batches[0]?.filter((e) => e.kind === 'monthStarted')).toEqual([
+      { kind: 'monthStarted', tick: 30 },
+      { kind: 'monthStarted', tick: 60 },
     ]);
     off();
     s.step(30);

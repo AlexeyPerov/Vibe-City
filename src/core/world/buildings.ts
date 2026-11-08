@@ -1,7 +1,7 @@
 // Building table: records ordered by id plus the `building` layer that points every footprint tile
 // at its building. The id → building map is derived and rebuilt on load (not saved).
 
-import type { BuildingKind, BuildingLevel, BuildingState, TileIndex } from '../types.ts';
+import type { BuildingKind, BuildingLevel, BuildingState, StageKey, TileIndex } from '../types.ts';
 import { inBounds, type World } from './world.ts';
 
 export interface Building {
@@ -34,6 +34,11 @@ export interface BuildingStore {
   buildings: Building[];
   buildingIndex: Map<number, Building>;
   nextBuildingId: number;
+}
+
+/** Which row of the per-stage balance tables (capacity, consumption) applies to a building. */
+export function stageKeyOf(b: Pick<Building, 'w' | 'h' | 'level'>): StageKey {
+  return b.w > 1 || b.h > 1 ? 'big' : b.level;
 }
 
 export function footprintTiles(world: World, b: Pick<Building, 'x' | 'y' | 'w' | 'h'>): TileIndex[] {

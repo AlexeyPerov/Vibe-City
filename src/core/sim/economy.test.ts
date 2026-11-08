@@ -1,0 +1,323 @@
+import { describe, expect, it } from 'vitest';
+import { BALANCE } from '../config/balance.ts';
+import type { SimEvent } from '../events.ts';
+import type { Command } from '../rules/commands.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../rules/test-helpers.ts';
+import { validateCommand } from '../rules/validate.ts';
+import type { GameState } from '../state.ts';
+import { ZoneType, type ZoneKey } from '../types.ts';
+import type { NewBuilding } from '../world/buildings.ts';
+import { idx } from '../world/world.ts';
+import { isMonthStart } from './clock.ts';
+import { computeBudget, computeDemand, computeStats, monthNet, taxMod } from './economy.ts';
+import { stepTick } from './tick.ts';
+
+const { incomePerUnit, roadUpkeep, historyMonths } = BALANCE.economy;
+const { utilities } = BALANCE;
+
+/** Runs the real systems until the current month is closed (the tick lands on the 1st of the next one). */
+function closeMonth(state: GameState): SimEvent[] {
+  const events: SimEvent[] = [];
+  do events.push(...stepTick(state).events);
+  while (!isMonthStart(state.tick));
+  return events;
+}
+
+function closeMonths(state: GameState, months: number): void {
+  for (let m = 0; m < months; m++) closeMonth(state);
+}
+
+/** A road of `length` tiles going south from the highway at column `x`: connected to it. */
+function connectedRoad(state: GameState, x = 5, length = 4): void {
+  const path = Array.from({ length }, (_, k) => ({ x, y: HIGHWAY_ROW + 1 + k }));
+  expect(run(state, { type: 'buildRoad', path }).result.ok).toBe(true);
+}
+
+type Spec = Partial<NewBuilding> & { kind: NewBuilding['kind'] };
+
+/** Stamps `count` buildings of `spec` on free tiles of a row below the highway (x from `x0`). */
+function stampRow(state: GameState, y: number, x0: number, count: number, spec: Spec): void {
+  const step = spec.w === 2 ? 2 : 1;
+  for (let k = 0; k < count; k++) stampBuilding(state, { ...spec, x: x0 + k * step, y });
+}
+
+describe('computeStats', () => {
+  it('counts residents and jobs of active R/C/I buildings only, by stage', () => {
+    const state = blankGame();
+    state.stats.powerSupply = 500;
+    state.stats.waterDemand = 12;
+    stampBuilding(state, { x: 10, y: 10, kind: 'R', level: 1 });
+    stampBuilding(state, { x: 11, y: 10, kind: 'R', level: 3 });
+    stampBuilding(state, { x: 12, y: 10, kind: 'R', level: 3, w: 2, h: 2 });
+    stampBuilding(state, { x: 14, y: 10, kind: 'R', level: 2, state: 'construction' });
+    stampBuilding(state, { x: 15, y: 10, kind: 'R', level: 2, state: 'abandoned' });
+    stampBuilding(state, { x: 16, y: 10, kind: 'C', level: 2 });
+    stampBuilding(state, { x: 17, y: 10, kind: 'I', level: 3, w: 2, h: 2 });
+    stampBuilding(state, { x: 20, y: 10, kind: 'power_plant', w: 2, h: 2 });
+
+    const stats = computeStats(state);
+    const P = 8 + 45 + 220;
+    expect(stats).toMatchObject({ population: P, jobsC: 10, jobsI: 120, powerSupply: 500, waterDemand: 12 });
+    expect(stats.workforce).toBe(Math.round(0.5 * P)); // 136.5 → 137
+    expect(stats.employed).toBe(130);
+    expect(stats.unemployment).toBeCloseTo((137 - 130) / 137);
+    expect(stats.jobFill).toBe(1);
+    expect(stats.buildingsByLevel).toEqual({
+      R: { 1: 1, 2: 0, 3: 1, big: 1 },
+      C: { 1: 0, 2: 1, 3: 0, big: 0 },
+      I: { 1: 0, 2: 0, 3: 0, big: 1 },
+    });
+  });
+
+  it('an empty city has no unemployment and no filled jobs', () => {
+    expect(computeStats(blankGame())).toMatchObject({ population: 0, workforce: 0, unemployment: 0, jobFill: 0 });
+  });
+});
+
+describe('demand', () => {
+  it('empty city with a road connected to the highway: R, C and I demand positive', () => {
+    const state = blankGame();
+    connectedRoad(state);
+    closeMonth(state);
+    const { R, C, I } = state.economy.demand;
+    expect(R).toBeGreaterThan(0);
+    expect(C).toBeGreaterThan(0);
+    expect(I).toBeGreaterThan(0);
+  });
+
+  it('without an ordinary road connected to the highway I demand is lower (no external market)', () => {
+    const connected = blankGame();
+    connectedRoad(connected);
+    const highwayOnly = blankGame();
+    const isolated = blankGame();
+    run(isolated, { type: 'buildRoad', path: [{ x: 5, y: 20 }, { x: 5, y: 21 }] });
+    for (const s of [connected, highwayOnly, isolated]) closeMonth(s);
+    expect(highwayOnly.economy.demand.I).toBeLessThan(connected.economy.demand.I);
+    expect(isolated.economy.demand.I).toBe(highwayOnly.economy.demand.I);
+    // The external market is the only difference: R and C do not care.
+    expect(highwayOnly.economy.demand.R).toBe(connected.economy.demand.R);
+    // Raw I is 100 (clamped) with the external market and 0 without it.
+    expect(computeDemand(connected, computeStats(connected)).raw.I).toBe(BALANCE.demand.max);
+    expect(computeDemand(highwayOnly, computeStats(highwayOnly)).raw.I).toBe(0);
+  });
+
+  it('more jobs (C/I buildings) raise R demand', () => {
+    const state = blankGame();
+    connectedRoad(state);
+    stampRow(state, 10, 8, 10, { kind: 'R' }); // P = 80
+    const before = computeDemand(state, computeStats(state)).target.R;
+    stampRow(state, 12, 8, 2, { kind: 'C', level: 3 });
+    stampRow(state, 13, 8, 2, { kind: 'I', level: 2 });
+    const after = computeDemand(state, computeStats(state)).target.R;
+    expect(after).toBeGreaterThan(before);
+  });
+
+  it('more residents without jobs lower R demand and raise unemployment', () => {
+    const state = blankGame();
+    connectedRoad(state);
+    stampRow(state, 10, 8, 5, { kind: 'R' }); // P = 40, W = 20
+    stampRow(state, 12, 8, 1, { kind: 'C', level: 3 }); // 22 jobs: everybody works
+    const statsBefore = computeStats(state);
+    const before = computeDemand(state, statsBefore).target.R;
+    stampRow(state, 11, 8, 10, { kind: 'R' }); // P = 120, W = 60
+    const statsAfter = computeStats(state);
+    expect(statsBefore.unemployment).toBe(0);
+    expect(statsAfter.unemployment).toBeGreaterThan(BALANCE.notifications.highUnemployment);
+    expect(computeDemand(state, statsAfter).target.R).toBeLessThan(before);
+  });
+
+  it('too much commerce for the population drives C demand below zero', () => {
+    const state = blankGame();
+    connectedRoad(state);
+    stampRow(state, 10, 8, 5, { kind: 'R' }); // P = 40 → targetJc = 20
+    stampRow(state, 12, 8, 5, { kind: 'C', level: 3 }); // Jc = 110
+    closeMonths(state, 2);
+    expect(state.economy.demand.C).toBeLessThan(0);
+    expect(computeDemand(state, state.stats).raw.C).toBeLessThan(0);
+  });
+
+  it('demand is smoothed: half of last month plus half of the target', () => {
+    const state = blankGame();
+    connectedRoad(state);
+    closeMonth(state);
+    const first = { ...state.economy.demand };
+    const { target } = computeDemand(state, state.stats);
+    closeMonth(state);
+    for (const z of ['R', 'C', 'I'] as ZoneKey[]) {
+      expect(first[z]).toBeCloseTo(0.5 * target[z]); // from 0
+      expect(state.economy.demand[z]).toBeCloseTo(0.5 * first[z] + 0.5 * target[z]);
+    }
+  });
+
+  it('taxMod matches the GAME_DESIGN checkpoints', () => {
+    const points: [rate: number, mod: number][] = [
+      [0, 21],
+      [7, 0],
+      [12, -15],
+      [15, -42],
+      [20, -167],
+    ];
+    for (const [rate, mod] of points) expect(taxMod(rate), `${rate}%`).toBeCloseTo(mod);
+  });
+
+  it('R desirability above the base raises R demand only; the default is neutral', () => {
+    const state = blankGame();
+    connectedRoad(state);
+    const stats = computeStats(state);
+    const neutral = computeDemand(state, stats);
+    const nice = computeDemand(state, stats, 70);
+    expect(neutral.desirability).toEqual({ R: 0, C: 0, I: 0 });
+    expect(nice.target.R - neutral.target.R).toBeCloseTo(BALANCE.demand.desirabilityFactor * 20);
+    expect(nice.target.C).toBe(neutral.target.C);
+    expect(nice.target.I).toBe(neutral.target.I);
+  });
+
+  it('a power or water shortage costs every zone the shortage penalty', () => {
+    const state = blankGame();
+    connectedRoad(state);
+    const stats = computeStats(state);
+    const fine = computeDemand(state, { ...stats, powerSupply: 50, powerDemand: 50 }).target;
+    const noPower = computeDemand(state, { ...stats, powerDemand: 4 }).target;
+    const noWater = computeDemand(state, { ...stats, waterSupply: 10, waterDemand: 11 }).target;
+    for (const z of ['R', 'C', 'I'] as ZoneKey[]) {
+      expect(noPower[z] - fine[z]).toBeCloseTo(BALANCE.demand.shortagePenalty);
+      expect(noWater[z] - fine[z]).toBeCloseTo(BALANCE.demand.shortagePenalty);
+    }
+  });
+});
+
+describe('taxes', () => {
+  /** A stable city: 10 houses, 2 shops, 2 workshops, demand settled at 7%. */
+  function settledCity(): GameState {
+    const state = blankGame();
+    connectedRoad(state);
+    stampRow(state, 10, 8, 10, { kind: 'R' });
+    stampRow(state, 12, 8, 2, { kind: 'C', level: 2 });
+    stampRow(state, 13, 8, 2, { kind: 'I', level: 1 });
+    closeMonths(state, 12);
+    return state;
+  }
+
+  it('raising R tax 7 → 15: R income rises the same month, R demand falls gradually', () => {
+    const control = settledCity();
+    const taxed = settledCity();
+    expect(run(taxed, { type: 'setTaxRate', zone: 'R', rate: 15 }).result.ok).toBe(true);
+
+    const effective: number[] = [];
+    const demand: number[] = [];
+    for (let month = 1; month <= 3; month++) {
+      closeMonth(control);
+      closeMonth(taxed);
+      effective.push(taxed.economy.effectiveTaxRates.R);
+      demand.push(taxed.economy.demand.R);
+      expect(taxed.economy.lastMonth?.income.R).toBe(Math.round((80 * incomePerUnit.R * 15) / 100));
+      expect(taxed.economy.lastMonth?.income.R).toBeGreaterThan(control.economy.lastMonth?.income.R ?? 0);
+      expect(taxed.economy.effectiveTaxRates.C).toBe(7);
+    }
+    // eff += (15 − eff) · 0.35 each month: about three months to get most of the way.
+    expect(effective[0]).toBeCloseTo(9.8);
+    expect(effective[1]).toBeCloseTo(11.62);
+    expect(effective[2]).toBeCloseTo(12.803);
+    const [d1 = 0, d2 = 0, d3 = 0] = demand;
+    const settled = control.economy.demand.R;
+    expect(d1).toBeLessThan(settled);
+    expect(d2).toBeLessThan(d1);
+    expect(d3).toBeLessThan(d2);
+    expect(settled - d1).toBeLessThan((settled - d3) / 2); // not all at once
+  });
+});
+
+describe('monthly budget', () => {
+  it('income follows the formulas at the set rates; roads cost upkeep per tile, the highway is free', () => {
+    const state = blankGame();
+    connectedRoad(state, 5, 6);
+    stampRow(state, 10, 8, 7, { kind: 'R', level: 2 }); // P = 140, W = 70
+    stampRow(state, 12, 8, 3, { kind: 'C', level: 3 }); // Jc = 66
+    stampRow(state, 13, 8, 2, { kind: 'I', level: 3 }); // Ji = 52 → J = 118, jobFill = 70/118
+    stampBuilding(state, { kind: 'power_plant', x: 20, y: 20, w: 2, h: 2 });
+    stampBuilding(state, { kind: 'water_pump', x: 23, y: 20 });
+    stampBuilding(state, { kind: 'water_pump', x: 24, y: 20 });
+    for (const [zone, rate] of [['R', 9], ['C', 11], ['I', 13]] as [ZoneKey, number][]) {
+      run(state, { type: 'setTaxRate', zone, rate });
+    }
+    const funds = state.economy.funds;
+    const events = closeMonth(state);
+
+    const fill = 70 / 118;
+    const report = state.economy.lastMonth;
+    expect(report).not.toBeNull();
+    expect(report?.income).toEqual({
+      R: Math.round((140 * incomePerUnit.R * 9) / 100),
+      C: Math.round((66 * fill * incomePerUnit.C * 11) / 100),
+      I: Math.round((52 * fill * incomePerUnit.I * 13) / 100),
+    });
+    expect(report?.expenses).toEqual({
+      roads: 6 * roadUpkeep,
+      power: utilities.power_plant.upkeep,
+      water: 2 * utilities.water_pump.upkeep,
+    });
+    expect(state.economy.funds).toBe(funds + monthNet(report!));
+    expect(report).toMatchObject({ monthStartTick: 0, funds: state.economy.funds, population: 140 });
+    expect(report?.demand).toEqual(state.economy.demand);
+    expect(state.economy.history).toEqual([report]);
+    expect(events).toContainEqual({ kind: 'monthlyBudget', report });
+    expect(state.tick).toBe(30);
+  });
+
+  it('a city with only the highway pays nothing', () => {
+    const state = blankGame();
+    closeMonth(state);
+    expect(state.economy.lastMonth?.expenses).toEqual({ roads: 0, power: 0, water: 0 });
+    expect(state.economy.funds).toBe(BALANCE.economy.startingFunds);
+    expect(computeBudget(state, state.stats).expenses.roads).toBe(0);
+  });
+
+  it(`history keeps the last ${historyMonths} months, oldest first`, () => {
+    const state = blankGame();
+    connectedRoad(state);
+    closeMonths(state, historyMonths + 6);
+    const { history } = state.economy;
+    expect(history).toHaveLength(historyMonths);
+    expect(history[0]?.monthStartTick).toBe(6 * BALANCE.time.daysPerMonth);
+    expect(history.at(-1)).toBe(state.economy.lastMonth);
+    expect(history.map((r) => r.funds)).toEqual([...history.map((r) => r.funds)].sort((a, b) => b - a));
+  });
+
+  it('deficitStreak counts months in deficit and resets after a month that is not', () => {
+    const state = blankGame();
+    connectedRoad(state); // 4 upkeep a month, no income
+    const streak: number[] = [];
+    for (let m = 0; m < 3; m++) {
+      closeMonth(state);
+      streak.push(state.economy.deficitStreak);
+    }
+    expect(streak).toEqual([1, 2, 3]);
+    stampRow(state, 10, 8, 10, { kind: 'R' }); // 80 residents · 10 · 7% = 56 a month
+    closeMonth(state);
+    expect(monthNet(state.economy.lastMonth!)).toBeGreaterThan(0);
+    expect(state.economy.deficitStreak).toBe(0);
+  });
+
+  it('while funds are negative every paid command is insufficient_funds, free ones still work', () => {
+    const state = blankGame({ funds: 50 });
+    connectedRoad(state); // 40 → 10 left, then 4 upkeep a month
+    closeMonths(state, 3);
+    expect(state.economy.funds).toBeLessThan(0);
+    const { world } = state;
+    world.zone[idx(world, 10, 10)] = ZoneType.R;
+    world.tree[idx(world, 12, 12)] = 1;
+    const paid: Command[] = [
+      { type: 'buildRoad', path: [{ x: 5, y: 9 }] },
+      { type: 'zone', rect: { x: 7, y: 7, w: 1, h: 1 }, zone: 'C' },
+      { type: 'dezone', rect: { x: 10, y: 10, w: 1, h: 1 } },
+      { type: 'bulldoze', rect: { x: 12, y: 12, w: 1, h: 1 } },
+      { type: 'bulldoze', rect: { x: 5, y: 6, w: 1, h: 1 } },
+    ];
+    for (const cmd of paid) {
+      const result = validateCommand(state, cmd);
+      expect(result.ok, cmd.type).toBe(false);
+      expect(result.issues.map((i) => i.code)).toContain('insufficient_funds');
+    }
+    expect(validateCommand(state, { type: 'setTaxRate', zone: 'R', rate: 3 }).ok).toBe(true);
+  });
+});

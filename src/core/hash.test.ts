@@ -39,7 +39,10 @@ describe('hashState', () => {
       (s) => (s.economy.taxRates.I = 8),
       (s) => (s.meta.name = 'Other'),
       (s) => (s.flags['first_building_R'] = true),
+      (s) => (s.cooldowns['funds_low'] = 3),
+      (s) => (s.economy.deficitStreak = 2),
       (s) => (s.stats.population = 1),
+      (s) => (s.stats.buildingsByLevel.C[2] = 1),
       (s) =>
         void addBuilding(s, {
           kind: 'C',

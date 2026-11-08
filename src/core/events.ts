@@ -2,6 +2,8 @@
 // and simulation events for UI and notifications. Both are plain data (D-12).
 
 import type { Command, Issue } from './rules/commands.ts';
+import type { NotificationKey } from './sim/notifications.ts';
+import type { MonthReport } from './state.ts';
 import type { TileIndex } from './types.ts';
 import { createDirtySet, isDirtyEmpty, mergeDirty, type DirtySet } from './world/chunks.ts';
 
@@ -19,11 +21,15 @@ export type NotificationSeverity = 'hint' | 'info' | 'warning' | 'critical';
 export type SimEvent =
   /** A month has just ended; `tick` is the first day of the new month. */
   | { kind: 'monthStarted'; tick: number }
+  /** The budget of the month that is ending has been closed (`report` is a copy of `economy.lastMonth`). */
+  | { kind: 'monthlyBudget'; report: MonthReport }
+  /** Emitted only through `emitNotification` (sim/notifications.ts), which applies cooldowns. */
   | {
       kind: 'notification';
-      key: string;
+      key: NotificationKey;
       severity: NotificationSeverity;
       params: Record<string, string | number>;
+      /** Tile to focus the camera on. */
       tile?: TileIndex;
     }
   /** A queued command became invalid by the time it was applied. */

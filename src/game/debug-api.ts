@@ -4,7 +4,7 @@
 import { hashState } from '../core/hash.ts';
 import type { Command, ValidationResult } from '../core/rules/commands.ts';
 import { dateOf, formatDate, type GameDate } from '../core/sim/clock.ts';
-import type { PerZone } from '../core/state.ts';
+import type { CityStats, MonthReport, PerZone } from '../core/state.ts';
 import type { Building } from '../core/world/buildings.ts';
 import { getBuildingAt } from '../core/world/buildings.ts';
 import { idx, inBounds, LAYER_NAMES, type LayerName } from '../core/world/world.ts';
@@ -24,7 +24,21 @@ export interface DebugSnapshot {
   dateLabel: string;
   speed: Speed;
   funds: number;
+  /** Residents of active R buildings (refreshed monthly, like the rest of `stats`). */
+  population: number;
+  /** Jobs of active C and I buildings. */
+  jobs: number;
+  /** Full city stats: workforce, employment, buildings by stage, power and water. */
+  stats: CityStats;
+  /** −100..100. */
+  demand: PerZone<number>;
+  /** Rates set by the player (income). */
   taxRates: PerZone<number>;
+  /** Rates catching up with `taxRates` (demand). */
+  effectiveTaxRates: PerZone<number>;
+  /** Budget of the last closed month, `null` before the first one. */
+  lastMonth: MonthReport | null;
+  deficitStreak: number;
   pendingCommands: number;
   /** Active tool; `null` without the renderer. */
   tool: ToolId | null;
@@ -85,6 +99,11 @@ declare global {
   }
 }
 
+/** Deep copy of plain JSON data (never hand out live state objects). */
+function copyJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
 export function createDebugApi(session: GameSession, views: DebugViews | null = null): CityDebugApi {
   const needViews = (): DebugViews => {
     if (!views) throw new Error('__city: the renderer is not running (WebGL2 unavailable?)');
@@ -94,6 +113,7 @@ export function createDebugApi(session: GameSession, views: DebugViews | null = 
 
   const getSnapshot = (): DebugSnapshot => {
     const { state } = session;
+    const { economy, stats } = state;
     return {
       name: state.meta.name,
       seed: state.meta.seed,
@@ -101,8 +121,15 @@ export function createDebugApi(session: GameSession, views: DebugViews | null = 
       date: dateOf(state.tick),
       dateLabel: formatDate(state.tick),
       speed: session.speed,
-      funds: state.economy.funds,
-      taxRates: { ...state.economy.taxRates },
+      funds: economy.funds,
+      population: stats.population,
+      jobs: stats.jobsC + stats.jobsI,
+      stats: copyJson(stats),
+      demand: { ...economy.demand },
+      taxRates: { ...economy.taxRates },
+      effectiveTaxRates: { ...economy.effectiveTaxRates },
+      lastMonth: economy.lastMonth ? copyJson(economy.lastMonth) : null,
+      deficitStreak: economy.deficitStreak,
       pendingCommands: session.pendingCommands.length,
       tool: views?.tools.tool ?? null,
       selectedTile: session.selectedTile ? { ...session.selectedTile } : null,
@@ -152,7 +179,7 @@ export function createDebugApi(session: GameSession, views: DebugViews | null = 
     },
     getPreview() {
       const preview = needViews().tools.state.preview;
-      return preview ? (JSON.parse(JSON.stringify(preview)) as ToolPreview) : null;
+      return preview ? copyJson(preview) : null;
     },
   };
 }
