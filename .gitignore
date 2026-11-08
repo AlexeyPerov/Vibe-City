@@ -1,0 +1,32 @@
+# Root-local planning and agent notes. Nested frozen reference names remain trackable.
+/specs/
+
+# Dependencies and build output
+node_modules/
+dist/
+tools/assets/reference/bin/
+tools/assets/reference/obj/
+coverage/
+.vite/
+
+# Editors and OS
+.DS_Store
+*.log
+.idea/
+.vscode/
+
+# Браузерный smoke (MS-10): скриншоты и трассы прогона Playwright.
+test-results/
+playwright-report/
+.playwright-mcp/
+
+
+# Isolated restyle acceptance builds; the shared dist stays untouched.
+/dist-restyle*/
+
+# Python maintenance/import helpers
+__pycache__/
+*.py[cod]
+
+# Personal Claude Code settings
+.claude/settings.local.json
