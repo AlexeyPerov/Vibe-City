@@ -1,0 +1,81 @@
+// World model: a set of typed-array layers of length width × height (D-13).
+// Plain object + functions; the layers are the single source of truth for render and UI.
+
+import type { TileCoord, TileIndex, TileRect } from '../types.ts';
+
+/** Layer name → array type. Order here is the canonical order for hashing and saves. */
+export const LAYER_TYPES = {
+  // Base layers.
+  zone: Uint8Array,
+  road: Uint8Array,
+  building: Int32Array,
+  tree: Uint8Array,
+  // Derived layers (still saved, D-13).
+  roadMask: Uint8Array,
+  roadNet: Uint16Array,
+  access: Uint8Array,
+  accessNet: Uint16Array,
+  power: Uint8Array,
+  water: Uint8Array,
+  pollution: Uint8Array,
+  desirability: Uint8Array,
+} as const;
+
+export type LayerName = keyof typeof LAYER_TYPES;
+export const LAYER_NAMES = Object.keys(LAYER_TYPES) as LayerName[];
+
+export type World = { readonly width: number; readonly height: number } & {
+  readonly [K in LayerName]: InstanceType<(typeof LAYER_TYPES)[K]>;
+};
+
+/** Largest supported side; Uint16 component ids and Int32 building ids stay far from overflow. */
+export const MAX_WORLD_SIDE = 256;
+
+export function createWorld(width: number, height: number): World {
+  for (const side of [width, height]) {
+    if (!Number.isInteger(side) || side < 1 || side > MAX_WORLD_SIDE) {
+      throw new RangeError(`World side must be an integer in 1..${MAX_WORLD_SIDE}, got ${side}`);
+    }
+  }
+  const size = width * height;
+  const layers = Object.fromEntries(LAYER_NAMES.map((name) => [name, new LAYER_TYPES[name](size)]));
+  return { width, height, ...layers } as World;
+}
+
+export function idx(world: World, x: number, y: number): TileIndex {
+  return y * world.width + x;
+}
+
+export function xy(world: World, i: TileIndex): TileCoord {
+  return { x: i % world.width, y: Math.floor(i / world.width) };
+}
+
+export function inBounds(world: World, x: number, y: number): boolean {
+  return (
+    Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < world.width && y < world.height
+  );
+}
+
+/** Part of `rect` inside the world, or `null` if nothing is left. */
+export function clipRect(world: World, rect: TileRect): TileRect | null {
+  const x0 = Math.max(0, Math.floor(rect.x));
+  const y0 = Math.max(0, Math.floor(rect.y));
+  const x1 = Math.min(world.width, Math.floor(rect.x + rect.w));
+  const y1 = Math.min(world.height, Math.floor(rect.y + rect.h));
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
+/** Visits the in-bounds tiles of `rect` row by row (fixed order — determinism relies on it). */
+export function forEachInRect(
+  world: World,
+  rect: TileRect,
+  visit: (i: TileIndex, x: number, y: number) => void,
+): void {
+  const clipped = clipRect(world, rect);
+  if (!clipped) return;
+  for (let y = clipped.y; y < clipped.y + clipped.h; y++) {
+    for (let x = clipped.x; x < clipped.x + clipped.w; x++) {
+      visit(y * world.width + x, x, y);
+    }
+  }
+}

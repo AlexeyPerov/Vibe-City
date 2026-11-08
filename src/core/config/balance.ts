@@ -1,0 +1,153 @@
+// Every tunable number of the game (GAME_DESIGN.md is the narrative; this file is the source of truth).
+// Systems never hard-code balance values: they read them from BALANCE.
+// Stage tables use keys 1/2/3 for 1×1 buildings and `big` for merged 2×2 buildings.
+
+export const BALANCE = {
+  map: {
+    defaultSize: 64,
+    sizes: [32, 64, 128],
+    treeDensity: 0.15,
+    treeVariants: 4,
+    /** Highway offset from the map edge is chosen in [min, max] × size. */
+    highwayOffset: { min: 1 / 3, max: 2 / 3 },
+    highwayTreeClearRadius: 1,
+  },
+
+  time: {
+    daysPerMonth: 30,
+    monthsPerYear: 12,
+    startYear: 2000,
+    /** Ticks (days) per real second for speeds 0 (pause), 1, 2, 3. */
+    ticksPerSecond: [0, 4, 10, 30],
+  },
+
+  city: {
+    nameMaxLength: 40,
+    defaultName: 'New City',
+  },
+
+  roads: {
+    /** Manhattan radius in which a road connected to the highway gives a tile access. */
+    accessRadius: 3,
+  },
+
+  costs: {
+    road: 10,
+    zone: 5,
+    dezone: 1,
+    bulldozeRoad: 5,
+    bulldozeTree: 5,
+    /** Zone building demolition: this × level × tiles (2×2 level 3 = 120). */
+    bulldozeBuildingPerLevelTile: 10,
+    bulldozeAbandonedPerTile: 5,
+    /** Utility demolition as a share of its build cost. */
+    utilityDemolishShare: 0.2,
+  },
+
+  utilities: {
+    power_plant: { w: 2, h: 2, cost: 5000, upkeep: 200, capacity: 500 },
+    water_pump: { w: 1, h: 1, cost: 1500, upkeep: 80, capacity: 250 },
+  },
+
+  buildings: {
+    /** Residents (R) or jobs (C, I) per building. */
+    capacity: {
+      R: { 1: 8, 2: 20, 3: 45, big: 220 },
+      C: { 1: 4, 2: 10, 3: 22, big: 110 },
+      I: { 1: 6, 2: 14, 3: 26, big: 120 },
+    },
+    /** Consumption only applies from the stage that requires the resource (power: 2+, water: 3+). */
+    power: {
+      R: { 1: 0, 2: 2, 3: 4, big: 18 },
+      C: { 1: 0, 2: 3, 3: 5, big: 22 },
+      I: { 1: 0, 2: 4, 3: 7, big: 30 },
+    },
+    water: {
+      R: { 1: 0, 2: 0, 3: 3, big: 14 },
+      C: { 1: 0, 2: 0, 3: 3, big: 14 },
+      I: { 1: 0, 2: 0, 3: 4, big: 18 },
+    },
+    constructionDays: 20,
+    mergeConstructionDays: 60,
+  },
+
+  growth: {
+    spawnBase: 0.35,
+    upgradeBase: 0.3,
+    upgradeMinDemand: 20,
+    minAgeMonths: { 2: 6, 3: 12 },
+    /** Minimum desirability to reach a stage. */
+    levelThreshold: {
+      R: { 2: 40, 3: 55, big: 65 },
+      C: { 2: 40, 3: 55, big: 65 },
+      I: { 2: 30, 3: 45, big: 55 },
+    },
+    troubleMonthsLimit: 3,
+    abandon: { demandBelow: -30, base: 0.08, span: 70 },
+    abandonedSelfClear: { demandAbove: 10, chance: 0.15 },
+    merge: { base: 0.12, minDemand: 40 },
+  },
+
+  pollution: {
+    max: 100,
+    industrial: { strength: { 1: 12, 2: 22, 3: 32, big: 110 }, radius: { small: 6, big: 7 } },
+    powerPlant: { strength: 90, radius: 8 },
+  },
+
+  desirability: {
+    base: 50,
+    max: 100,
+    weights: {
+      R: { roadAdjacent: 5, treePer: 2, treeMax: 10, pollutionPer: -0.7, highwayNoise: -10, logistics: 0 },
+      C: { roadAdjacent: 8, treePer: 1, treeMax: 10, pollutionPer: -0.35, highwayNoise: 0, logistics: 0 },
+      I: { roadAdjacent: 5, treePer: 0, treeMax: 0, pollutionPer: 0, highwayNoise: 0, logistics: 10 },
+    },
+    treeRadius: 2,
+    shops: { radius: 5, per: 2, max: 8 },
+    customers: { radius: 6, residentsPerPoint: 20, max: 10 },
+    logisticsRadius: 4,
+    abandoned: { radius: 2, per: { R: -5, C: -5, I: -3 }, max: -15 },
+  },
+
+  demand: {
+    min: -100,
+    max: 100,
+    workforceShare: 0.5,
+    baseMigration: 30,
+    servicePerCapita: 0.2,
+    serviceBase: 12,
+    industryPerCapita: 0.32,
+    externalMarket: 50,
+    /** Denominator floors of raw demand: max(current, floor). */
+    rawFloor: { R: 40, C: 20, I: 20 },
+    rawWeight: 0.8,
+    smoothing: 0.5,
+    tax: { neutralRate: 7, linear: 3, highFrom: 12, quadratic: 2 },
+    desirabilityFactor: 0.2,
+    shortagePenalty: -10,
+  },
+
+  economy: {
+    startingFunds: 20000,
+    tax: { min: 0, max: 20, default: 7, catchUp: 0.35 },
+    /** Monthly income per resident / filled job at 100% tax. */
+    incomePerUnit: { R: 10, C: 14, I: 12 },
+    roadUpkeep: 1,
+    historyMonths: 24,
+  },
+
+  notifications: {
+    cooldownMonths: 6,
+    populationMilestones: [100, 500, 1000, 2500, 5000, 10000, 25000],
+    fundsLow: 2000,
+    deficitStreakMonths: 3,
+    readyForUtilityCount: 5,
+    noAccessTiles: 10,
+    highUnemployment: 0.15,
+    workerShortageJobFill: 0.7,
+    highTaxRate: 12,
+    abandonedPerMonth: 3,
+  },
+} as const;
+
+export type Balance = typeof BALANCE;

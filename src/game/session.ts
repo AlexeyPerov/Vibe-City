@@ -1,0 +1,158 @@
+// GameSession owns the GameState and connects simulation, timing and listeners (ARCHITECTURE §6).
+// DOM-free: the autoplayer, benchmarks and Node tests run it as is.
+
+import {
+  createWorldChange,
+  fullWorldChange,
+  isEmptyChange,
+  mergeChanges,
+  type SimEvent,
+  type WorldChange,
+} from '../core/events.ts';
+import { applyCommand } from '../core/rules/apply.ts';
+import { rejected, type Command, type ValidationResult } from '../core/rules/commands.ts';
+import { getCommandHandler, type ApplyContext } from '../core/rules/registry.ts';
+import { validateCommand } from '../core/rules/validate.ts';
+import { stepTick } from '../core/sim/tick.ts';
+import type { GameState } from '../core/state.ts';
+import { FixedStepLoop, type Speed } from './loop.ts';
+
+export interface SessionOptions {
+  /** Accept debug-only commands (dev builds and `?debug=1`). */
+  devCommands?: boolean;
+  /** Initial speed; 0 is paused. */
+  speed?: Speed;
+}
+
+export interface CommandLogEntry {
+  /** Tick at whose start the command was applied: replaying it there reproduces the run. */
+  tick: number;
+  cmd: Command;
+}
+
+export type Unsubscribe = () => void;
+
+export class GameSession {
+  #state: GameState;
+  readonly #loop: FixedStepLoop;
+  readonly #devCommands: boolean;
+  #queue: Command[] = [];
+  #log: CommandLogEntry[] = [];
+  readonly #changeListeners = new Set<(change: WorldChange) => void>();
+  readonly #eventListeners = new Set<(events: SimEvent[]) => void>();
+
+  constructor(state: GameState, options: SessionOptions = {}) {
+    this.#state = state;
+    this.#loop = new FixedStepLoop(options.speed ?? 1);
+    this.#devCommands = options.devCommands ?? false;
+  }
+
+  /** Read-only outside: change the world only through `dispatch`. */
+  get state(): GameState {
+    return this.#state;
+  }
+
+  get speed(): Speed {
+    return this.#loop.speed;
+  }
+
+  /** Applied commands of this session (not saved). */
+  get commandLog(): readonly CommandLogEntry[] {
+    return this.#log;
+  }
+
+  /** Commands waiting for the next tick. */
+  get pendingCommands(): readonly Command[] {
+    return this.#queue;
+  }
+
+  /** Validation only (tool previews). */
+  preview(cmd: Command): ValidationResult {
+    return this.#devGate(cmd) ?? validateCommand(this.#state, cmd);
+  }
+
+  /**
+   * Running: validates now and queues for the start of the next tick (it is re-validated there).
+   * Paused: applies right away. Either way returns the current validation result.
+   */
+  dispatch(cmd: Command): ValidationResult {
+    const gate = this.#devGate(cmd);
+    if (gate) return gate;
+    if (this.speed !== 0) {
+      const result = validateCommand(this.#state, cmd);
+      if (result.ok) this.#queue.push(cmd);
+      return result;
+    }
+    const ctx: ApplyContext = { changes: createWorldChange(), events: [] };
+    const tick = this.#state.tick;
+    const result = applyCommand(this.#state, cmd, ctx);
+    if (result.ok) this.#log.push({ tick, cmd });
+    this.#emit(ctx.changes, ctx.events);
+    return result;
+  }
+
+  setSpeed(speed: Speed): void {
+    this.#loop.speed = speed;
+  }
+
+  /** Runs `ticks` ticks synchronously regardless of speed (tests, debug, CLI). */
+  step(ticks = 1): void {
+    if (!Number.isInteger(ticks) || ticks < 0) throw new RangeError(`step: ticks must be ≥ 0, got ${ticks}`);
+    this.#run(ticks);
+  }
+
+  /** Called every frame with elapsed real time; runs the ticks that are due at the current speed. */
+  advance(dtMs: number): number {
+    const ticks = this.#loop.advance(dtMs);
+    this.#run(ticks);
+    return ticks;
+  }
+
+  onChange(listener: (change: WorldChange) => void): Unsubscribe {
+    this.#changeListeners.add(listener);
+    return () => this.#changeListeners.delete(listener);
+  }
+
+  onEvents(listener: (events: SimEvent[]) => void): Unsubscribe {
+    this.#eventListeners.add(listener);
+    return () => this.#eventListeners.delete(listener);
+  }
+
+  /** New game or load: drops queued commands and the log, tells listeners to rebuild everything. */
+  replaceState(next: GameState): void {
+    this.#state = next;
+    this.#queue = [];
+    this.#log = [];
+    this.#emit(fullWorldChange(), []);
+  }
+
+  #run(ticks: number): void {
+    if (ticks === 0) return;
+    const changes = createWorldChange();
+    const events: SimEvent[] = [];
+    for (let i = 0; i < ticks; i++) {
+      const tick = this.#state.tick;
+      const commands = this.#queue;
+      this.#queue = [];
+      const result = stepTick(this.#state, commands);
+      for (const { cmd, result: outcome } of result.commands) {
+        if (outcome.ok) this.#log.push({ tick, cmd });
+      }
+      mergeChanges(changes, result.changes);
+      events.push(...result.events);
+    }
+    this.#emit(changes, events);
+  }
+
+  #emit(changes: WorldChange, events: SimEvent[]): void {
+    if (!isEmptyChange(changes)) for (const listener of this.#changeListeners) listener(changes);
+    if (events.length > 0) for (const listener of this.#eventListeners) listener(events);
+  }
+
+  #devGate(cmd: Command): ValidationResult | null {
+    const type = (cmd as { type?: unknown } | null)?.type;
+    if (typeof type !== 'string') return null;
+    const handler = getCommandHandler(type as Command['type']);
+    return handler?.devOnly && !this.#devCommands ? rejected('dev_only') : null;
+  }
+}
