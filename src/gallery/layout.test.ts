@@ -67,5 +67,10 @@ describe('gallery layout', () => {
     expect(parseOptions(formatOptions(o))).toEqual(o);
     expect(parseOptions('?zone=X&tier=9&state=burning&offset=-3&perRow=999')).toEqual(DEFAULT_OPTIONS);
     expect(parseOptions('?tier=2').tier).toBe(2);
+    expect(parseOptions('?zone=decor').zone).toBe('decor');
+  });
+
+  it('leaves buildings out of the decor section (decor-layout.ts draws it)', () => {
+    expect(layout({ zone: 'decor' }).rows).toEqual([]);
   });
 });

@@ -1,4 +1,5 @@
-// Building gallery (gallery.html): every procedural building key on one page for visual review.
+// Building gallery (gallery.html): every procedural building key on one page for visual review,
+// plus the decor section (zone filter "Decor", T10).
 
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { Color4 } from '@babylonjs/core/Maths/math.color';
@@ -13,6 +14,8 @@ import { vertexColorMaterial } from '../render/materials.ts';
 import { toMesh } from '../render/mesh-convert.ts';
 import { createCamera } from './camera.ts';
 import { bindControls } from './controls.ts';
+import { buildDecorScene } from './decor.ts';
+import { decorViewPoints, layoutDecor } from './decor-layout.ts';
 import { LabelLayer } from './labels.ts';
 import { layoutBounds, layoutGallery, type GalleryLayout, type GalleryOptions } from './layout.ts';
 
@@ -20,6 +23,8 @@ import { layoutBounds, layoutGallery, type GalleryLayout, type GalleryOptions } 
 export interface GalleryDebug {
   ready: boolean;
   buildings: number;
+  /** Decor thin instances on screen (decor section only). */
+  decor: number;
   triangles: number;
   overBudget: number;
 }
@@ -52,7 +57,8 @@ const labelRoot = required<HTMLElement>('#labels');
 const form = required<HTMLFormElement>('form#controls');
 const stats = required<HTMLElement>('#stats');
 
-window.__gallery = { ready: false, buildings: 0, triangles: 0, overBudget: 0 };
+const NOT_READY: GalleryDebug = { ready: false, buildings: 0, decor: 0, triangles: 0, overBudget: 0 };
+window.__gallery = { ...NOT_READY };
 
 const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true }, true);
 const scene = new Scene(engine);
@@ -63,7 +69,8 @@ const lighting = createLighting(scene);
 const cam = createCamera(scene, canvas);
 const labels = new LabelLayer(labelRoot, scene);
 let meshes: Mesh[] = [];
-let current: GalleryLayout = { rows: [], captions: [] };
+/** World points the "Reset view" framing keeps on screen. */
+let view: readonly (readonly number[])[] = [];
 
 function groundMesh(layout: GalleryLayout): Mesh {
   const { min, max } = layoutBounds(layout);
@@ -90,12 +97,53 @@ function twoLines(el: HTMLElement, first: string, second: string, over = false):
   el.append(first, document.createElement('br'), t);
 }
 
-function rebuild(options: GalleryOptions, refit: boolean): void {
-  window.__gallery = { ready: false, buildings: 0, triangles: 0, overBudget: 0 };
+function clearScene(): void {
+  window.__gallery = { ...NOT_READY };
   for (const m of meshes) m.dispose();
   meshes = [];
   labels.clear();
   lighting.shadows.getShadowMap()?.renderList?.splice(0);
+}
+
+function publish(debug: Omit<GalleryDebug, 'ready'>): void {
+  scene.executeWhenReady(() => {
+    scene.onAfterRenderObservable.addOnce(() => {
+      window.__gallery = { ready: true, ...debug };
+    });
+  });
+}
+
+function rebuildDecor(seed: number, refit: boolean): void {
+  clearScene();
+  const started = performance.now();
+  const layout = layoutDecor(seed);
+  const built = buildDecorScene(layout, scene, material, lighting.shadows);
+  meshes = built.meshes;
+  for (const l of layout.labels) {
+    const label = labels.add(new Vector3(l.x, 0, l.z), 'item');
+    label.title = l.title;
+    twoLines(label, l.first, l.second, l.over);
+  }
+  for (const c of layout.captions) {
+    const label = labels.add(new Vector3(c.x, 0, c.z), c.kind);
+    label.textContent = c.detail ? `${c.text} · ${c.detail}` : c.text;
+  }
+  const genMs = performance.now() - started;
+  view = decorViewPoints(layout, built.height);
+  if (refit) fitView();
+  const over = layout.overBudget ? ` · ${layout.overBudget} over budget` : '';
+  stats.textContent =
+    `${built.buildings} buildings · ${built.instances} decor instances · ` +
+    `${built.triangles.toLocaleString('en-US')} triangles${over} · generated in ${genMs.toFixed(0)} ms`;
+  publish({ buildings: built.buildings, decor: built.instances, triangles: built.triangles, overBudget: layout.overBudget });
+}
+
+function rebuild(options: GalleryOptions, refit: boolean): void {
+  if (options.zone === 'decor') {
+    rebuildDecor(options.offset, refit);
+    return;
+  }
+  clearScene();
 
   const started = performance.now();
   const layout = layoutGallery(options);
@@ -128,20 +176,16 @@ function rebuild(options: GalleryOptions, refit: boolean): void {
   }
   const genMs = performance.now() - started;
   meshes.push(groundMesh(layout));
-  current = layout;
+  const { min, max } = layoutBounds(layout);
+  view = Array.from({ length: 8 }, (_, i) => [(i & 1 ? max : min)[0], (i & 2 ? max : min)[1], (i & 4 ? max : min)[2]]);
   if (refit) fitView();
   const over = overBudget ? ` · ${overBudget} over budget` : '';
   stats.textContent = `${count} buildings · ${total.toLocaleString('en-US')} triangles${over} · generated in ${genMs.toFixed(0)} ms`;
-  scene.executeWhenReady(() => {
-    scene.onAfterRenderObservable.addOnce(() => {
-      window.__gallery = { ready: true, buildings: count, triangles: total, overBudget };
-    });
-  });
+  publish({ buildings: count, decor: 0, triangles: total, overBudget });
 }
 
 function fitView(): void {
-  const { min, max } = layoutBounds(current);
-  cam.fit(min, max);
+  cam.fitPoints(view);
 }
 
 const initial = bindControls(form, {

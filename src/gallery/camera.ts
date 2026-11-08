@@ -11,8 +11,8 @@ const RADIUS = 120;
 
 export interface GalleryCamera {
   camera: ArcRotateCamera;
-  /** Frames an axis-aligned box at the iso angle. */
-  fit(min: readonly number[], max: readonly number[]): void;
+  /** Frames a set of world points at the iso angle (box corners, or tile corners of a layout). */
+  fitPoints(points: readonly (readonly number[])[]): void;
   /** Re-applies the ortho extents after a canvas resize. */
   resize(): void;
 }
@@ -49,12 +49,11 @@ export function createCamera(scene: Scene, canvas: HTMLCanvasElement): GalleryCa
     { passive: false },
   );
 
-  const fit = (min: readonly number[], max: readonly number[]): void => {
+  const fitPoints = (points: readonly (readonly number[])[]): void => {
+    if (points.length === 0) return;
     camera.alpha = ISO_ALPHA;
     camera.beta = ISO_BETA;
-    const center = new Vector3((min[0]! + max[0]!) / 2, (max[1]! - min[1]!) * 0.3, (min[2]! + max[2]!) / 2);
-    camera.setTarget(center);
-    // Extent of the box along the camera's right and up axes.
+    // Screen axes of the iso view; the target goes to the middle of the points' screen extent.
     const forward = new Vector3(
       -Math.cos(ISO_ALPHA) * Math.sin(ISO_BETA),
       -Math.cos(ISO_BETA),
@@ -62,18 +61,31 @@ export function createCamera(scene: Scene, canvas: HTMLCanvasElement): GalleryCa
     );
     const right = new Vector3(1, 0, 1).normalize();
     const up = Vector3.Cross(forward, right).normalize();
-    let w = 0;
-    let h = 0;
-    for (let i = 0; i < 8; i++) {
-      const p = new Vector3(i & 1 ? max[0]! : min[0]!, i & 2 ? max[1]! : min[1]!, i & 4 ? max[2]! : min[2]!).subtract(center);
-      w = Math.max(w, Math.abs(Vector3.Dot(p, right)));
-      h = Math.max(h, Math.abs(Vector3.Dot(p, up)));
+    const lo = [Infinity, Infinity];
+    const hi = [-Infinity, -Infinity];
+    let ground = new Vector3(0, 0, 0);
+    for (const q of points) {
+      const p = new Vector3(q[0]!, q[1]!, q[2]!);
+      const r = Vector3.Dot(p, right);
+      const u = Vector3.Dot(p, up);
+      lo[0] = Math.min(lo[0]!, r);
+      hi[0] = Math.max(hi[0]!, r);
+      lo[1] = Math.min(lo[1]!, u);
+      hi[1] = Math.max(hi[1]!, u);
+      ground = ground.add(p);
     }
+    ground = ground.scale(1 / points.length);
+    // Any point on the view ray through the screen centre will do; keep it near the content.
+    const mid = right.scale((lo[0]! + hi[0]!) / 2).add(up.scale((lo[1]! + hi[1]!) / 2));
+    const center = mid.add(forward.scale(Vector3.Dot(ground.subtract(mid), forward)));
+    camera.setTarget(center);
+    const w = (hi[0]! - lo[0]!) / 2;
+    const h = (hi[1]! - lo[1]!) / 2;
     const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
     half = Math.max(h, w / aspect) * 1.06 + 0.3;
     apply();
   };
 
   apply();
-  return { camera, fit, resize: apply };
+  return { camera, fitPoints, resize: apply };
 }

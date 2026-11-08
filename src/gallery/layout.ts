@@ -18,7 +18,8 @@ import {
   type ZoneTier,
 } from '../procgen/buildings/index.ts';
 
-export type ZoneFilter = 'all' | ZoneKind | 'utility';
+/** `decor` switches to the decor section (decor-layout.ts); stage and state do not apply there. */
+export type ZoneFilter = 'all' | ZoneKind | 'utility' | 'decor';
 export type TierFilter = 'all' | ZoneTier;
 export type StateFilter = 'all' | BuildingState;
 
@@ -87,7 +88,7 @@ function stateSuffix(states: readonly BuildingState[], state: BuildingState): st
 function rowSpecs(o: GalleryOptions): RowSpec[] {
   const states = o.state === 'all' ? STATES : [o.state];
   const specs: RowSpec[] = [];
-  const zones: ZoneKind[] = o.zone === 'all' ? ['R', 'C', 'I'] : o.zone === 'utility' ? [] : [o.zone];
+  const zones: ZoneKind[] = o.zone === 'all' ? ['R', 'C', 'I'] : o.zone === 'utility' || o.zone === 'decor' ? [] : [o.zone];
   const tiers: ZoneTier[] = o.tier === 'all' ? [1, 2, 3, 'large'] : [o.tier];
   // One stage in one state: zones become rows (R above C above I) for a side-by-side comparison.
   const zonesAsRows = tiers.length === 1 && states.length === 1;
@@ -224,7 +225,7 @@ export function parseOptions(search: string): GalleryOptions {
   const p = new URLSearchParams(search);
   const o: GalleryOptions = { ...DEFAULT_OPTIONS };
   const zone = p.get('zone');
-  if (zone === 'all' || zone === 'R' || zone === 'C' || zone === 'I' || zone === 'utility') o.zone = zone;
+  if (zone === 'all' || zone === 'R' || zone === 'C' || zone === 'I' || zone === 'utility' || zone === 'decor') o.zone = zone;
   const tier = p.get('tier');
   if (tier === 'all' || tier === 'large') o.tier = tier;
   else if (tier === '1' || tier === '2' || tier === '3') o.tier = Number(tier) as 1 | 2 | 3;
