@@ -1,8 +1,10 @@
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import { Scene } from '@babylonjs/core/scene';
 import { describe, expect, it } from 'vitest';
 import { generateBuilding, zoneKey } from '../procgen/buildings/index.ts';
 import { MeshBuilder } from '../procgen/mesh-data.ts';
-import { toVertexData } from './mesh-convert.ts';
+import { replaceGeometry, toMesh, toVertexData } from './mesh-convert.ts';
 
 /** Babylon's own flat normals for our winding must match the normals we ship. */
 function expectBabylonAgrees(positions: Float32Array, indices: Uint32Array, normals: Float32Array): void {
@@ -40,5 +42,23 @@ describe('mesh-convert', () => {
       const m = generateBuilding(key);
       expectBabylonAgrees(m.positions, m.indices, m.normals);
     }
+  });
+
+  it('replaces the geometry of a frozen mesh in place, bounds included', () => {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    const small = new MeshBuilder({ ao: null }).box(0, 0, 0, 1, 1, 1, [1, 1, 1]).build();
+    const big = new MeshBuilder({ ao: null }).box(2, 0, 3, 6, 4, 9, [1, 1, 1]).box(0, 0, 0, 1, 1, 1, [1, 0, 0]).build();
+    const mesh = toMesh('chunk', small, scene);
+    mesh.freezeWorldMatrix();
+    replaceGeometry(mesh, big);
+    expect(mesh.getTotalVertices()).toBe(big.positions.length / 3);
+    expect(mesh.getTotalIndices()).toBe(big.indices.length);
+    const box = mesh.getBoundingInfo().boundingBox;
+    expect(box.maximumWorld.asArray()).toEqual([6, 4, 9]);
+    expect(mesh.isWorldMatrixFrozen).toBe(true);
+    replaceGeometry(mesh, small);
+    expect(mesh.getBoundingInfo().boundingBox.maximumWorld.asArray()).toEqual([1, 1, 1]);
+    engine.dispose();
   });
 });

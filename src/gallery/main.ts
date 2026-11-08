@@ -1,20 +1,20 @@
 // Building gallery (gallery.html): every procedural building key on one page for visual review.
 
 import { Engine } from '@babylonjs/core/Engines/engine';
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
-import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
+import { Color4 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
 import { describeBuilding, type BuildingKind } from '../procgen/buildings/index.ts';
 import { MeshBuilder, triangleCount, type Rgb } from '../procgen/mesh-data.ts';
 import { hex } from '../procgen/palette.ts';
+import { createLighting } from '../render/lighting.ts';
+import { vertexColorMaterial } from '../render/materials.ts';
+import { toMesh } from '../render/mesh-convert.ts';
 import { createCamera } from './camera.ts';
 import { bindControls } from './controls.ts';
 import { LabelLayer } from './labels.ts';
 import { layoutBounds, layoutGallery, type GalleryLayout, type GalleryOptions } from './layout.ts';
-import { createLighting } from './lighting.ts';
-import { toMesh } from './mesh-convert.ts';
 
 /** Read by e2e tests and screenshot scripts. */
 export interface GalleryDebug {
@@ -57,8 +57,8 @@ window.__gallery = { ready: false, buildings: 0, triangles: 0, overBudget: 0 };
 const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true }, true);
 const scene = new Scene(engine);
 scene.clearColor = new Color4(0.8, 0.875, 0.91, 1);
-const material = new StandardMaterial('buildings', scene);
-material.specularColor = new Color3(0.05, 0.05, 0.05);
+// Same light and material as the game, so buildings look here as they will on the map.
+const material = vertexColorMaterial(scene);
 const lighting = createLighting(scene);
 const cam = createCamera(scene, canvas);
 const labels = new LabelLayer(labelRoot, scene);

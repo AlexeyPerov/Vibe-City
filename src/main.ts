@@ -1,8 +1,11 @@
 import { mount } from 'svelte';
 import { createNewGame, isMapSize } from './core/state.ts';
 import { installDebugApi } from './game/debug-api.ts';
+import { createInput } from './game/input.ts';
 import { isSpeed } from './game/loop.ts';
 import { GameSession } from './game/session.ts';
+import { showRenderError, WebGl2UnavailableError } from './render/engine.ts';
+import { createRenderer } from './render/renderer.ts';
 import App from './ui/App.svelte';
 
 const canvas = document.querySelector<HTMLCanvasElement>('canvas#game');
@@ -29,15 +32,19 @@ const session = new GameSession(
   { devCommands: debug, speed: isSpeed(speedParam) ? speedParam : 1 },
 );
 
-if (debug) installDebugApi(session);
+// The renderer owns the frame loop: it advances the session every frame (T02).
+let views: { renderer: ReturnType<typeof createRenderer>; input: ReturnType<typeof createInput> } | null = null;
+try {
+  const renderer = createRenderer(canvas, session, {
+    shadows: params.get('shadows') !== '0',
+    perfOverlay: params.get('debug') === '1',
+  });
+  views = { renderer, input: createInput(canvas, session, renderer) };
+} catch (error) {
+  if (!(error instanceof WebGl2UnavailableError)) throw error;
+  showRenderError('This game needs WebGL 2', 'Please open it in a recent version of Chrome, Edge, Firefox or Safari.');
+}
 
-// Until the renderer (T02) owns the frame loop, drive the simulation from here.
-let lastFrame = performance.now();
-const frame = (now: number): void => {
-  session.advance(now - lastFrame);
-  lastFrame = now;
-  requestAnimationFrame(frame);
-};
-requestAnimationFrame(frame);
+if (debug) installDebugApi(session, views);
 
 mount(App, { target: uiRoot });

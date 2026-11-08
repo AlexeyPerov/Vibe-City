@@ -1,0 +1,307 @@
+// Mouse and keyboard → camera moves, game hotkeys and tile events for the tools (T04).
+//
+// Buttons: LMB is the tools' (tileDown → tileDrag* → tileUp); RMB/MMB drag pans; an RMB press
+// released without moving more than DRAG_THRESHOLD_PX is a `rightClick` (cancels a tool drag).
+// Wheel zooms at the cursor (smoothed); WASD/arrows pan at a constant screen speed.
+// Keys are matched by `KeyboardEvent.code`, so they work on any keyboard layout.
+
+import type { Renderer } from '../render/renderer.ts';
+import { createEmitter, type GameInput, type TilePointerEvent } from './input-events.ts';
+import type { Speed } from './loop.ts';
+import type { GameSession } from './session.ts';
+
+export type { GameInput, InputEvents, InputEventType, TilePointerEvent } from './input-events.ts';
+
+/** Pointer travel (CSS px) that turns an RMB/MMB press into a pan. */
+export const DRAG_THRESHOLD_PX = 4;
+/** Keyboard pan speed, CSS px per second. */
+export const KEY_PAN_SPEED = 900;
+/** Wheel: zoom factor per pixel of `deltaY`, and the smoothing time constant. */
+const WHEEL_ZOOM_PER_PX = 0.0015;
+const WHEEL_SMOOTH_MS = 70;
+
+const PAN_KEYS: Record<string, readonly [number, number]> = {
+  KeyW: [0, -1],
+  ArrowUp: [0, -1],
+  KeyS: [0, 1],
+  ArrowDown: [0, 1],
+  KeyA: [-1, 0],
+  ArrowLeft: [-1, 0],
+  KeyD: [1, 0],
+  ArrowRight: [1, 0],
+};
+
+/** `[`: one step slower, never below 1x (pause is Space). `]`: one step faster, from pause too. */
+export function stepSpeed(speed: Speed, direction: -1 | 1): Speed {
+  if (direction < 0) return speed === 0 ? 0 : (Math.max(1, speed - 1) as Speed);
+  return Math.min(3, speed + 1) as Speed;
+}
+
+/** Keys typed into form fields or editable content are not game hotkeys. */
+export function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as { tagName?: string; isContentEditable?: boolean } | null;
+  if (!el || typeof el.tagName !== 'string') return false;
+  return el.isContentEditable === true || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName.toUpperCase());
+}
+
+export function createInput(canvas: HTMLCanvasElement, session: GameSession, renderer: Renderer): GameInput {
+  const { camera } = renderer;
+  const { on, emit, clear } = createEmitter();
+  const keyBindings = new Map<string, (event: KeyboardEvent) => void>();
+  const held = new Set<string>();
+  const mods = { shift: false, ctrl: false, alt: false };
+  let pointer: { x: number; y: number } | null = null;
+  let buttons = 0;
+  let hover: TilePointerEvent | null = null;
+  let dragTile: TilePointerEvent | null = null;
+  let pan: { button: number; startX: number; startY: number; lastX: number; lastY: number; moved: boolean } | null = null;
+  let zoomPending = 0;
+  let zoomAnchor = { x: 0, y: 0 };
+  let cameraVersion = camera.version;
+  let resumeSpeed: Speed = session.speed === 0 ? 1 : session.speed;
+
+  /** Tile event for the current pointer (clamped to the map); `null` without a pointer. */
+  function pick(): TilePointerEvent | null {
+    if (!pointer) return null;
+    const ground = camera.groundAt(pointer.x, pointer.y);
+    if (!ground) return null;
+    const { width, height } = session.state.world;
+    const fx = Math.floor(ground.x);
+    const fy = Math.floor(ground.y);
+    const inside = fx >= 0 && fy >= 0 && fx < width && fy < height;
+    const x = Math.min(width - 1, Math.max(0, fx));
+    const y = Math.min(height - 1, Math.max(0, fy));
+    return { x, y, inside, screenX: pointer.x, screenY: pointer.y, ...mods };
+  }
+
+  /** Re-evaluates hover and drag after the pointer or the camera moved. */
+  function repick(moved: boolean): void {
+    const hit = pick();
+    const hovered = hit?.inside ? hit : null;
+    if (!sameTile(hovered, hover)) {
+      hover = hovered;
+      emit('tileHover', hover);
+    } else if (hovered) {
+      hover = hovered;
+    }
+    if (dragTile && hit && (hit.x !== dragTile.x || hit.y !== dragTile.y)) {
+      dragTile = hit;
+      emit('tileDrag', hit);
+    }
+    if (moved && hit) emit('pointerMove', hit);
+  }
+
+  function localPoint(e: PointerEvent | WheelEvent): { x: number; y: number } {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  function syncMods(e: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean }): boolean {
+    const changed = e.shiftKey !== mods.shift || e.ctrlKey !== mods.ctrl || e.altKey !== mods.alt;
+    mods.shift = e.shiftKey;
+    mods.ctrl = e.ctrlKey;
+    mods.alt = e.altKey;
+    return changed;
+  }
+
+  /** Handles presses and releases from the `buttons` mask (chorded buttons arrive as pointermove). */
+  function syncButtons(e: PointerEvent): void {
+    const pressed = e.buttons & ~buttons;
+    const released = buttons & ~e.buttons;
+    buttons = e.buttons;
+    if (pressed && !canvas.hasPointerCapture(e.pointerId)) canvas.setPointerCapture(e.pointerId);
+    if (pressed & 1) {
+      const hit = pick();
+      if (hit?.inside) {
+        dragTile = hit;
+        emit('tileDown', hit);
+      }
+    }
+    if (pressed & (2 | 4) && !pan && pointer) {
+      pan = { button: pressed & 2 ? 2 : 4, startX: pointer.x, startY: pointer.y, lastX: pointer.x, lastY: pointer.y, moved: false };
+    }
+    if (released & 1 && dragTile) {
+      const hit = pick() ?? dragTile;
+      dragTile = null;
+      emit('tileUp', hit);
+    }
+    if (pan && released & pan.button) {
+      const hit = pick();
+      if (!pan.moved && pan.button === 2 && hit) emit('rightClick', hit);
+      pan = null;
+    }
+  }
+
+  function updatePan(): void {
+    if (!pan || !pointer) return;
+    if (!pan.moved && Math.hypot(pointer.x - pan.startX, pointer.y - pan.startY) > DRAG_THRESHOLD_PX) pan.moved = true;
+    if (pan.moved) camera.pan(pointer.x - pan.lastX, pointer.y - pan.lastY);
+    pan.lastX = pointer.x;
+    pan.lastY = pointer.y;
+  }
+
+  function cancelDrag(): void {
+    if (dragTile) {
+      dragTile = null;
+      emit('dragCancel', undefined);
+    }
+    pan = null;
+    buttons = 0;
+  }
+
+  const onPointerDown = (e: PointerEvent): void => {
+    if (e.button === 1) e.preventDefault(); // no autoscroll on MMB
+    pointer = localPoint(e);
+    syncMods(e);
+    syncButtons(e);
+  };
+  const onPointerMove = (e: PointerEvent): void => {
+    pointer = localPoint(e);
+    syncMods(e);
+    if (e.buttons !== buttons) syncButtons(e);
+    updatePan();
+    cameraVersion = camera.version;
+    repick(true);
+  };
+  const onPointerUp = (e: PointerEvent): void => {
+    pointer = localPoint(e);
+    syncMods(e);
+    syncButtons(e);
+  };
+  const onPointerLeave = (): void => {
+    if (buttons !== 0) return; // captured drags keep tracking outside the canvas
+    pointer = null;
+    repick(false);
+  };
+  const onWheel = (e: WheelEvent): void => {
+    e.preventDefault();
+    pointer = localPoint(e);
+    zoomAnchor = pointer;
+    const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+    zoomPending += -e.deltaY * scale * WHEEL_ZOOM_PER_PX;
+  };
+  const onContextMenu = (e: Event): void => e.preventDefault();
+
+  const builtinKeys: Record<string, () => void> = {
+    Space: () => {
+      if (session.speed === 0) session.setSpeed(resumeSpeed);
+      else {
+        resumeSpeed = session.speed;
+        session.setSpeed(0);
+      }
+    },
+    BracketLeft: () => session.setSpeed(stepSpeed(session.speed, -1)),
+    BracketRight: () => session.setSpeed(stepSpeed(session.speed, 1)),
+    KeyG: () => renderer.grid.toggle(),
+    F3: () => renderer.perf.toggle(),
+  };
+
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (isTypingTarget(e.target)) return;
+    if (syncMods(e) && dragTile) {
+      const hit = pick();
+      if (hit) emit('tileDrag', (dragTile = hit));
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return; // browser shortcuts stay the browser's
+    if (e.code in PAN_KEYS) {
+      held.add(e.code);
+      e.preventDefault();
+      return;
+    }
+    const action = builtinKeys[e.code] ?? keyBindings.get(e.code);
+    if (!action) return;
+    e.preventDefault();
+    if (!e.repeat) action(e);
+  };
+  const onKeyUp = (e: KeyboardEvent): void => {
+    held.delete(e.code);
+    if (syncMods(e) && dragTile) {
+      const hit = pick();
+      if (hit) emit('tileDrag', (dragTile = hit));
+    }
+  };
+  const onBlur = (): void => {
+    held.clear();
+    cancelDrag();
+  };
+
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointercancel', cancelDrag);
+  canvas.addEventListener('pointerleave', onPointerLeave);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  canvas.addEventListener('contextmenu', onContextMenu);
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlur);
+
+  // Default hover highlight: the tile under the cursor (tools may draw their own on top).
+  const offHover = on('tileHover', (t) => (t ? renderer.hover.show({ x: t.x, y: t.y, w: 1, h: 1 }) : renderer.hover.hide()));
+
+  const offFrame = renderer.onBeforeFrame((dt) => {
+    let dx = 0;
+    let dy = 0;
+    for (const code of held) {
+      const dir = PAN_KEYS[code];
+      if (dir) {
+        dx += dir[0];
+        dy += dir[1];
+      }
+    }
+    const len = Math.hypot(dx, dy);
+    if (len > 0) {
+      const step = (KEY_PAN_SPEED * dt) / 1000 / len;
+      camera.pan(-dx * step, -dy * step);
+    }
+    if (zoomPending !== 0) {
+      const anchor = pointer ?? zoomAnchor;
+      const part = zoomPending * (1 - Math.exp(-dt / WHEEL_SMOOTH_MS));
+      const settled = Math.abs(zoomPending - part) < 1e-3;
+      const want = settled ? zoomPending : part;
+      const applied = camera.zoomAt(anchor.x, anchor.y, Math.exp(want));
+      zoomPending = applied === 1 || settled ? 0 : zoomPending - want;
+    }
+    if (camera.version !== cameraVersion) {
+      cameraVersion = camera.version;
+      repick(false);
+    }
+  });
+
+  return {
+    on,
+    bindKey(code, handler) {
+      if (code in builtinKeys || code in PAN_KEYS) throw new Error(`Key ${code} is reserved by the camera and game controls`);
+      keyBindings.set(code, handler);
+      return () => {
+        if (keyBindings.get(code) === handler) keyBindings.delete(code);
+      };
+    },
+    get hover() {
+      return hover;
+    },
+    get dragging() {
+      return dragTile !== null;
+    },
+    dispose() {
+      offHover();
+      offFrame();
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', cancelDrag);
+      canvas.removeEventListener('pointerleave', onPointerLeave);
+      canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('contextmenu', onContextMenu);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      clear();
+      keyBindings.clear();
+    },
+  };
+}
+
+function sameTile(a: TilePointerEvent | null, b: TilePointerEvent | null): boolean {
+  return a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y);
+}

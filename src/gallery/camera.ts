@@ -6,9 +6,7 @@ import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
 import { Camera } from '@babylonjs/core/Cameras/camera';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
-
-export const ISO_ALPHA = -Math.PI / 4;
-export const ISO_BETA = Math.PI / 3;
+import { ISO_ALPHA, ISO_BETA } from '../render/camera.ts';
 const RADIUS = 120;
 
 export interface GalleryCamera {

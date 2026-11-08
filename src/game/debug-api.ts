@@ -1,4 +1,4 @@
-// window.__city — debug and test hook (ARCHITECTURE §10). T02, T13 and T14 add the remaining methods.
+// window.__city — debug and test hook (ARCHITECTURE §10). T13 and T14 add the remaining methods.
 
 import { hashState } from '../core/hash.ts';
 import type { Command, ValidationResult } from '../core/rules/commands.ts';
@@ -7,6 +7,10 @@ import type { PerZone } from '../core/state.ts';
 import type { Building } from '../core/world/buildings.ts';
 import { getBuildingAt } from '../core/world/buildings.ts';
 import { idx, inBounds, LAYER_NAMES, type LayerName } from '../core/world/world.ts';
+import type { TileCoord } from '../core/types.ts';
+import type { PerfStats } from '../render/perf.ts';
+import type { Renderer } from '../render/renderer.ts';
+import type { GameInput } from './input.ts';
 import { isSpeed, type Speed } from './loop.ts';
 import type { GameSession } from './session.ts';
 
@@ -22,6 +26,21 @@ export interface DebugSnapshot {
   pendingCommands: number;
 }
 
+/** Camera and helper state (e2e checks of camera moves, hover, grid and overlay). */
+export interface ViewInfo {
+  /** Tiles across the screen height. */
+  zoom: number;
+  minZoom: number;
+  maxZoom: number;
+  /** Map point at the screen centre. */
+  target: { x: number; y: number };
+  /** Tile highlighted under the cursor (top-left of the frame). */
+  hover: TileCoord | null;
+  grid: boolean;
+  perfOverlay: boolean;
+  shadows: boolean;
+}
+
 export type TileInfo = { x: number; y: number } & Record<LayerName, number> & { buildingInfo: Building | null };
 
 export interface CityDebugApi {
@@ -32,15 +51,35 @@ export interface CityDebugApi {
   step(ticks?: number): DebugSnapshot;
   setSpeed(speed: Speed): void;
   hash(): string;
+  /** Centre of a tile in canvas CSS pixels (aim the mouse in e2e tests). Needs the renderer. */
+  tileToScreen(x: number, y: number): { x: number; y: number };
+  /** Tile under a canvas CSS-pixel position, `null` off the map. Needs the renderer. */
+  screenToTile(px: number, py: number): TileCoord | null;
+  /** Frame and simulation timings, draw calls, meshes. Needs the renderer. */
+  perf(): PerfStats;
+  view(): ViewInfo;
+}
+
+/** Render-side parts of the API; absent when there is no WebGL2 (or in Node). */
+export interface DebugViews {
+  renderer: Renderer;
+  input: GameInput;
 }
 
 declare global {
   interface Window {
     __city?: CityDebugApi;
+    /** Raw objects for poking around in devtools (unstable, debug builds only). */
+    __cityDev?: { session: GameSession } & Partial<DebugViews>;
   }
 }
 
-export function createDebugApi(session: GameSession): CityDebugApi {
+export function createDebugApi(session: GameSession, views: DebugViews | null = null): CityDebugApi {
+  const renderer = (): Renderer => {
+    if (!views) throw new Error('__city: the renderer is not running (WebGL2 unavailable?)');
+    return views.renderer;
+  };
+
   const getSnapshot = (): DebugSnapshot => {
     const { state } = session;
     return {
@@ -76,11 +115,29 @@ export function createDebugApi(session: GameSession): CityDebugApi {
       session.setSpeed(speed);
     },
     hash: () => hashState(session.state),
+    tileToScreen: (x, y) => renderer().tileToScreen(x, y),
+    screenToTile: (px, py) => renderer().screenToTile(px, py),
+    perf: () => renderer().perf.stats(),
+    view() {
+      const r = renderer();
+      const hover = r.hover.rect;
+      return {
+        zoom: r.camera.zoom,
+        minZoom: r.camera.minZoom,
+        maxZoom: r.camera.maxZoom,
+        target: r.camera.target,
+        hover: hover ? { x: hover.x, y: hover.y } : null,
+        grid: r.grid.visible,
+        perfOverlay: r.perf.visible,
+        shadows: r.lighting.shadowsEnabled,
+      };
+    },
   };
 }
 
-export function installDebugApi(session: GameSession): CityDebugApi {
-  const api = createDebugApi(session);
+export function installDebugApi(session: GameSession, views: DebugViews | null = null): CityDebugApi {
+  const api = createDebugApi(session, views);
   window.__city = api;
+  window.__cityDev = { session, ...views };
   return api;
 }
