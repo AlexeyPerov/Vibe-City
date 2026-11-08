@@ -1,0 +1,264 @@
+// Pollution and desirability (GAME_DESIGN §8, D-35): two 0..100 layers recomputed in full once a
+// month (after utilities, before economy) and once for a new game. Growth (T08) reads desirability,
+// the R demand modifier reads its average over R tiles, overlays (T15) show both.
+// "Things within radius r" are counted with summed-area tables, so the cost does not depend on radii.
+
+import { BALANCE } from '../config/balance.ts';
+import type { ApplyContext } from '../rules/registry.ts';
+import type { GameState } from '../state.ts';
+import { RoadType, zoneTypeOf, type ZoneKey } from '../types.ts';
+import { stageKeyOf, type Building } from '../world/buildings.ts';
+import { markTileDirty, type DirtySet } from '../world/chunks.ts';
+import { areaSum, squareSum, summedArea, type SummedArea } from '../world/summed-area.ts';
+import type { World } from '../world/world.ts';
+import type { SimSystem } from './tick.ts';
+
+const P = BALANCE.pollution;
+const D = BALANCE.desirability;
+
+type ZoneWeights = { readonly [K in keyof (typeof D.weights)['R']]: number };
+/** Weights by value of the `zone` layer: tiles without a zone use R. */
+const WEIGHTS: readonly ZoneWeights[] = [D.weights.R, D.weights.R, D.weights.C, D.weights.I];
+const WEIGHT_KEYS: readonly ZoneKey[] = ['R', 'R', 'C', 'I'];
+
+export interface PollutionSource {
+  strength: number;
+  /** Euclidean, in tiles: the contribution reaches 0 at this distance from the footprint centre. */
+  radius: number;
+}
+
+/** What a building emits: only `active` industry (by stage) and power plants pollute (D-35). */
+export function pollutionSourceOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>): PollutionSource | null {
+  if (b.state !== 'active') return null;
+  if (b.kind === 'power_plant') return P.powerPlant;
+  if (b.kind !== 'I') return null;
+  const stage = stageKeyOf(b);
+  return { strength: P.industrial.strength[stage], radius: P.industrial.radius[stage] };
+}
+
+/** Adds `strength · max(0, 1 − dist/radius)` of one source to every tile it reaches. */
+function stampSource(world: World, acc: Float64Array, b: Building, { strength, radius }: PollutionSource): void {
+  const { width, height } = world;
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  const reach = Math.ceil(radius);
+  const r2 = radius * radius;
+  for (let y = Math.max(0, b.y - reach); y <= Math.min(height - 1, b.y + b.h - 1 + reach); y++) {
+    const dy = y + 0.5 - cy;
+    for (let x = Math.max(0, b.x - reach); x <= Math.min(width - 1, b.x + b.w - 1 + reach); x++) {
+      const dx = x + 0.5 - cx;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= r2) continue;
+      const i = y * width + x;
+      acc[i] = (acc[i] ?? 0) + strength * (1 - Math.sqrt(d2) / radius);
+    }
+  }
+}
+
+/** Writes `next` into `layer`, marking the tiles whose value changed on the `overlays` channel. */
+function commitLayer(world: World, layer: Uint8Array, next: Uint8Array, dirty: DirtySet | undefined): void {
+  for (let i = 0; i < layer.length; i++) {
+    if (layer[i] === next[i]) continue;
+    layer[i] = next[i] ?? 0;
+    if (dirty) markTileDirty(dirty, world, 'overlays', i);
+  }
+}
+
+/** Recomputes the `pollution` layer: the sum of all sources (in id order), rounded and capped at 100. */
+export function recomputePollution(state: GameState, dirty?: DirtySet): void {
+  const { world } = state;
+  const acc = new Float64Array(world.pollution.length);
+  for (const b of state.buildings) {
+    const source = pollutionSourceOf(b);
+    if (source) stampSource(world, acc, b, source);
+  }
+  const next = new Uint8Array(acc.length);
+  for (let i = 0; i < acc.length; i++) next[i] = Math.round(Math.min(P.max, acc[i] ?? 0));
+  commitLayer(world, world.pollution, next, dirty);
+}
+
+/**
+ * A per-building quantity summed by footprint anchor, 1×1 and 2×2 buildings apart: a 2×2 anchored
+ * at `(ax, ay)` reaches a window one tile further up and left than a 1×1 would. A part with
+ * nothing in it is `null` and costs nothing to query.
+ */
+interface BuildingSums {
+  small: SummedArea | null;
+  big: SummedArea | null;
+}
+
+/** Total over the buildings with any footprint tile within Chebyshev radius `r` of `(x, y)`. */
+function sumWithin(s: BuildingSums, x: number, y: number, r: number): number {
+  const small = s.small ? squareSum(s.small, x, y, r) : 0;
+  return s.big ? small + areaSum(s.big, x - r - 1, y - r - 1, x + r, y + r) : small;
+}
+
+/** Everything desirability counts, prepared once per recompute. */
+interface FieldInputs {
+  world: World;
+  trees: SummedArea;
+  highway: SummedArea;
+  /** Active C buildings. */
+  shops: BuildingSums;
+  /** Residents of active R buildings. */
+  residents: BuildingSums;
+  /** Abandoned buildings. */
+  abandoned: BuildingSums;
+}
+
+function fieldInputs(state: GameState): FieldInputs {
+  const { world } = state;
+  const { width, height, tree, road } = world;
+  const size = width * height;
+  const treeCells = new Uint8Array(size);
+  const highwayCells = new Uint8Array(size);
+  for (let i = 0; i < size; i++) {
+    treeCells[i] = tree[i] !== 0 ? 1 : 0;
+    highwayCells[i] = road[i] === RoadType.Highway ? 1 : 0;
+  }
+  // Shops, residents and abandoned buildings in one pass: cells [2q] for 1×1, [2q + 1] for 2×2.
+  const cells: (Float64Array | null)[] = [null, null, null, null, null, null];
+  const add = (q: number, b: Building, v: number): void => {
+    const part = 2 * q + (b.w > 1 || b.h > 1 ? 1 : 0);
+    const layer = (cells[part] ??= new Float64Array(size));
+    const i = b.y * width + b.x;
+    layer[i] = (layer[i] ?? 0) + v;
+  };
+  for (const b of state.buildings) {
+    if (b.state === 'abandoned') add(2, b, 1);
+    else if (b.state !== 'active') continue;
+    else if (b.kind === 'C') add(0, b, 1);
+    else if (b.kind === 'R') add(1, b, BALANCE.buildings.capacity.R[stageKeyOf(b)]);
+  }
+  const table = (part: number): SummedArea | null => {
+    const c = cells[part];
+    return c ? summedArea(width, height, c) : null;
+  };
+  const sums = (q: number): BuildingSums => ({ small: table(2 * q), big: table(2 * q + 1) });
+  return {
+    world,
+    trees: summedArea(width, height, treeCells),
+    highway: summedArea(width, height, highwayCells),
+    shops: sums(0),
+    residents: sums(1),
+    abandoned: sums(2),
+  };
+}
+
+/** Every term of a tile's desirability (GAME_DESIGN §8), kept apart so tests and the inspector can explain it. */
+export interface DesirabilityTerms {
+  /** Whose weights apply: the tile's zone, R for tiles without one. */
+  weights: ZoneKey;
+  base: number;
+  road: number;
+  trees: number;
+  pollution: number;
+  shops: number;
+  customers: number;
+  highwayNoise: number;
+  logistics: number;
+  abandoned: number;
+  /** The sum clamped to 0..100 and rounded: the layer value. */
+  total: number;
+}
+
+/** `per · n` capped at `cap` (a floor when `per < 0`); exactly 0 when either factor is 0. */
+function capped(per: number, n: number, cap: number): number {
+  if (per === 0 || n === 0) return 0;
+  return per > 0 ? Math.min(cap, per * n) : Math.max(cap, per * n);
+}
+
+function termsAt(inp: FieldInputs, x: number, y: number, out: DesirabilityTerms): number {
+  const { world } = inp;
+  const { width, height, road } = world;
+  const i = y * width + x;
+  const code = world.zone[i] ?? 0;
+  const w = WEIGHTS[code] ?? D.weights.R;
+  const r = D.radius;
+  // The four neighbours: any road (the highway too) gives frontage, the highway also gives noise.
+  const n = y > 0 ? (road[i - width] ?? 0) : 0;
+  const s = y < height - 1 ? (road[i + width] ?? 0) : 0;
+  const e = x < width - 1 ? (road[i + 1] ?? 0) : 0;
+  const wv = x > 0 ? (road[i - 1] ?? 0) : 0;
+  const H = RoadType.Highway;
+  const pollution = world.pollution[i] ?? 0;
+
+  out.weights = WEIGHT_KEYS[code] ?? 'R';
+  out.base = D.base;
+  out.road = n !== 0 || s !== 0 || e !== 0 || wv !== 0 ? w.roadAdjacent : 0;
+  // Each count is only queried when the tile's weights use it.
+  out.trees = w.treePer === 0 ? 0 : capped(w.treePer, squareSum(inp.trees, x, y, r.trees), w.treeMax);
+  out.pollution = pollution === 0 ? 0 : w.pollutionPer * pollution;
+  out.shops = w.shopPer === 0 ? 0 : capped(w.shopPer, sumWithin(inp.shops, x, y, r.shops), w.shopMax);
+  out.customers =
+    w.customerPer === 0
+      ? 0
+      : capped(w.customerPer, sumWithin(inp.residents, x, y, r.customers) / D.residentsPerCustomerPoint, w.customerMax);
+  out.highwayNoise = n === H || s === H || e === H || wv === H ? w.highwayNoise : 0;
+  out.logistics = w.logistics !== 0 && squareSum(inp.highway, x, y, r.logistics) > 0 ? w.logistics : 0;
+  out.abandoned =
+    w.abandonedPer === 0 ? 0 : capped(w.abandonedPer, sumWithin(inp.abandoned, x, y, r.abandoned), w.abandonedMax);
+  let sum = out.base + out.road + out.trees + out.pollution + out.shops;
+  sum += out.customers + out.highwayNoise + out.logistics + out.abandoned;
+  out.total = Math.round(Math.min(D.max, Math.max(0, sum)));
+  return out.total;
+}
+
+function emptyTerms(): DesirabilityTerms {
+  return {
+    weights: 'R', base: 0, road: 0, trees: 0, pollution: 0, shops: 0, customers: 0, highwayNoise: 0, logistics: 0,
+    abandoned: 0, total: 0,
+  };
+}
+
+/** Recomputes the `desirability` layer from the current world and `pollution` layer. */
+export function recomputeDesirability(state: GameState, dirty?: DirtySet): void {
+  const { world } = state;
+  const inp = fieldInputs(state);
+  const next = new Uint8Array(world.desirability.length);
+  const terms = emptyTerms();
+  for (let y = 0; y < world.height; y++) {
+    for (let x = 0; x < world.width; x++) next[y * world.width + x] = termsAt(inp, x, y, terms);
+  }
+  commitLayer(world, world.desirability, next, dirty);
+}
+
+/**
+ * The terms of one tile's desirability for the current world (the layer keeps the value of the last
+ * monthly recompute, so the two differ after mid-month changes). O(map size): for tests and the
+ * inspector, not for per-tile loops.
+ */
+export function desirabilityTermsAt(state: GameState, x: number, y: number): DesirabilityTerms {
+  const terms = emptyTerms();
+  termsAt(fieldInputs(state), x, y, terms);
+  return terms;
+}
+
+/** Both layers: pollution first (desirability reads it). Changed tiles go to `overlays` of `dirty`. */
+export function recomputeFields(state: GameState, dirty?: DirtySet): void {
+  recomputePollution(state, dirty);
+  recomputeDesirability(state, dirty);
+}
+
+/**
+ * Average desirability of the tiles zoned `zone` (built or not), for the R demand modifier
+ * (GAME_DESIGN §9.2); the neutral base when there are no such tiles.
+ */
+export function avgDesirability(state: GameState, zone: ZoneKey): number {
+  const { zone: zones, desirability } = state.world;
+  const code = zoneTypeOf(zone);
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < zones.length; i++) {
+    if (zones[i] !== code) continue;
+    sum += desirability[i] ?? 0;
+    count += 1;
+  }
+  return count === 0 ? D.base : sum / count;
+}
+
+export function fieldsMonthly(state: GameState, ctx: ApplyContext): void {
+  recomputeFields(state, ctx.changes.dirty);
+}
+
+export const fieldsSystem: SimSystem = { name: 'fields', monthly: fieldsMonthly };

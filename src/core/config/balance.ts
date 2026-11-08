@@ -99,25 +99,42 @@ export const BALANCE = {
     merge: { base: 0.12, minDemand: 40 },
   },
 
+  /**
+   * Pollution (GAME_DESIGN §8): every source adds strength · max(0, 1 − dist/radius), dist being the
+   * Euclidean distance between tile centres and the footprint centre; the sum is capped at `max`.
+   * Sources are `active` buildings only (D-35): industry by stage, and power plants.
+   */
   pollution: {
     max: 100,
-    industrial: { strength: { 1: 12, 2: 22, 3: 32, big: 110 }, radius: { small: 6, big: 7 } },
+    industrial: { strength: { 1: 12, 2: 22, 3: 32, big: 110 }, radius: { 1: 6, 2: 6, 3: 6, big: 7 } },
     powerPlant: { strength: 90, radius: 8 },
   },
 
+  /**
+   * Desirability (GAME_DESIGN §8), 0..max, by the weights of the tile's zone (no zone: R). Radii are
+   * Chebyshev (square windows of side 2r + 1); a building is in range when any tile of its footprint
+   * is (D-35). `*Per` is per item, `*Max` caps the factor (a floor for the negative ones).
+   */
   desirability: {
     base: 50,
     max: 100,
+    radius: { trees: 2, shops: 5, customers: 6, logistics: 4, abandoned: 2 },
+    /** Residents of active R buildings per customer point (`customerPer`) of a tile. */
+    residentsPerCustomerPoint: 20,
     weights: {
-      R: { roadAdjacent: 5, treePer: 2, treeMax: 10, pollutionPer: -0.7, highwayNoise: -10, logistics: 0 },
-      C: { roadAdjacent: 8, treePer: 1, treeMax: 10, pollutionPer: -0.35, highwayNoise: 0, logistics: 0 },
-      I: { roadAdjacent: 5, treePer: 0, treeMax: 0, pollutionPer: 0, highwayNoise: 0, logistics: 10 },
+      R: {
+        roadAdjacent: 5, treePer: 2, treeMax: 10, pollutionPer: -0.7, shopPer: 2, shopMax: 8,
+        customerPer: 0, customerMax: 0, highwayNoise: -10, logistics: 0, abandonedPer: -5, abandonedMax: -15,
+      },
+      C: {
+        roadAdjacent: 8, treePer: 1, treeMax: 10, pollutionPer: -0.35, shopPer: 0, shopMax: 0,
+        customerPer: 1, customerMax: 10, highwayNoise: 0, logistics: 0, abandonedPer: -5, abandonedMax: -15,
+      },
+      I: {
+        roadAdjacent: 5, treePer: 0, treeMax: 0, pollutionPer: 0, shopPer: 0, shopMax: 0,
+        customerPer: 0, customerMax: 0, highwayNoise: 0, logistics: 10, abandonedPer: -3, abandonedMax: -15,
+      },
     },
-    treeRadius: 2,
-    shops: { radius: 5, per: 2, max: 8 },
-    customers: { radius: 6, residentsPerPoint: 20, max: 10 },
-    logisticsRadius: 4,
-    abandoned: { radius: 2, per: { R: -5, C: -5, I: -3 }, max: -15 },
   },
 
   demand: {

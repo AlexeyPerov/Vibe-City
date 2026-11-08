@@ -11,6 +11,7 @@ import type { World } from '../world/world.ts';
 import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import { monthIndexOf } from './clock.ts';
+import { avgDesirability } from './fields.ts';
 import type { SimSystem } from './tick.ts';
 
 const { demand: D, economy: E } = BALANCE;
@@ -119,8 +120,8 @@ export interface DemandBreakdown {
 
 /**
  * Demand from the stats, the effective tax rates already updated for this month and the road network.
- * `avgDesirabilityR` is the average desirability of R-zoned tiles; the fields system (T07) provides
- * it, and until then the neutral `desirability.base` keeps the modifier at 0.
+ * `avgDesirabilityR` is the average desirability of R-zoned tiles (`avgDesirability(state, 'R')`,
+ * which the monthly step passes); the default, the neutral `desirability.base`, keeps the modifier at 0.
  */
 export function computeDemand(
   state: GameState,
@@ -217,7 +218,7 @@ export function economyMonthly(state: GameState, ctx: ApplyContext): void {
   const stats = computeStats(state);
   state.stats = stats;
   economy.effectiveTaxRates = nextEffectiveRates(economy);
-  economy.demand = computeDemand(state, stats).demand;
+  economy.demand = computeDemand(state, stats, avgDesirability(state, 'R')).demand;
 
   const { income, expenses } = computeBudget(state, stats);
   const net = monthNet({ income, expenses });

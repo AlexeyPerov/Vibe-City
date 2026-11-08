@@ -3,6 +3,7 @@
 import { BALANCE } from './config/balance.ts';
 import { fork, seedRng, type RngState } from './rng.ts';
 import { recomputeRoadNetwork } from './rules/roads.ts';
+import { recomputeFields } from './sim/fields.ts';
 import type { MapSize, StageKey, ZoneKey } from './types.ts';
 import type { Building } from './world/buildings.ts';
 import { generateMap, MAPGEN_SALT } from './world/mapgen.ts';
@@ -133,8 +134,9 @@ export function isMapSize(value: number): value is MapSize {
 
 /**
  * A new game: grass, trees and the highway generated from the seed (GAME_DESIGN §2), derived road
- * layers ready. The map generator runs on its own forked RNG, so the simulation RNG starts at
- * `seedRng(seed)` whatever the map looks like (D-30).
+ * layers and the fields ready (desirability is not all zeros before the first month ends, D-35).
+ * The map generator runs on its own forked RNG, so the simulation RNG starts at `seedRng(seed)`
+ * whatever the map looks like (D-30).
  */
 export function createNewGame(options: NewGameOptions): GameState {
   const size = options.size ?? BALANCE.map.defaultSize;
@@ -146,7 +148,7 @@ export function createNewGame(options: NewGameOptions): GameState {
   const world = createWorld(size, size);
   generateMap(world, fork(seed, MAPGEN_SALT));
   recomputeRoadNetwork(world);
-  return {
+  const state: GameState = {
     version: 1,
     meta: { name: options.name ?? BALANCE.city.defaultName, seed, createdAt: options.createdAt ?? '' },
     tick: 0,
@@ -168,4 +170,6 @@ export function createNewGame(options: NewGameOptions): GameState {
     flags: {},
     cooldowns: {},
   };
+  recomputeFields(state);
+  return state;
 }

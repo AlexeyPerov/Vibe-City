@@ -2,6 +2,7 @@
 // buildings stamped directly, and a diff of base layers to check `affected`.
 
 import { createWorldChange } from '../events.ts';
+import { recomputeFields } from '../sim/fields.ts';
 import { createNewGame, type GameState } from '../state.ts';
 import { RoadType, type TileIndex } from '../types.ts';
 import { addBuilding, type Building, type NewBuilding } from '../world/buildings.ts';
@@ -24,6 +25,7 @@ export function blankGame(options: { highwayRow?: number | null; funds?: number 
     for (let x = 0; x < world.width; x++) world.road[row * world.width + x] = RoadType.Highway;
   }
   recomputeRoadNetwork(world);
+  recomputeFields(state);
   if (options.funds !== undefined) state.economy.funds = options.funds;
   return state;
 }
