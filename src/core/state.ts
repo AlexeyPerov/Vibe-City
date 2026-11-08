@@ -45,6 +45,20 @@ export interface EconomyState {
   deficitStreak: number;
 }
 
+/** Growth bookkeeping that spans the days of a month (sim/growth.ts). */
+export interface GrowthState {
+  /** Buildings abandoned since the month started: the monthly `buildings_abandoned` summary (GAME_DESIGN §11). */
+  abandonedThisMonth: number;
+  /** Stage-1 buildings evaluated this month that met every upgrade condition but power (`power_needed`). */
+  waitingForPower: number;
+  /** Stage-2 buildings evaluated this month that met every upgrade condition but water (`water_needed`). */
+  waitingForWater: number;
+}
+
+export function emptyGrowthState(): GrowthState {
+  return { abandonedThisMonth: 0, waitingForPower: 0, waitingForWater: 0 };
+}
+
 /** Count of buildings per row of the stage tables. */
 export type StageCounts = Record<StageKey, number>;
 
@@ -89,6 +103,7 @@ export interface GameState {
   buildingIndex: Map<number, Building>;
   nextBuildingId: number;
   economy: EconomyState;
+  growth: GrowthState;
   stats: CityStats;
   /** One-off milestones: notification slots that fire once (sim/notifications.ts). */
   flags: Record<string, boolean>;
@@ -166,6 +181,7 @@ export function createNewGame(options: NewGameOptions): GameState {
       history: [],
       deficitStreak: 0,
     },
+    growth: emptyGrowthState(),
     stats: emptyStats(),
     flags: {},
     cooldowns: {},

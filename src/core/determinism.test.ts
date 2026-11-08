@@ -6,7 +6,7 @@ import { GameSession } from '../game/session.ts';
 import { hashState } from './hash.ts';
 import type { Command } from './rules/commands.ts';
 import { stepTick } from './sim/tick.ts';
-import { createNewGame } from './state.ts';
+import { createNewGame, type GameState } from './state.ts';
 
 const YEAR = 360;
 
@@ -18,7 +18,7 @@ function road(x0: number, y0: number, x1: number, y1: number): Command {
   return { type: 'buildRoad', path };
 }
 
-/** Commands by tick, applied at the start of that tick. Valid on any 64×64 map (no buildings yet). */
+/** Commands by tick, applied at the start of that tick. Valid on any 64×64 map (growth never builds on them). */
 const SCRIPT: [tick: number, cmd: Command][] = [
   [0, { type: 'setCityName', name: 'Determinism Falls' }],
   [0, road(10, 2, 10, 60)], // crosses a horizontal highway
@@ -35,15 +35,22 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   [200, { type: 'bulldoze', rect: { x: 9, y: 40, w: 3, h: 3 } }],
   [400, { type: 'bulldoze', rect: { x: 8, y: 15, w: 1, h: 1 } }], // the pump
   [700, { type: 'setTaxRate', zone: 'R', rate: 6 }],
+  [1000, { type: 'placeBuilding', kind: 'water_pump', x: 8, y: 15 }], // water again: stage 3
+  [1500, { type: 'setTaxRate', zone: 'C', rate: 20 }], // C demand collapses: abandonment
+  [2400, { type: 'setTaxRate', zone: 'C', rate: 7 }], // and recovers: abandoned shops are cleared
 ];
 
-function run(seed: number, ticks: number, script = SCRIPT): string {
+function simulate(seed: number, ticks: number, script = SCRIPT): GameState {
   const state = createNewGame({ seed, size: 64 });
   for (let tick = 0; tick < ticks; tick++) {
     const commands = script.filter(([t]) => t === tick).map(([, cmd]) => cmd);
     stepTick(state, commands);
   }
-  return hashState(state);
+  return state;
+}
+
+function run(seed: number, ticks: number, script = SCRIPT): string {
+  return hashState(simulate(seed, ticks, script));
 }
 
 describe('determinism', () => {
@@ -54,12 +61,29 @@ describe('determinism', () => {
   it('every scripted command applies (the script exercises the map commands for real)', () => {
     for (const seed of [42, 43]) {
       const state = createNewGame({ seed, size: 64 });
-      for (let tick = 0; tick <= 700; tick++) {
+      const last = Math.max(...SCRIPT.map(([t]) => t));
+      for (let tick = 0; tick <= last; tick++) {
         const commands = SCRIPT.filter(([t]) => t === tick).map(([, cmd]) => cmd);
         for (const { cmd, result } of stepTick(state, commands).commands) {
           expect(result.ok, `${cmd.type} at tick ${tick}, seed ${seed}`).toBe(true);
         }
       }
+    }
+  });
+
+  it('ten years of growth: same seed and log give the same hash, another seed grows another city', () => {
+    const a = simulate(42, 10 * YEAR);
+    expect(hashState(simulate(42, 10 * YEAR))).toBe(hashState(a));
+    const b = simulate(43, 10 * YEAR);
+    expect(hashState(b)).not.toBe(hashState(a));
+    expect(b.world.building).not.toEqual(a.world.building);
+    // The run exercises growth for real: buildings appeared, reached stage 3, some were abandoned and cleared.
+    for (const state of [a, b]) {
+      const zoned = state.buildings.filter((x) => x.kind === 'R' || x.kind === 'C' || x.kind === 'I');
+      expect(zoned.length).toBeGreaterThan(20);
+      expect(zoned.some((x) => x.level === 3)).toBe(true);
+      expect(state.nextBuildingId - 1).toBeGreaterThan(zoned.length + 3); // cleared (and merged) ids are gone
+      expect(state.stats.population).toBeGreaterThan(0);
     }
   });
 

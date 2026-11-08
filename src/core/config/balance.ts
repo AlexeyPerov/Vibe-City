@@ -80,12 +80,25 @@ export const BALANCE = {
     },
     constructionDays: 20,
     mergeConstructionDays: 60,
+    /**
+     * R/C/I appearance variants: `variant` is drawn from [0, variants) on spawn, upgrade and merge, so
+     * the renderer's mesh cache (kind, level, size, variant, state) stays small (D-36).
+     */
+    variants: 16,
   },
 
+  /** Growth of zone buildings (GAME_DESIGN §6.3–6.4); every tile is evaluated once a month. */
   growth: {
+    /** Empty lot: needs demand > spawnMinDemand; p = spawnBase · demand/100 · (spawnDesirabilityBias + desirability/100). */
     spawnBase: 0.35,
+    spawnMinDemand: 0,
+    spawnDesirabilityBias: 0.5,
+    /** p = upgradeBase · demand/100 once every upgrade condition holds. */
     upgradeBase: 0.3,
     upgradeMinDemand: 20,
+    /** First stage that needs the resource (a merged 2×2 needs both); consumption follows `buildings.power`/`water`. */
+    requiresFromStage: { power: 2, water: 3 },
+    /** Age since the building appeared (`bornAt`), in months, to reach a stage. */
     minAgeMonths: { 2: 6, 3: 12 },
     /** Minimum desirability to reach a stage. */
     levelThreshold: {
@@ -93,8 +106,11 @@ export const BALANCE = {
       C: { 2: 40, 3: 55, big: 65 },
       I: { 2: 30, 3: 45, big: 55 },
     },
+    /** Months in a row without the requirements of the stage before it drops (a 2×2 or stage 1 is abandoned). */
     troubleMonthsLimit: 3,
+    /** demand < demandBelow: p = base · (demandBelow − demand)/span of being abandoned. */
     abandon: { demandBelow: -30, base: 0.08, span: 70 },
+    /** An abandoned building is cleared with this chance a month while demand > demandAbove. */
     abandonedSelfClear: { demandAbove: 10, chance: 0.15 },
     merge: { base: 0.12, minDemand: 40 },
   },

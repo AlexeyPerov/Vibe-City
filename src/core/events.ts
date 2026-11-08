@@ -4,18 +4,51 @@
 import type { Command, Issue } from './rules/commands.ts';
 import type { NotificationKey } from './sim/notifications.ts';
 import type { MonthReport } from './state.ts';
-import type { TileIndex } from './types.ts';
+import type { BuildingLevel, TileIndex, ZoneKey } from './types.ts';
 import { createDirtySet, isDirtyEmpty, mergeDirty, type DirtySet } from './world/chunks.ts';
 
+/**
+ * Building ids are listed in order of the changes; a batch merged over several ticks may name one id
+ * in more than one list (spawned, then completed; merged away): consumers look the id up in the state.
+ */
 export interface WorldChange {
   /** Everything changed (new game or load): consumers rebuild from scratch. */
   full: boolean;
   dirty: DirtySet;
   buildingsAdded: number[];
   buildingsRemoved: number[];
+  /** Buildings whose record changed in place: stage, state (construction → active → abandoned) or variant. */
+  buildingsChanged: number[];
 }
 
 export type NotificationSeverity = 'hint' | 'info' | 'warning' | 'critical';
+
+/** A zone building as growth events name it; the footprint stays valid after the building is gone. */
+export interface BuildingRef {
+  id: number;
+  kind: ZoneKey;
+  x: number;
+  y: number;
+  w: 1 | 2;
+  h: 1 | 2;
+  /** Stage after the change. */
+  level: BuildingLevel;
+}
+
+/** Growth of zone buildings (sim/growth.ts): one event per building state transition. */
+export type GrowthEvent =
+  /** An empty lot got a stage-1 construction site. */
+  | { kind: 'buildingSpawned'; building: BuildingRef }
+  /** Construction (a new building or a merged 2×2) finished: the building is `active`. */
+  | { kind: 'buildingCompleted'; building: BuildingRef }
+  | { kind: 'buildingUpgraded'; building: BuildingRef; from: BuildingLevel }
+  /** Lost the requirements of its stage for `troubleMonthsLimit` months. */
+  | { kind: 'buildingDowngraded'; building: BuildingRef; from: BuildingLevel }
+  /** Four stage-3 buildings (`merged`, removed) became one 2×2 construction site. */
+  | { kind: 'buildingMerged'; building: BuildingRef; merged: number[] }
+  | { kind: 'buildingAbandoned'; building: BuildingRef }
+  /** An abandoned building was torn down by the city itself; the lot is free again. */
+  | { kind: 'buildingCleared'; building: BuildingRef };
 
 /** Simulation events. Later tasks extend the union (budget, growth, ...). */
 export type SimEvent =
@@ -33,10 +66,11 @@ export type SimEvent =
       tile?: TileIndex;
     }
   /** A queued command became invalid by the time it was applied. */
-  | { kind: 'commandRejected'; cmd: Command; issues: Issue[] };
+  | { kind: 'commandRejected'; cmd: Command; issues: Issue[] }
+  | GrowthEvent;
 
 export function createWorldChange(): WorldChange {
-  return { full: false, dirty: createDirtySet(), buildingsAdded: [], buildingsRemoved: [] };
+  return { full: false, dirty: createDirtySet(), buildingsAdded: [], buildingsRemoved: [], buildingsChanged: [] };
 }
 
 export function fullWorldChange(): WorldChange {
@@ -49,6 +83,7 @@ export function mergeChanges(into: WorldChange, from: WorldChange): WorldChange 
   mergeDirty(into.dirty, from.dirty);
   into.buildingsAdded.push(...from.buildingsAdded);
   into.buildingsRemoved.push(...from.buildingsRemoved);
+  into.buildingsChanged.push(...from.buildingsChanged);
   return into;
 }
 
@@ -57,6 +92,7 @@ export function isEmptyChange(change: WorldChange): boolean {
     !change.full &&
     change.buildingsAdded.length === 0 &&
     change.buildingsRemoved.length === 0 &&
+    change.buildingsChanged.length === 0 &&
     isDirtyEmpty(change.dirty)
   );
 }

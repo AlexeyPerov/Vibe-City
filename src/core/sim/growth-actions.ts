@@ -1,0 +1,159 @@
+// State transitions of zone buildings (GAME_DESIGN §6.3–6.4). Each one changes the building table,
+// marks the footprint on the `buildings` channel, lists the id in `WorldChange` and emits one growth
+// event; the caller has already decided (rules and chance). Only `drawVariant` touches the RNG.
+
+import { BALANCE } from '../config/balance.ts';
+import type { BuildingRef, GrowthEvent } from '../events.ts';
+import { nextInt } from '../rng.ts';
+import type { ApplyContext } from '../rules/registry.ts';
+import type { GameState } from '../state.ts';
+import type { BuildingLevel, TileIndex, ZoneKey } from '../types.ts';
+import { addBuilding, footprintTiles, removeBuilding, type Building } from '../world/buildings.ts';
+import { markTileDirty } from '../world/chunks.ts';
+import { emitNotification } from './notifications.ts';
+import type { ZoneBuilding } from './growth-rules.ts';
+import { consumptionOf, reserveCapacity } from './utilities.ts';
+
+const B = BALANCE.buildings;
+
+export function buildingRef(b: ZoneBuilding): BuildingRef {
+  return { id: b.id, kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h, level: b.level };
+}
+
+/** Appearance of a new or rebuilt building: a bounded range keeps the mesh cache small (D-36). */
+export function drawVariant(state: GameState): number {
+  return nextInt(state.rng, B.variants);
+}
+
+function markFootprint(state: GameState, ctx: ApplyContext, b: Building): void {
+  for (const i of footprintTiles(state.world, b)) markTileDirty(ctx.changes.dirty, state.world, 'buildings', i);
+}
+
+/** The record changed in place: redraw it and tell listeners. */
+function touch(state: GameState, ctx: ApplyContext, b: ZoneBuilding, event: GrowthEvent): void {
+  markFootprint(state, ctx, b);
+  ctx.changes.buildingsChanged.push(b.id);
+  ctx.events.push(event);
+}
+
+/** Books what the building draws now, so later upgrades this month see the capacity as taken (D-34). */
+function reserveConsumption(state: GameState, b: Building): void {
+  for (const r of ['power', 'water'] as const) {
+    const use = consumptionOf(b, r);
+    if (use > 0) reserveCapacity(state, r, use);
+  }
+}
+
+/**
+ * A stage-1 construction site on the empty lot `i` (ready in `constructionDays`); a tree on the lot goes.
+ * The first building of each zone is announced once (`first_building`).
+ */
+export function spawnBuilding(state: GameState, ctx: ApplyContext, i: TileIndex, zone: ZoneKey): ZoneBuilding {
+  const { world } = state;
+  const x = i % world.width;
+  const y = Math.floor(i / world.width);
+  const b = addBuilding(state, {
+    kind: zone,
+    x,
+    y,
+    w: 1,
+    h: 1,
+    level: 1,
+    variant: drawVariant(state),
+    state: 'construction',
+    readyAt: state.tick + B.constructionDays,
+    bornAt: state.tick,
+    troubleMonths: 0,
+  }) as ZoneBuilding;
+  if (world.tree[i] !== 0) {
+    world.tree[i] = 0;
+    markTileDirty(ctx.changes.dirty, world, 'decor', i);
+  }
+  markFootprint(state, ctx, b);
+  ctx.changes.buildingsAdded.push(b.id);
+  ctx.events.push({ kind: 'buildingSpawned', building: buildingRef(b) });
+  emitNotification(state, ctx, 'first_building', { zone }, { scope: zone, tile: i });
+  return b;
+}
+
+/** Construction is over: the building houses, employs and consumes from now on. */
+export function completeConstruction(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
+  b.state = 'active';
+  reserveConsumption(state, b);
+  touch(state, ctx, b, { kind: 'buildingCompleted', building: buildingRef(b) });
+}
+
+/** One stage up at once, with a new look; the extra consumption is reserved for the rest of the month. */
+export function upgradeBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
+  const from = b.level;
+  const next = (from + 1) as BuildingLevel;
+  for (const r of ['power', 'water'] as const) {
+    const extra = consumptionOf({ ...b, level: next }, r) - consumptionOf(b, r);
+    if (extra > 0) reserveCapacity(state, r, extra);
+  }
+  b.level = next;
+  b.variant = drawVariant(state);
+  touch(state, ctx, b, { kind: 'buildingUpgraded', building: buildingRef(b), from });
+}
+
+/** One stage down after `troubleMonthsLimit` months without the requirements; the look is kept. */
+export function downgradeBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
+  const from = b.level;
+  b.level = (from - 1) as BuildingLevel;
+  b.troubleMonths = 0;
+  touch(state, ctx, b, { kind: 'buildingDowngraded', building: buildingRef(b), from });
+}
+
+/** Houses and employs nobody, lowers desirability around; counted for the monthly summary. */
+export function abandonBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
+  b.state = 'abandoned';
+  b.troubleMonths = 0;
+  state.growth.abandonedThisMonth += 1;
+  touch(state, ctx, b, { kind: 'buildingAbandoned', building: buildingRef(b) });
+}
+
+/** The city tears an abandoned building down; the zone stays and the lot can grow again. */
+export function clearBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
+  removeBuilding(state, b.id);
+  markFootprint(state, ctx, b);
+  ctx.changes.buildingsRemoved.push(b.id);
+  ctx.events.push({ kind: 'buildingCleared', building: buildingRef(b) });
+}
+
+/**
+ * Replaces four stage-3 buildings (the square with top-left `x`, `y`) with one 2×2 construction site
+ * of `mergeConstructionDays`. The extra consumption of the finished 2×2 is reserved for this month.
+ */
+export function mergeBuildings(
+  state: GameState,
+  ctx: ApplyContext,
+  parts: readonly ZoneBuilding[],
+  x: number,
+  y: number,
+  extra: Readonly<Record<'power' | 'water', number>>,
+): ZoneBuilding {
+  const kind = parts[0]?.kind;
+  if (!kind || parts.length !== 4) throw new Error('mergeBuildings: needs four buildings of one zone');
+  for (const r of ['power', 'water'] as const) if (extra[r] > 0) reserveCapacity(state, r, extra[r]);
+  for (const p of parts) {
+    removeBuilding(state, p.id);
+    ctx.changes.buildingsRemoved.push(p.id);
+  }
+  const b = addBuilding(state, {
+    kind,
+    x,
+    y,
+    w: 2,
+    h: 2,
+    level: 3,
+    variant: drawVariant(state),
+    state: 'construction',
+    readyAt: state.tick + B.mergeConstructionDays,
+    bornAt: state.tick,
+    troubleMonths: 0,
+  }) as ZoneBuilding;
+  markFootprint(state, ctx, b);
+  ctx.changes.buildingsAdded.push(b.id);
+  ctx.events.push({ kind: 'buildingMerged', building: buildingRef(b), merged: parts.map((p) => p.id) });
+  return b;
+}

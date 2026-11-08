@@ -283,7 +283,7 @@ function closeMonth(state: GameState): ReturnType<typeof stepTick> {
 
 describe('fields system', () => {
   it('runs monthly after utilities and before economy', () => {
-    expect(SYSTEMS.map((s) => s.name)).toEqual(['utilities', 'fields', 'economy', 'notifications']);
+    expect(SYSTEMS.map((s) => s.name)).toEqual(['growth', 'utilities', 'fields', 'economy', 'notifications']);
   });
 
   it('a new game starts with both fields computed', () => {

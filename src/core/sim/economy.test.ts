@@ -10,15 +10,21 @@ import type { NewBuilding } from '../world/buildings.ts';
 import { idx } from '../world/world.ts';
 import { isMonthStart } from './clock.ts';
 import { computeBudget, computeDemand, computeStats, monthNet, taxMod } from './economy.ts';
-import { stepTick } from './tick.ts';
+import { stepTick, SYSTEMS } from './tick.ts';
 
 const { incomePerUnit, roadUpkeep, historyMonths } = BALANCE.economy;
 const { utilities } = BALANCE;
 
+/**
+ * Stamped cities here are fixtures for the formulas, not lots that obey the growth rules (no road
+ * access, stage 2 without power): run every real system but growth (T08).
+ */
+const ECONOMY_SYSTEMS = SYSTEMS.filter((s) => s.name !== 'growth');
+
 /** Runs the real systems until the current month is closed (the tick lands on the 1st of the next one). */
 function closeMonth(state: GameState): SimEvent[] {
   const events: SimEvent[] = [];
-  do events.push(...stepTick(state).events);
+  do events.push(...stepTick(state, [], ECONOMY_SYSTEMS).events);
   while (!isMonthStart(state.tick));
   return events;
 }

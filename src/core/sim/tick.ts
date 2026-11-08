@@ -8,6 +8,7 @@ import type { GameState } from '../state.ts';
 import { isMonthStart } from './clock.ts';
 import { economySystem } from './economy.ts';
 import { fieldsSystem } from './fields.ts';
+import { growthSystem } from './growth.ts';
 import { notificationsSystem } from './notifications.ts';
 import { utilitiesSystem } from './utilities.ts';
 
@@ -23,11 +24,16 @@ export interface SimSystem {
 }
 
 /**
- * Fixed order of systems; a new system is one line here. Planned order:
- * growth (daily) → utilities → fields → economy → notifications (monthly).
- * growth (T08) goes first.
+ * Fixed order of systems; a new system is one line here:
+ * growth (daily; its monthly summary first) → utilities → fields → economy → notifications (monthly).
  */
-export const SYSTEMS: readonly SimSystem[] = [utilitiesSystem, fieldsSystem, economySystem, notificationsSystem];
+export const SYSTEMS: readonly SimSystem[] = [
+  growthSystem,
+  utilitiesSystem,
+  fieldsSystem,
+  economySystem,
+  notificationsSystem,
+];
 
 export interface CommandOutcome {
   cmd: Command;
