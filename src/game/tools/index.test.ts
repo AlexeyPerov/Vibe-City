@@ -1,0 +1,275 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { blankGame, HIGHWAY_ROW, stampBuilding } from '../../core/rules/test-helpers.ts';
+import { RoadType, ZoneType, type TileRect } from '../../core/types.ts';
+import { createEmitter, type InputEvents, type TilePointerEvent } from '../input-events.ts';
+import { GameSession } from '../session.ts';
+import { NOTICE_MS, ToolController, type ToolUiState, type ToolView } from './index.ts';
+import type { PreviewTiles } from './preview-model.ts';
+
+const W = 32;
+const at = (x: number, y: number): number => y * W + x;
+
+function pointer(x: number, y: number, mods: Partial<TilePointerEvent> = {}): TilePointerEvent {
+  return { x, y, inside: true, screenX: x * 10, screenY: y * 10, shift: false, ctrl: false, alt: false, ...mods };
+}
+
+/** A controller over a paused 32×32 blank map, a scripted input and a recording view. */
+function setup(funds?: number) {
+  const session = new GameSession(blankGame(funds === undefined ? {} : { funds }), { speed: 0 });
+  const emitter = createEmitter();
+  const keys = new Map<string, (e: KeyboardEvent) => void>();
+  const input = {
+    on: emitter.on,
+    bindKey(code: string, handler: (e: KeyboardEvent) => void) {
+      keys.set(code, handler);
+      return () => keys.delete(code);
+    },
+  };
+  const frames = new Set<(dt: number) => void>();
+  const view = {
+    grid: false,
+    hoverFrame: null as TileRect | null,
+    shown: null as PreviewTiles | null,
+    onBeforeFrame(cb: (dt: number) => void) {
+      frames.add(cb);
+      return () => frames.delete(cb);
+    },
+    setGridForced(forced: boolean) {
+      this.grid = forced;
+    },
+    setHoverFrame(rect: TileRect | null) {
+      this.hoverFrame = rect;
+    },
+    showPreview(tiles: PreviewTiles | null) {
+      this.shown = tiles;
+    },
+  } satisfies ToolView & Record<string, unknown>;
+  const tools = new ToolController(session, input, view);
+  const states: ToolUiState[] = [];
+  tools.subscribe((s) => states.push(s));
+  const emit = <K extends keyof InputEvents>(type: K, event: InputEvents[K]): void => emitter.emit(type, event);
+  const frame = (): void => {
+    for (const cb of frames) cb(16);
+  };
+  const press = (code: string): void => keys.get(code)!({ code } as KeyboardEvent);
+  /** LMB drag from a to b through b's row/column (one tileDrag per tile is not needed). */
+  const dragTo = (ax: number, ay: number, bx: number, by: number, mods: Partial<TilePointerEvent> = {}): void => {
+    emit('tileHover', pointer(ax, ay));
+    emit('tileDown', pointer(ax, ay, mods));
+    emit('tileDrag', pointer(bx, by, mods));
+  };
+  return { session, tools, view, states, emit, frame, press, dragTo, keys };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('ToolController', () => {
+  it('starts in inspect; hotkeys switch tools and force the grid for build tools', () => {
+    const t = setup();
+    expect(t.tools.tool).toBe('inspect');
+    expect(t.view.grid).toBe(false);
+    t.press('KeyR');
+    expect(t.tools.tool).toBe('road');
+    expect(t.view.grid).toBe(true);
+    t.press('Digit2');
+    expect(t.tools.tool).toBe('zone-c');
+    t.press('Numpad3');
+    expect(t.tools.tool).toBe('zone-i');
+    for (const [code, id] of [['Digit4', 'dezone'], ['KeyX', 'bulldoze'], ['KeyP', 'place-power'], ['KeyU', 'place-water'], ['Digit1', 'zone-r']] as const) {
+      t.press(code);
+      expect(t.tools.tool).toBe(id);
+    }
+    t.press('KeyQ');
+    expect(t.tools.tool).toBe('inspect');
+    expect(t.view.grid).toBe(false);
+    expect(t.states.at(-1)?.tool).toBe('inspect');
+    expect(() => t.tools.select('nope' as never)).toThrow(RangeError);
+  });
+
+  it('previews a road drag once per frame and dispatches the same command on release', () => {
+    const t = setup();
+    t.tools.select('road');
+    const spy = vi.spyOn(t.session, 'preview');
+    t.dragTo(5, HIGHWAY_ROW, 5, HIGHWAY_ROW + 3);
+    t.emit('tileDrag', pointer(6, HIGHWAY_ROW + 4));
+    t.emit('tileDrag', pointer(7, HIGHWAY_ROW + 5));
+    expect(spy).not.toHaveBeenCalled(); // throttled to the frame
+    t.frame();
+    expect(spy).toHaveBeenCalledTimes(1);
+    t.frame();
+    expect(spy).toHaveBeenCalledTimes(1); // nothing changed
+
+    const preview = t.tools.state.preview!;
+    expect(preview.phase).toBe('drag');
+    // Longer axis (y: 5) first, then x (2): the highway tile is free, 7 new tiles.
+    expect(preview.okTiles).toHaveLength(7);
+    expect(preview.result.cost).toBe(70);
+    expect(t.view.shown?.ok).toEqual(preview.okTiles);
+    expect(t.tools.state.dragging).toBe(true);
+
+    const before = t.session.state.economy.funds;
+    t.emit('tileUp', pointer(7, HIGHWAY_ROW + 5));
+    expect(before - t.session.state.economy.funds).toBe(preview.result.cost);
+    expect(t.tools.lastAction?.cmd).toEqual(preview.cmd);
+    for (const i of preview.okTiles) expect(t.session.state.world.road[i]).toBe(RoadType.Road);
+    expect(t.session.state.world.road[at(5, HIGHWAY_ROW + 5)]).toBe(RoadType.Road);
+    t.frame();
+    expect(t.tools.state.dragging).toBe(false);
+  });
+
+  it('Shift mid-drag swaps the corner of the road', () => {
+    const t = setup();
+    t.tools.select('road');
+    t.dragTo(2, 10, 6, 12);
+    t.frame();
+    expect(t.tools.state.preview?.okTiles).toContain(at(6, 10));
+    t.emit('tileDrag', pointer(6, 12, { shift: true }));
+    t.frame();
+    expect(t.tools.state.preview?.okTiles).toContain(at(2, 12));
+    expect(t.tools.state.preview?.okTiles).not.toContain(at(6, 10));
+  });
+
+  it('frames the drag rectangle of area tools and the hovered tile otherwise', () => {
+    const t = setup();
+    t.tools.select('zone-r');
+    t.emit('tileHover', pointer(3, 9));
+    t.frame();
+    expect(t.view.hoverFrame).toEqual({ x: 3, y: 9, w: 1, h: 1 });
+    expect(t.tools.state.preview?.phase).toBe('hover');
+    t.dragTo(6, 12, 3, 9);
+    t.frame();
+    expect(t.view.hoverFrame).toEqual({ x: 3, y: 9, w: 4, h: 4 });
+    t.tools.select('place-power');
+    t.emit('tileHover', pointer(8, 8));
+    t.frame();
+    expect(t.view.hoverFrame).toBeNull(); // the yellow footprint outline replaces it
+    expect(t.view.shown?.outline).toEqual({ x: 8, y: 8, w: 2, h: 2 });
+  });
+
+  it('zone over the highway: red tiles match the issues; only the rest is zoned', () => {
+    const t = setup();
+    t.tools.select('zone-r');
+    t.dragTo(4, HIGHWAY_ROW - 1, 6, HIGHWAY_ROW + 1);
+    t.frame();
+    const p = t.tools.state.preview!;
+    expect(p.badTiles).toEqual(p.result.issues.find((i) => i.code === 'on_road')?.tiles);
+    expect(p.badTiles).toHaveLength(3);
+    expect(t.view.shown?.bad).toEqual(p.badTiles);
+    t.emit('tileUp', pointer(6, HIGHWAY_ROW + 1));
+    expect(t.session.state.world.zone[at(4, HIGHWAY_ROW - 1)]).toBe(ZoneType.R);
+    expect(t.session.state.world.zone[at(4, HIGHWAY_ROW)]).toBe(ZoneType.None);
+  });
+
+  it('RMB click cancels the drag: the release applies nothing', () => {
+    const t = setup();
+    t.tools.select('road');
+    t.dragTo(1, 10, 8, 10);
+    t.frame();
+    t.emit('rightClick', pointer(8, 10));
+    t.emit('tileDrag', pointer(9, 10));
+    t.emit('tileUp', pointer(9, 10));
+    expect(t.session.commandLog).toHaveLength(0);
+    expect(t.tools.lastAction).toBeNull();
+    t.frame();
+    expect(t.tools.state.dragging).toBe(false);
+  });
+
+  it('Esc cancels the drag, then returns to inspect, then clears the selection', () => {
+    const t = setup();
+    t.tools.select('bulldoze');
+    t.dragTo(1, 10, 3, 12);
+    t.press('Escape');
+    expect(t.tools.tool).toBe('bulldoze');
+    t.emit('tileUp', pointer(3, 12));
+    expect(t.tools.lastAction).toBeNull();
+    t.press('Escape');
+    expect(t.tools.tool).toBe('inspect');
+    expect(t.view.grid).toBe(false);
+
+    t.emit('tileDown', pointer(4, 5));
+    t.emit('tileUp', pointer(4, 5));
+    expect(t.session.selectedTile).toEqual({ x: 4, y: 5 });
+    t.frame();
+    expect(t.view.shown?.outline).toEqual({ x: 4, y: 5, w: 1, h: 1 });
+    t.press('Escape');
+    expect(t.session.selectedTile).toBeNull();
+    t.frame();
+    expect(t.view.shown).toBeNull();
+  });
+
+  it('inspect outlines the whole building of the selected tile', () => {
+    const t = setup();
+    stampBuilding(t.session.state, { x: 10, y: 10, w: 2, h: 2 });
+    t.emit('tileDown', pointer(11, 10));
+    t.frame();
+    expect(t.view.shown?.outline).toEqual({ x: 10, y: 10, w: 2, h: 2 });
+  });
+
+  it('not enough money: red preview, nothing applied, the reason stays for 1.5 s', () => {
+    vi.useFakeTimers();
+    const t = setup(30);
+    t.tools.select('zone-i');
+    t.dragTo(0, 10, 3, 12);
+    t.frame();
+    const p = t.tools.state.preview!;
+    expect(p.issue).toBe('insufficient_funds');
+    expect(p.result.cost).toBe(60);
+    expect(p.badTiles).toHaveLength(12);
+    t.emit('tileUp', pointer(3, 12));
+    expect(t.session.state.economy.funds).toBe(30);
+    t.frame();
+    expect(t.tools.state.notice).toMatchObject({ issue: 'insufficient_funds', at: { x: 30, y: 120 } });
+    vi.advanceTimersByTime(NOTICE_MS - 10);
+    expect(t.tools.state.notice).not.toBeNull();
+    vi.advanceTimersByTime(20);
+    expect(t.tools.state.notice).toBeNull();
+  });
+
+  it('re-validates a held drag when the world or the funds change under it', () => {
+    const t = setup(100);
+    t.tools.select('road');
+    t.dragTo(1, 12, 6, 12);
+    t.frame();
+    expect(t.tools.state.preview?.severity).toBe('ok');
+    // Something else spends the money (another command applied while paused).
+    t.session.dispatch({ type: 'zone', zone: 'R', rect: { x: 0, y: 20, w: 10, h: 1 } });
+    t.frame();
+    expect(t.tools.state.preview?.issue).toBe('insufficient_funds');
+  });
+
+  it('a new game drops the gesture', () => {
+    const t = setup();
+    t.tools.select('road');
+    t.dragTo(1, 12, 6, 12);
+    t.session.replaceState(blankGame());
+    t.emit('tileUp', pointer(6, 12));
+    expect(t.tools.lastAction).toBeNull();
+  });
+
+  it('moves the tooltip with the pointer without re-validating', () => {
+    const t = setup();
+    t.tools.select('road');
+    t.emit('tileHover', pointer(3, 3));
+    t.frame();
+    const spy = vi.spyOn(t.session, 'preview');
+    t.emit('pointerMove', { ...pointer(3, 3), screenX: 33, screenY: 34 });
+    t.frame();
+    expect(spy).not.toHaveBeenCalled();
+    expect(t.tools.state.cursor).toEqual({ x: 33, y: 34 });
+    t.emit('tileHover', null);
+    t.frame();
+    expect(t.tools.state.preview).toBeNull();
+    expect(t.tools.state.cursor).toBeNull();
+  });
+
+  it('dispose unbinds keys and clears the view', () => {
+    const t = setup();
+    t.tools.select('road');
+    t.tools.dispose();
+    expect(t.keys.size).toBe(0);
+    expect(t.view.grid).toBe(false);
+    expect(t.view.shown).toBeNull();
+  });
+});

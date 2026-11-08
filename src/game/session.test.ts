@@ -95,6 +95,18 @@ describe('GameSession', () => {
     expect(changes[0]?.full).toBe(true);
   });
 
+  it('keeps the inspected tile in the session, not in the game state', () => {
+    const s = session(1);
+    expect(s.selectedTile).toBeNull();
+    s.selectTile({ x: 3, y: 4 });
+    expect(s.selectedTile).toEqual({ x: 3, y: 4 });
+    s.selectTile({ x: 999, y: 0 });
+    expect(s.selectedTile).toBeNull();
+    s.selectTile({ x: 1, y: 1 });
+    s.replaceState(createNewGame({ seed: 5, size: 32 }));
+    expect(s.selectedTile).toBeNull();
+  });
+
   it('runs without any DOM globals', () => {
     expect(typeof (globalThis as { window?: unknown }).window).toBe('undefined');
     const s = session(3);

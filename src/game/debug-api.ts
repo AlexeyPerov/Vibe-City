@@ -1,4 +1,5 @@
 // window.__city — debug and test hook (ARCHITECTURE §10). T13 and T14 add the remaining methods.
+// Everything it returns is plain JSON-friendly data (copies), never live objects.
 
 import { hashState } from '../core/hash.ts';
 import type { Command, ValidationResult } from '../core/rules/commands.ts';
@@ -13,6 +14,7 @@ import type { Renderer } from '../render/renderer.ts';
 import type { GameInput } from './input.ts';
 import { isSpeed, type Speed } from './loop.ts';
 import type { GameSession } from './session.ts';
+import { isToolId, type ToolController, type ToolId, type ToolPreview } from './tools/index.ts';
 
 export interface DebugSnapshot {
   name: string;
@@ -24,6 +26,10 @@ export interface DebugSnapshot {
   funds: number;
   taxRates: PerZone<number>;
   pendingCommands: number;
+  /** Active tool; `null` without the renderer. */
+  tool: ToolId | null;
+  /** Tile picked with the inspect tool. */
+  selectedTile: TileCoord | null;
 }
 
 /** Camera and helper state (e2e checks of camera moves, hover, grid and overlay). */
@@ -58,12 +64,17 @@ export interface CityDebugApi {
   /** Frame and simulation timings, draw calls, meshes. Needs the renderer. */
   perf(): PerfStats;
   view(): ViewInfo;
+  /** Switches the tool like its hotkey ('road', 'zone-r', …). Needs the renderer. */
+  selectTool(id: ToolId): void;
+  /** The current tool preview (command, validation, green/red tiles), `null` when there is none. */
+  getPreview(): ToolPreview | null;
 }
 
 /** Render-side parts of the API; absent when there is no WebGL2 (or in Node). */
 export interface DebugViews {
   renderer: Renderer;
   input: GameInput;
+  tools: ToolController;
 }
 
 declare global {
@@ -75,10 +86,11 @@ declare global {
 }
 
 export function createDebugApi(session: GameSession, views: DebugViews | null = null): CityDebugApi {
-  const renderer = (): Renderer => {
+  const needViews = (): DebugViews => {
     if (!views) throw new Error('__city: the renderer is not running (WebGL2 unavailable?)');
-    return views.renderer;
+    return views;
   };
+  const renderer = (): Renderer => needViews().renderer;
 
   const getSnapshot = (): DebugSnapshot => {
     const { state } = session;
@@ -92,6 +104,8 @@ export function createDebugApi(session: GameSession, views: DebugViews | null = 
       funds: state.economy.funds,
       taxRates: { ...state.economy.taxRates },
       pendingCommands: session.pendingCommands.length,
+      tool: views?.tools.tool ?? null,
+      selectedTile: session.selectedTile ? { ...session.selectedTile } : null,
     };
   };
 
@@ -131,6 +145,14 @@ export function createDebugApi(session: GameSession, views: DebugViews | null = 
         perfOverlay: r.perf.visible,
         shadows: r.lighting.shadowsEnabled,
       };
+    },
+    selectTool(id) {
+      if (!isToolId(id)) throw new RangeError(`Unknown tool: ${String(id)}`);
+      needViews().tools.select(id);
+    },
+    getPreview() {
+      const preview = needViews().tools.state.preview;
+      return preview ? (JSON.parse(JSON.stringify(preview)) as ToolPreview) : null;
     },
   };
 }

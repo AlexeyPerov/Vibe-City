@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import { BALANCE } from '../../core/config/balance.ts';
+import { validateCommand } from '../../core/rules/validate.ts';
+import { blankGame, HIGHWAY_ROW, stampBuilding } from '../../core/rules/test-helpers.ts';
+import { RoadType } from '../../core/types.ts';
+import { selectionOutline } from './inspect.ts';
+import { describePreview } from './preview-model.ts';
+import { TOOL_DEFS, TOOLS } from './registry.ts';
+import { TOOL_IDS, type ToolGesture } from './types.ts';
+
+const drag = (sx: number, sy: number, ex: number, ey: number, shift = false): ToolGesture => ({
+  start: { x: sx, y: sy },
+  end: { x: ex, y: ey },
+  shift,
+  dragging: true,
+});
+
+describe('tool registry', () => {
+  it('has every tool once, with the GAME_DESIGN §12 hotkeys', () => {
+    expect(TOOL_DEFS.map((d) => d.tool.id).sort()).toEqual([...TOOL_IDS].sort());
+    const keys = Object.fromEntries(TOOL_DEFS.map((d) => [d.tool.id, d.hotkey]));
+    expect(keys).toEqual({
+      inspect: 'Q',
+      road: 'R',
+      'zone-r': '1',
+      'zone-c': '2',
+      'zone-i': '3',
+      dezone: '4',
+      bulldoze: 'X',
+      'place-power': 'P',
+      'place-water': 'U',
+    });
+    const codes = TOOL_DEFS.flatMap((d) => d.codes);
+    expect(new Set(codes).size).toBe(codes.length);
+    expect(TOOLS.inspect.build).toBe(false);
+    expect(TOOL_IDS.filter((id) => TOOLS[id].build)).toHaveLength(TOOL_IDS.length - 1);
+  });
+});
+
+describe('tool commands', () => {
+  const state = blankGame();
+
+  it('road: L-shaped buildRoad path, Shift swaps the corner', () => {
+    const t = TOOLS.road.target(state, drag(2, 2, 5, 3));
+    expect(t.cmd).toEqual({
+      type: 'buildRoad',
+      path: [
+        { x: 2, y: 2 },
+        { x: 3, y: 2 },
+        { x: 4, y: 2 },
+        { x: 5, y: 2 },
+        { x: 5, y: 3 },
+      ],
+    });
+    expect(t.area).toEqual({ x: 2, y: 2, w: 4, h: 2 });
+    const swapped = TOOLS.road.target(state, drag(2, 2, 5, 3, true));
+    expect(swapped.cmd).toMatchObject({ path: [{ x: 2, y: 2 }, { x: 2, y: 3 }, { x: 3, y: 3 }, { x: 4, y: 3 }, { x: 5, y: 3 }] });
+  });
+
+  it('zones, dezone and bulldoze take the normalised drag rectangle', () => {
+    const rect = { x: 3, y: 6, w: 4, h: 3 };
+    expect(TOOLS['zone-r'].target(state, drag(6, 8, 3, 6)).cmd).toEqual({ type: 'zone', rect, zone: 'R' });
+    expect(TOOLS['zone-c'].target(state, drag(3, 8, 6, 6)).cmd).toEqual({ type: 'zone', rect, zone: 'C' });
+    expect(TOOLS['zone-i'].target(state, drag(6, 6, 3, 8)).cmd).toEqual({ type: 'zone', rect, zone: 'I' });
+    expect(TOOLS.dezone.target(state, drag(3, 6, 6, 8)).cmd).toEqual({ type: 'dezone', rect });
+    expect(TOOLS.bulldoze.target(state, drag(6, 8, 3, 6)).cmd).toEqual({ type: 'bulldoze', rect });
+  });
+
+  it('place: footprint anchored at the cursor tile, placeBuilding is not implemented yet', () => {
+    const power = TOOLS['place-power'].target(state, drag(1, 1, 10, 12));
+    expect(power.cmd).toEqual({ type: 'placeBuilding', kind: 'power_plant', x: 10, y: 12 });
+    expect(power.outline).toEqual({ x: 10, y: 12, w: BALANCE.utilities.power_plant.w, h: BALANCE.utilities.power_plant.h });
+    const water = TOOLS['place-water'].target(state, drag(10, 12, 10, 12));
+    expect(water.outline).toEqual({ x: 10, y: 12, w: 1, h: 1 });
+
+    const result = validateCommand(state, power.cmd!);
+    const preview = describePreview(state.world, 'place-power', 'hover', { ...power, cmd: power.cmd! }, result);
+    expect(preview.issue).toBe('not_implemented');
+    expect(preview.severity).toBe('blocked');
+    expect(preview.okTiles).toEqual([]);
+    expect(preview.badTiles.sort((a, b) => a - b)).toEqual([12 * 32 + 10, 12 * 32 + 11, 13 * 32 + 10, 13 * 32 + 11]);
+    expect(preview.outline).toEqual(power.outline);
+  });
+
+  it('bulldoze: one tile of a 2×2 building previews and outlines the whole building', () => {
+    const s = blankGame();
+    stampBuilding(s, { x: 10, y: 10, w: 2, h: 2, kind: 'C', level: 3 });
+    const target = TOOLS.bulldoze.target(s, drag(11, 11, 11, 11));
+    expect(target.outline).toEqual({ x: 10, y: 10, w: 2, h: 2 });
+    const result = validateCommand(s, target.cmd!);
+    const preview = describePreview(s.world, 'bulldoze', 'drag', { ...target, cmd: target.cmd! }, result);
+    expect(preview.okTiles).toEqual([10 * 32 + 10, 10 * 32 + 11, 11 * 32 + 10, 11 * 32 + 11]);
+    expect(preview.result.cost).toBe(BALANCE.costs.bulldozeBuildingPerLevelTile * 3 * 4);
+    // A drag over several tiles does not outline (the green tiles show it).
+    expect(TOOLS.bulldoze.target(s, drag(9, 9, 11, 11)).outline).toBeNull();
+  });
+
+  it('inspect: no command; the selection outline covers the building', () => {
+    const s = blankGame();
+    stampBuilding(s, { x: 4, y: 8, w: 2, h: 2 });
+    expect(TOOLS.inspect.target(s, drag(5, 9, 5, 9)).cmd).toBeNull();
+    expect(selectionOutline(s, { x: 5, y: 9 })).toEqual({ x: 4, y: 8, w: 2, h: 2 });
+    expect(selectionOutline(s, { x: 0, y: 0 })).toEqual({ x: 0, y: 0, w: 1, h: 1 });
+    expect(selectionOutline(s, { x: 40, y: 0 })).toBeNull();
+    expect(selectionOutline(s, null)).toBeNull();
+  });
+
+  it('the highway row of the fixture is a highway (sanity)', () => {
+    expect(state.world.road[HIGHWAY_ROW * 32]).toBe(RoadType.Highway);
+  });
+});

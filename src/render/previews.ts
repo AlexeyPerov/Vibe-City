@@ -1,0 +1,178 @@
+// Tool previews (T04, ARCHITECTURE §7): flat quads just above the ground, drawn as thin instances of
+// one unit quad per colour — green: tiles that change on release; red: tiles the action cannot touch;
+// yellow: the outline of a footprint. All meshes are created once; matrix buffers are reused and only
+// grow (doubling), so dragging never creates meshes (the perf overlay's mesh count stays put).
+
+import '@babylonjs/core/Meshes/thinInstanceMesh';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import type { Scene } from '@babylonjs/core/scene';
+import type { TileRect } from '../core/types.ts';
+import type { PreviewTiles } from '../game/tools/preview-model.ts';
+import { overlayMaterial } from './materials.ts';
+
+/** Above the grid (0.012); the outline sits just above the hover frame (0.02). */
+const TILE_Y = 0.016;
+const OUTLINE_Y = 0.024;
+/** Gap around each tile quad so single tiles read as tiles. */
+const TILE_INSET = 0.05;
+/** Outline width in screen pixels, clamped to a sane share of a tile (like the hover frame). */
+const OUTLINE_PX = 3;
+const MIN_OUTLINE = 0.04;
+const MAX_OUTLINE = 0.16;
+const INITIAL_CAPACITY = 64;
+
+const COLORS = {
+  ok: { color: new Color3(0.72, 1, 0.62), alpha: 0.6 },
+  bad: { color: new Color3(0.98, 0.22, 0.18), alpha: 0.58 },
+  outline: { color: new Color3(1, 0.84, 0.18), alpha: 0.95 },
+} as const;
+
+/** One unit quad ([0,1]² in XZ) with a growable thin-instance matrix buffer. */
+class QuadLayer {
+  readonly mesh: Mesh;
+  #matrices = new Float32Array(16 * INITIAL_CAPACITY);
+  #count = 0;
+  #resized = false;
+
+  constructor(scene: Scene, name: string, style: { color: Color3; alpha: number }) {
+    const mesh = new Mesh(`preview-${name}`, scene);
+    const vd = new VertexData();
+    vd.positions = [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1];
+    vd.normals = [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0];
+    vd.indices = [0, 1, 2, 0, 2, 3];
+    vd.applyToMesh(mesh, false);
+    mesh.material = overlayMaterial(scene, `preview-${name}`, style.color, style.alpha);
+    mesh.isPickable = false;
+    // Instances are spread over the map: skip culling by the unit quad's own bounds.
+    mesh.alwaysSelectAsActiveMesh = true;
+    mesh.doNotSyncBoundingInfo = true;
+    mesh.freezeWorldMatrix();
+    mesh.thinInstanceSetBuffer('matrix', this.#matrices, 16, false);
+    mesh.thinInstanceCount = 0;
+    mesh.setEnabled(false);
+    this.mesh = mesh;
+  }
+
+  begin(): void {
+    this.#count = 0;
+  }
+
+  /** Adds a quad covering `[x, x + w] × [z, z + d]` at height `y`. */
+  push(x: number, y: number, z: number, w: number, d: number): void {
+    if ((this.#count + 1) * 16 > this.#matrices.length) {
+      const grown = new Float32Array(this.#matrices.length * 2);
+      grown.set(this.#matrices);
+      this.#matrices = grown;
+      this.#resized = true;
+    }
+    // Scale (w, 1, d) then translate (x, y, z); Babylon matrices keep the translation in 12..14.
+    const m = this.#matrices;
+    const o = this.#count * 16;
+    m.fill(0, o, o + 16);
+    m[o] = w;
+    m[o + 5] = 1;
+    m[o + 10] = d;
+    m[o + 12] = x;
+    m[o + 13] = y;
+    m[o + 14] = z;
+    m[o + 15] = 1;
+    this.#count++;
+  }
+
+  commit(): void {
+    const { mesh } = this;
+    if (this.#resized) {
+      this.#resized = false;
+      mesh.thinInstanceSetBuffer('matrix', this.#matrices, 16, false);
+    }
+    mesh.thinInstanceCount = this.#count;
+    if (this.#count > 0) mesh.thinInstanceBufferUpdated('matrix'); // uploads `thinInstanceCount` matrices
+    mesh.setEnabled(this.#count > 0);
+  }
+
+  get count(): number {
+    return this.#count;
+  }
+
+  dispose(): void {
+    this.mesh.dispose();
+  }
+}
+
+export class ToolPreviews {
+  readonly #ok: QuadLayer;
+  readonly #bad: QuadLayer;
+  readonly #outline: QuadLayer;
+  #tiles: PreviewTiles | null = null;
+  #outlineWidth = 0.08;
+
+  constructor(scene: Scene) {
+    this.#ok = new QuadLayer(scene, 'ok', COLORS.ok);
+    this.#bad = new QuadLayer(scene, 'bad', COLORS.bad);
+    this.#outline = new QuadLayer(scene, 'outline', COLORS.outline);
+  }
+
+  /** Instances drawn per colour (debugging, tests). */
+  get counts(): { ok: number; bad: number; outline: number } {
+    return { ok: this.#ok.count, bad: this.#bad.count, outline: this.#outline.count };
+  }
+
+  /** Draws a preview; `null` clears it. */
+  show(tiles: PreviewTiles | null): void {
+    this.#tiles = tiles;
+    this.#fillTiles(this.#ok, tiles?.ok ?? [], tiles?.width ?? 1);
+    this.#fillTiles(this.#bad, tiles?.bad ?? [], tiles?.width ?? 1);
+    this.#fillOutline();
+  }
+
+  /** Keeps the outline about `OUTLINE_PX` wide on screen; call when the zoom changes. */
+  setWorldPerPixel(worldPerPixel: number): void {
+    const width = Math.min(MAX_OUTLINE, Math.max(MIN_OUTLINE, worldPerPixel * OUTLINE_PX));
+    if (Math.abs(width - this.#outlineWidth) < 1e-4) return;
+    this.#outlineWidth = width;
+    this.#fillOutline();
+  }
+
+  dispose(): void {
+    this.#ok.dispose();
+    this.#bad.dispose();
+    this.#outline.dispose();
+  }
+
+  #fillTiles(layer: QuadLayer, tiles: readonly number[], width: number): void {
+    const size = 1 - 2 * TILE_INSET;
+    layer.begin();
+    for (const i of tiles) {
+      const x = i % width;
+      const y = (i - x) / width;
+      layer.push(x + TILE_INSET, TILE_Y, y + TILE_INSET, size, size);
+    }
+    layer.commit();
+  }
+
+  #fillOutline(): void {
+    const layer = this.#outline;
+    layer.begin();
+    const tiles = this.#tiles;
+    const rect = tiles?.outline ? clip(tiles.outline, tiles.width, tiles.height) : null;
+    if (rect) {
+      const t = Math.min(this.#outlineWidth, rect.w / 4, rect.h / 4);
+      const { x, y, w, h } = rect;
+      layer.push(x, OUTLINE_Y, y, w, t); // near edge
+      layer.push(x, OUTLINE_Y, y + h - t, w, t); // far edge
+      layer.push(x, OUTLINE_Y, y + t, t, h - 2 * t); // left edge
+      layer.push(x + w - t, OUTLINE_Y, y + t, t, h - 2 * t); // right edge
+    }
+    layer.commit();
+  }
+}
+
+function clip(rect: TileRect, width: number, height: number): TileRect | null {
+  const x0 = Math.max(0, rect.x);
+  const y0 = Math.max(0, rect.y);
+  const x1 = Math.min(width, rect.x + rect.w);
+  const y1 = Math.min(height, rect.y + rect.h);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}

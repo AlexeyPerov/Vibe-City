@@ -15,6 +15,8 @@ import { getCommandHandler, type ApplyContext } from '../core/rules/registry.ts'
 import { validateCommand } from '../core/rules/validate.ts';
 import { stepTick } from '../core/sim/tick.ts';
 import type { GameState } from '../core/state.ts';
+import type { TileCoord } from '../core/types.ts';
+import { inBounds } from '../core/world/world.ts';
 import { FixedStepLoop, type Speed } from './loop.ts';
 
 export interface SessionOptions {
@@ -38,6 +40,7 @@ export class GameSession {
   readonly #devCommands: boolean;
   #queue: Command[] = [];
   #log: CommandLogEntry[] = [];
+  #selectedTile: TileCoord | null = null;
   readonly #changeListeners = new Set<(change: WorldChange) => void>();
   readonly #eventListeners = new Set<(events: SimEvent[]) => void>();
 
@@ -64,6 +67,16 @@ export class GameSession {
   /** Commands waiting for the next tick. */
   get pendingCommands(): readonly Command[] {
     return this.#queue;
+  }
+
+  /** Tile picked with the inspect tool (T04); the info panel and the inspector read it (T13, T15). */
+  get selectedTile(): TileCoord | null {
+    return this.#selectedTile;
+  }
+
+  /** Session state like the speed, not a command. `null` or a tile off the map clears the selection. */
+  selectTile(tile: TileCoord | null): void {
+    this.#selectedTile = tile && inBounds(this.#state.world, tile.x, tile.y) ? { x: tile.x, y: tile.y } : null;
   }
 
   /** Validation only (tool previews). */
@@ -123,6 +136,7 @@ export class GameSession {
     this.#state = next;
     this.#queue = [];
     this.#log = [];
+    this.#selectedTile = null;
     this.#emit(fullWorldChange(), []);
   }
 

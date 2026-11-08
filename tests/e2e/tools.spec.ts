@@ -1,0 +1,202 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Build tools (T04): mouse drags with hotkeys, previews that match what gets applied, red tiles for
+// issues, the cost tooltip, cancelling, and no mesh churn while dragging. Paused game (speed=0):
+// a released command applies immediately.
+
+test.use({ viewport: { width: 1280, height: 800 } });
+
+interface Tile {
+  x: number;
+  y: number;
+}
+
+async function boot(page: Page, errors: string[]): Promise<void> {
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
+  });
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.goto('/?seed=7&speed=0');
+  await page.waitForFunction(() => (window.__city?.perf().drawCalls ?? 0) > 0, undefined, { timeout: 30_000 });
+}
+
+/** Maps "k tiles off the highway, at position p along it" to a tile, whatever the highway's axis. */
+async function highwayFrame(page: Page): Promise<(p: number, k: number) => Tile> {
+  const found = await page.evaluate(() => {
+    const city = window.__city!;
+    for (let y = 0; y < 64; y++) if (city.getTile(0, y)?.road === 2 && city.getTile(1, y)?.road === 2) return { axis: 'h', at: y };
+    for (let x = 0; x < 64; x++) if (city.getTile(x, 0)?.road === 2 && city.getTile(x, 1)?.road === 2) return { axis: 'v', at: x };
+    return null;
+  });
+  expect(found).not.toBeNull();
+  const { axis, at } = found!;
+  return (p, k) => (axis === 'h' ? { x: p, y: at + k } : { x: at + k, y: p });
+}
+
+const screenOf = (page: Page, t: Tile) => page.evaluate(([x, y]) => window.__city!.tileToScreen(x!, y!), [t.x, t.y]);
+const preview = (page: Page) => page.evaluate(() => window.__city!.getPreview());
+const funds = (page: Page) => page.evaluate(() => window.__city!.getSnapshot().funds);
+const meshes = (page: Page) => page.evaluate(() => window.__city!.perf().meshes);
+const tileAt = (page: Page, t: Tile) => page.evaluate(([x, y]) => window.__city!.getTile(x!, y!)!, [t.x, t.y]);
+
+/** Presses LMB on `from` and drags to `to` (LMB stays down). */
+async function startDrag(page: Page, from: Tile, to: Tile): Promise<void> {
+  const a = await screenOf(page, from);
+  const b = await screenOf(page, to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 10 });
+}
+
+test('road from the highway by mouse drag: preview cost equals the charge, no new meshes', async ({ page }) => {
+  const errors: string[] = [];
+  await boot(page, errors);
+  const at = await highwayFrame(page);
+  await page.keyboard.press('r');
+  expect(await page.evaluate(() => window.__city!.getSnapshot().tool)).toBe('road');
+  expect(await page.evaluate(() => window.__city!.view().grid)).toBe(true);
+
+  const start = at(20, 0); // on the highway: free
+  const end = at(20, 8);
+  const meshesBefore = await meshes(page);
+  await startDrag(page, start, at(20, 3));
+  expect(await meshes(page)).toBe(meshesBefore);
+  const b = await screenOf(page, end);
+  await page.mouse.move(b.x, b.y, { steps: 10 });
+  await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(8);
+  expect(await meshes(page)).toBe(meshesBefore);
+
+  const p = (await preview(page))!;
+  expect(p.phase).toBe('drag');
+  expect(p.cmd.type).toBe('buildRoad');
+  expect(p.result.cost).toBe(80);
+  expect(p.badTiles).toEqual([]);
+  const tooltip = page.getByTestId('tool-tooltip');
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText('$80');
+  await expect(tooltip).toContainText('8 tiles');
+
+  const before = await funds(page);
+  await page.mouse.up();
+  expect(before - (await funds(page))).toBe(p.result.cost);
+  for (let k = 1; k <= 8; k++) expect((await tileAt(page, at(20, k))).road).toBe(1);
+  expect((await tileAt(page, at(20, 9))).road).toBe(0);
+  expect(await meshes(page)).toBe(meshesBefore);
+  expect(errors).toEqual([]);
+});
+
+test('zone next to and over a road: road tiles are red, the rest is zoned for the previewed cost', async ({ page }) => {
+  const errors: string[] = [];
+  await boot(page, errors);
+  const at = await highwayFrame(page);
+  await page.evaluate((path) => window.__city!.dispatch({ type: 'buildRoad', path }), [1, 2, 3, 4, 5, 6].map((k) => at(20, k)));
+
+  await page.keyboard.press('1');
+  await startDrag(page, at(18, 2), at(22, 5));
+  await expect.poll(async () => (await preview(page))?.badTiles.length).toBe(4);
+  const p = (await preview(page))!;
+  const onRoad = p.result.issues.find((i) => i.code === 'on_road');
+  expect(p.badTiles).toEqual(onRoad?.tiles);
+  expect(p.issue).toBe('on_road');
+  expect(p.okTiles).toHaveLength(16);
+  const tooltip = page.getByTestId('tool-tooltip');
+  await expect(tooltip).toHaveAttribute('data-tone', 'partial');
+  await expect(tooltip).toContainText('$80');
+  await expect(tooltip).toContainText('Zones cannot go on roads');
+  await page.screenshot({ path: 'test-results/shots/tools-zone-red.png' });
+
+  const before = await funds(page);
+  await page.mouse.up();
+  expect(before - (await funds(page))).toBe(p.result.cost);
+  expect((await tileAt(page, at(19, 3))).zone).toBe(1);
+  expect((await tileAt(page, at(20, 3))).zone).toBe(0);
+  expect((await tileAt(page, at(20, 3))).road).toBe(1);
+
+  // Bulldoze part of the road; the highway refuses.
+  await page.keyboard.press('x');
+  await startDrag(page, at(20, 5), at(20, 6));
+  await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(2);
+  await page.mouse.up();
+  expect((await tileAt(page, at(20, 5))).road).toBe(0);
+  expect((await tileAt(page, at(20, 4))).road).toBe(1);
+  const hw = await screenOf(page, at(30, 0));
+  await page.mouse.move(hw.x, hw.y);
+  await expect.poll(async () => (await preview(page))?.issue).toBe('highway_protected');
+  expect((await preview(page))!.badTiles).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test('not enough money: red tooltip while dragging, nothing applied, the reason lingers', async ({ page }) => {
+  const errors: string[] = [];
+  await boot(page, errors);
+  await page.keyboard.press('3');
+  await startDrag(page, { x: 0, y: 0 }, { x: 63, y: 63 });
+  await expect.poll(async () => (await preview(page))?.issue).toBe('insufficient_funds');
+  const p = (await preview(page))!;
+  expect(p.result.cost).toBeGreaterThan(20_000);
+  expect(p.okTiles).toEqual([]);
+  expect(p.badTiles.length).toBeGreaterThan(4000);
+  const tooltip = page.getByTestId('tool-tooltip');
+  await expect(tooltip).toHaveAttribute('data-tone', 'error');
+  await expect(tooltip).toContainText('Not enough money');
+  await expect(page.getByTestId('tool-cost')).toHaveText(`$${p.result.cost.toLocaleString('en-US')}`);
+  await page.screenshot({ path: 'test-results/shots/tools-no-money.png' });
+
+  await page.mouse.up();
+  expect(await funds(page)).toBe(20_000);
+  expect((await tileAt(page, { x: 1, y: 1 })).zone).toBe(0);
+  await expect(page.getByTestId('tool-reason')).toHaveText('Not enough money');
+  await page.mouse.move(5, 5); // off the map: only the notice keeps the tooltip up
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toBeHidden({ timeout: 3000 });
+  expect(errors).toEqual([]);
+});
+
+test('RMB click and Esc cancel a drag; a second Esc returns to inspect', async ({ page }) => {
+  const errors: string[] = [];
+  await boot(page, errors);
+  const at = await highwayFrame(page);
+  await page.keyboard.press('r');
+  await startDrag(page, at(30, 1), at(30, 6));
+  await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(6);
+  const b = await screenOf(page, at(30, 6));
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.up({ button: 'right' });
+  await expect.poll(async () => (await preview(page))?.phase).toBe('hover');
+  await page.mouse.move(b.x + 2, b.y + 1);
+  await page.mouse.up();
+  expect(await funds(page)).toBe(20_000);
+  expect((await tileAt(page, at(30, 3))).road).toBe(0);
+
+  await startDrag(page, at(30, 1), at(30, 6));
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect(await funds(page)).toBe(20_000);
+  expect(await page.evaluate(() => window.__city!.getSnapshot().tool)).toBe('road');
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => window.__city!.getSnapshot().tool)).toBe('inspect');
+  expect(await page.evaluate(() => window.__city!.view().grid)).toBe(false);
+
+  // Inspect: a click selects the tile.
+  const c = await screenOf(page, { x: 12, y: 13 });
+  await page.mouse.click(c.x, c.y);
+  expect(await page.evaluate(() => window.__city!.getSnapshot().selectedTile)).toEqual({ x: 12, y: 13 });
+  expect(errors).toEqual([]);
+});
+
+test('power plant preview: yellow footprint at the cursor, honestly not available before T06', async ({ page }) => {
+  const errors: string[] = [];
+  await boot(page, errors);
+  await page.keyboard.press('p');
+  const t = await screenOf(page, { x: 10, y: 50 });
+  await page.mouse.move(t.x, t.y);
+  await expect.poll(async () => (await preview(page))?.outline).toEqual({ x: 10, y: 50, w: 2, h: 2 });
+  const p = (await preview(page))!;
+  expect(p.issue).toBe('not_implemented');
+  expect(p.badTiles).toHaveLength(4);
+  await expect(page.getByTestId('tool-tooltip')).toContainText('Not available yet');
+  await page.mouse.click(t.x, t.y);
+  expect(await funds(page)).toBe(20_000);
+  expect((await tileAt(page, { x: 10, y: 50 })).building).toBe(0);
+  expect(errors).toEqual([]);
+});
