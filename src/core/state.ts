@@ -1,9 +1,11 @@
 // GameState: everything the simulation owns. Created here, advanced only by stepTick (sim/tick.ts).
 
 import { BALANCE } from './config/balance.ts';
-import { seedRng, type RngState } from './rng.ts';
+import { fork, seedRng, type RngState } from './rng.ts';
+import { recomputeRoadNetwork } from './rules/roads.ts';
 import type { MapSize, ZoneKey } from './types.ts';
 import type { Building } from './world/buildings.ts';
+import { generateMap, MAPGEN_SALT } from './world/mapgen.ts';
 import { createWorld, type World } from './world/world.ts';
 
 export type PerZone<T> = Record<ZoneKey, T>;
@@ -79,7 +81,11 @@ export function isMapSize(value: number): value is MapSize {
   return (BALANCE.map.sizes as readonly number[]).includes(value);
 }
 
-/** A new game on an empty grass map. Map generation (highway, trees) is plugged in by T03. */
+/**
+ * A new game: grass, trees and the highway generated from the seed (GAME_DESIGN §2), derived road
+ * layers ready. The map generator runs on its own forked RNG, so the simulation RNG starts at
+ * `seedRng(seed)` whatever the map looks like (D-30).
+ */
 export function createNewGame(options: NewGameOptions): GameState {
   const size = options.size ?? BALANCE.map.defaultSize;
   if (!isMapSize(size)) {
@@ -87,12 +93,15 @@ export function createNewGame(options: NewGameOptions): GameState {
   }
   const seed = options.seed >>> 0;
   const tax = BALANCE.economy.tax.default;
+  const world = createWorld(size, size);
+  generateMap(world, fork(seed, MAPGEN_SALT));
+  recomputeRoadNetwork(world);
   return {
     version: 1,
     meta: { name: options.name ?? BALANCE.city.defaultName, seed, createdAt: options.createdAt ?? '' },
     tick: 0,
     rng: seedRng(seed),
-    world: createWorld(size, size),
+    world,
     buildings: [],
     buildingIndex: new Map(),
     nextBuildingId: 1,

@@ -8,6 +8,12 @@ export const BALANCE = {
     sizes: [32, 64, 128],
     treeDensity: 0.15,
     treeVariants: 4,
+    /**
+     * Shape of the tree clusters: two octaves of value noise (periods in tiles) plus per-tile jitter;
+     * the top `treeDensity` share of tiles gets trees. Species follow patches of `speciesPatch` tiles,
+     * `speciesMix` of the trees in a patch are of another species.
+     */
+    treeNoise: { period: 7, detailPeriod: 3, detailWeight: 0.35, jitter: 0.12, speciesPatch: 9, speciesMix: 0.3 },
     /** Highway offset from the map edge is chosen in [min, max] × size. */
     highwayOffset: { min: 1 / 3, max: 2 / 3 },
     highwayTreeClearRadius: 1,

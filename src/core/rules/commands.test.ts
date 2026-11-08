@@ -44,7 +44,8 @@ describe('command validation and application', () => {
 
   it('known commands without a handler are honestly not implemented', () => {
     const state = createNewGame({ seed: 1 });
-    const result = validateCommand(state, { type: 'zone', rect: { x: 0, y: 0, w: 2, h: 2 }, zone: 'R' });
+    // placeBuilding arrives with T06; the build tools (T04) rely on this answer until then.
+    const result = validateCommand(state, { type: 'placeBuilding', kind: 'power_plant', x: 2, y: 2 });
     expect(result).toMatchObject({ ok: false, issues: [{ code: 'not_implemented' }] });
   });
 

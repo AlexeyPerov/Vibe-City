@@ -33,10 +33,20 @@ export function isCommandType(type: unknown): type is CommandType {
 }
 
 export type IssueCode =
+  /** The whole operation costs more than the funds (or funds are negative, D-20): nothing applies. */
   | 'insufficient_funds'
+  /** A building stands there (bulldoze first). */
   | 'occupied'
+  /** Part of the path or rect is off the map (clipped), or all of it. */
   | 'out_of_bounds'
+  /** The highway cannot be bulldozed. */
   | 'highway_protected'
+  /** Zoning skips roads and the highway. */
+  | 'on_road'
+  /** The tile already has this zone: skipped for free. */
+  | 'same_zone'
+  /** Valid command, but no tile would change. */
+  | 'nothing_to_do'
   | 'invalid_value'
   | 'unknown_command'
   | 'not_implemented'

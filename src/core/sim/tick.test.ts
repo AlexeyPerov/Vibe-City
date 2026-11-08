@@ -14,10 +14,10 @@ describe('stepTick', () => {
 
   it('reports commands that became invalid as commandRejected events', () => {
     const state = createNewGame({ seed: 1 });
-    const result = stepTick(state, [{ type: 'buildRoad', path: [{ x: 1, y: 1 }] }]);
+    const result = stepTick(state, [{ type: 'buildRoad', path: [{ x: -5, y: -5 }] }]);
     expect(result.commands[0]?.result.ok).toBe(false);
     expect(result.events).toEqual([
-      { kind: 'commandRejected', cmd: { type: 'buildRoad', path: [{ x: 1, y: 1 }] }, issues: expect.any(Array) },
+      { kind: 'commandRejected', cmd: { type: 'buildRoad', path: [{ x: -5, y: -5 }] }, issues: expect.any(Array) },
     ]);
   });
 

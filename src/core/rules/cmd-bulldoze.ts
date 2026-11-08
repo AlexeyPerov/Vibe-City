@@ -1,0 +1,86 @@
+// bulldoze over a rectangle (GAME_DESIGN §3, §9.5): roads (not the highway), trees and buildings of
+// any kind. A building touched by one tile goes as a whole; zones under it stay.
+
+import { BALANCE } from '../config/balance.ts';
+import { RoadType, type TileIndex } from '../types.ts';
+import type { Building } from '../world/buildings.ts';
+import { footprintTiles, removeBuilding } from '../world/buildings.ts';
+import { markTileDirty } from '../world/chunks.ts';
+import { forEachInRect } from '../world/world.ts';
+import { afterMapEdit } from './after-edit.ts';
+import { checkRect, IssueList, mapResult } from './area.ts';
+import type { CommandOf } from './commands.ts';
+import type { CommandHandler } from './registry.ts';
+
+/** Demolition price of a building (GAME_DESIGN §9.5). */
+export function demolitionCost(b: Pick<Building, 'kind' | 'level' | 'state' | 'w' | 'h'>): number {
+  const { costs } = BALANCE;
+  const tiles = b.w * b.h;
+  if (b.kind === 'power_plant' || b.kind === 'water_pump') {
+    return Math.round(BALANCE.utilities[b.kind].cost * costs.utilityDemolishShare);
+  }
+  if (b.state === 'abandoned') return costs.bulldozeAbandonedPerTile * tiles;
+  return costs.bulldozeBuildingPerLevelTile * b.level * tiles;
+}
+
+export const bulldoze: CommandHandler<CommandOf<'bulldoze'>> = {
+  validate(state, cmd) {
+    const { world } = state;
+    const { costs } = BALANCE;
+    const issues = new IssueList();
+    const area = checkRect(world, cmd.rect, issues);
+    if (!area.ok) return area.result;
+    const affected: TileIndex[] = [];
+    const buildings = new Set<number>();
+    let cost = 0;
+    forEachInRect(world, area.rect, (i) => {
+      const id = world.building[i] ?? 0;
+      if (id !== 0) {
+        if (buildings.has(id)) return;
+        const building = state.buildingIndex.get(id);
+        if (!building) throw new Error(`Tile ${i} points at unknown building ${id}`);
+        buildings.add(id);
+        cost += demolitionCost(building);
+        affected.push(...footprintTiles(world, building));
+      } else if (world.road[i] === RoadType.Highway) {
+        issues.tile('highway_protected', i);
+      } else if (world.road[i] === RoadType.Road) {
+        affected.push(i);
+        cost += costs.bulldozeRoad;
+      } else if (world.tree[i] !== 0) {
+        affected.push(i);
+        cost += costs.bulldozeTree;
+      }
+    });
+    // Footprints may stick out of the rect above or to the left: keep a plain index order.
+    affected.sort((a, b) => a - b);
+    return mapResult(affected, cost, issues);
+  },
+
+  apply(state, _cmd, validation, ctx) {
+    const { world } = state;
+    const { dirty } = ctx.changes;
+    const buildingIds = new Set<number>();
+    let roads = false;
+    for (const i of validation.affected) {
+      const id = world.building[i] ?? 0;
+      if (id !== 0) {
+        buildingIds.add(id);
+      } else if (world.road[i] === RoadType.Road) {
+        world.road[i] = RoadType.None;
+        markTileDirty(dirty, world, 'roads', i);
+        roads = true;
+      } else if (world.tree[i] !== 0) {
+        world.tree[i] = 0;
+        markTileDirty(dirty, world, 'decor', i);
+      }
+    }
+    for (const id of buildingIds) {
+      const removed = removeBuilding(state, id);
+      if (!removed) continue;
+      ctx.changes.buildingsRemoved.push(id);
+      for (const i of footprintTiles(world, removed)) markTileDirty(dirty, world, 'buildings', i);
+    }
+    afterMapEdit(state, ctx, { tiles: validation.affected, roads, buildings: buildingIds.size > 0 });
+  },
+};
