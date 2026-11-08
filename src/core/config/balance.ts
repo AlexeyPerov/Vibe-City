@@ -50,9 +50,14 @@ export const BALANCE = {
     utilityDemolishShare: 0.2,
   },
 
+  /**
+   * Player-placed utilities (GAME_DESIGN §5, §7). `capacity` is what a working one produces (power for
+   * the plant, water for the pump); `powerUse` is the power it draws itself: a pump is an ordinary
+   * power consumer and pumps only while it gets power (D-34).
+   */
   utilities: {
-    power_plant: { w: 2, h: 2, cost: 5000, upkeep: 200, capacity: 500 },
-    water_pump: { w: 1, h: 1, cost: 1500, upkeep: 80, capacity: 250 },
+    power_plant: { w: 2, h: 2, cost: 5000, upkeep: 200, capacity: 500, powerUse: 0 },
+    water_pump: { w: 1, h: 1, cost: 1500, upkeep: 80, capacity: 250, powerUse: 10 },
   },
 
   buildings: {

@@ -184,19 +184,39 @@ test('RMB click and Esc cancel a drag; a second Esc returns to inspect', async (
   expect(errors).toEqual([]);
 });
 
-test('power plant preview: yellow footprint at the cursor, honestly not available before T06', async ({ page }) => {
+test('power plant: green footprint and price at the cursor, a click builds it and powers the network (T06)', async ({ page }) => {
   const errors: string[] = [];
   await boot(page, errors);
+  const at = await highwayFrame(page);
   await page.keyboard.press('p');
-  const t = await screenOf(page, { x: 10, y: 50 });
+
+  // Over the highway: the footprint tiles on it are red.
+  const onHighway = at(10, -1);
+  const h = await screenOf(page, onHighway);
+  await page.mouse.move(h.x, h.y);
+  await expect.poll(async () => (await preview(page))?.issue).toBe('occupied');
+  expect((await preview(page))!.badTiles).toHaveLength(2);
+  await expect(page.getByTestId('tool-tooltip')).toContainText('Something is in the way');
+
+  // Two tiles off the highway: free, within road reach.
+  const site = at(10, 2);
+  const t = await screenOf(page, site);
   await page.mouse.move(t.x, t.y);
-  await expect.poll(async () => (await preview(page))?.outline).toEqual({ x: 10, y: 50, w: 2, h: 2 });
+  await expect.poll(async () => (await preview(page))?.severity).toBe('ok');
   const p = (await preview(page))!;
-  expect(p.issue).toBe('not_implemented');
-  expect(p.badTiles).toHaveLength(4);
-  await expect(page.getByTestId('tool-tooltip')).toContainText('Not available yet');
+  expect(p.outline).toMatchObject({ x: site.x, y: site.y, w: 2, h: 2 });
+  expect(p.okTiles).toHaveLength(4);
+  expect(p.badTiles).toEqual([]);
+  expect(p.result.cost).toBe(5000);
+  await expect(page.getByTestId('tool-tooltip')).toContainText('$5,000');
+
   await page.mouse.click(t.x, t.y);
-  expect(await funds(page)).toBe(20_000);
-  expect((await tileAt(page, { x: 10, y: 50 })).building).toBe(0);
+  expect(await funds(page)).toBe(15_000);
+  const placed = await tileAt(page, site);
+  expect(placed.buildingInfo).toMatchObject({ kind: 'power_plant', w: 2, h: 2, state: 'active' });
+  expect(placed.power).toBe(1);
+  expect((await tileAt(page, at(30, 1))).power).toBe(1); // next to the highway, far from the plant
+  expect((await tileAt(page, at(30, 4))).power).toBe(0); // out of road reach
+  expect(await page.evaluate(() => window.__city!.getSnapshot().stats.powerSupply)).toBe(500);
   expect(errors).toEqual([]);
 });

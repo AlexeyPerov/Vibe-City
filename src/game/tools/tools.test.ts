@@ -66,20 +66,28 @@ describe('tool commands', () => {
     expect(TOOLS.bulldoze.target(state, drag(6, 8, 3, 6)).cmd).toEqual({ type: 'bulldoze', rect });
   });
 
-  it('place: footprint anchored at the cursor tile, placeBuilding is not implemented yet', () => {
+  it('place: footprint anchored at the cursor tile; free footprint green, a road under it red', () => {
     const power = TOOLS['place-power'].target(state, drag(1, 1, 10, 12));
     expect(power.cmd).toEqual({ type: 'placeBuilding', kind: 'power_plant', x: 10, y: 12 });
     expect(power.outline).toEqual({ x: 10, y: 12, w: BALANCE.utilities.power_plant.w, h: BALANCE.utilities.power_plant.h });
     const water = TOOLS['place-water'].target(state, drag(10, 12, 10, 12));
     expect(water.outline).toEqual({ x: 10, y: 12, w: 1, h: 1 });
 
+    const footprint = [12 * 32 + 10, 12 * 32 + 11, 13 * 32 + 10, 13 * 32 + 11];
     const result = validateCommand(state, power.cmd!);
     const preview = describePreview(state.world, 'place-power', 'hover', { ...power, cmd: power.cmd! }, result);
-    expect(preview.issue).toBe('not_implemented');
-    expect(preview.severity).toBe('blocked');
-    expect(preview.okTiles).toEqual([]);
-    expect(preview.badTiles.sort((a, b) => a - b)).toEqual([12 * 32 + 10, 12 * 32 + 11, 13 * 32 + 10, 13 * 32 + 11]);
+    expect(preview.issue).toBeNull();
+    expect(preview.severity).toBe('ok');
+    expect(preview.okTiles).toEqual(footprint);
+    expect(preview.badTiles).toEqual([]);
     expect(preview.outline).toEqual(power.outline);
+
+    const onHighway = TOOLS['place-power'].target(state, drag(10, HIGHWAY_ROW, 10, HIGHWAY_ROW));
+    const blocked = describePreview(state.world, 'place-power', 'hover', { ...onHighway, cmd: onHighway.cmd! }, validateCommand(state, onHighway.cmd!));
+    expect(blocked.issue).toBe('occupied');
+    expect(blocked.severity).toBe('blocked');
+    expect(blocked.okTiles).toEqual([]);
+    expect(blocked.badTiles).toEqual([HIGHWAY_ROW * 32 + 10, HIGHWAY_ROW * 32 + 11]);
   });
 
   it('bulldoze: one tile of a 2×2 building previews and outlines the whole building', () => {

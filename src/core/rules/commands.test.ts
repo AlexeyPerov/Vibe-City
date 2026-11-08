@@ -42,11 +42,20 @@ describe('command validation and application', () => {
     expect(validateCommand(state, { type: 'setCityName', name: 'x'.repeat(41) }).ok).toBe(false);
   });
 
-  it('known commands without a handler are honestly not implemented', () => {
+  it('every command type has a handler (nothing answers not_implemented any more)', () => {
     const state = createNewGame({ seed: 1 });
-    // placeBuilding arrives with T06; the build tools (T04) rely on this answer until then.
-    const result = validateCommand(state, { type: 'placeBuilding', kind: 'power_plant', x: 2, y: 2 });
-    expect(result).toMatchObject({ ok: false, issues: [{ code: 'not_implemented' }] });
+    const commands: Command[] = [
+      { type: 'buildRoad', path: [{ x: 0, y: 0 }] },
+      { type: 'zone', rect: { x: 0, y: 0, w: 1, h: 1 }, zone: 'R' },
+      { type: 'dezone', rect: { x: 0, y: 0, w: 1, h: 1 } },
+      { type: 'bulldoze', rect: { x: 0, y: 0, w: 1, h: 1 } },
+      { type: 'placeBuilding', kind: 'water_pump', x: 0, y: 0 },
+      { type: 'setTaxRate', zone: 'R', rate: 7 },
+      { type: 'setCityName', name: 'X' },
+    ];
+    for (const cmd of commands) {
+      expect(validateCommand(state, cmd).issues.map((i) => i.code), cmd.type).not.toContain('not_implemented');
+    }
   });
 
   it('unknown or malformed commands are rejected', () => {

@@ -19,7 +19,7 @@ const toolNames: Record<ToolId, string> = {
 /** Why a tool action cannot (fully) happen, by validation issue code. */
 const issues: Record<IssueCode, string> = {
   insufficient_funds: 'Not enough money',
-  occupied: 'A building is in the way: bulldoze it first',
+  occupied: 'Something is in the way: bulldoze it first',
   out_of_bounds: 'Outside the map',
   highway_protected: 'The highway cannot be demolished',
   on_road: 'Zones cannot go on roads',

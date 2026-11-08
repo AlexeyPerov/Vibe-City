@@ -25,12 +25,15 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   [0, road(10, 20, 50, 20)], // crosses a vertical highway
   [1, { type: 'zone', rect: { x: 11, y: 10, w: 4, h: 9 }, zone: 'R' }],
   [1, { type: 'zone', rect: { x: 11, y: 21, w: 12, h: 2 }, zone: 'C' }],
+  [1, { type: 'placeBuilding', kind: 'power_plant', x: 6, y: 12 }], // reaches road x = 10
+  [1, { type: 'placeBuilding', kind: 'water_pump', x: 8, y: 15 }],
   [15, { type: 'setTaxRate', zone: 'R', rate: 9 }],
   [15, { type: 'setTaxRate', zone: 'C', rate: 5 }],
   [40, { type: 'zone', rect: { x: 6, y: 30, w: 4, h: 6 }, zone: 'I' }],
   [100, { type: 'dezone', rect: { x: 11, y: 10, w: 2, h: 2 } }],
   [200, { type: 'setTaxRate', zone: 'I', rate: 14 }],
   [200, { type: 'bulldoze', rect: { x: 9, y: 40, w: 3, h: 3 } }],
+  [400, { type: 'bulldoze', rect: { x: 8, y: 15, w: 1, h: 1 } }], // the pump
   [700, { type: 'setTaxRate', zone: 'R', rate: 6 }],
 ];
 

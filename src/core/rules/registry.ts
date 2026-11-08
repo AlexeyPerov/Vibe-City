@@ -4,6 +4,7 @@ import type { SimEvent, WorldChange } from '../events.ts';
 import type { GameState } from '../state.ts';
 import { bulldoze } from './cmd-bulldoze.ts';
 import { setCityName, setTaxRate } from './cmd-city.ts';
+import { placeBuilding } from './cmd-place.ts';
 import { buildRoad } from './cmd-roads.ts';
 import { dezone, zone } from './cmd-zones.ts';
 import type { Command, CommandOf, CommandType, ValidationResult } from './commands.ts';
@@ -44,4 +45,4 @@ registerCommand('buildRoad', buildRoad);
 registerCommand('zone', zone);
 registerCommand('dezone', dezone);
 registerCommand('bulldoze', bulldoze);
-// placeBuilding: T06. Until then validateCommand answers `not_implemented` for it.
+registerCommand('placeBuilding', placeBuilding);
