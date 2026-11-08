@@ -72,11 +72,11 @@ describe('ChunkManager', () => {
     chunks.rebuildAll();
     expect(chunks.chunkCount).toBe(16);
     expect(scene.meshes.filter((m) => m.name.startsWith('ground-'))).toHaveLength(16);
-    const mesh = chunks.getMesh('ground', 5)!;
+    const mesh = chunks.getMesh('ground', 0)!; // seed 7: the highway runs on column 29, not here
     expect(mesh.getTotalVertices()).toBe(16 * 16 * 4);
     const box = mesh.getBoundingInfo().boundingBox;
-    expect(box.minimumWorld.asArray()).toEqual([16, 0, 16]);
-    expect(box.maximumWorld.asArray()).toEqual([32, 0, 32]);
+    expect(box.minimumWorld.asArray()).toEqual([0, 0, 0]);
+    expect(box.maximumWorld.asArray()).toEqual([16, 0, 16]);
     expect(chunks.stats.pending).toBe(0);
   });
 

@@ -1,27 +1,24 @@
-// Decor section renderer of the gallery: ground tiles, a stand-in road surface (real road pieces
-// come with T11), the street's buildings merged into one mesh, and one thin-instanced host mesh per
-// decor template — the way the game will draw decor (D-17), so matrices and shadows get checked here.
+// Decor section renderer of the gallery: ground tiles, the game's road pieces (T11), the street's
+// buildings merged into one mesh, and one thin-instanced host mesh per decor template — the way the
+// game will draw decor (D-17), so matrices and shadows get checked here.
 
 import '@babylonjs/core/Meshes/thinInstanceMesh';
 import type { Material } from '@babylonjs/core/Materials/material';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
 import type { Scene } from '@babylonjs/core/scene';
-import { RoadMask } from '../core/rules/roads.ts';
+import { RoadType } from '../core/types.ts';
 import { generateBuilding } from '../procgen/buildings/index.ts';
 import { DECOR_TEMPLATES, decorMatrix, type DecorId, type DecorInstance } from '../procgen/decor/index.ts';
 import { MeshBuilder, meshBounds, triangleCount, type Rgb } from '../procgen/mesh-data.ts';
 import { hex, mix } from '../procgen/palette.ts';
-import { grassColor } from '../render/chunks/ground.ts';
+import { grassColor, roadPieceMesh } from '../render/chunks/ground.ts';
+import { roadPieceFor } from '../render/chunks/road-pieces.ts';
 import { toMesh } from '../render/mesh-convert.ts';
 import type { DecorLayout, DecorTile } from './decor-layout.ts';
 
 const SIDEWALK = hex(0xc9c6bf);
-const ASPHALT = hex(0x5a5d62);
-const PAINT = hex(0xe9e6dc);
 const LAWN = hex(0x86b85f);
-/** Stand-in sidewalk width; the lamps stand in its middle (LAMP_EDGE_OFFSET = 0.07). */
-const WALK = 0.12;
 const TINT: Record<string, Rgb> = { R: hex(0x9fd27a), C: hex(0x8fc3dc), I: hex(0xd9bd78) };
 const GROUND_SEED = 7;
 
@@ -38,19 +35,10 @@ function flat(b: MeshBuilder, x0: number, z0: number, x1: number, z1: number, y:
   b.rect({ o: [x0, y, z0], u: [x1 - x0, 0, 0], v: [0, 0, z1 - z0] }, color);
 }
 
-/** Stand-in road tile: sidewalk all round, asphalt in the middle and towards connected sides. */
+/** Road tile: the piece the game draws for its mask (lamps stand on its sidewalks). */
 function road(b: MeshBuilder, t: DecorTile): void {
-  const { x, z, mask } = t;
-  flat(b, x, z, x + 1, z + 1, 0.004, SIDEWALK);
-  const y = 0.006;
-  flat(b, x + WALK, z + WALK, x + 1 - WALK, z + 1 - WALK, y, ASPHALT);
-  if (mask & RoadMask.N) flat(b, x + WALK, z, x + 1 - WALK, z + WALK, y, ASPHALT);
-  if (mask & RoadMask.S) flat(b, x + WALK, z + 1 - WALK, x + 1 - WALK, z + 1, y, ASPHALT);
-  if (mask & RoadMask.W) flat(b, x, z + WALK, x + WALK, z + 1 - WALK, y, ASPHALT);
-  if (mask & RoadMask.E) flat(b, x + 1 - WALK, z + WALK, x + 1, z + 1 - WALK, y, ASPHALT);
-  // Centre dashes on straight pieces.
-  if (mask === (RoadMask.N | RoadMask.S)) flat(b, x + 0.49, z + 0.3, x + 0.51, z + 0.7, y + 0.001, PAINT);
-  if (mask === (RoadMask.E | RoadMask.W)) flat(b, x + 0.3, z + 0.49, x + 0.7, z + 0.51, y + 0.001, PAINT);
+  const piece = roadPieceMesh(RoadType.Road, roadPieceFor(t.mask));
+  b.group(() => b.translate(t.x, 0, t.z).merge(piece));
 }
 
 function groundMesh(layout: DecorLayout, scene: Scene, material: Material): Mesh {
