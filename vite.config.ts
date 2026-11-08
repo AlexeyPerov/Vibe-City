@@ -14,9 +14,10 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
-  // Multi-page entries. `gallery.html` is added in T09.
+  // Multi-page entries.
   input: {
     main: 'index.html',
+    gallery: 'gallery.html',
   },
   server: {
     host: '127.0.0.1',

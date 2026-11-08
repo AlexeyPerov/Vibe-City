@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>City Builder — Building Gallery</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #cddfe8;
+        font: 13px/1.35 system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      #gallery {
+        position: fixed;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+        touch-action: none;
+      }
+      #labels {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+      }
+      #labels.hidden {
+        display: none;
+      }
+      .label {
+        position: absolute;
+        left: 0;
+        top: 0;
+        white-space: nowrap;
+        color: #1f2a33;
+        text-shadow: 0 0 3px #fff, 0 0 2px #fff;
+        will-change: transform;
+      }
+      .label .inner {
+        display: block;
+        transform: translate(-50%, 4px);
+        text-align: center;
+        font-size: 10px;
+      }
+      .label.band .inner {
+        transform: translate(-100%, -50%);
+        font-size: 13px;
+        font-weight: 600;
+        text-align: right;
+      }
+      #labels.compact .label.item {
+        display: none;
+      }
+      .label.group .inner {
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+      .label .over {
+        color: #c0261c;
+        font-weight: 700;
+      }
+      .panel {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        width: 210px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: rgb(24 30 38 / 0.86);
+        color: #e8edf2;
+        display: grid;
+        gap: 7px;
+        box-shadow: 0 4px 18px rgb(0 0 0 / 0.25);
+      }
+      .panel h1 {
+        margin: 0 0 2px;
+        font-size: 14px;
+      }
+      .panel label {
+        display: grid;
+        grid-template-columns: 76px 1fr;
+        align-items: center;
+        gap: 6px;
+      }
+      .panel label.check {
+        grid-template-columns: auto 1fr;
+      }
+      .panel select,
+      .panel input[type='number'] {
+        min-width: 0;
+        font: inherit;
+      }
+      .panel .seed {
+        display: grid;
+        grid-template-columns: 26px 1fr 26px;
+        gap: 4px;
+      }
+      .panel button {
+        font: inherit;
+        cursor: pointer;
+      }
+      .panel p {
+        margin: 0;
+        font-size: 12px;
+        color: #b9c4cf;
+      }
+      #stats {
+        color: #e8edf2;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="gallery"></canvas>
+    <div id="labels"></div>
+    <form id="controls" class="panel" autocomplete="off">
+      <h1>Building gallery</h1>
+      <label
+        >Zone
+        <select name="zone">
+          <option value="all">All</option>
+          <option value="R">Residential</option>
+          <option value="C">Commercial</option>
+          <option value="I">Industrial</option>
+          <option value="utility">Service</option>
+        </select>
+      </label>
+      <label
+        >Stage
+        <select name="tier">
+          <option value="all">All</option>
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="large">2×2</option>
+        </select>
+      </label>
+      <label
+        >State
+        <select name="state">
+          <option value="active">Active</option>
+          <option value="construction">Construction</option>
+          <option value="abandoned">Abandoned</option>
+          <option value="all">All three</option>
+        </select>
+      </label>
+      <label
+        >Seed offset
+        <span class="seed">
+          <button type="button" data-step="-1" aria-label="Previous seeds">−</button>
+          <input name="offset" type="number" min="0" step="1" />
+          <button type="button" data-step="1" aria-label="Next seeds">+</button>
+        </span>
+      </label>
+      <label class="check"><input type="checkbox" name="labels" checked /> Labels</label>
+      <label class="check"><input type="checkbox" name="shadows" checked /> Shadows</label>
+      <button type="button" id="reset-view">Reset view</button>
+      <p id="stats" data-testid="stats"></p>
+      <p>Left drag: rotate · right drag: pan · wheel: zoom</p>
+    </form>
+    <script type="module" src="/src/gallery/main.ts"></script>
+  </body>
+</html>
