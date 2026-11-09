@@ -1,9 +1,10 @@
-// Renderer facade (ARCHITECTURE §7): engine, camera, light, chunked ground, helpers and the frame
-// loop. Each frame: before-frame hooks (input) → session.advance(dt) → chunk rebuilds within the
-// budget → shadow fit → scene.render() → perf sample.
+// Renderer facade (ARCHITECTURE §7): engine, camera, light, chunked ground and buildings, decor,
+// growth effects, helpers and the frame loop. Each frame: before-frame hooks (input) →
+// session.advance(dt) → chunk rebuilds within the budget → decor tile updates → effects → shadow fit
+// → scene.render() → perf sample.
 //
 // Extension points for later tasks:
-// - `chunks.addLayer(layer)` — chunked geometry (T12 buildings); ground layer in chunks/ground.ts (T11);
+// - `chunks.addLayer(layer)` — chunked geometry: ground (chunks/ground.ts, T11), buildings (chunks/buildings.ts, T12);
 // - `onBeforeFrame(cb)` — per-frame work before the simulation step (input, tool previews T04);
 // - `grid.setForced(on)`, `hover.show(rect)` — build tools (T04);
 // - `scene`, `lighting.shadows` — extra meshes (decor thin instances, previews, overlays).
@@ -17,7 +18,10 @@ import type { World } from '../core/world/world.ts';
 import type { GameSession, Unsubscribe } from '../game/session.ts';
 import { IsoCamera } from './camera.ts';
 import { ChunkManager } from './chunks/chunk-manager.ts';
+import { BuildingLayer } from './chunks/buildings.ts';
 import { buildMapSkirt, groundLayer } from './chunks/ground.ts';
+import { DecorLayer } from './decor.ts';
+import { GrowthEffects } from './effects.ts';
 import { createEngine } from './engine.ts';
 import { GridOverlay } from './grid.ts';
 import { HoverHighlight } from './hover.ts';
@@ -45,6 +49,12 @@ export interface Renderer {
   readonly camera: IsoCamera;
   readonly lighting: Lighting;
   readonly chunks: ChunkManager;
+  /** Building chunk layer: mesh cache, last drawn footprints (T12). */
+  readonly buildings: BuildingLayer;
+  /** Trees and street lamps as thin instances (T12). */
+  readonly decor: DecorLayer;
+  /** Dust and sparkles on growth (T12). */
+  readonly effects: GrowthEffects;
   readonly hover: HoverHighlight;
   readonly grid: GridOverlay;
   readonly perf: PerfMonitor;
@@ -67,6 +77,10 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
   const material = vertexColorMaterial(scene);
   const chunks = new ChunkManager(scene, session, { material, shadows: lighting.shadows });
   chunks.addLayer(groundLayer);
+  const buildings = new BuildingLayer();
+  chunks.addLayer(buildings);
+  const decor = new DecorLayer(scene, session, { material, shadows: lighting.shadows });
+  const effects = new GrowthEffects(scene, session, { footprintOf: (id) => buildings.footprintOf(id) });
   const hover = new HoverHighlight(scene);
   const grid = new GridOverlay(scene, world.width, world.height);
   const perf = new PerfMonitor(engine, scene, { visible: options.perfOverlay ?? false });
@@ -95,6 +109,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
   });
 
   chunks.rebuildAll();
+  decor.update();
 
   const hooks = new Set<(dtMs: number) => void>();
   let fittedVersion = -1;
@@ -109,6 +124,8 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     const ticks = session.advance(dt);
     const simMs = performance.now() - simStart;
     const rebuilt = chunks.update(CHUNK_BUDGET_MS);
+    decor.update();
+    effects.update(performance.now());
     if (camera.version !== fittedVersion) {
       fittedVersion = camera.version;
       const visible = [...camera.getViewCorners(0), ...camera.getViewCorners(MAX_CASTER_HEIGHT)];
@@ -123,6 +140,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
       ticks,
       chunksRebuilt: rebuilt,
       chunksPending: chunks.stats.pending,
+      buildingChunks: chunks.timing(buildings.id),
     });
   };
   engine.runRenderLoop(frame);
@@ -139,6 +157,9 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     camera,
     lighting,
     chunks,
+    buildings,
+    decor,
+    effects,
     hover,
     grid,
     perf,
@@ -153,6 +174,8 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
       resizeObserver.disconnect();
       unsubscribe();
       hooks.clear();
+      effects.dispose();
+      decor.dispose();
       chunks.dispose();
       perf.dispose();
       scene.dispose();

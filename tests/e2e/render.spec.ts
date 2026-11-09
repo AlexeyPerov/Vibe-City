@@ -42,7 +42,8 @@ test('64×64 map fits the screen and stays within the draw-call budget', async (
   await page.keyboard.press('g');
   await expect.poll(() => page.evaluate(() => window.__city!.perf().drawCalls)).toBeGreaterThan(16);
   const perf = await page.evaluate(() => window.__city!.perf());
-  expect(perf.drawCalls).toBeLessThanOrEqual(30);
+  // 16 ground chunks + skirt + grid, plus decor since T12: 7 templates, each drawn in the main and the shadow pass.
+  expect(perf.drawCalls).toBeLessThanOrEqual(40);
   expect(perf.chunksPending).toBe(0);
   await page.screenshot({ path: 'test-results/shots/render-overview.png' });
   expect(errors).toEqual([]);

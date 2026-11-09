@@ -1,0 +1,127 @@
+// debugSpawnBuilding (T12): puts any building — zone stage 1–3 or 2×2, utility, construction site or
+// abandoned — on free tiles, so the renderer can be checked without waiting for growth. A debug-only
+// command (`devOnly`): the session accepts it only with `devCommands: true` (dev builds, `?debug=1`).
+// It is an ordinary command otherwise — validate → apply at a tick boundary, logged, deterministic
+// (the variant is drawn from the simulation RNG unless given) — so replays and hashes stay honest.
+// Never used by the main e2e scenario or the autoplayer.
+
+import { BALANCE } from '../config/balance.ts';
+import { nextInt, nextU32 } from '../rng.ts';
+import {
+  isUtilityKind,
+  isZoneKey,
+  RoadType,
+  ZoneType,
+  zoneTypeOf,
+  type BuildingKind,
+  type BuildingLevel,
+  type BuildingState,
+  type TileIndex,
+} from '../types.ts';
+import { addBuilding, footprintTiles } from '../world/buildings.ts';
+import { markTileDirty } from '../world/chunks.ts';
+import { inBounds } from '../world/world.ts';
+import { afterMapEdit } from './after-edit.ts';
+import { IssueList } from './area.ts';
+import { accepted, rejected, type CommandOf } from './commands.ts';
+import type { CommandHandler } from './registry.ts';
+
+const STATES: readonly BuildingState[] = ['construction', 'active', 'abandoned'];
+
+/** The building a `debugSpawnBuilding` command describes, with defaults filled in. */
+export interface DebugSpawnSpec {
+  kind: BuildingKind;
+  x: number;
+  y: number;
+  w: 1 | 2;
+  level: BuildingLevel;
+  state: BuildingState;
+  /** `null`: drawn from the simulation RNG on apply. */
+  variant: number | null;
+}
+
+/**
+ * Checks the arguments and fills the defaults: zone buildings are 1×1 stage 1 unless told otherwise,
+ * a 2×2 zone building is always stage 3 (D-07), utilities take their size from the balance table.
+ */
+export function debugSpawnSpec(cmd: CommandOf<'debugSpawnBuilding'>): DebugSpawnSpec | string {
+  const { kind, x, y } = cmd;
+  const zone = isZoneKey(kind);
+  if (!zone && !isUtilityKind(kind)) return 'kind must be R, C, I, power_plant or water_pump';
+  if (!Number.isInteger(x) || !Number.isInteger(y)) return 'x and y must be integers';
+  const size = zone ? (cmd.w ?? 1) : BALANCE.utilities[kind].w;
+  if (size !== 1 && size !== 2) return 'w must be 1 or 2';
+  if (!zone && cmd.w !== undefined && cmd.w !== size) return `a ${kind} is ${size}×${size}`;
+  const level = zone ? (cmd.level ?? (size === 2 ? 3 : 1)) : (cmd.level ?? 1);
+  if (level !== 1 && level !== 2 && level !== 3) return 'level must be 1, 2 or 3';
+  if (zone && size === 2 && level !== 3) return 'a 2×2 zone building is stage 3';
+  if (!zone && level !== 1) return 'utilities have level 1';
+  const state = cmd.state ?? 'active';
+  if (!STATES.includes(state)) return 'state must be construction, active or abandoned';
+  const variant = cmd.variant ?? null;
+  if (variant !== null) {
+    const max = zone ? BALANCE.buildings.variants : 2 ** 32;
+    if (!Number.isInteger(variant) || variant < 0 || variant >= max) return `variant must be an integer in [0, ${max})`;
+  }
+  return { kind, x, y, w: size, level, state, variant };
+}
+
+export const debugSpawnBuilding: CommandHandler<CommandOf<'debugSpawnBuilding'>> = {
+  devOnly: true,
+
+  validate(state, cmd) {
+    const spec = debugSpawnSpec(cmd);
+    if (typeof spec === 'string') return rejected('invalid_value', spec);
+    const { world } = state;
+    const { x, y, w } = spec;
+    if (!inBounds(world, x, y) || !inBounds(world, x + w - 1, y + w - 1)) {
+      return rejected('out_of_bounds', `a ${w}×${w} footprint at (${x}, ${y}) leaves the map`);
+    }
+    const tiles = footprintTiles(world, { x, y, w, h: w });
+    const issues = new IssueList();
+    for (const i of tiles) {
+      if (world.road[i] !== RoadType.None || world.building[i] !== 0) issues.tile('occupied', i);
+    }
+    const found = issues.toArray();
+    if (found.length > 0) return { ok: false, cost: 0, affected: [], issues: found };
+    return accepted(0, tiles);
+  },
+
+  apply(state, cmd, validation, ctx) {
+    const spec = debugSpawnSpec(cmd);
+    if (typeof spec === 'string') throw new Error(`debugSpawnBuilding: ${spec} after validation`);
+    const { world } = state;
+    const { dirty } = ctx.changes;
+    const zone = isZoneKey(spec.kind) ? zoneTypeOf(spec.kind) : ZoneType.None;
+    const tiles: TileIndex[] = validation.affected;
+    for (const i of tiles) {
+      // Zone buildings stand on their zone (growth evaluates them as grown ones); utilities clear it.
+      if (world.zone[i] !== zone) {
+        world.zone[i] = zone;
+        markTileDirty(dirty, world, 'ground', i);
+      }
+      if (world.tree[i] !== 0) {
+        world.tree[i] = 0;
+        markTileDirty(dirty, world, 'decor', i);
+      }
+      markTileDirty(dirty, world, 'buildings', i);
+    }
+    const variant = spec.variant ?? (isZoneKey(spec.kind) ? nextInt(state.rng, BALANCE.buildings.variants) : nextU32(state.rng));
+    const days = spec.w === 2 ? BALANCE.buildings.mergeConstructionDays : BALANCE.buildings.constructionDays;
+    const building = addBuilding(state, {
+      kind: spec.kind,
+      x: spec.x,
+      y: spec.y,
+      w: spec.w,
+      h: spec.w,
+      level: spec.level,
+      variant,
+      state: spec.state,
+      readyAt: spec.state === 'construction' ? state.tick + days : state.tick,
+      bornAt: state.tick,
+      troubleMonths: 0,
+    });
+    ctx.changes.buildingsAdded.push(building.id);
+    afterMapEdit(state, ctx, { tiles, roads: false, buildings: true });
+  },
+};

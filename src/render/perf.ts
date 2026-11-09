@@ -1,5 +1,6 @@
 // Performance overlay (F3): FPS, frame time (avg/max over 2 s), CPU/GPU time, draw calls, active
-// meshes, simulation tick time and chunk rebuilds. The same numbers back `__city.perf()`.
+// meshes, simulation tick time, chunk rebuilds and the building chunk rebuild time (avg/max over the
+// last 32 rebuilds, T12). The same numbers back `__city.perf()`.
 
 import type { Engine } from '@babylonjs/core/Engines/engine';
 // GPU timer queries: the base counter API and its WebGL implementation are separate side effects.
@@ -8,6 +9,7 @@ import '@babylonjs/core/Engines/Extensions/engine.query';
 import { EngineInstrumentation } from '@babylonjs/core/Instrumentation/engineInstrumentation';
 import { SceneInstrumentation } from '@babylonjs/core/Instrumentation/sceneInstrumentation';
 import type { Scene } from '@babylonjs/core/scene';
+import type { LayerTiming } from './chunks/chunk-manager.ts';
 
 export interface PerfStats {
   /** Frames rendered since start. */
@@ -30,6 +32,10 @@ export interface PerfStats {
   ticksPerSecond: number;
   chunksRebuilt: number;
   chunksPending: number;
+  /** Building chunk rebuilds since start and their time over the last 32 (CPU side, upload included), ms. */
+  buildingChunkBuilds: number;
+  buildingChunkMs: number;
+  buildingChunkMsMax: number;
 }
 
 export interface FrameSample {
@@ -40,6 +46,7 @@ export interface FrameSample {
   ticks: number;
   chunksRebuilt: number;
   chunksPending: number;
+  buildingChunks?: LayerTiming;
 }
 
 const WINDOW_MS = 2000;
@@ -65,6 +72,7 @@ export class PerfMonitor {
   #drawCalls = 0;
   #chunksRebuilt = 0;
   #chunksPending = 0;
+  #buildingChunks: LayerTiming = { builds: 0, lastMs: 0, avgMs: 0, maxMs: 0 };
   #shownAt = 0;
 
   constructor(engine: Engine, scene: Scene, options: { visible?: boolean; parent?: HTMLElement } = {}) {
@@ -104,6 +112,7 @@ export class PerfMonitor {
     this.#drawCalls = this.#sceneInst.drawCallsCounter.current;
     this.#chunksRebuilt += s.chunksRebuilt;
     this.#chunksPending = s.chunksPending;
+    if (s.buildingChunks) this.#buildingChunks = s.buildingChunks;
     if (this.#last > 0) this.#samples.push({ t: s.now, interval: s.now - this.#last, cpu: s.cpuMs, sim: s.simMs, ticks: s.ticks });
     this.#last = s.now;
     const cutoff = s.now - WINDOW_MS;
@@ -145,6 +154,9 @@ export class PerfMonitor {
       ticksPerSecond: interval > 0 ? (ticks * 1000) / interval : 0,
       chunksRebuilt: this.#chunksRebuilt,
       chunksPending: this.#chunksPending,
+      buildingChunkBuilds: this.#buildingChunks.builds,
+      buildingChunkMs: this.#buildingChunks.avgMs,
+      buildingChunkMsMax: this.#buildingChunks.maxMs,
     };
   }
 
@@ -163,6 +175,7 @@ export class PerfMonitor {
       `draw calls ${s.drawCalls}   active meshes ${s.activeMeshes} / ${s.meshes}`,
       `tick ${s.tickMs.toFixed(3)} ms   ${s.ticksPerSecond.toFixed(0)} ticks/s`,
       `chunks rebuilt ${s.chunksRebuilt}   pending ${s.chunksPending}`,
+      `building chunk ${s.buildingChunkMs.toFixed(2)} avg / ${s.buildingChunkMsMax.toFixed(2)} max ms   (${s.buildingChunkBuilds})`,
     ].join('\n');
   }
 }

@@ -2,7 +2,7 @@
 // Everything it returns is plain JSON-friendly data (copies), never live objects.
 
 import { hashState } from '../core/hash.ts';
-import type { Command, ValidationResult } from '../core/rules/commands.ts';
+import type { Command, CommandOf, ValidationResult } from '../core/rules/commands.ts';
 import { dateOf, formatDate, type GameDate } from '../core/sim/clock.ts';
 import type { CityStats, MonthReport, PerZone } from '../core/state.ts';
 import type { Building } from '../core/world/buildings.ts';
@@ -68,6 +68,11 @@ export interface CityDebugApi {
   /** All layers of a tile plus its building; `null` outside the map. */
   getTile(x: number, y: number): TileInfo | null;
   dispatch(cmd: Command): ValidationResult;
+  /**
+   * Debug-only `debugSpawnBuilding` (T12): any building on free tiles, e.g.
+   * `debugSpawn({ kind: 'R', x: 3, y: 4, level: 2 })`. Never used by the main e2e scenario or the autoplayer.
+   */
+  debugSpawn(spec: Omit<CommandOf<'debugSpawnBuilding'>, 'type'>): ValidationResult;
   step(ticks?: number): DebugSnapshot;
   setSpeed(speed: Speed): void;
   hash(): string;
@@ -147,6 +152,7 @@ export function createDebugApi(session: GameSession, views: DebugViews | null = 
       return { x, y, ...(layers as Record<LayerName, number>), buildingInfo: building ? { ...building } : null };
     },
     dispatch: (cmd) => session.dispatch(cmd),
+    debugSpawn: (spec) => session.dispatch({ ...spec, type: 'debugSpawnBuilding' }),
     step(ticks = 1) {
       session.step(ticks);
       return getSnapshot();

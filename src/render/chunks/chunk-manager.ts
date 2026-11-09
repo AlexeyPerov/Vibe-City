@@ -1,7 +1,8 @@
 // Chunked static geometry (D-17): one mesh per chunk (16×16) and layer. `WorldChange`s from the
 // session mark chunks dirty per channel; `update()` rebuilds them within a per-frame time budget.
 //
-// Layers are pluggable: T02 registers the ground, T12 adds buildings with `addLayer`.
+// Layers are pluggable: T02 registers the ground, T12 adds buildings with `addLayer`. Build times
+// per layer feed the perf overlay (`timing`).
 
 import type { Material } from '@babylonjs/core/Materials/material';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
@@ -14,7 +15,7 @@ import { chunkColumns, chunkRect, chunkRows, type ChunkId, type DirtyChannel } f
 import type { World } from '../../core/world/world.ts';
 import type { GameSession } from '../../game/session.ts';
 import type { MeshData } from '../../procgen/mesh-data.ts';
-import { isEmptyMeshData, replaceGeometry } from '../mesh-convert.ts';
+import { isEmptyMeshData, isPackedMeshData, replaceGeometry, replacePackedGeometry, type PackedMeshData } from '../mesh-convert.ts';
 
 export interface ChunkLayer {
   /** Mesh name prefix, unique per manager ('ground', 'buildings'). */
@@ -27,9 +28,12 @@ export interface ChunkLayer {
    * Chunks to rebuild for a change. Default: the chunks the change marks dirty in `channels`.
    * Override to widen it (e.g. road tiles whose neighbour in the next chunk changed).
    */
-  affectedChunks?(change: WorldChange, world: World): Iterable<ChunkId>;
-  /** Geometry of one chunk in world coordinates; `null` or empty hides the chunk's mesh. */
-  build(state: GameState, chunk: ChunkId, rect: TileRect): MeshData | null;
+  affectedChunks?(change: WorldChange, world: World, state: GameState): Iterable<ChunkId>;
+  /**
+   * Geometry of one chunk in world coordinates; `null` or empty hides the chunk's mesh. Big layers
+   * return the compact `PackedMeshData` (buildings).
+   */
+  build(state: GameState, chunk: ChunkId, rect: TileRect): MeshData | PackedMeshData | null;
 }
 
 export interface ShadowCasterSink {
@@ -47,6 +51,18 @@ export interface ChunkManagerOptions {
   now?: () => number;
 }
 
+/** Rebuild times of one layer over its last `TIMING_WINDOW` chunk builds (CPU side, upload included). */
+export interface LayerTiming {
+  /** Chunk builds since start. */
+  builds: number;
+  lastMs: number;
+  avgMs: number;
+  maxMs: number;
+}
+
+/** Chunk builds per layer that `timing()` averages over. */
+export const TIMING_WINDOW = 32;
+
 export interface ChunkStats {
   /** Chunk meshes rebuilt since start. */
   rebuiltTotal: number;
@@ -59,6 +75,9 @@ export interface ChunkStats {
 interface LayerSlot {
   layer: ChunkLayer;
   meshes: (Mesh | null)[];
+  /** Ring of the last build times, ms. */
+  times: number[];
+  builds: number;
 }
 
 /** Rebuild queue key: layer index × CHUNKS_PER_LAYER + chunk id (insertion-ordered set = FIFO). */
@@ -100,13 +119,27 @@ export class ChunkManager {
   /** Registers a layer; all its chunks are queued for building. */
   addLayer(layer: ChunkLayer): void {
     if (this.#slots.some((s) => s.layer.id === layer.id)) throw new Error(`Chunk layer "${layer.id}" already exists`);
-    this.#slots.push({ layer, meshes: new Array<Mesh | null>(this.chunkCount).fill(null) });
+    this.#slots.push({ layer, meshes: new Array<Mesh | null>(this.chunkCount).fill(null), times: [], builds: 0 });
     this.#markAll(this.#slots.length - 1);
   }
 
   /** The mesh of a layer's chunk, if built (tests, debugging). */
   getMesh(layerId: string, chunk: ChunkId): Mesh | null {
     return this.#slots.find((s) => s.layer.id === layerId)?.meshes[chunk] ?? null;
+  }
+
+  /** Rebuild times of a layer's chunks (perf overlay); zeros before the first build. */
+  timing(layerId: string): LayerTiming {
+    const slot = this.#slots.find((s) => s.layer.id === layerId);
+    const times = slot?.times ?? [];
+    let sum = 0;
+    let max = 0;
+    for (const t of times) {
+      sum += t;
+      max = Math.max(max, t);
+    }
+    const last = slot && slot.builds > 0 ? (times[(slot.builds - 1) % TIMING_WINDOW] ?? 0) : 0;
+    return { builds: slot?.builds ?? 0, lastMs: last, avgMs: times.length > 0 ? sum / times.length : 0, maxMs: max };
   }
 
   /** Queues a chunk of every layer (or of one layer) for rebuilding. */
@@ -148,7 +181,7 @@ export class ChunkManager {
     }
     const world = this.#session.state.world;
     this.#slots.forEach((slot, i) => {
-      const chunks = slot.layer.affectedChunks?.(change, world) ?? defaultChunks(change, slot.layer.channels);
+      const chunks = slot.layer.affectedChunks?.(change, world, this.#session.state) ?? defaultChunks(change, slot.layer.channels);
       for (const chunk of chunks) {
         if (chunk >= 0 && chunk < this.chunkCount) this.#queue.add(i * CHUNKS_PER_LAYER + chunk);
       }
@@ -173,6 +206,13 @@ export class ChunkManager {
   }
 
   #build(slot: LayerSlot, state: GameState, chunk: ChunkId): void {
+    const start = this.#now();
+    this.#buildMesh(slot, state, chunk);
+    slot.times[slot.builds % TIMING_WINDOW] = this.#now() - start;
+    slot.builds++;
+  }
+
+  #buildMesh(slot: LayerSlot, state: GameState, chunk: ChunkId): void {
     const data = slot.layer.build(state, chunk, chunkRect(state.world, chunk));
     let mesh = slot.meshes[chunk] ?? null;
     if (!data || isEmptyMeshData(data)) {
@@ -184,12 +224,12 @@ export class ChunkManager {
       mesh.material = this.#material;
       mesh.isPickable = false;
       mesh.receiveShadows = slot.layer.receiveShadows;
-      replaceGeometry(mesh, data);
+      setGeometry(mesh, data);
       mesh.freezeWorldMatrix();
       if (slot.layer.castShadows) this.#shadows?.addShadowCaster(mesh, false);
       slot.meshes[chunk] = mesh;
     } else {
-      replaceGeometry(mesh, data);
+      setGeometry(mesh, data);
     }
     mesh.setEnabled(true);
   }
@@ -217,6 +257,11 @@ export class ChunkManager {
     if (slot.layer.castShadows) this.#shadows?.removeShadowCaster(mesh, false);
     mesh.dispose(false, false);
   }
+}
+
+function setGeometry(mesh: Mesh, data: MeshData | PackedMeshData): void {
+  if (isPackedMeshData(data)) replacePackedGeometry(mesh, data);
+  else replaceGeometry(mesh, data);
 }
 
 function defaultChunks(change: WorldChange, channels: readonly DirtyChannel[]): Set<ChunkId> {

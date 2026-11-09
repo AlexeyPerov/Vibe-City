@@ -1,6 +1,6 @@
 // Player intents. Every world change goes through a Command: validate → apply at a tick boundary.
 
-import type { TileCoord, TileIndex, TileRect, UtilityKind, ZoneKey } from '../types.ts';
+import type { BuildingKind, BuildingLevel, BuildingState, TileCoord, TileIndex, TileRect, UtilityKind, ZoneKey } from '../types.ts';
 
 export type Command =
   /** L-shaped path from the road tool. */
@@ -12,7 +12,21 @@ export type Command =
   | { type: 'placeBuilding'; kind: UtilityKind; x: number; y: number }
   /** Integer percent, clamped to the balance range. */
   | { type: 'setTaxRate'; zone: ZoneKey; rate: number }
-  | { type: 'setCityName'; name: string };
+  | { type: 'setCityName'; name: string }
+  /**
+   * Debug only (T12, `cmd-debug.ts`): any building on free tiles. Defaults: 1×1, stage 1 (a 2×2 zone
+   * building is stage 3), `active`, variant from the simulation RNG.
+   */
+  | {
+      type: 'debugSpawnBuilding';
+      kind: BuildingKind;
+      x: number;
+      y: number;
+      level?: BuildingLevel;
+      w?: 1 | 2;
+      state?: BuildingState;
+      variant?: number;
+    };
 
 export type CommandType = Command['type'];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;
@@ -26,6 +40,7 @@ const COMMAND_TYPES: Record<CommandType, true> = {
   placeBuilding: true,
   setTaxRate: true,
   setCityName: true,
+  debugSpawnBuilding: true,
 };
 
 export function isCommandType(type: unknown): type is CommandType {

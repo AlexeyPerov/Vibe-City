@@ -1,0 +1,313 @@
+// Buildings of one chunk (D-17, ARCHITECTURE §7): the cached procedural mesh of every building whose
+// anchor (top-left footprint tile) lies in the chunk, turned to face its road and moved into place,
+// merged into one mesh that casts and receives shadows. A 2×2 straddling a chunk border belongs to
+// its anchor's chunk only. Pure geometry here; the chunk manager owns the Babylon meshes.
+//
+// The layer remembers the footprint of every building it drew, so a removed building (gone from the
+// state) still names its chunk, and effects can puff dust where it stood. It also keeps each chunk's
+// last mesh with every building's vertex range: a rebuild copies the unchanged buildings from it
+// (`TypedArray.set`, no per-vertex work) and transforms only the new or changed ones.
+
+import { BALANCE } from '../../core/config/balance.ts';
+import type { WorldChange } from '../../core/events.ts';
+import type { GameState } from '../../core/state.ts';
+import { RoadType, type TileIndex, type TileRect } from '../../core/types.ts';
+import type { Building } from '../../core/world/buildings.ts';
+import { chunkIdOf, type ChunkId, type DirtyChannel } from '../../core/world/chunks.ts';
+import type { World } from '../../core/world/world.ts';
+import type { BuildingKey } from '../../procgen/buildings/index.ts';
+import type { PackedMeshData } from '../mesh-convert.ts';
+import { buildingCacheKey, BuildingMeshCache } from './building-cache.ts';
+import type { ChunkLayer } from './chunk-manager.ts';
+import type { QuarterTurns } from './road-pieces.ts';
+
+/** Visual key of a building (D-25): the state is part of it (construction and abandoned look different). */
+export function buildingKeyOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'variant' | 'state'>): BuildingKey {
+  return { kind: b.kind, level: b.level, w: b.w, h: b.h, variant: b.variant, state: b.state };
+}
+
+/**
+ * Sides a front may face, in order of preference: towards the camera first (−Z, then +X, D-26), so a
+ * corner lot shows its entrance. `turns` puts the generator's −Z front there (`rotateY` sense).
+ */
+const SIDES = [
+  { dx: 0, dy: -1, turns: 0 }, // north, −Z
+  { dx: 1, dy: 0, turns: 3 }, // east, +X
+  { dx: 0, dy: 1, turns: 2 }, // south, +Z
+  { dx: -1, dy: 0, turns: 1 }, // west, −X
+] as const;
+
+function isRoad(world: World, x: number, y: number): boolean {
+  return x >= 0 && y >= 0 && x < world.width && y < world.height && world.road[y * world.width + x] !== RoadType.None;
+}
+
+/**
+ * Quarter turns that face a building towards the nearest road (highway included) straight off one
+ * of its sides, up to `radius` tiles away (the road-access radius); ties go by `SIDES` order. With
+ * no road in reach the front looks at the camera (0).
+ */
+export function buildingFacing(
+  world: World,
+  b: Pick<Building, 'x' | 'y' | 'w' | 'h'>,
+  radius: number = BALANCE.roads.accessRadius,
+): QuarterTurns {
+  for (let d = 1; d <= radius; d++) {
+    for (const { dx, dy, turns } of SIDES) {
+      const span = dx === 0 ? b.w : b.h;
+      for (let k = 0; k < span; k++) {
+        const x = dx === 0 ? b.x + k : dx > 0 ? b.x + b.w - 1 + d : b.x - d;
+        const y = dy === 0 ? b.y + k : dy > 0 ? b.y + b.h - 1 + d : b.y - d;
+        if (isRoad(world, x, y)) return turns;
+      }
+    }
+  }
+  return 0;
+}
+
+/** A building mesh in its local frame ([0, size]² in XZ, front −Z) and where it goes. */
+export interface PlacedBuilding {
+  mesh: PackedMeshData;
+  /** World position of the footprint's (0, 0) corner. */
+  x: number;
+  z: number;
+  /** Footprint side in tiles (1 or 2). */
+  size: number;
+  /** Quarter turns about the footprint centre (`MeshBuilder.rotateY` sense). */
+  turns: number;
+  /**
+   * The same building, already placed, in an earlier assembled mesh (first vertex `v`, first index
+   * `i`): copied as is, indices shifted to the new position.
+   */
+  reuse?: { data: PackedMeshData; v: number; i: number };
+}
+
+/** Rotation of (dx, dz) by k quarter turns: x' = a·dx + b·dz, z' = c·dx + d·dz (`rotateY` sense). */
+const TURNS: readonly (readonly [number, number, number, number])[] = [
+  [1, 0, 0, 1],
+  [0, 1, -1, 0],
+  [-1, 0, 0, -1],
+  [0, -1, 1, 0],
+];
+
+/**
+ * Merges placed buildings into one packed mesh in world coordinates: one allocation per array,
+ * positions and normals turned by whole quarter turns (exact), colours copied as they are; a
+ * building with `reuse` is copied from an earlier mesh with plain `TypedArray.set`.
+ */
+export function assembleBuildings(parts: readonly PlacedBuilding[]): PackedMeshData {
+  let vertexCount = 0;
+  let indexCount = 0;
+  for (const p of parts) {
+    vertexCount += p.mesh.positions.length / 3;
+    indexCount += p.mesh.indices.length;
+  }
+  const positions = new Float32Array(vertexCount * 3);
+  const normals = new Int8Array(vertexCount * 4);
+  const colors = new Uint8Array(vertexCount * 4);
+  const indices = new Uint32Array(indexCount);
+  let v = 0;
+  let n = 0;
+  for (const { mesh, x, z, size, turns, reuse } of parts) {
+    const src = mesh.positions;
+    const nrm = mesh.normals;
+    const count = src.length / 3;
+    const o = v * 3;
+    const k = ((Math.round(turns) % 4) + 4) % 4;
+    if (reuse) {
+      const { data, v: rv, i: ri } = reuse;
+      positions.set(data.positions.subarray(rv * 3, (rv + count) * 3), o);
+      normals.set(data.normals.subarray(rv * 4, (rv + count) * 4), v * 4);
+      colors.set(data.colors.subarray(rv * 4, (rv + count) * 4), v * 4);
+      const from = data.indices.subarray(ri, ri + mesh.indices.length);
+      const shift = v - rv;
+      if (shift === 0) indices.set(from, n);
+      else for (let j = 0; j < from.length; j++) indices[n + j] = from[j]! + shift;
+      v += count;
+      n += from.length;
+      continue;
+    }
+    if (k === 0) {
+      for (let j = 0; j < src.length; j += 3) {
+        positions[o + j] = src[j]! + x;
+        positions[o + j + 1] = src[j + 1]!;
+        positions[o + j + 2] = src[j + 2]! + z;
+      }
+      normals.set(nrm, v * 4);
+    } else {
+      const [a, b, c, d] = TURNS[k]!;
+      const half = size / 2;
+      const cx = x + half;
+      const cz = z + half;
+      for (let j = 0; j < src.length; j += 3) {
+        const dx = src[j]! - half;
+        const dz = src[j + 2]! - half;
+        positions[o + j] = cx + a * dx + b * dz;
+        positions[o + j + 1] = src[j + 1]!;
+        positions[o + j + 2] = cz + c * dx + d * dz;
+      }
+      const no = v * 4;
+      for (let j = 0; j < nrm.length; j += 4) {
+        const nx = nrm[j]!;
+        const nz = nrm[j + 2]!;
+        normals[no + j] = a * nx + b * nz;
+        normals[no + j + 1] = nrm[j + 1]!;
+        normals[no + j + 2] = c * nx + d * nz;
+      }
+    }
+    colors.set(mesh.colors, v * 4);
+    const idx = mesh.indices;
+    for (let j = 0; j < idx.length; j++) indices[n + j] = idx[j]! + v;
+    v += src.length / 3;
+    n += idx.length;
+  }
+  return { positions, normals, colors, indices };
+}
+
+/** A building as the layer last drew it. */
+interface DrawnBuilding {
+  chunk: ChunkId;
+  rect: TileRect;
+}
+
+/** Where a building sits in its chunk's last mesh, and what it looked like. */
+interface DrawnPart {
+  id: number;
+  key: string;
+  turns: number;
+  /** First vertex and first index in the chunk mesh. */
+  v: number;
+  i: number;
+}
+
+interface DrawnChunk {
+  data: PackedMeshData;
+  parts: DrawnPart[];
+}
+
+export interface BuildingLayerStats {
+  /** Buildings in the built chunk meshes. */
+  buildings: number;
+  /** Triangles in the built chunk meshes. */
+  triangles: number;
+}
+
+/** Chunk layer of buildings (register with `ChunkManager.addLayer`). */
+export class BuildingLayer implements ChunkLayer {
+  readonly id = 'buildings';
+  readonly channels: readonly DirtyChannel[] = ['buildings', 'roads'];
+  readonly castShadows = true;
+  readonly receiveShadows = true;
+  readonly cache: BuildingMeshCache;
+  #state: GameState | null = null;
+  readonly #drawn = new Map<number, DrawnBuilding>();
+  readonly #byChunk = new Map<ChunkId, DrawnChunk>();
+  #reused = 0;
+  #placed = 0;
+
+  constructor(cache: BuildingMeshCache = new BuildingMeshCache()) {
+    this.cache = cache;
+  }
+
+  get stats(): BuildingLayerStats {
+    let triangles = 0;
+    for (const c of this.#byChunk.values()) triangles += c.data.indices.length / 3;
+    return { buildings: this.#drawn.size, triangles };
+  }
+
+  /** Buildings copied from a chunk's previous mesh vs. transformed afresh, since start (tests, perf). */
+  get assembly(): { reused: number; placed: number } {
+    return { reused: this.#reused, placed: this.#placed };
+  }
+
+  /** Footprint of a building as last drawn (also after it left the state), if it was drawn. */
+  footprintOf(id: number): TileRect | undefined {
+    const drawn = this.#drawn.get(id);
+    return drawn ? { ...drawn.rect } : undefined;
+  }
+
+  /**
+   * Chunks of the buildings a change touches: added and changed ones (by their anchor now), removed
+   * ones (where they were drawn), any building on a dirty `buildings` tile, and buildings whose road
+   * side may have changed — those within the access radius straight off a dirty road tile.
+   */
+  affectedChunks(change: WorldChange, world: World, state: GameState): Set<ChunkId> {
+    const out = new Set<ChunkId>();
+    const anchorOf = (id: number): void => {
+      const b = state.buildingIndex.get(id);
+      if (b) out.add(chunkIdOf(world, b.x, b.y));
+    };
+    for (const id of change.buildingsAdded) anchorOf(id);
+    for (const id of change.buildingsChanged) anchorOf(id);
+    for (const id of change.buildingsRemoved) {
+      const drawn = this.#drawn.get(id);
+      if (drawn) out.add(drawn.chunk);
+    }
+    const onTile = (i: TileIndex): void => {
+      const id = world.building[i] ?? 0;
+      if (id !== 0) anchorOf(id);
+    };
+    for (const i of change.dirty.tiles.buildings) onTile(i);
+    const radius = BALANCE.roads.accessRadius;
+    for (const i of change.dirty.tiles.roads) {
+      const x = i % world.width;
+      const y = (i - x) / world.width;
+      for (const { dx, dy } of SIDES) {
+        for (let d = 1; d <= radius; d++) {
+          const tx = x + dx * d;
+          const ty = y + dy * d;
+          if (tx < 0 || ty < 0 || tx >= world.width || ty >= world.height) break;
+          onTile(ty * world.width + tx);
+        }
+      }
+    }
+    return out;
+  }
+
+  build(state: GameState, chunk: ChunkId, rect: TileRect): PackedMeshData | null {
+    if (state !== this.#state) {
+      // New game or load: nothing drawn so far belongs to this world.
+      this.#state = state;
+      this.#drawn.clear();
+      this.#byChunk.clear();
+    }
+    const previous = this.#byChunk.get(chunk);
+    const before = new Map<number, DrawnPart>();
+    for (const part of previous?.parts ?? []) {
+      before.set(part.id, part);
+      if (this.#drawn.get(part.id)?.chunk === chunk) this.#drawn.delete(part.id);
+    }
+    const { world } = state;
+    const parts: PlacedBuilding[] = [];
+    const drawn: DrawnPart[] = [];
+    let v = 0;
+    let i = 0;
+    for (let y = rect.y; y < rect.y + rect.h; y++) {
+      for (let x = rect.x; x < rect.x + rect.w; x++) {
+        const id = world.building[y * world.width + x] ?? 0;
+        if (id === 0) continue;
+        const b = state.buildingIndex.get(id);
+        if (!b || b.x !== x || b.y !== y) continue;
+        const visual = buildingKeyOf(b);
+        const key = buildingCacheKey(visual);
+        const turns = buildingFacing(world, b);
+        const mesh = this.cache.get(visual);
+        const old = before.get(id);
+        const same = previous && old && old.key === key && old.turns === turns;
+        parts.push({ mesh, x, z: y, size: b.w, turns, ...(same ? { reuse: { data: previous.data, v: old.v, i: old.i } } : {}) });
+        if (same) this.#reused++;
+        else this.#placed++;
+        drawn.push({ id, key, turns, v, i });
+        v += mesh.positions.length / 3;
+        i += mesh.indices.length;
+        this.#drawn.set(id, { chunk, rect: { x, y, w: b.w, h: b.h } });
+      }
+    }
+    if (parts.length === 0) {
+      this.#byChunk.delete(chunk);
+      return null;
+    }
+    const data = assembleBuildings(parts);
+    this.#byChunk.set(chunk, { data, parts: drawn });
+    return data;
+  }
+}

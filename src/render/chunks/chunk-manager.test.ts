@@ -7,7 +7,7 @@ import { createWorldChange, fullWorldChange, type WorldChange } from '../../core
 import { createNewGame, type GameState } from '../../core/state.ts';
 import { markTileDirty } from '../../core/world/chunks.ts';
 import { MeshBuilder } from '../../procgen/mesh-data.ts';
-import { ChunkManager, type ChunkLayer, type ChunkSource } from './chunk-manager.ts';
+import { ChunkManager, TIMING_WINDOW, type ChunkLayer, type ChunkSource } from './chunk-manager.ts';
 import { groundLayer } from './ground.ts';
 
 let engine: NullEngine | null = null;
@@ -107,6 +107,26 @@ describe('ChunkManager', () => {
     expect(chunks.update(4)).toBe(2);
     expect(chunks.stats.pending).toBe(12);
     expect(chunks.update(0)).toBe(1);
+  });
+
+  it('times chunk builds per layer over the last TIMING_WINDOW builds', () => {
+    let clock = 0;
+    const { chunks } = setup(64, () => clock);
+    expect(chunks.timing('b')).toEqual({ builds: 0, lastMs: 0, avgMs: 0, maxMs: 0 });
+    const layer = countingLayer('b', new Set(), []);
+    let cost = 0;
+    chunks.addLayer({ ...layer, build: (...args) => ((clock += ++cost), layer.build(...args)) });
+    chunks.rebuildAll(); // 16 builds of 1..16 ms
+    expect(chunks.timing('b')).toEqual({ builds: 16, lastMs: 16, avgMs: 8.5, maxMs: 16 });
+    for (let k = 0; k < TIMING_WINDOW; k++) {
+      chunks.markDirty(0, 'b');
+      chunks.update(0);
+    }
+    const t = chunks.timing('b');
+    expect(t.builds).toBe(16 + TIMING_WINDOW);
+    expect(t.lastMs).toBe(16 + TIMING_WINDOW);
+    expect(t.maxMs).toBe(16 + TIMING_WINDOW);
+    expect(t.avgMs).toBeCloseTo(16 + (TIMING_WINDOW + 1) / 2, 6); // only the window counts
   });
 
   it('hides empty chunks and registers shadow casters once', () => {

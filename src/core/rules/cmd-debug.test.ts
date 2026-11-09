@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { BALANCE } from '../config/balance.ts';
+import { hashState } from '../hash.ts';
+import { ZoneType } from '../types.ts';
+import { idx } from '../world/world.ts';
+import type { Command, CommandOf } from './commands.ts';
+import { debugSpawnSpec } from './cmd-debug.ts';
+import { blankGame, changedTiles, HIGHWAY_ROW, run, snapshotBase } from './test-helpers.ts';
+import { validateCommand } from './validate.ts';
+
+const spawn = (spec: Omit<CommandOf<'debugSpawnBuilding'>, 'type'>): Command => ({ type: 'debugSpawnBuilding', ...spec });
+
+describe('debugSpawnBuilding', () => {
+  it('fills defaults: 1×1 stage 1 active, a 2×2 zone building is stage 3, utilities take their size', () => {
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'R', x: 1, y: 2 })).toEqual({
+      kind: 'R', x: 1, y: 2, w: 1, level: 1, state: 'active', variant: null,
+    });
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'C', x: 0, y: 0, w: 2 })).toMatchObject({ w: 2, level: 3 });
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'power_plant', x: 0, y: 0 })).toMatchObject({ w: 2, level: 1 });
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'water_pump', x: 0, y: 0 })).toMatchObject({ w: 1, level: 1 });
+  });
+
+  it('rejects bad arguments without touching the state', () => {
+    const state = blankGame();
+    const hash = hashState(state);
+    const bad: Command[] = [
+      spawn({ kind: 'X' as 'R', x: 1, y: 1 }),
+      spawn({ kind: 'R', x: 1.5, y: 1 }),
+      spawn({ kind: 'R', x: 1, y: 1, w: 3 as 2 }),
+      spawn({ kind: 'R', x: 1, y: 1, w: 2, level: 2 }),
+      spawn({ kind: 'R', x: 1, y: 1, level: 4 as 3 }),
+      spawn({ kind: 'water_pump', x: 1, y: 1, w: 2 }),
+      spawn({ kind: 'power_plant', x: 1, y: 1, level: 2 }),
+      spawn({ kind: 'R', x: 1, y: 1, state: 'ruined' as 'active' }),
+      spawn({ kind: 'R', x: 1, y: 1, variant: BALANCE.buildings.variants }),
+    ];
+    for (const cmd of bad) expect(run(state, cmd).result.issues[0]?.code, JSON.stringify(cmd)).toBe('invalid_value');
+    expect(run(state, spawn({ kind: 'R', x: 31, y: 0, w: 2 })).result.issues[0]?.code).toBe('out_of_bounds');
+    const onRoad = run(state, spawn({ kind: 'I', x: 5, y: HIGHWAY_ROW - 1, w: 2 })).result;
+    expect(onRoad.ok).toBe(false);
+    expect(onRoad.issues).toEqual([{ code: 'occupied', tiles: [idx(state.world, 5, HIGHWAY_ROW), idx(state.world, 6, HIGHWAY_ROW)] }]);
+    expect(hashState(state)).toBe(hash);
+  });
+
+  it('puts the building on its zone for free, clears trees, reports the change; buildings block the tiles', () => {
+    const state = blankGame();
+    const { world } = state;
+    world.tree[idx(world, 11, 11)] = 2;
+    const before = snapshotBase(state);
+    const preview = validateCommand(state, spawn({ kind: 'C', x: 10, y: 10, w: 2, state: 'construction' }));
+    const { result, ctx, spent } = run(state, spawn({ kind: 'C', x: 10, y: 10, w: 2, state: 'construction' }));
+    const footprint = [idx(world, 10, 10), idx(world, 11, 10), idx(world, 10, 11), idx(world, 11, 11)];
+    expect(result).toEqual({ ok: true, cost: 0, affected: footprint, issues: [] });
+    expect(preview).toEqual(result);
+    expect(spent).toBe(0);
+    expect(changedTiles(before, state)).toEqual(footprint);
+    const b = state.buildings.at(-1)!;
+    expect(b).toMatchObject({ kind: 'C', x: 10, y: 10, w: 2, h: 2, level: 3, state: 'construction' });
+    expect(b.readyAt).toBe(state.tick + BALANCE.buildings.mergeConstructionDays);
+    expect(b.variant).toBeGreaterThanOrEqual(0);
+    expect(b.variant).toBeLessThan(BALANCE.buildings.variants);
+    for (const i of footprint) {
+      expect(world.zone[i]).toBe(ZoneType.C);
+      expect(world.tree[i]).toBe(0);
+    }
+    expect(ctx.changes.buildingsAdded).toEqual([b.id]);
+    expect([...ctx.changes.dirty.tiles.buildings].sort((p, q) => p - q)).toEqual(footprint);
+    expect([...ctx.changes.dirty.tiles.decor]).toEqual([idx(world, 11, 11)]);
+    expect(run(state, spawn({ kind: 'R', x: 11, y: 11 })).result.issues).toEqual([{ code: 'occupied', tiles: [idx(world, 11, 11)] }]);
+  });
+
+  it('takes a given variant and level; utilities clear the zone and count for power at once', () => {
+    const state = blankGame();
+    const { world } = state;
+    expect(run(state, { type: 'zone', rect: { x: 2, y: 6, w: 3, h: 1 }, zone: 'R' }).result.ok).toBe(true);
+    expect(run(state, spawn({ kind: 'R', x: 2, y: 6, level: 2, variant: 9, state: 'abandoned' })).result.ok).toBe(true);
+    expect(state.buildings.at(-1)).toMatchObject({ level: 2, variant: 9, state: 'abandoned', readyAt: state.tick });
+    expect(run(state, spawn({ kind: 'power_plant', x: 3, y: 6 })).result.ok).toBe(true);
+    expect(world.zone[idx(world, 3, 6)]).toBe(ZoneType.None);
+    expect(world.zone[idx(world, 4, 6)]).toBe(ZoneType.None);
+    expect(state.stats.powerSupply).toBe(BALANCE.utilities.power_plant.capacity);
+  });
+});

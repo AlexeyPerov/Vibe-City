@@ -4,7 +4,9 @@ import { Scene } from '@babylonjs/core/scene';
 import { describe, expect, it } from 'vitest';
 import { generateBuilding, zoneKey } from '../procgen/buildings/index.ts';
 import { MeshBuilder } from '../procgen/mesh-data.ts';
-import { replaceGeometry, toMesh, toVertexData } from './mesh-convert.ts';
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { isPackedMeshData, packMeshData, replaceGeometry, replacePackedGeometry, toMesh, toVertexData } from './mesh-convert.ts';
 
 /** Babylon's own flat normals for our winding must match the normals we ship. */
 function expectBabylonAgrees(positions: Float32Array, indices: Uint32Array, normals: Float32Array): void {
@@ -59,6 +61,41 @@ describe('mesh-convert', () => {
     expect(mesh.isWorldMatrixFrozen).toBe(true);
     replaceGeometry(mesh, small);
     expect(mesh.getBoundingInfo().boundingBox.maximumWorld.asArray()).toEqual([1, 1, 1]);
+    engine.dispose();
+  });
+
+  it('packs normals and colours into bytes and uploads them as normalized attributes (T12)', () => {
+    const data = new MeshBuilder({ ao: null }).box(2, 0, 3, 6, 4, 9, [1, 0.5, 0]).build();
+    const packed = packMeshData(data);
+    expect(isPackedMeshData(packed)).toBe(true);
+    expect(isPackedMeshData(data)).toBe(false);
+    expect(packed.positions).toBe(data.positions);
+    expect(packed.indices).toBe(data.indices);
+    const count = data.positions.length / 3;
+    expect(packed.normals).toHaveLength(count * 4);
+    for (let v = 0; v < count; v++) {
+      for (let k = 0; k < 3; k++) expect(packed.normals[v * 4 + k]).toBe(Math.round(data.normals[v * 3 + k]! * 127) || 0);
+      expect(packed.normals[v * 4 + 3]).toBe(0);
+    }
+    expect([...packed.colors.slice(0, 4)]).toEqual([255, 128, 0, 255]);
+
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    const mesh = new Mesh('chunk', scene);
+    replacePackedGeometry(mesh, packed);
+    mesh.freezeWorldMatrix();
+    expect(mesh.getTotalVertices()).toBe(count);
+    expect(mesh.getTotalIndices()).toBe(data.indices.length);
+    const normal = mesh.getVertexBuffer(VertexBuffer.NormalKind)!;
+    const color = mesh.getVertexBuffer(VertexBuffer.ColorKind)!;
+    expect([normal.type, normal.getSize(), normal.normalized]).toEqual([VertexBuffer.BYTE, 4, true]);
+    expect([color.type, color.getSize(), color.normalized]).toEqual([VertexBuffer.UNSIGNED_BYTE, 4, true]);
+    expect(mesh.getBoundingInfo().boundingBox.maximumWorld.asArray()).toEqual([6, 4, 9]);
+    const small = packMeshData(new MeshBuilder({ ao: null }).box(0, 0, 0, 1, 1, 1, [1, 1, 1]).build());
+    replacePackedGeometry(mesh, small);
+    expect(mesh.getTotalVertices()).toBe(small.positions.length / 3);
+    expect(mesh.getBoundingInfo().boundingBox.maximumWorld.asArray()).toEqual([1, 1, 1]);
+    expect(mesh.isWorldMatrixFrozen).toBe(true);
     engine.dispose();
   });
 });

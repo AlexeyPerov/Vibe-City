@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent, WorldChange } from '../core/events.ts';
+import { hashState } from '../core/hash.ts';
 import { createNewGame } from '../core/state.ts';
+import { idx } from '../core/world/world.ts';
 import { GameSession } from './session.ts';
 
 function session(speed: 0 | 1 | 2 | 3 = 1): GameSession {
@@ -112,5 +114,23 @@ describe('GameSession', () => {
     const s = session(3);
     s.advance(1000);
     expect(s.state.tick).toBeGreaterThan(0);
+  });
+
+  it('accepts the debug spawn command only with dev commands; it runs deterministically (T12)', () => {
+    const cmd = { type: 'debugSpawnBuilding', kind: 'I', x: 20, y: 20, level: 2 } as const;
+    const plain = new GameSession(createNewGame({ seed: 5, size: 32 }), { speed: 0 });
+    expect(plain.dispatch(cmd)).toMatchObject({ ok: false, issues: [{ code: 'dev_only' }] });
+    expect(plain.preview(cmd).issues[0]?.code).toBe('dev_only');
+
+    const hashes: string[] = [];
+    for (let k = 0; k < 2; k++) {
+      const dev = new GameSession(createNewGame({ seed: 5, size: 32 }), { speed: 0, devCommands: true });
+      expect(dev.state.world.road[idx(dev.state.world, 20, 20)]).toBe(0);
+      expect(dev.dispatch(cmd).ok).toBe(true);
+      expect(dev.commandLog.map((e) => e.cmd.type)).toEqual(['debugSpawnBuilding']);
+      dev.step(40);
+      hashes.push(hashState(dev.state));
+    }
+    expect(hashes[0]).toBe(hashes[1]);
   });
 });
