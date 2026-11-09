@@ -7,6 +7,7 @@ import { computeStats, monthNet } from '../core/sim/economy.ts';
 import type { NotificationKey } from '../core/sim/notifications.ts';
 import type { CityStats, MonthReport, PerZone } from '../core/state.ts';
 import type { TileCoord } from '../core/types.ts';
+import type { OverlayMode } from '../render/overlay-modes.ts';
 import type { Speed } from './loop.ts';
 import type { GameSession } from './session.ts';
 import { describeTile, type TileDetails } from './tile-details.ts';
@@ -70,6 +71,8 @@ export interface UiSnapshot {
   pendingCommands: number;
   /** Active tool; `null` without the renderer. */
   tool: ToolId | null;
+  /** Data overlay on the map (T15); `none` without the renderer. */
+  overlay: OverlayMode;
   /** Tile picked with the inspect tool. */
   selectedTile: TileCoord | null;
   /** What the info panel shows about `selectedTile`. */
@@ -88,6 +91,7 @@ export function buildUiSnapshot(
   session: GameSession,
   tool: ToolId | null = null,
   notifications: readonly UiNotification[] = [],
+  overlay: OverlayMode = 'none',
 ): UiSnapshot {
   const { state } = session;
   const { economy, stats } = state;
@@ -122,6 +126,7 @@ export function buildUiSnapshot(
     water: { supply: stats.waterSupply, demand: stats.waterDemand },
     pendingCommands: session.pendingCommands.length,
     tool,
+    overlay,
     selectedTile: selectedTile ? { ...selectedTile } : null,
     selected: selectedTile ? describeTile(state, selectedTile.x, selectedTile.y) : null,
     notifications: notifications.map((n) => ({ ...n, params: { ...n.params }, tile: n.tile && { ...n.tile } })),

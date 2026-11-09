@@ -85,6 +85,7 @@ if (views) {
     },
     now: isoNow,
     saves,
+    overlays: renderer.overlays,
   });
   renderer.onBeforeFrame(() => ui.update(performance.now()));
   bridge = ui;

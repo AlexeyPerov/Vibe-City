@@ -3,6 +3,7 @@
   import { formatCount, formatMoney } from '../format.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
+  import GrowthBlockers from './GrowthBlockers.svelte';
   import Icon from './Icon.svelte';
 
   let { tile }: { tile: TileDetails } = $props();
@@ -104,6 +105,10 @@
       <span class="num value">{tile.pollution}</span>
     </div>
   </section>
+
+  {#if tile.growth}
+    <GrowthBlockers growth={tile.growth} building={b} zone={tile.zone} />
+  {/if}
 </aside>
 
 <style>

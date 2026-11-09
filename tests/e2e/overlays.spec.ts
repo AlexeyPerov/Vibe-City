@@ -1,0 +1,208 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+// Data overlays and the "why isn't it growing?" inspector (T15). Seed 42 on 64×64: the highway runs
+// along row 39. A paused game (speed=0): commands apply at once.
+
+test.use({ viewport: { width: 1280, height: 800 } });
+
+async function boot(page: Page, errors: string[], query = '?seed=42&speed=0'): Promise<void> {
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' || (msg.type() === 'warning' && /svelte/i.test(msg.text()))) {
+      errors.push(`console ${msg.type()}: ${msg.text()}`);
+    }
+  });
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.goto(`/${query}`);
+  await page.waitForFunction(() => (window.__city?.perf().drawCalls ?? 0) > 0, undefined, { timeout: 30_000 });
+}
+
+/** A small town south of x = 28: a street from the highway, R/C/I zones, a plant by the industry. */
+async function town(page: Page): Promise<void> {
+  const ok = await page.evaluate(() => {
+    const c = window.__city!;
+    const path = Array.from({ length: 9 }, (_, k) => ({ x: 28, y: 30 + k }));
+    const results = [
+      c.dispatch({ type: 'buildRoad', path }).ok,
+      c.dispatch({ type: 'zone', rect: { x: 29, y: 30, w: 3, h: 9 }, zone: 'R' }).ok,
+      c.dispatch({ type: 'zone', rect: { x: 25, y: 30, w: 3, h: 4 }, zone: 'C' }).ok,
+      c.dispatch({ type: 'zone', rect: { x: 25, y: 34, w: 3, h: 5 }, zone: 'I' }).ok,
+      c.dispatch({ type: 'placeBuilding', kind: 'power_plant', x: 23, y: 36 }).ok,
+    ];
+    for (let y = 30; y < 39; y++) results.push(c.debugSpawn({ kind: 'R', x: 30, y, level: 1 }).ok);
+    for (let y = 34; y < 39; y++) results.push(c.debugSpawn({ kind: 'R', x: 29, y, level: 1 }).ok);
+    for (let y = 34; y < 39; y++) results.push(c.debugSpawn({ kind: 'I', x: 26, y, level: 2 }).ok);
+    results.push(c.debugSpawn({ kind: 'C', x: 27, y: 31, level: 1 }).ok);
+    c.step(30); // fields and demand of the first month
+    return results;
+  });
+  expect(ok.every(Boolean)).toBe(true);
+}
+
+const view = (page: Page) => page.evaluate(() => window.__city!.view());
+const perf = (page: Page) => page.evaluate(() => window.__city!.perf());
+
+async function clickTile(page: Page, x: number, y: number): Promise<void> {
+  const p = await page.evaluate(([tx, ty]) => window.__city!.tileToScreen(tx!, ty!), [x, y]);
+  await page.mouse.click(p.x, p.y);
+  await expect(page.getByTestId('info-title')).toHaveText(`Tile ${x}, ${y}`);
+}
+
+/** The reasons the inspector lists for a tile, checked against the debug API. */
+async function reasons(page: Page, x: number, y: number): Promise<string[]> {
+  await clickTile(page, x, y);
+  const shown = await page.getByTestId('growth-reason').evaluateAll((els) => els.map((e) => e.getAttribute('data-code') ?? ''));
+  const api = await page.evaluate(([tx, ty]) => window.__city!.getBlockers(tx!, ty!).map((b) => b.code), [x, y]);
+  expect(shown).toEqual(api);
+  return shown;
+}
+
+test('overlay buttons and the O key switch modes with a legend, without new meshes, within budget', async ({ page }) => {
+  const errors: string[] = [];
+  await boot(page, errors);
+  await town(page);
+  await expect.poll(async () => (await perf(page)).chunksPending).toBe(0);
+  await page.mouse.move(640, 300); // the hover frame is on in both counts (and no tooltips in the screenshots)
+  await page.waitForTimeout(800); // growth effects of the spawned buildings fade
+  const before = await perf(page);
+  await expect(page.getByTestId('overlay-legend')).toHaveCount(0);
+
+  await page.keyboard.press('o');
+  await expect(page.getByTestId('overlay-access')).toHaveAttribute('aria-pressed', 'true');
+  const legend = page.getByTestId('overlay-legend');
+  await expect(legend).toHaveAttribute('data-mode', 'access');
+  await expect(legend.getByTestId('legend-item')).toHaveCount(3);
+  expect((await view(page)).overlay).toMatchObject({ mode: 'access', meshes: 4 });
+  expect((await page.evaluate(() => window.__city!.getSnapshot())).overlay).toBe('access');
+  await page.screenshot({ path: 'test-results/shots/overlay-access.png' });
+  const meshes = (await perf(page)).meshes;
+  await expect.poll(async () => (await perf(page)).drawCalls).toBeGreaterThan(before.drawCalls);
+  const shown = await perf(page);
+  expect(shown.drawCalls - before.drawCalls).toBeLessThanOrEqual(4); // one per 32×32 block at most
+  expect(shown.drawCalls).toBeLessThanOrEqual(150);
+
+  // O walks through the rest and back to none; switching only recolours (no meshes, < a frame).
+  for (const mode of ['power', 'water', 'pollution', 'desirability'] as const) {
+    await page.keyboard.press('o');
+    await expect(legend).toHaveAttribute('data-mode', mode);
+    await expect(page.getByTestId(`overlay-${mode}`)).toHaveAttribute('aria-pressed', 'true');
+    const v = await view(page);
+    expect(v.overlay.mode).toBe(mode);
+    expect(v.overlay.lastMs).toBeLessThan(16);
+    expect((await perf(page)).meshes).toBe(meshes);
+    await page.screenshot({ path: `test-results/shots/overlay-${mode}.png` });
+  }
+  await expect(legend.getByTestId('legend-scale')).toBeVisible();
+  await page.keyboard.press('o');
+  await expect(legend).toHaveCount(0);
+  expect((await view(page)).overlay.mode).toBe('none');
+  await expect.poll(async () => (await perf(page)).drawCalls).toBe(before.drawCalls);
+
+  // A click on the active button hides the overlay, so does the legend's close button.
+  await page.getByTestId('overlay-water').click();
+  await page.getByTestId('overlay-water').click();
+  expect((await view(page)).overlay.mode).toBe('none');
+  await page.getByTestId('overlay-pollution').click();
+  await legend.getByRole('button', { name: 'Hide the overlay' }).click();
+  await expect(legend).toHaveCount(0);
+  expect((await perf(page)).meshes).toBe(meshes);
+  expect(errors).toEqual([]);
+});
+
+test('the overlay follows the world: a new road recolours only the blocks in its reach', async ({ page }) => {
+  const errors: string[] = [];
+  await boot(page, errors);
+  await town(page);
+  await page.evaluate(() => window.__city!.setOverlay('access'));
+  const start = (await view(page)).overlay.recolored;
+  await page.evaluate(() => window.__city!.dispatch({ type: 'buildRoad', path: [{ x: 5, y: 5 }, { x: 6, y: 5 }] }));
+  await expect.poll(async () => (await view(page)).overlay.recolored).toBeGreaterThan(start);
+  expect((await view(page)).overlay.recolored - start).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('the inspector says why a tile does not grow: no road, cut-off road, no power, pollution, no demand', async ({ page }) => {
+  const errors: string[] = [];
+  await boot(page, errors);
+  // Before the first month demand is 0: zoned lots by a road wait for demand.
+  await page.evaluate(() => {
+    const c = window.__city!;
+    c.dispatch({ type: 'buildRoad', path: Array.from({ length: 4 }, (_, k) => ({ x: 34, y: 35 + k })) });
+    c.dispatch({ type: 'zone', rect: { x: 35, y: 35, w: 1, h: 1 }, zone: 'R' });
+  });
+  expect(await reasons(page, 35, 35)).toEqual(['zone_demand_negative']);
+  await expect(page.getByTestId('growth-blockers')).toContainText('No demand for homes');
+
+  await town(page);
+  const info = page.getByTestId('growth-blockers');
+  // 1. No road within reach.
+  await page.evaluate(() => window.__city!.dispatch({ type: 'zone', rect: { x: 31, y: 20, w: 2, h: 2 }, zone: 'R' }));
+  expect(await reasons(page, 32, 21)).toEqual(['no_road_access']);
+  await expect(info).toContainText('No road to the highway within 3 tiles');
+  // 2. A road that does not reach the highway.
+  await page.evaluate(() => {
+    const c = window.__city!;
+    c.dispatch({ type: 'buildRoad', path: Array.from({ length: 5 }, (_, k) => ({ x: 36 + k, y: 24 })) });
+    c.dispatch({ type: 'zone', rect: { x: 37, y: 25, w: 3, h: 2 }, zone: 'R' });
+  });
+  expect(await reasons(page, 38, 26)).toEqual(['road_not_connected']);
+  await expect(info).toContainText('not connected to the highway');
+  // 3. No power: a young shop next to the street, no plant on its roads after the plant goes.
+  await page.evaluate(() => window.__city!.dispatch({ type: 'bulldoze', rect: { x: 23, y: 36, w: 1, h: 1 } }));
+  const shop = await reasons(page, 27, 31);
+  expect(shop).toContain('no_power');
+  await expect(info).toContainText('Stage 2 needs power');
+  // 4. Pollution: the industry next to the homes keeps them below the stage-2 threshold.
+  const house = await reasons(page, 29, 36);
+  expect(house).toContain('low_desirability');
+  await expect(page.getByTestId('growth-drags')).toContainText('pollution');
+  await page.getByTestId('info-panel').screenshot({ path: 'test-results/shots/inspector-pollution.png' });
+  // 5. Not zoned, and a road.
+  expect(await reasons(page, 45, 20)).toEqual(['no_zone']);
+  expect(await reasons(page, 28, 33)).toEqual(['on_road']);
+  // A lot that can develop: no reasons, "growing normally".
+  const lot = await page.evaluate(() => {
+    const c = window.__city!;
+    for (let x = 29; x <= 31; x++) {
+      for (let y = 30; y < 39; y++) if (c.getTile(x, y)!.building === 0 && c.getBlockers(x, y).length === 0) return [x, y] as const;
+    }
+    return null;
+  });
+  expect(lot).not.toBeNull();
+  await clickTile(page, lot![0], lot![1]);
+  await expect(page.getByTestId('growth-ok')).toHaveText('Growing normally');
+  expect(errors).toEqual([]);
+});
+
+async function box(locator: Locator) {
+  const b = await locator.boundingBox();
+  if (!b) throw new Error('not visible');
+  return b;
+}
+
+const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+test('layout at 1366×768: overlay toggle and legend keep off the other panels and the map centre', async ({ page }) => {
+  const errors: string[] = [];
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await boot(page, errors);
+  await town(page);
+  await page.getByTestId('overlay-desirability').click();
+  await clickTile(page, 29, 36);
+  const panels = [
+    await box(page.getByTestId('overlay-legend')),
+    await box(page.getByTestId('overlay-toggle')),
+    await box(page.getByTestId('demand-bars')),
+    await box(page.getByTestId('toolbar')),
+    await box(page.getByTestId('info-panel')),
+    await box(page.locator('.top .hud-panel').nth(0)),
+    await box(page.locator('.top .hud-panel').nth(1)),
+  ];
+  for (let i = 0; i < panels.length; i++) {
+    for (let j = i + 1; j < panels.length; j++) expect(overlap(panels[i]!, panels[j]!), `panels ${i} and ${j}`).toBe(false);
+  }
+  const centre = { x: 1366 * 0.3, y: 768 * 0.3, width: 1366 * 0.4, height: 768 * 0.4 };
+  for (const p of panels.slice(0, 2)) expect(overlap(p, centre)).toBe(false);
+  await page.screenshot({ path: 'test-results/shots/overlay-layout-1366.png' });
+  expect(errors).toEqual([]);
+});

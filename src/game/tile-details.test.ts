@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../core/rules/test-helpers.ts';
-import { place, roadColumn } from '../core/sim/growth-fixtures.ts';
+import { lot, pinDemand, place, roadColumn, setDesirability, zoneRect } from '../core/sim/growth-fixtures.ts';
+import { recomputeFields } from '../core/sim/fields.ts';
 import { describeTile } from './tile-details.ts';
 
 describe('describeTile', () => {
@@ -58,5 +59,30 @@ describe('describeTile', () => {
     place(state, 'water_pump', 20, 20); // far from roads: no access, no power
     expect(describeTile(state, 20, 20)?.building).toMatchObject({ output: { resource: 'water', capacity: 250, working: false }, upkeep: 80 });
     expect(describeTile(state, 5, HIGHWAY_ROW + 1)).toMatchObject({ power: true });
+  });
+
+  it('says why the tile does not grow (T15): reasons, the chance when nothing blocks, what drags desirability', () => {
+    const state = blankGame();
+    pinDemand(state, { R: 50 });
+    expect(describeTile(state, 3, 20)?.growth).toEqual({ blockers: [{ code: 'no_zone' }], chance: null, drags: [] });
+    zoneRect(state, 'R', 3, 6);
+    const lotGrowth = describeTile(state, 3, 6)?.growth;
+    expect(lotGrowth?.blockers).toEqual([]);
+    expect(lotGrowth?.chance).toBeGreaterThan(0);
+
+    // A house next to a power plant: the plant's pollution keeps it at stage 1.
+    state.tick = 24 * 30;
+    place(state, 'power_plant', 6, HIGHWAY_ROW + 1);
+    lot(state, 5, HIGHWAY_ROW + 2);
+    recomputeFields(state);
+    const house = describeTile(state, 5, HIGHWAY_ROW + 2)?.growth;
+    expect(house?.blockers.map((b) => b.code)).toEqual(['low_desirability']);
+    expect(house?.drags[0]?.term).toBe('pollution');
+    expect(house?.chance).toBeNull();
+    setDesirability(state, 90, 5, HIGHWAY_ROW + 2);
+    expect(describeTile(state, 5, HIGHWAY_ROW + 2)?.growth?.drags).toEqual([]);
+
+    // Utilities never grow: no section.
+    expect(describeTile(state, 6, HIGHWAY_ROW + 1)?.growth).toBeNull();
   });
 });

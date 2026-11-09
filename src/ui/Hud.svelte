@@ -6,6 +6,8 @@
   import InfoPanel from './components/InfoPanel.svelte';
   import NewCityDialog from './components/NewCityDialog.svelte';
   import Notifications from './components/Notifications.svelte';
+  import OverlayLegend from './components/OverlayLegend.svelte';
+  import OverlayToggle from './components/OverlayToggle.svelte';
   import SaveLoadDialog from './components/SaveLoadDialog.svelte';
   import Toolbar from './components/Toolbar.svelte';
   import ToolTooltip from './components/ToolTooltip.svelte';
@@ -38,6 +40,7 @@
   const unread = $derived(logOpen ? 0 : notifications.filter((n) => n.id > lastRead).length);
   /** The info panel belongs to the inspect tool (build tools drop the selection). */
   const selected = $derived(snapshot.current.tool === 'inspect' ? snapshot.current.selected : null);
+  const overlay = $derived(snapshot.current.overlay);
 
   function setLog(open: boolean) {
     logOpen = open;
@@ -65,7 +68,11 @@
   <div class="region notices">
     <Notifications {logOpen} onCloseLog={() => setLog(false)} />
   </div>
-  <div class="region bottom-left"><DemandBars /></div>
+  <div class="region bottom-left">
+    {#if overlay !== 'none'}<OverlayLegend mode={overlay} />{/if}
+    <OverlayToggle />
+    <DemandBars />
+  </div>
   <div class="region bottom-center"><Toolbar /></div>
   {#if selected}
     <div class="region bottom-right"><InfoPanel tile={selected} /></div>
@@ -103,6 +110,10 @@
   .bottom-left {
     left: var(--hud-edge);
     bottom: var(--hud-edge);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--hud-gap);
   }
 
   .bottom-center {

@@ -65,6 +65,9 @@ export const ICONS = {
   browser: { stroke: ['M3.5 5h17v14h-17z', 'M3.5 9h17', 'M6.5 7h.01', 'M9 7h.01'] },
   trash: { stroke: ['M5 7h14', 'M9.5 7V4.5h5V7', 'M6.5 7l1 13h9l1-13'] },
   clock: { stroke: ['M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z', 'M12 7.5V12l3 2'] },
+  // Overlays (T15).
+  smoke: { stroke: ['M7 19h9.5a3.5 3.5 0 0 0 .4-7a5.2 5.2 0 0 0-10-1.3A3.9 3.9 0 0 0 7 19z', 'M9 6.5c0-1.5 1.5-1.5 1.5-3'] },
+  heart: { stroke: ['M12 19.5s-7-4.4-7-10a3.9 3.9 0 0 1 7-2.4a3.9 3.9 0 0 1 7 2.4c0 5.6-7 10-7 10z'] },
 } as const satisfies Record<string, IconDef>;
 
 export type IconName = keyof typeof ICONS;

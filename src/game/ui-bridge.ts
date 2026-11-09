@@ -8,13 +8,14 @@ import type { Command, ValidationResult } from '../core/rules/commands.ts';
 import { createNewGame } from '../core/state.ts';
 import type { MapSize, TileCoord, ZoneKey } from '../core/types.ts';
 import { xy } from '../core/world/world.ts';
+import type { OverlayMode } from '../render/overlay-modes.ts';
 import type { Speed } from './loop.ts';
 import type { SaveManager } from './saves.ts';
 import type { GameSession, Unsubscribe } from './session.ts';
 import type { ToolId, ToolStateStore } from './tools/index.ts';
 import { buildUiSnapshot, type UiNotification, type UiSnapshot } from './ui-snapshot.ts';
 
-export type { BuildingDetails, TileDetails, UtilityOutput } from './tile-details.ts';
+export type { BuildingDetails, TileDetails, TileGrowth, UtilityOutput } from './tile-details.ts';
 export { buildUiSnapshot, type ResourceBalance, type UiNotification, type UiSnapshot } from './ui-snapshot.ts';
 
 /** Minimum time between snapshots driven by the simulation (10 Hz). */
@@ -35,6 +36,13 @@ export function randomSeed(random: () => number = Math.random): number {
   return 1 + Math.floor(random() * RANDOM_SEED_MAX);
 }
 
+/** The data overlays of the map (the renderer's `OverlayLayer`, T15): the mode with a store contract. */
+export interface OverlayControl {
+  readonly mode: OverlayMode;
+  setMode(mode: OverlayMode): void;
+  subscribe(run: (mode: OverlayMode) => void): Unsubscribe;
+}
+
 export interface UiBridgeOptions {
   /** The tool controller (absent without the renderer); `flush` redraws its selection outline at once. */
   tools?: (ToolStateStore & { flush?(): void }) | null;
@@ -44,6 +52,8 @@ export interface UiBridgeOptions {
   now?: () => string;
   /** Saves, loads, export and import (T14): the Save / Load dialog uses it. */
   saves?: SaveManager | null;
+  /** Data overlays (T15); absent without the renderer. */
+  overlays?: OverlayControl | null;
   intervalMs?: number;
 }
 
@@ -87,6 +97,16 @@ export class UiBridge {
           // The selection belongs to the inspect tool: a build tool drops it (the outline is gone too).
           if (ui.tool !== 'inspect') session.selectTile(null);
           if (!first) this.refresh();
+        }),
+      );
+    }
+    if (options.overlays) {
+      let first = true;
+      // A mode change (HUD button or the O key) shows at once; the first call is the subscription itself.
+      this.#offs.push(
+        options.overlays.subscribe(() => {
+          if (first) first = false;
+          else this.refresh();
         }),
       );
     }
@@ -173,6 +193,11 @@ export class UiBridge {
     this.#options.focusTile?.(tile);
   }
 
+  /** Shows a data overlay (`none` hides it); the snapshot follows through the subscription. */
+  setOverlay(mode: OverlayMode): void {
+    this.#options.overlays?.setMode(mode);
+  }
+
   /**
    * Replaces the game with a new city (ARCHITECTURE §6: the renderer rebuilds everything). Like a load,
    * the full world change publishes the snapshot at once.
@@ -188,7 +213,7 @@ export class UiBridge {
   }
 
   #build(): UiSnapshot {
-    return buildUiSnapshot(this.#session, this.#tool, this.#notifications);
+    return buildUiSnapshot(this.#session, this.#tool, this.#notifications, this.#options.overlays?.mode ?? 'none');
   }
 
   /** A cheap fingerprint of what the HUD shows and can change without a world change or an event. */

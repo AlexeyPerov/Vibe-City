@@ -1,13 +1,14 @@
 // Renderer facade (ARCHITECTURE §7): engine, camera, light, chunked ground and buildings, decor,
-// growth effects, helpers and the frame loop. Each frame: before-frame hooks (input) →
-// session.advance(dt) → chunk rebuilds within the budget → decor tile updates → effects → shadow fit
-// → scene.render() → perf sample.
+// growth effects, data overlays, helpers and the frame loop. Each frame: before-frame hooks (input) →
+// session.advance(dt) → chunk rebuilds within the budget → overlay recolouring → decor tile updates →
+// effects → shadow fit → scene.render() → perf sample.
 //
 // Extension points for later tasks:
 // - `chunks.addLayer(layer)` — chunked geometry: ground (chunks/ground.ts, T11), buildings (chunks/buildings.ts, T12);
 // - `onBeforeFrame(cb)` — per-frame work before the simulation step (input, tool previews T04);
 // - `grid.setForced(on)`, `hover.show(rect)` — build tools (T04);
-// - `scene`, `lighting.shadows` — extra meshes (decor thin instances, previews, overlays).
+// - `scene`, `lighting.shadows` — extra meshes (decor thin instances, previews);
+// - `overlays.setMode(mode)` — data overlays (T15).
 
 import type { Engine } from '@babylonjs/core/Engines/engine';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
@@ -28,6 +29,7 @@ import { HoverHighlight } from './hover.ts';
 import { createLighting, MAX_CASTER_HEIGHT, type Lighting } from './lighting.ts';
 import { vertexColorMaterial } from './materials.ts';
 import { toMesh } from './mesh-convert.ts';
+import { OverlayLayer } from './overlays.ts';
 import { PerfMonitor } from './perf.ts';
 import { screenToTile, tileToScreen, type ScreenPoint } from './picking.ts';
 
@@ -57,6 +59,8 @@ export interface Renderer {
   readonly effects: GrowthEffects;
   readonly hover: HoverHighlight;
   readonly grid: GridOverlay;
+  /** Data overlays: access, power, water, pollution, desirability (T15). */
+  readonly overlays: OverlayLayer;
   readonly perf: PerfMonitor;
   /** Tile under a CSS-pixel position of the canvas, `null` off the map. */
   screenToTile(px: number, py: number): TileCoord | null;
@@ -83,6 +87,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
   const effects = new GrowthEffects(scene, session, { footprintOf: (id) => buildings.footprintOf(id) });
   const hover = new HoverHighlight(scene);
   const grid = new GridOverlay(scene, world.width, world.height);
+  const overlays = new OverlayLayer(scene, session);
   const perf = new PerfMonitor(engine, scene, { visible: options.perfOverlay ?? false });
 
   let skirt: Mesh = makeSkirt();
@@ -124,6 +129,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     const ticks = session.advance(dt);
     const simMs = performance.now() - simStart;
     const rebuilt = chunks.update(CHUNK_BUDGET_MS);
+    overlays.update();
     decor.update();
     effects.update(performance.now());
     if (camera.version !== fittedVersion) {
@@ -162,6 +168,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     effects,
     hover,
     grid,
+    overlays,
     perf,
     screenToTile: (px, py) => screenToTile(camera.transform(), px, py, world.width, world.height),
     tileToScreen: (x, y) => tileToScreen(camera.transform(), x, y),
@@ -175,6 +182,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
       unsubscribe();
       hooks.clear();
       effects.dispose();
+      overlays.dispose();
       decor.dispose();
       chunks.dispose();
       perf.dispose();

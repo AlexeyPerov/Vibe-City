@@ -7,6 +7,7 @@ import type { BuildingKind, BuildingState, StageKey, ZoneKey } from '../../core/
 import type { ToolId } from '../../game/tools/types.ts';
 import type { SaveErrorCode } from '../../persistence/errors.ts';
 import { formatCount, formatMoney } from '../format.ts';
+import { growthTexts, overlayTexts } from './growth.ts';
 import { notificationTexts } from './notifications.ts';
 
 const toolNames: Record<ToolId, string> = {
@@ -204,6 +205,8 @@ export const en = {
     desirability: 'Desirability',
     pollution: 'Pollution',
   },
+  growth: growthTexts,
+  overlays: overlayTexts,
   notifications: {
     texts: notificationTexts,
     severities,

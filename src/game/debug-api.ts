@@ -2,12 +2,15 @@
 // Everything it returns is plain JSON-friendly data (copies), never live objects.
 
 import { hashState } from '../core/hash.ts';
+import { getDevelopmentBlockers, type Blocker } from '../core/sim/blockers.ts';
 import type { Command, CommandOf, ValidationResult } from '../core/rules/commands.ts';
 import type { Building } from '../core/world/buildings.ts';
 import { getBuildingAt } from '../core/world/buildings.ts';
 import { idx, inBounds, LAYER_NAMES, type LayerName } from '../core/world/world.ts';
 import type { TileCoord } from '../core/types.ts';
 import type { SaveMeta } from '../persistence/slots.ts';
+import { isOverlayMode, type OverlayMode } from '../render/overlay-modes.ts';
+import type { OverlayStats } from '../render/overlays.ts';
 import type { PerfStats } from '../render/perf.ts';
 import type { Renderer } from '../render/renderer.ts';
 import type { GameInput } from './input.ts';
@@ -33,6 +36,8 @@ export interface ViewInfo {
   grid: boolean;
   perfOverlay: boolean;
   shadows: boolean;
+  /** Data overlay mode and its recolouring timings (T15). */
+  overlay: OverlayStats;
 }
 
 export type TileInfo = { x: number; y: number } & Record<LayerName, number> & { buildingInfo: Building | null };
@@ -41,6 +46,8 @@ export interface CityDebugApi {
   getSnapshot(): DebugSnapshot;
   /** All layers of a tile plus its building; `null` outside the map. */
   getTile(x: number, y: number): TileInfo | null;
+  /** Why tile (x, y) does not develop — the inspector's reasons (T15); empty: it does. */
+  getBlockers(x: number, y: number): Blocker[];
   dispatch(cmd: Command): ValidationResult;
   /**
    * Debug-only `debugSpawnBuilding` (T12): any building on free tiles, e.g.
@@ -57,6 +64,8 @@ export interface CityDebugApi {
   /** Frame and simulation timings, draw calls, meshes. Needs the renderer. */
   perf(): PerfStats;
   view(): ViewInfo;
+  /** Shows a data overlay like the HUD buttons and the O key ('none' hides it). Needs the renderer. */
+  setOverlay(mode: OverlayMode): void;
   /** Switches the tool like its hotkey ('road', 'zone-r', …). Needs the renderer. */
   selectTool(id: ToolId): void;
   /** The current tool preview (command, validation, green/red tiles), `null` when there is none. */
@@ -108,7 +117,7 @@ export function createDebugApi(
   const renderer = (): Renderer => needViews().renderer;
 
   const getSnapshot = (): DebugSnapshot =>
-    buildUiSnapshot(session, views?.tools.tool ?? null, bridge?.notifications ?? []);
+    buildUiSnapshot(session, views?.tools.tool ?? null, bridge?.notifications ?? [], views?.renderer.overlays.mode ?? 'none');
 
   return {
     getSnapshot,
@@ -120,6 +129,7 @@ export function createDebugApi(
       const building = getBuildingAt(session.state, x, y);
       return { x, y, ...(layers as Record<LayerName, number>), buildingInfo: building ? { ...building } : null };
     },
+    getBlockers: (x, y) => copyJson(getDevelopmentBlockers(session.state, x, y)),
     dispatch: (cmd) => session.dispatch(cmd),
     debugSpawn: (spec) => session.dispatch({ ...spec, type: 'debugSpawnBuilding' }),
     step(ticks = 1) {
@@ -146,7 +156,12 @@ export function createDebugApi(
         grid: r.grid.visible,
         perfOverlay: r.perf.visible,
         shadows: r.lighting.shadowsEnabled,
+        overlay: r.overlays.stats,
       };
+    },
+    setOverlay(mode) {
+      if (!isOverlayMode(mode)) throw new RangeError(`Unknown overlay: ${String(mode)}`);
+      renderer().overlays.setMode(mode);
     },
     selectTool(id) {
       if (!isToolId(id)) throw new RangeError(`Unknown tool: ${String(id)}`);

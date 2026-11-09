@@ -1,0 +1,134 @@
+// "Why isn't it growing?" (T15): one line per reason of `getDevelopmentBlockers`, with its numbers,
+// and the overlay names, legends and hints. Numbers of the rules come from BALANCE.
+
+import { BALANCE } from '../../core/config/balance.ts';
+import type { Blocker, BlockerCode, DesirabilityDrag } from '../../core/sim/blockers.ts';
+import type { StageKey, ZoneKey } from '../../core/types.ts';
+import type { OverlayCategory, OverlayKind } from '../../render/overlay-modes.ts';
+import { formatCount, formatSigned } from '../format.ts';
+
+const RADIUS = BALANCE.roads.accessRadius;
+const T = BALANCE.growth.levelThreshold;
+
+const zoneNouns: Record<ZoneKey, string> = { R: 'homes', C: 'shops', I: 'industry' };
+
+/** "stage 2", "a 2×2 merge". */
+function goal(stage: StageKey | undefined): string {
+  return stage === 'big' ? 'a 2×2 merge' : `stage ${stage ?? 2}`;
+}
+
+function capital(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+const DAYS = BALANCE.time.daysPerMonth;
+const months = (n: number): string => `${formatCount(n)} ${n === 1 ? 'month' : 'months'}`;
+const days = (n: number): string => `${formatCount(n)} ${n === 1 ? 'day' : 'days'}`;
+/** A wait in days: days under a month and a half, else about so many months. */
+const wait = (n: number): string => (n < 1.5 * DAYS ? days(n) : `~${months(Math.round(n / DAYS))}`);
+
+type Texts = { [K in BlockerCode]: (b: Blocker, noun: string) => string };
+
+const v = (b: Blocker): number => b.value ?? 0;
+const req = (b: Blocker): number => b.required ?? 0;
+
+const reasons: Texts = {
+  no_zone: () => 'Not zoned: zone it for homes, shops or industry',
+  on_road: () => 'A road: buildings grow on the zoned lots beside it',
+  occupied: () => 'Something already stands here',
+  no_road_access: (b) =>
+    b.decline ? `Lost its road: none to the highway within ${RADIUS} tiles` : `No road to the highway within ${RADIUS} tiles`,
+  road_not_connected: (b) =>
+    b.decline ? 'Its road is cut off from the highway' : 'The road nearby is not connected to the highway',
+  zone_demand_negative: (b, noun) =>
+    b.decline
+      ? `Demand for ${noun} is ${formatSigned(v(b))}: below ${formatSigned(req(b))} buildings get abandoned`
+      : `No demand for ${noun} (${formatSigned(v(b))})`,
+  low_demand: (b) => `Demand ${formatSigned(v(b))} / ${formatSigned(req(b))} needed for ${goal(b.stage)}`,
+  no_power: (b) => `${b.decline ? 'No power for its stage' : `${capital(goal(b.stage))} needs power`}: no working power plant on its roads`,
+  power_shortage: (b) =>
+    b.value !== undefined
+      ? `Spare power ${formatCount(v(b))} / ${formatCount(req(b))} needed for ${goal(b.stage)}`
+      : b.decline
+        ? 'Not served: the power plants are at capacity'
+        : `${capital(goal(b.stage))} needs power: the plants are at capacity`,
+  no_water: (b) =>
+    `${b.decline ? 'No water for its stage' : `${capital(goal(b.stage))} needs water`}: no working water pump on its roads (pumps need power)`,
+  water_shortage: (b) =>
+    b.value !== undefined
+      ? `Spare water ${formatCount(v(b))} / ${formatCount(req(b))} needed for ${goal(b.stage)}`
+      : b.decline
+        ? 'Not served: the water pumps are at capacity'
+        : `${capital(goal(b.stage))} needs water: the pumps are at capacity`,
+  // A 2×2 square averages its tiles: floor, so 39.75 does not read as "40 / 40".
+  low_desirability: (b) => `Desirability ${formatCount(Math.floor(v(b)))} / ${formatCount(req(b))} needed for ${goal(b.stage)}`,
+  too_young: (b) => `Too young for ${goal(b.stage)}: ${wait(b.daysLeft ?? (req(b) - v(b)) * DAYS)} to go`,
+  under_construction: (b) => `Under construction: ready in ${days(v(b))}`,
+  abandoned: (b, noun) => `Abandoned: torn down once demand for ${noun} is above ${formatSigned(req(b))} (now ${formatSigned(v(b))})`,
+  max_level: () => 'Fully grown: the largest building there is',
+  no_merge_partners: () => 'Top stage of a single lot: four stage-3 neighbours in a square can merge into 2×2',
+};
+
+const drags: Record<DesirabilityDrag, string> = {
+  pollution: 'pollution',
+  highwayNoise: 'highway noise',
+  abandoned: 'abandoned buildings',
+};
+
+const overlayNames: Record<OverlayKind, string> = {
+  access: 'Road access',
+  power: 'Power',
+  water: 'Water',
+  pollution: 'Pollution',
+  desirability: 'Desirability',
+};
+
+const overlayHints: Record<OverlayKind, string> = {
+  access: `Lots grow within ${RADIUS} tiles of a road that leads to the highway`,
+  power: `Stage ${BALANCE.growth.requiresFromStage.power} and up needs power along connected roads`,
+  water: `Stage ${BALANCE.growth.requiresFromStage.water} and 2×2 need water; pumps need power`,
+  pollution: 'Industry and power plants pollute; homes nearby lose desirability',
+  desirability: `Stage 2 / 3 / 2×2 needs ${T.R[2]} / ${T.R[3]} / ${T.R.big} (industry ${T.I[2]} / ${T.I[3]} / ${T.I.big})`,
+};
+
+const categories: Record<'access' | 'power' | 'water', Record<OverlayCategory, string>> = {
+  access: { good: 'Road access', partial: 'Road not connected to the highway', bad: 'No road in reach' },
+  power: { good: 'Powered', partial: 'Connected, but no power available', bad: 'No connected road in reach' },
+  water: { good: 'Water', partial: 'Connected, but no water available', bad: 'No connected road in reach' },
+};
+
+const scales: Record<'pollution' | 'desirability', readonly [string, string]> = {
+  pollution: ['Clean', 'Heavy'],
+  desirability: ['Low', 'High'],
+};
+
+export const growthTexts = {
+  title: "Why isn't it growing?",
+  ok: 'Growing normally',
+  reason: (b: Blocker, zone: ZoneKey | null): string => reasons[b.code](b, zone ? zoneNouns[zone] : 'this zone'),
+  declining: 'Declining',
+  /** The building fails its stage: what happens after `troubleMonthsLimit` months in a row. */
+  decline: (monthsLeft: number, abandon: boolean): string =>
+    `${abandon ? 'abandoned' : 'drops a stage'} in ${months(monthsLeft)} unless fixed`,
+  drags: (list: readonly { term: DesirabilityDrag; value: number }[]): string =>
+    `Pulled down by ${list.map((d) => `${drags[d.term]} ${formatSigned(d.value)}`).join(', ')}`,
+  next: (target: 'lot' | 2 | 3 | 'merge'): string =>
+    target === 'lot' ? 'Ready for a building' : target === 'merge' ? 'Ready to merge into 2×2' : `Ready for stage ${target}`,
+  chance: (p: number): string => `~${Math.max(1, Math.round(p * 100))}% chance each month`,
+};
+
+export const overlayTexts = {
+  title: 'Overlays',
+  group: 'Map overlays (O)',
+  names: overlayNames,
+  hints: overlayHints,
+  /** Category labels of the categorical modes; `null` for the gradient ones. */
+  categoryLabels: (mode: OverlayKind): Record<OverlayCategory, string> | null =>
+    mode === 'access' || mode === 'power' || mode === 'water' ? categories[mode] : null,
+  /** Low and high end labels of the gradient modes; `null` for the categorical ones. */
+  scaleLabels: (mode: OverlayKind): readonly [string, string] | null =>
+    mode === 'pollution' || mode === 'desirability' ? scales[mode] : null,
+  hotkey: 'O',
+  cycleHint: 'O switches overlays',
+  close: 'Hide the overlay',
+};

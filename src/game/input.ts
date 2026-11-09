@@ -193,6 +193,7 @@ export function createInput(canvas: HTMLCanvasElement, session: GameSession, ren
     BracketLeft: () => session.setSpeed(stepSpeed(session.speed, -1)),
     BracketRight: () => session.setSpeed(stepSpeed(session.speed, 1)),
     KeyG: () => renderer.grid.toggle(),
+    KeyO: () => renderer.overlays.cycle(),
     F3: () => renderer.perf.toggle(),
   };
 

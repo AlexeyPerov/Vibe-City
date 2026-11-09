@@ -1,8 +1,16 @@
 // What the info panel shows about one tile (T13): zone, road and access, the building on it with
-// its capacity and needs, and the derived layers. Plain data built from the GameState, DOM-free.
+// its capacity and needs, the derived layers and why it does not grow (T15). Plain data built from
+// the GameState, DOM-free.
 
 import { BALANCE } from '../core/config/balance.ts';
 import { HIGHWAY_NET } from '../core/rules/roads.ts';
+import {
+  desirabilityDrags,
+  getDevelopmentBlockers,
+  growthChance,
+  type Blocker,
+  type DesirabilityDrag,
+} from '../core/sim/blockers.ts';
 import { monthIndexOf } from '../core/sim/clock.ts';
 import { capacityOf } from '../core/sim/economy.ts';
 import { consumptionOf } from '../core/sim/utilities.ts';
@@ -55,6 +63,16 @@ export interface BuildingDetails {
   troubleMonths: number;
 }
 
+/** "Why isn't it growing?" (T15). */
+export interface TileGrowth {
+  /** Most urgent first (a building losing its stage leads); empty: the tile develops. */
+  blockers: Blocker[];
+  /** Monthly chance of the next step when nothing blocks it; `null` when no step is possible. */
+  chance: number | null;
+  /** What pulls the tile's desirability down, worst first — only when low desirability is a reason. */
+  drags: { term: DesirabilityDrag; value: number }[];
+}
+
 export interface TileDetails {
   x: number;
   y: number;
@@ -71,6 +89,18 @@ export interface TileDetails {
   pollution: number;
   desirability: number;
   building: BuildingDetails | null;
+  /** Why the tile does not develop; `null` on power plants and water pumps (they never grow). */
+  growth: TileGrowth | null;
+}
+
+function describeGrowth(state: GameState, x: number, y: number): TileGrowth {
+  const blockers = getDevelopmentBlockers(state, x, y);
+  const low = blockers.some((b) => b.code === 'low_desirability');
+  return {
+    blockers,
+    chance: growthChance(state, x, y, blockers),
+    drags: low ? desirabilityDrags(state, x, y) : [],
+  };
 }
 
 function describeBuilding(state: GameState, b: Building): BuildingDetails {
@@ -131,5 +161,6 @@ export function describeTile(state: GameState, x: number, y: number): TileDetail
     pollution: world.pollution[i] ?? 0,
     desirability: world.desirability[i] ?? 0,
     building: building ? describeBuilding(state, building) : null,
+    growth: building && isUtilityKind(building.kind) ? null : describeGrowth(state, x, y),
   };
 }

@@ -4,6 +4,7 @@ import { createNewGame } from '../core/state.ts';
 import type { Speed } from './loop.ts';
 import { GameSession } from './session.ts';
 import type { ToolId, ToolUiState } from './tools/index.ts';
+import type { OverlayMode } from '../render/overlay-modes.ts';
 import { NOTIFICATION_LOG_SIZE, randomSeed, RANDOM_SEED_MAX, UiBridge, type UiSnapshot } from './ui-bridge.ts';
 
 function setup(speed: Speed = 1) {
@@ -227,5 +228,48 @@ describe('UiBridge notifications and new city', () => {
       const seed = randomSeed();
       expect(Number.isInteger(seed) && seed >= 1 && seed <= RANDOM_SEED_MAX).toBe(true);
     }
+  });
+});
+
+describe('UiBridge overlays (T15)', () => {
+  /** An overlay control like the renderer's `OverlayLayer`, without Babylon. */
+  function fakeOverlays() {
+    const listeners = new Set<(m: OverlayMode) => void>();
+    const control = {
+      mode: 'none' as OverlayMode,
+      setMode(mode: OverlayMode) {
+        if (mode === control.mode) return;
+        control.mode = mode;
+        for (const l of listeners) l(mode);
+      },
+      subscribe(run: (m: OverlayMode) => void) {
+        listeners.add(run);
+        run(control.mode);
+        return () => listeners.delete(run);
+      },
+    };
+    return control;
+  }
+
+  it('the snapshot shows the mode; a switch from the HUD or the O key publishes at once', () => {
+    const session = new GameSession(createNewGame({ seed: 5 }), { speed: 1 });
+    const overlays = fakeOverlays();
+    const bridge = new UiBridge(session, { overlays });
+    const published: UiSnapshot[] = [];
+    bridge.subscribe((s) => published.push(s));
+    expect(published.map((s) => s.overlay)).toEqual(['none']);
+    bridge.setOverlay('power');
+    overlays.setMode('desirability'); // the O key goes to the layer directly
+    bridge.setOverlay('none');
+    expect(published.map((s) => s.overlay)).toEqual(['none', 'power', 'desirability', 'none']);
+    bridge.dispose();
+    overlays.setMode('water');
+    expect(published).toHaveLength(4);
+  });
+
+  it('without the renderer there is no overlay', () => {
+    const { bridge } = setup();
+    bridge.setOverlay('power');
+    expect(bridge.snapshot.overlay).toBe('none');
   });
 });
