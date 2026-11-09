@@ -5,7 +5,7 @@
 import type { Command, IssueCode, ValidationResult } from '../../core/rules/commands.ts';
 import type { TileIndex, TileRect } from '../../core/types.ts';
 import { pathTileIndices, rectTileIndices } from './geometry.ts';
-import type { ToolId, ToolTarget } from './types.ts';
+import type { ToolId, ToolTarget, ToolWarning } from './types.ts';
 
 /** Codes that only explain tiles skipped for free (D-31): never red, never a failure by themselves. */
 const BENIGN: ReadonlySet<IssueCode> = new Set<IssueCode>(['same_zone', 'nothing_to_do']);
@@ -36,6 +36,8 @@ export interface ToolPreview {
   outline: TileRect | null;
   /** The reason the tooltip shows; `null` when there is nothing to explain. */
   issue: IssueCode | null;
+  /** A warning about a command that applies (the tooltip shows it when there is no `issue`). */
+  warning: ToolWarning | null;
   severity: PreviewSeverity;
 }
 
@@ -82,6 +84,7 @@ export function describePreview(
     badTiles: [...bad],
     outline: target.outline,
     issue,
+    warning: result.ok ? (target.warning ?? null) : null,
     severity,
   };
 }

@@ -37,13 +37,19 @@
     if (p.phase === 'hover' && p.severity === 'idle') return null;
     const { cost, affected } = p.result;
     const tone: Tone =
-      p.severity === 'blocked' ? 'error' : p.severity === 'partial' ? 'partial' : p.severity === 'idle' ? 'muted' : 'ok';
+      p.severity === 'blocked'
+        ? 'error'
+        : p.severity === 'partial' || (p.severity === 'ok' && p.warning)
+          ? 'partial'
+          : p.severity === 'idle'
+            ? 'muted'
+            : 'ok';
     return {
       x: s.cursor.x,
       y: s.cursor.y,
       cost: cost > 0 ? formatMoney(cost) : null,
       tiles: affected.length > 0 ? en.tools.tiles(affected.length) : null,
-      reason: p.issue ? en.tools.issues[p.issue] : null,
+      reason: p.issue ? en.tools.issues[p.issue] : p.warning ? en.tools.warnings[p.warning] : null,
       tone,
     };
   }

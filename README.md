@@ -1,0 +1,200 @@
+# City Builder
+
+A browser city builder in the spirit of SimCity 3000: lay roads, zone residential, commercial and
+industrial land, power and water the town, set taxes — and watch the city grow (or stall) on its own.
+Real 3D with a fixed isometric orthographic camera; every building, tree and street lamp is generated
+procedurally from a seed. No backend: one static page.
+
+This is the **first playable prototype**: a short but real game. In one sitting you grow a town of
+several thousand people and see the chain of cause and effect — roads → access → buildings →
+population → demand → taxes → budget.
+
+![Downtown of the demo city: offices and towers by the highway, residential blocks of every stage, industry in the corner](docs-assets/screenshot-downtown.jpg)
+
+Built with [Babylon.js](https://www.babylonjs.com/) 9, [Svelte](https://svelte.dev/) 5,
+[Vite](https://vite.dev/) 8 and TypeScript (strict).
+
+## Requirements
+
+- **Node.js 24 or newer** and npm (`package.json` → `engines`).
+- A desktop browser with **WebGL2**: current Chrome, Edge or Firefox. The prototype is tested in
+  Chrome / Chromium only; other browsers with WebGL2 should work but have not been checked. Mouse and
+  keyboard; phones and tablets are not supported.
+
+## Quick start
+
+```bash
+npm install
+npm run dev          # http://127.0.0.1:5280
+```
+
+The first visit starts a new 64×64 city; after that the page continues your autosave. **New** in the
+top bar starts another city (name, seed, map size 32 / 64 / 128).
+
+Static build, the way players get it (saves go to the browser's IndexedDB):
+
+```bash
+npm run build        # → dist/
+npm run preview      # http://127.0.0.1:4280
+```
+
+`dist/` is plain static files and can be served from any web server.
+
+The ports are deliberately not Vite's defaults (5173/4173). If 5280 is taken, Vite picks the next free
+port and prints it.
+
+## How to play
+
+1. Drag a **road** (`R`) off the highway that crosses the map: the highway is the city's link to the
+   outside world. Only roads connected to it count.
+2. Drag **zones** next to the roads: residential (`1`), commercial (`2`), industrial (`3`). A lot
+   develops only within **3 tiles** of a connected road.
+3. Start the clock (`Space`, or 1x / 2x / 3x in the top bar). Builders arrive when there is demand
+   (bars in the bottom-left corner): homes want jobs, jobs want workers, shops want customers.
+4. Build a **power plant** (`P`) and a **water pump** (`U`) by a connected road. Power and water
+   travel along the road network. Without power a building cannot reach stage 2, without water it
+   cannot reach stage 3; a town with no power at all stays at about a thousand people.
+5. Buildings grow through 3 stages (houses → apartments → towers, workshops → factories). Four
+   stage-3 neighbours with strong demand and high desirability can merge into a 2×2 landmark.
+   Pollution (industry, power plants), highway noise and abandoned buildings lower desirability;
+   trees, shops nearby (for homes) and customers nearby (for shops) raise it.
+6. **Budget** sets the residential, commercial and industrial tax rates (0–20 %, 7 % to start).
+   Income follows the rate at once, demand reacts over a few months; above ~12 % growth slows
+   sharply. Roads, plants and pumps cost upkeep every month. Running out of money does not end the
+   game, but you cannot build until the balance is positive again.
+7. Things go wrong? **Overlays** (bottom left, `O` cycles them) show road access, power, water,
+   pollution and desirability. **Inspect** (`Q`) a tile: the info panel answers *"Why isn't it
+   growing?"* — no road, no demand, no power, low desirability, too young, and so on.
+8. **Bulldoze** (`X`) removes roads, trees and buildings (the zone stays; the highway cannot be
+   demolished). **Dezone** (`4`) clears zoning from empty lots.
+
+Notifications (top right, and the bell for the log) point at problems as they appear; click one to
+fly the camera there. **Graphics** (sliders icon) switches between High (sun shadows) and Low quality
+and toggles a tilt-shift "miniature" look.
+
+## Controls
+
+| Input | Action |
+|---|---|
+| Left mouse | Use the tool (click, or drag) |
+| Right / middle mouse drag | Pan the camera |
+| Right click while dragging | Cancel the drag |
+| Mouse wheel | Zoom to the cursor |
+| `W` `A` `S` `D` / arrow keys | Pan the camera |
+| `Space` | Pause / resume (at the last speed) |
+| `[` / `]` | Slower / faster |
+| `Esc` | Cancel the drag, then back to Inspect |
+| `Q` | Inspect |
+| `R` | Road |
+| `1` / `2` / `3` | Residential / commercial / industrial zone |
+| `4` | Dezone |
+| `X` | Bulldoze |
+| `P` | Power plant |
+| `U` | Water pump |
+| `G` | Grid on/off (always on while building) |
+| `O` | Cycle map overlays |
+| `F3` | Performance overlay |
+
+Dragging: a **road** follows an L-shaped path from where you pressed to the cursor, along the longer
+axis first (`Shift` swaps the bend); **zones, dezoning and bulldozing** take a rectangle; **plants and
+pumps** follow the cursor and a click places them. While you drag, the tooltip shows the cost and the
+tile count; red tiles are where the action is impossible, and the tooltip says why.
+
+## Saves
+
+- **`npm run dev`**: saves are JSON files in `./saves/` of the project (written by a Vite middleware;
+  the folder is not in git).
+- **Static build** (`npm run build`, `npm run preview`, any web host): saves live in the browser's
+  IndexedDB.
+- **Save / Load** in the top bar: save under a name, load, delete, **Export** a city to a
+  `.citysave.json` file and **Import** one back — files move between the dev server and the static
+  build.
+- **Autosave**: once every 12 game months and when you leave or hide the tab (at most every 30 s, only
+  if you played since). Opening the game without URL parameters continues the autosave.
+- The format is versioned (`city-builder-save` v1) with a migration chain for later versions; a 64×64
+  city is about 120–180 KB.
+
+## URL parameters
+
+| Parameter | Effect |
+|---|---|
+| `?seed=42`, `?size=32\|64\|128` | Start a new city with this seed / map size (instead of the autosave) |
+| `?load=<name>` | Load a save by name; `?load=fixture:<name>` loads a city from `fixtures/saves/` (e.g. `fixture:demo-64`) |
+| `?speed=0..3` | Initial speed (0 = paused) |
+| `?autosave=0` | Never write the autosave from this tab |
+| `?quality=low\|high` | Graphics quality for this page only (`?shadows=0` = `low`) |
+| `?debug=1` | Performance overlay and the `window.__city` debug API in the static build (always on in dev) |
+
+Try `http://127.0.0.1:5280/?load=fixture:demo-64` for a grown city of ~10 000 people.
+
+## Development
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Dev server at http://127.0.0.1:5280, saves in `./saves/` |
+| `npm run build` / `npm run preview` | Static build to `dist/` and its preview at http://127.0.0.1:4280 |
+| `npm run check` | `svelte-check` over `.ts` and `.svelte` (warnings fail it) |
+| `npm test` | Vitest: unit tests, determinism, balance scenarios (`src/**/*.test.ts`, `tools/**/*.test.ts`) |
+| `npm run test:e2e` | Playwright (Chromium): the dev server on port 5299 and a fresh static build on 4299 |
+| `npm run verify` | `check` + `test` + `build` — must be green before a commit |
+| `npm run sim -- …` | Plays a city in the console with an autoplayer, no browser |
+| `npm run bench` | Simulation benchmark in Node with PASS/FAIL against the performance budget |
+| `npm run perf` | Frame rate and frame timings in a real browser window |
+| `npm run shots` | Screenshots of the demo city into `test-results/shots/` |
+
+Notes:
+
+- Before the first `npm run test:e2e`, install the browser: `npx playwright install chromium`.
+  E2E starts its own servers; `E2E_PORT` and `E2E_PREVIEW_PORT` move them (needed when another copy of
+  the repository runs e2e at the same time). Tests act like a player — the mouse on the canvas, the
+  HUD buttons — and read the game state through `window.__city`.
+- Headless Chromium draws WebGL in software (SwiftShader), so e2e never measures FPS. Frame rate is
+  measured only in a browser window: `npm run perf` (add `--build` for the static build). `npm run
+  bench` covers the simulation without a browser.
+- `npm run sim -- --strategy reasonable --seed 1 --years 12` prints a city's progress year by year;
+  `--size`, `--tax`, `--csv`, `--save <file>` and other options are in `tools/sim-cli.ts`. The fixture
+  cities in `fixtures/saves/` are made this way (recipes and hashes in `fixtures/saves/README.md`).
+- `gallery.html` (`http://127.0.0.1:5280/gallery.html` under `npm run dev`) shows every procedural
+  building and decor template.
+- The simulation is deterministic: the same seed and the same commands give the same city (state
+  hashes are checked by tests).
+
+## Project structure
+
+```
+src/core/         simulation and world model — pure TypeScript, no DOM, Babylon or Svelte
+src/procgen/      procedural buildings and decor (mesh data, no Babylon)
+src/render/       Babylon.js scene: camera, chunks of ground/roads/buildings, decor, overlays
+src/game/         game session, loop, input, build tools, HUD bridge, saves, debug API
+src/ui/           Svelte 5 HUD
+src/persistence/  save format, migrations, file and IndexedDB stores
+tools/            Vite saves plugin, console simulation, autoplayer, bench, perf, screenshots
+tests/e2e/        Playwright specs
+fixtures/saves/   demo, stress and e2e cities
+```
+
+Coding rules, commands and notes for contributors (and coding agents) are in
+[`CLAUDE.md`](CLAUDE.md) (the same text as [`AGENTS.md`](AGENTS.md)). The design documents, the plan
+and the work journal of the prototype live in `specs/`, which is kept out of git.
+
+## Known limitations
+
+- Prototype scope: no individual citizens or cars, traffic, public transport, disasters, terrain or
+  water on the map, weather, day and night, city services (police, fire, schools), power lines or
+  pipes, mobile devices, mods.
+- Pacing and economy are tuned for a first playthrough: money piles up after the first few years, and
+  at 3x a city passes 5 000 people within a few minutes of play.
+- Performance was measured on an Apple M2 Max; the target machine (M1 / Iris Xe integrated graphics)
+  has not been measured. 128×128 maps are supported; there is no level of detail for larger ones.
+
+## Credits
+
+- [IsoCity](https://github.com/amilich/isometric-city) by amilich (MIT) was the reference for scope,
+  gameplay and accessibility — ideas only (for example, tax rates that catch up with a delay); no code
+  or assets were taken from it.
+- SimCity 3000 for the look and feel of a living miniature city.
+
+## License
+
+No license has been chosen yet (MIT or Apache-2.0 — the owner decides). Until a `LICENSE` file is
+added, all rights are reserved.

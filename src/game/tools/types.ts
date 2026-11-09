@@ -42,7 +42,16 @@ export interface ToolTarget {
   cells?: TileCoord[];
   /** Footprint drawn as a yellow outline (building to place, building under the bulldozer). */
   outline: TileRect | null;
+  /** Something the command allows but the player should know before paying (see `ToolWarning`). */
+  warning?: ToolWarning;
 }
+
+/**
+ * A warning that does not block the command:
+ * - `off_network`: a power plant or water pump here would get no road connected to the highway
+ *   within the access radius, so it would stand idle (GAME_DESIGN §5) until such a road reaches it.
+ */
+export type ToolWarning = 'off_network';
 
 export interface Tool {
   readonly id: ToolId;

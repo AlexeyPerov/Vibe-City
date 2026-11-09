@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { clickTile as clickAt, collectConsoleErrors, gotoGame, snapshot } from './helpers.ts';
 
 // Svelte HUD (T13): numbers from the real snapshot, toolbar and speed buttons, budget with tax
@@ -132,7 +132,10 @@ test('info panel shows the inspected tile; notifications toast, focus the camera
 
   await page.evaluate(() => window.__city!.step(30));
   const toast = page.getByTestId('toast').filter({ hasText: 'Zones without roads' });
-  await expect(toast).toBeVisible();
+  // A toast expires after 6 s of real time unless the pointer is over the stack: hover it at once (no
+  // wait for the slide-in to settle), so the checks below cannot outlive it on a loaded machine
+  // (SwiftShader frames take up to ~2 s there).
+  await toast.hover({ force: true });
   await expect(toast).toContainText('16 zoned tiles');
   const { notifications } = await snapshot(page);
   expect(notifications.map((n) => n.key)).toContain('no_access');
@@ -183,12 +186,6 @@ test('new city dialog and renaming in the top bar', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-async function box(locator: Locator) {
-  const b = await locator.boundingBox();
-  if (!b) throw new Error('not visible');
-  return b;
-}
-
 const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a): boolean =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
@@ -199,24 +196,27 @@ for (const size of [
   test(`layout at ${size.width}×${size.height}: panels keep off the map centre and each other`, async ({ page }) => {
     await page.setViewportSize(size);
     const errors = await boot(page);
-    await page.evaluate(() => {
-      const c = window.__city!;
-      c.dispatch({ type: 'zone', rect: { x: 20, y: 2, w: 4, h: 4 }, zone: 'I' });
-      c.step(30);
-    });
+    await page.evaluate(() => window.__city!.dispatch({ type: 'zone', rect: { x: 20, y: 2, w: 4, h: 4 }, zone: 'I' }));
     await clickTile(page, 21, 3);
     await expect(page.getByTestId('info-panel')).toBeVisible();
-    await expect(page.getByTestId('toast').first()).toBeVisible();
-
-    const cards = page.locator('.top .hud-panel');
-    const panels = [
-      await box(cards.nth(0)),
-      await box(cards.nth(1)),
-      await box(page.getByTestId('toolbar')),
-      await box(page.getByTestId('demand-bars')),
-      await box(page.getByTestId('info-panel')),
-      await box(page.getByTestId('toasts')),
-    ];
+    // The toast comes last. It expires after 6 s of real time, and under load a SwiftShader frame takes
+    // up to ~2 s (aiming at a tile, or Playwright's "stable" check, alone can outlive it): every panel is
+    // measured at once, in the page, as soon as a toast is there. The stack's own box is not shifted by
+    // the toast's slide-in animation.
+    await page.evaluate(() => window.__city!.step(30));
+    const measured = await page.waitForFunction(() => {
+      if (!document.querySelector('[data-testid="toast"]')) return null;
+      const rect = (el: Element | null | undefined, what: string) => {
+        if (!el) throw new Error(`${what} is not on screen`);
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      };
+      const byId = (id: string) => rect(document.querySelector(`[data-testid="${id}"]`), id);
+      const cards = document.querySelectorAll('.top .hud-panel');
+      return [rect(cards[0], 'top card 1'), rect(cards[1], 'top card 2'), ...['toolbar', 'demand-bars', 'info-panel', 'toasts'].map(byId)];
+    });
+    const panels = (await measured.jsonValue())!; // resolves once the function returns a value
+    expect(panels[5]!.height, 'the toast stack').toBeGreaterThan(0);
     for (let i = 0; i < panels.length; i++) {
       for (let j = i + 1; j < panels.length; j++) expect(overlap(panels[i]!, panels[j]!), `panels ${i} and ${j}`).toBe(false);
     }

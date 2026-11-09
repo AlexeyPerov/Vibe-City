@@ -4,7 +4,7 @@ import { BALANCE } from '../../core/config/balance.ts';
 import type { NotificationSeverity } from '../../core/events.ts';
 import type { IssueCode } from '../../core/rules/commands.ts';
 import type { BuildingKind, BuildingState, StageKey, ZoneKey } from '../../core/types.ts';
-import type { ToolId } from '../../game/tools/types.ts';
+import type { ToolId, ToolWarning } from '../../game/tools/types.ts';
 import type { SaveErrorCode } from '../../persistence/errors.ts';
 import { formatCount, formatMoney } from '../format.ts';
 import { growthTexts, overlayTexts } from './growth.ts';
@@ -68,6 +68,11 @@ const issues: Record<IssueCode, string> = {
   dev_only: 'Debug builds only',
 };
 
+/** What the player should know before a command that does apply (`ToolPreview.warning`). */
+const warnings: Record<ToolWarning, string> = {
+  off_network: `No road to the highway within ${BALANCE.roads.accessRadius} tiles: it will not work until one is built`,
+};
+
 const zoneNames: Record<ZoneKey, string> = { R: 'Residential', C: 'Commercial', I: 'Industrial' };
 
 const buildingNames: Record<BuildingKind, string> = {
@@ -109,6 +114,7 @@ export const en = {
     costs: toolCosts,
     hints: toolHints,
     issues,
+    warnings,
     tiles: (n: number): string => (n === 1 ? '1 tile' : `${formatCount(n)} tiles`),
     toolbar: 'Build tools',
   },

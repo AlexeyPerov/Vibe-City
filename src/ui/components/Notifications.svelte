@@ -20,6 +20,8 @@
   /** Toasts on screen at once; how long a non-critical one stays. */
   const MAX_TOASTS = 3;
   const TOAST_MS = 6000;
+  /** A held toast stays at least this long after the pointer leaves the stack. */
+  const TOAST_MIN_AFTER_HOLD_MS = 1500;
 
   const SEVERITY_ICON: Record<NotificationSeverity, IconName> = {
     hint: 'hint',
@@ -34,14 +36,61 @@
 
   /** Ids of the toasts on screen, oldest first. */
   let toastIds: number[] = $state([]);
-  // Timer handles are not rendered: a plain record, not state.
-  const timers: Record<number, ReturnType<typeof setTimeout>> = {};
+
+  /** The dismissal timer of a non-critical toast; it waits while the pointer is over the toasts. */
+  interface ToastTimer {
+    handle: ReturnType<typeof setTimeout> | undefined;
+    /** Milliseconds left on screen. */
+    left: number;
+    /** `performance.now()` when the timer was last armed. */
+    since: number;
+  }
+
+  // Timers are not rendered: a plain record, not state.
+  const timers: Record<number, ToastTimer> = {};
+  /** The pointer is over the toasts: nothing expires while it is being read (or clicked). */
+  let held = false;
   let seen = bridge.snapshot.notifications.at(-1)?.id ?? 0;
 
   function dismiss(id: number) {
-    clearTimeout(timers[id]);
+    clearTimeout(timers[id]?.handle);
     delete timers[id];
     toastIds = toastIds.filter((t) => t !== id);
+  }
+
+  function arm(id: number) {
+    const timer = timers[id];
+    if (!timer || held) return;
+    timer.since = performance.now();
+    timer.handle = setTimeout(() => dismiss(id), timer.left);
+  }
+
+  function hold() {
+    if (held) return;
+    held = true;
+    const now = performance.now();
+    for (const timer of Object.values(timers)) {
+      clearTimeout(timer.handle);
+      timer.handle = undefined;
+      timer.left = Math.max(TOAST_MIN_AFTER_HOLD_MS, timer.left - (now - timer.since));
+    }
+  }
+
+  function release() {
+    if (!held) return;
+    held = false;
+    for (const id of Object.keys(timers)) arm(Number(id));
+  }
+
+  /** Holds the timers while the pointer is over the stack; lets them go if the stack unmounts (log opened). */
+  function holdOnHover(node: HTMLElement) {
+    node.addEventListener('pointerenter', hold);
+    node.addEventListener('pointerleave', release);
+    return () => {
+      node.removeEventListener('pointerenter', hold);
+      node.removeEventListener('pointerleave', release);
+      release();
+    };
   }
 
   function onSnapshot(s: UiSnapshot) {
@@ -53,7 +102,8 @@
     toastIds = next.slice(-MAX_TOASTS);
     for (const n of fresh) {
       if (n.severity !== 'critical' && toastIds.includes(n.id)) {
-        timers[n.id] = setTimeout(() => dismiss(n.id), TOAST_MS);
+        timers[n.id] = { handle: undefined, left: TOAST_MS, since: 0 };
+        arm(n.id);
       }
     }
   }
@@ -62,7 +112,7 @@
   const unsubscribe = bridge.subscribe(onSnapshot);
   onDestroy(() => {
     unsubscribe();
-    for (const timer of Object.values(timers)) clearTimeout(timer);
+    for (const timer of Object.values(timers)) clearTimeout(timer.handle);
   });
 
   /** A new city clears the log: its toasts go too. */
@@ -121,7 +171,7 @@
     {/if}
   </section>
 {:else}
-  <ol class="toasts" aria-live="polite" data-testid="toasts">
+  <ol class="toasts" aria-live="polite" data-testid="toasts" {@attach holdOnHover}>
     {#each toasts as n (n.id)}
       <li class={['toast', 'hud-panel', n.severity]} data-testid="toast" data-key={n.key}>
         {#if n.tile}

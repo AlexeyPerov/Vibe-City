@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../../core/config/balance.ts';
+import { recomputeRoadNetwork } from '../../core/rules/roads.ts';
 import { validateCommand } from '../../core/rules/validate.ts';
 import { blankGame, HIGHWAY_ROW, stampBuilding } from '../../core/rules/test-helpers.ts';
 import { RoadType } from '../../core/types.ts';
@@ -88,6 +89,34 @@ describe('tool commands', () => {
     expect(blocked.severity).toBe('blocked');
     expect(blocked.okTiles).toEqual([]);
     expect(blocked.badTiles).toEqual([HIGHWAY_ROW * 32 + 10, HIGHWAY_ROW * 32 + 11]);
+  });
+
+  it('place: warns (without blocking) when the footprint is out of reach of the road network', () => {
+    const preview = (x: number, y: number, s = state) => {
+      const target = TOOLS['place-power'].target(s, drag(x, y, x, y));
+      return describePreview(s.world, 'place-power', 'hover', { ...target, cmd: target.cmd! }, validateCommand(s, target.cmd!));
+    };
+    // The highway is a connected road: within the access radius of it the plant works.
+    const radius = BALANCE.roads.accessRadius;
+    const near = preview(10, HIGHWAY_ROW + 1 + radius - 1);
+    expect(near).toMatchObject({ severity: 'ok', issue: null, warning: null });
+    const far = preview(10, HIGHWAY_ROW + 1 + radius);
+    expect(far).toMatchObject({ severity: 'ok', issue: null, warning: 'off_network' });
+    expect(preview(10, 25).okTiles).toHaveLength(4); // still placeable: the warning is advice
+    expect(TOOLS['place-water'].target(state, drag(10, 25, 10, 25)).warning).toBe('off_network');
+    // A road connected to the highway brings it into reach; a blocked footprint shows its issue only.
+    const s = blankGame();
+    s.world.road[22 * s.world.width + 9] = RoadType.Road; // a road on its own, not connected
+    recomputeRoadNetwork(s.world);
+    expect(preview(10, 22, s).warning).toBe('off_network');
+    const withRoad = blankGame();
+    for (let y = HIGHWAY_ROW + 1; y <= 22; y++) withRoad.world.road[y * withRoad.world.width + 9] = RoadType.Road;
+    recomputeRoadNetwork(withRoad.world);
+    expect(preview(10, 22, withRoad).warning).toBeNull();
+    expect(preview(10, 24, withRoad).warning).toBeNull(); // 3 tiles from the road's end
+    expect(preview(10, 25, withRoad).warning).toBe('off_network'); // 4
+    expect(preview(9, 22, withRoad)).toMatchObject({ issue: 'occupied', warning: null });
+    expect(TOOLS['place-power'].target(state, drag(31, 25, 31, 25)).warning).toBeUndefined(); // off the map: out_of_bounds instead
   });
 
   it('bulldoze: one tile of a 2×2 building previews and outlines the whole building', () => {
