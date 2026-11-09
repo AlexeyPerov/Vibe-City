@@ -8,19 +8,20 @@
 // - `onBeforeFrame(cb)` — per-frame work before the simulation step (input, tool previews T04);
 // - `grid.setForced(on)`, `hover.show(rect)` — build tools (T04);
 // - `scene`, `lighting.shadows` — extra meshes (decor thin instances, previews);
-// - `overlays.setMode(mode)` — data overlays (T15).
+// - `overlays.setMode(mode)` — data overlays (T15);
+// - `graphics.set({ quality, tiltShift })` — graphics settings of this browser (T18).
 
 import type { Engine } from '@babylonjs/core/Engines/engine';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import type { TileCoord } from '../core/types.ts';
 import type { World } from '../core/world/world.ts';
 import type { GameSession, Unsubscribe } from '../game/session.ts';
+import { BackdropLayer, FOREST_TOP } from './backdrop-layer.ts';
 import { IsoCamera } from './camera.ts';
 import { ChunkManager } from './chunks/chunk-manager.ts';
 import { BuildingLayer } from './chunks/buildings.ts';
-import { buildMapSkirt, groundLayer } from './chunks/ground.ts';
+import { groundLayer } from './chunks/ground.ts';
 import { DecorLayer } from './decor.ts';
 import { GrowthEffects } from './effects.ts';
 import { createEngine } from './engine.ts';
@@ -28,9 +29,10 @@ import { GridOverlay } from './grid.ts';
 import { HoverHighlight } from './hover.ts';
 import { createLighting, MAX_CASTER_HEIGHT, type Lighting } from './lighting.ts';
 import { vertexColorMaterial } from './materials.ts';
-import { toMesh } from './mesh-convert.ts';
 import { OverlayLayer } from './overlays.ts';
 import { PerfMonitor } from './perf.ts';
+import { GraphicsControl } from './post.ts';
+import type { GraphicsSettings, SettingsStorage } from './quality.ts';
 import { screenToTile, tileToScreen, type ScreenPoint } from './picking.ts';
 
 /** Chunk rebuild budget per frame (ARCHITECTURE §7). */
@@ -39,8 +41,10 @@ export const CHUNK_BUDGET_MS = 4;
 const MAX_HOOK_DT_MS = 100;
 
 export interface RendererOptions {
-  /** Shadows on at start (default true). */
-  shadows?: boolean;
+  /** Graphics settings at start (default: `high`, no tilt-shift). */
+  graphics?: GraphicsSettings;
+  /** Where graphics settings changed in the game are kept (default: nowhere). */
+  graphicsStorage?: SettingsStorage | null;
   /** Perf overlay visible at start (default false; F3 toggles). */
   perfOverlay?: boolean;
 }
@@ -62,6 +66,10 @@ export interface Renderer {
   /** Data overlays: access, power, water, pollution, desirability (T15). */
   readonly overlays: OverlayLayer;
   readonly perf: PerfMonitor;
+  /** Quality level and tilt-shift (T18). */
+  readonly graphics: GraphicsControl;
+  /** Land, highway and trees around the map (T18). */
+  readonly backdrop: BackdropLayer;
   /** Tile under a CSS-pixel position of the canvas, `null` off the map. */
   screenToTile(px: number, py: number): TileCoord | null;
   /** CSS-pixel position of a tile's centre. */
@@ -77,7 +85,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
   let world: World = session.state.world;
 
   const camera = new IsoCamera(scene, world.width, world.height, viewport);
-  const lighting = createLighting(scene, { shadows: options.shadows ?? true });
+  const lighting = createLighting(scene);
   const material = vertexColorMaterial(scene);
   const chunks = new ChunkManager(scene, session, { material, shadows: lighting.shadows });
   chunks.addLayer(groundLayer);
@@ -89,28 +97,26 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
   const grid = new GridOverlay(scene, world.width, world.height);
   const overlays = new OverlayLayer(scene, session);
   const perf = new PerfMonitor(engine, scene, { visible: options.perfOverlay ?? false });
+  const graphics = new GraphicsControl(
+    { engine, camera: camera.camera, lighting },
+    { ...(options.graphics ? { initial: options.graphics } : {}), storage: options.graphicsStorage ?? null },
+  );
 
-  let skirt: Mesh = makeSkirt();
-  function makeSkirt(): Mesh {
-    const mesh = toMesh('map-skirt', buildMapSkirt(world.width, world.height), scene);
-    mesh.material = material;
-    mesh.isPickable = false;
-    mesh.freezeWorldMatrix();
-    return mesh;
-  }
+  // Land around the map with the highway running on and trees (T18): static, no shadow pass.
+  const backdrop = new BackdropLayer(scene, material, world, session.state.meta.seed);
 
-  // New game or load with another map size: re-frame the camera, the grid and the skirt.
+  // New game or load: the land around the map follows the new world (highway, seed); another map
+  // size also re-frames the camera and the grid.
   const unsubscribe = session.onChange((change) => {
     if (!change.full) return;
     const next = session.state.world;
     const resized = next.width !== world.width || next.height !== world.height;
     world = next;
     hover.hide();
+    backdrop.rebuild(world, session.state.meta.seed);
     if (!resized) return;
     camera.setMapSize(world.width, world.height);
     grid.setMapSize(world.width, world.height);
-    skirt.dispose();
-    skirt = makeSkirt();
   });
 
   chunks.rebuildAll();
@@ -136,6 +142,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
       fittedVersion = camera.version;
       const visible = [...camera.getViewCorners(0), ...camera.getViewCorners(MAX_CASTER_HEIGHT)];
       lighting.fitShadowsToView(visible, new Vector3(world.width / 2, 0, world.height / 2));
+      backdrop.cull([...camera.getViewCorners(0), ...camera.getViewCorners(FOREST_TOP)]);
       hover.setWorldPerPixel(camera.worldPerPixel);
     }
     scene.render();
@@ -170,6 +177,8 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     grid,
     overlays,
     perf,
+    graphics,
+    backdrop,
     screenToTile: (px, py) => screenToTile(camera.transform(), px, py, world.width, world.height),
     tileToScreen: (x, y) => tileToScreen(camera.transform(), x, y),
     onBeforeFrame(cb) {
@@ -181,6 +190,8 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
       resizeObserver.disconnect();
       unsubscribe();
       hooks.clear();
+      graphics.dispose();
+      backdrop.dispose();
       effects.dispose();
       overlays.dispose();
       decor.dispose();

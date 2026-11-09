@@ -11,6 +11,7 @@ import { randomSeed, UiBridge } from './game/ui-bridge.ts';
 import { localStorageStash } from './persistence/autosave.ts';
 import { getSaveStore, loadFixture } from './persistence/store.ts';
 import { showRenderError, WebGl2UnavailableError } from './render/engine.ts';
+import { browserSettingsStorage, isGraphicsQuality, loadGraphics } from './render/quality.ts';
 import { createRenderer } from './render/renderer.ts';
 import App from './ui/App.svelte';
 
@@ -59,11 +60,19 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') void saves.autosave.hidden();
 });
 
+// Graphics settings (T18) live in localStorage; `?quality=low|high` (or `?shadows=0` = low) overrides
+// them for this page without changing what is stored.
+const graphicsStorage = browserSettingsStorage();
+const storedGraphics = loadGraphics(graphicsStorage);
+const qualityParam = params.get('shadows') === '0' ? 'low' : params.get('quality');
+const graphics = isGraphicsQuality(qualityParam) ? { ...storedGraphics, quality: qualityParam } : storedGraphics;
+
 // The renderer owns the frame loop: it advances the session every frame (T02).
 let views: DebugViews | null = null;
 try {
   const renderer = createRenderer(canvas, session, {
-    shadows: params.get('shadows') !== '0',
+    graphics,
+    graphicsStorage,
     perfOverlay: params.get('debug') === '1',
   });
   const input = createInput(canvas, session, renderer);
@@ -86,6 +95,7 @@ if (views) {
     now: isoNow,
     saves,
     overlays: renderer.overlays,
+    graphics: renderer.graphics,
   });
   renderer.onBeforeFrame(() => ui.update(performance.now()));
   bridge = ui;

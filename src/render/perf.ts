@@ -184,9 +184,10 @@ function createOverlayElement(): HTMLElement {
   const el = document.createElement('div');
   el.dataset.testid = 'perf-overlay';
   el.style.cssText = [
+    // Top left under the HUD's city card: the bottom-left corner holds the demand bars and overlays.
     'position:fixed',
-    'left:8px',
-    'bottom:8px',
+    'left:10px',
+    'top:62px',
     'z-index:10',
     'padding:6px 9px',
     'border-radius:6px',

@@ -41,8 +41,8 @@ function clamp01(v: number): number {
 
 /** Colours shared by every building type. */
 export const COMMON = {
-  lawn: hex(0x7fb35a),
-  lawnDark: hex(0x5f9645),
+  lawn: hex(0x8ab35e),
+  lawnDark: hex(0x66984b),
   hedge: hex(0x4f8a3c),
   leaves: [hex(0x5d9e45), hex(0x6fae4c), hex(0x4c8c3f), hex(0x87b856)],
   trunk: hex(0x7a5a3c),

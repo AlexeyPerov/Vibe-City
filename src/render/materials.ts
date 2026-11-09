@@ -34,6 +34,22 @@ export function vertexColorMaterial(scene: Scene): StandardMaterial {
 }
 
 /**
+ * Vertex colours as they are, no lighting (the land around the map, T18): looks like the lit
+ * material on flat ground in full sun, where the summed light is clamped at 1, but costs far less
+ * per pixel over a large part of the screen.
+ */
+export function unlitVertexColorMaterial(scene: Scene): StandardMaterial {
+  return cached(scene, 'vertex-color-unlit', () => {
+    const m = new StandardMaterial('vertex-color-unlit', scene);
+    m.disableLighting = true;
+    m.emissiveColor = Color3.White();
+    m.diffuseColor = Color3.Black();
+    m.specularColor = Color3.Black();
+    return m;
+  });
+}
+
+/**
  * Unlit flat colour for helpers drawn just above the ground (hover frame, previews). A negative
  * depth offset keeps them on top of the surface they lie on without lifting them visibly.
  */

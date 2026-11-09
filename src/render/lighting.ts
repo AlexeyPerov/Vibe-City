@@ -1,5 +1,12 @@
-// Scene lighting shared by the game and the building gallery (ARCHITECTURE §7): hemispheric fill
-// plus a warm directional sun with soft PCF shadows (2048).
+// Scene lighting shared by the game and the building gallery (ARCHITECTURE §7): a cool hemispheric
+// fill plus a warm directional sun with soft PCF shadows (2048). T18 tuned it for the "living
+// miniature" look (D-45): the sun stands ~50° high and ~35° off the camera axis towards screen-right,
+// so the right-hand walls are sunlit and warm, the left-hand ones lie in cool fill light, and
+// shadows fall up-left where the camera sees them instead of hiding behind every building.
+//
+// StandardMaterial clamps the summed light at 1 before the albedo: the numbers below keep a lit roof
+// or lawn just at 1 (it shows its own colour), a sunlit wall at ~85 %, a wall away from the sun at
+// ~50 % and ground in shadow at ~60 % with a blue cast from the sky.
 //
 // The gallery lets Babylon fit the shadow map around all casters. The game calls
 // `fitShadowsToView` whenever the camera moves: the shadow map then covers just the visible area,
@@ -12,12 +19,31 @@ import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
+import { ISO_ALPHA } from './camera.ts';
 
-/** Sun from the camera's right shoulder: both visible walls are lit, shadows fall away from view. */
-export const SUN_DIRECTION = new Vector3(-0.62, -1, 0.38).normalize();
+/** Sun height above the horizon, degrees. */
+export const SUN_ELEVATION_DEG = 50;
+/** Sun azimuth off the camera axis, degrees; positive turns it towards screen-right (world +X). */
+export const SUN_AZIMUTH_DEG = 35;
+
+/**
+ * Direction the sunlight travels (from the sun to the ground) for a sun `elevationDeg` above the
+ * horizon and `azimuthDeg` off the camera axis (D-26: the camera sits at `ISO_ALPHA` around the
+ * target, i.e. towards +X −Z).
+ */
+export function sunDirection(elevationDeg: number, azimuthDeg: number): Vector3 {
+  const e = (elevationDeg * Math.PI) / 180;
+  const a = ISO_ALPHA + (azimuthDeg * Math.PI) / 180;
+  // Towards the sun: horizontal part along the camera's side of the target, turned by the azimuth.
+  return new Vector3(-Math.cos(e) * Math.cos(a), -Math.sin(e), -Math.cos(e) * Math.sin(a));
+}
+
+export const SUN_DIRECTION = sunDirection(SUN_ELEVATION_DEG, SUN_AZIMUTH_DEG);
 export const SHADOW_MAP_SIZE = 2048;
 /** Tallest caster the view fitting accounts for (2×2 towers reach ~5.5, plus chimneys and cranes). */
 export const MAX_CASTER_HEIGHT = 8;
+/** Share of the sunlight left in a full shadow (Babylon's `darkness`, 0 = black). */
+export const SHADOW_DARKNESS = 0.22;
 /** Depth bias in world units, converted to Babylon's normalised bias for the fitted depth range. */
 const DEPTH_BIAS_WORLD = 0.06;
 /** Normal bias (world units, scaled by the light angle in Babylon's shader). */
@@ -46,26 +72,27 @@ export interface Lighting {
 }
 
 export function createLighting(scene: Scene, options: LightingOptions = {}): Lighting {
-  const fill = new HemisphericLight('fill', new Vector3(0.15, 1, -0.25), scene);
-  fill.intensity = 0.62;
-  fill.diffuse = new Color3(0.93, 0.95, 1);
-  fill.groundColor = new Color3(0.42, 0.42, 0.4);
+  // Sky fill leans towards −Z: the left-hand walls (facing −Z, away from the sun) get most of it.
+  const fill = new HemisphericLight('fill', new Vector3(-0.1, 1, -0.8), scene);
+  fill.intensity = 0.55;
+  fill.diffuse = new Color3(0.8, 0.87, 1);
+  fill.groundColor = new Color3(0.5, 0.47, 0.4);
   fill.specular = Color3.Black();
 
   const sun = new DirectionalLight('sun', SUN_DIRECTION.clone(), scene);
   sun.position = SUN_DIRECTION.scale(-60);
-  sun.intensity = 1.05;
-  sun.diffuse = new Color3(1, 0.94, 0.84);
-  sun.specular = new Color3(0.25, 0.24, 0.22);
+  sun.intensity = 0.82;
+  sun.diffuse = new Color3(1, 0.91, 0.78);
+  sun.specular = new Color3(0.25, 0.23, 0.2);
 
   const shadows = new ShadowGenerator(SHADOW_MAP_SIZE, sun);
   shadows.usePercentageCloserFiltering = true;
   shadows.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
   shadows.bias = 0.0008;
   shadows.normalBias = 0.008;
-  // Babylon clamps the summed light at 1 before applying the albedo, so lit tops (fill + sun > 1)
-  // saturate; a darker shadow term keeps shadows readable on the ground (0.35 left them at ~12%).
-  shadows.setDarkness(0.2);
+  // With the lit ground just at the clamp (see the header) a quarter of the sun in shadow leaves the
+  // ground at ~60 %: clearly readable, never black.
+  shadows.setDarkness(SHADOW_DARKNESS);
   sun.shadowEnabled = options.shadows ?? true;
 
   const lightView = new Matrix();

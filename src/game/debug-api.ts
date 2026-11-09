@@ -12,6 +12,7 @@ import type { SaveMeta } from '../persistence/slots.ts';
 import { isOverlayMode, type OverlayMode } from '../render/overlay-modes.ts';
 import type { OverlayStats } from '../render/overlays.ts';
 import type { PerfStats } from '../render/perf.ts';
+import { isGraphicsQuality, type GraphicsQuality, type GraphicsSettings } from '../render/quality.ts';
 import type { Renderer } from '../render/renderer.ts';
 import type { GameInput } from './input.ts';
 import { isSpeed, type Speed } from './loop.ts';
@@ -38,8 +39,19 @@ export interface ViewInfo {
   grid: boolean;
   perfOverlay: boolean;
   shadows: boolean;
+  /** Graphics settings (T18): quality level, tilt-shift asked for and whether it is drawn. */
+  quality: GraphicsQuality;
+  tiltShift: boolean;
+  tiltShiftActive: boolean;
   /** Data overlay mode and its recolouring timings (T15). */
   overlay: OverlayStats;
+}
+
+/** `__city.setCamera()`: where the screen centre is on the map and how far the view is zoomed out. */
+export interface CameraSpec {
+  x?: number;
+  y?: number;
+  zoom?: number;
 }
 
 export type TileInfo = { x: number; y: number } & Record<LayerName, number> & { buildingInfo: Building | null };
@@ -66,6 +78,13 @@ export interface CityDebugApi {
   /** Frame and simulation timings, draw calls, meshes. Needs the renderer. */
   perf(): PerfStats;
   view(): ViewInfo;
+  /**
+   * Puts the camera at a fixed view: zoom (tiles across the screen height, clamped to the limits) and
+   * the map point at the screen centre (clamped to the map). Omitted fields stay. Screenshots (T18).
+   */
+  setCamera(camera: CameraSpec): ViewInfo;
+  /** Changes graphics settings like the HUD menu (kept in localStorage). Needs the renderer. T18. */
+  setGraphics(patch: Partial<GraphicsSettings>): ViewInfo;
   /** Shows a data overlay like the HUD buttons and the O key ('none' hides it). Needs the renderer. */
   setOverlay(mode: OverlayMode): void;
   /** Switches the tool like its hotkey ('road', 'zone-r', …). Needs the renderer. */
@@ -121,6 +140,27 @@ export function createDebugApi(
   const getSnapshot = (): DebugSnapshot =>
     buildUiSnapshot(session, views?.tools.tool ?? null, bridge?.notifications ?? [], views?.renderer.overlays.mode ?? 'none');
 
+  const view = (): ViewInfo => {
+    const r = renderer();
+    const hover = r.hover.rect;
+    const pointer = needViews().input.hover;
+    return {
+      zoom: r.camera.zoom,
+      minZoom: r.camera.minZoom,
+      maxZoom: r.camera.maxZoom,
+      target: r.camera.target,
+      hover: hover ? { x: hover.x, y: hover.y } : null,
+      pointer: pointer ? { x: pointer.x, y: pointer.y } : null,
+      grid: r.grid.visible,
+      perfOverlay: r.perf.visible,
+      shadows: r.lighting.shadowsEnabled,
+      quality: r.graphics.quality,
+      tiltShift: r.graphics.settings.tiltShift,
+      tiltShiftActive: r.graphics.tiltShiftActive,
+      overlay: r.overlays.stats,
+    };
+  };
+
   return {
     getSnapshot,
     getTile(x, y) {
@@ -146,22 +186,20 @@ export function createDebugApi(
     tileToScreen: (x, y) => renderer().tileToScreen(x, y),
     screenToTile: (px, py) => renderer().screenToTile(px, py),
     perf: () => renderer().perf.stats(),
-    view() {
-      const r = renderer();
-      const hover = r.hover.rect;
-      const pointer = needViews().input.hover;
-      return {
-        zoom: r.camera.zoom,
-        minZoom: r.camera.minZoom,
-        maxZoom: r.camera.maxZoom,
-        target: r.camera.target,
-        hover: hover ? { x: hover.x, y: hover.y } : null,
-        pointer: pointer ? { x: pointer.x, y: pointer.y } : null,
-        grid: r.grid.visible,
-        perfOverlay: r.perf.visible,
-        shadows: r.lighting.shadowsEnabled,
-        overlay: r.overlays.stats,
-      };
+    view,
+    setCamera({ x, y, zoom }) {
+      const camera = renderer().camera;
+      if (zoom !== undefined) camera.setZoom(zoom);
+      const target = camera.target;
+      if (x !== undefined || y !== undefined) camera.focus(x ?? target.x, y ?? target.y);
+      return view();
+    },
+    setGraphics(patch) {
+      if (patch.quality !== undefined && !isGraphicsQuality(patch.quality)) {
+        throw new RangeError(`Quality must be low or high, got ${String(patch.quality)}`);
+      }
+      renderer().graphics.set(patch);
+      return view();
     },
     setOverlay(mode) {
       if (!isOverlayMode(mode)) throw new RangeError(`Unknown overlay: ${String(mode)}`);

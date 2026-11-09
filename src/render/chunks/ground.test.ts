@@ -10,7 +10,6 @@ import { meshBounds, type MeshData, type Rgb } from '../../procgen/mesh-data.ts'
 import { luma } from '../../procgen/palette.ts';
 import {
   buildGroundChunk,
-  buildMapSkirt,
   grassColor,
   groundChunksFor,
   groundTileColor,
@@ -165,22 +164,6 @@ describe('ground', () => {
       for (let b = a + 1; b < 3; b++) expect(distance(tints[a]!, tints[b]!)).toBeGreaterThan(0.08);
     }
     expect(Object.keys(ZONE_COLORS)).toEqual(['R', 'C', 'I']);
-  });
-
-  it('wraps the map edge in an outward-facing skirt', () => {
-    const skirt = buildMapSkirt(64, 32);
-    const { min, max } = meshBounds(skirt);
-    expect(min[0]).toBe(0);
-    expect(max[0]).toBe(64);
-    expect(min[2]).toBe(0);
-    expect(max[2]).toBe(32);
-    expect(max[1]).toBeCloseTo(0, 9);
-    expect(min[1]).toBeLessThan(-0.5);
-    // Every face points away from the map centre.
-    for (let i = 0; i < skirt.positions.length; i += 3) {
-      const out = (skirt.positions[i]! - 32) * skirt.normals[i]! + (skirt.positions[i + 2]! - 16) * skirt.normals[i + 2]!;
-      expect(out).toBeGreaterThan(0);
-    }
   });
 });
 

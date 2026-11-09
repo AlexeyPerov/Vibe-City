@@ -1,6 +1,6 @@
 // Ground of one chunk (D-17): grass with a deterministic hue noise, empty zoned lots (tint and frame
-// in the zone colour), road and highway pieces by `roadMask`; plus the earthen skirt under the map
-// edge. Pure geometry (MeshData), no Babylon here.
+// in the zone colour), road and highway pieces by `roadMask`. Pure geometry (MeshData), no Babylon
+// here. The land around the map is `render/backdrop.ts` (T18).
 //
 // Road pieces are cached per (road type, piece, rotation) and copied into the chunk with a shift.
 // Lots with a building show plain grass: the building's own lot slab (T09) covers them.
@@ -17,13 +17,12 @@ import { desaturate, hex, mix, shade } from '../../procgen/palette.ts';
 import type { ChunkLayer } from './chunk-manager.ts';
 import { buildHighwayPiece, buildRoadPiece, highwayPieceFor, roadPieceFor, type RoadPiece } from './road-pieces.ts';
 
-export const GRASS = hex(0x7cb455);
+/** Meadow green: soft and a little warm, not acid under the full sun (T18). */
+export const GRASS = hex(0x7da355);
 /** Drier, yellower grass the noise blends towards. */
-export const GRASS_DRY = hex(0x9dbb5a);
-const SOIL = hex(0x8a6a4a);
-const SOIL_DEEP = hex(0x5e4632);
-const SKIRT_DEPTH = 0.7;
-const SKIRT_LIP = 0.08;
+export const GRASS_DRY = hex(0x9cad60);
+/** Lusher, darker grass in the low spots of the meadow noise. */
+export const GRASS_LUSH = hex(0x699550);
 
 /** Patch size of the low-frequency meadow noise, in tiles. */
 const PATCH = 6;
@@ -72,8 +71,10 @@ export function grassColor(seed: number, x: number, y: number): Rgb {
   const jitter = (h & 0xffff) / 0xffff - 0.5;
   const warmJitter = (h >>> 16) / 0xffff - 0.5;
   const patch = meadowNoise(seed, x, y) - 0.5;
-  const dry = Math.min(1, Math.max(0, 0.3 + patch * 0.7 + warmJitter * 0.08));
-  return shade(mix(GRASS, GRASS_DRY, dry), 1 + jitter * 0.035 - patch * 0.06);
+  // Patches run from lush (low) over the plain meadow to dry (high).
+  const t = patch * 1.4 + warmJitter * 0.1;
+  const base = t < 0 ? mix(GRASS, GRASS_LUSH, Math.min(1, -t * 1.2)) : mix(GRASS, GRASS_DRY, Math.min(0.8, t * 1.2));
+  return shade(base, 1 + jitter * 0.035);
 }
 
 /** Zone shown on a tile's ground: zoned and without a building (roads are never zoned). */
@@ -235,20 +236,3 @@ export const groundLayer: ChunkLayer = {
   affectedChunks: groundChunksFor,
   build: (state, _chunk, rect) => buildGroundChunk(state, rect),
 };
-
-/** Earth cross-section under the map edge: makes the map read as a miniature diorama. */
-export function buildMapSkirt(width: number, height: number): MeshData {
-  const b = new MeshBuilder({ ao: null });
-  const sides = [
-    { o: [0, 0, 0], u: [width, 0, 0] }, // edge y = 0, faces -Z (towards the camera)
-    { o: [width, 0, 0], u: [0, 0, height] }, // east edge, faces +X (towards the camera)
-    { o: [width, 0, height], u: [-width, 0, 0] },
-    { o: [0, 0, height], u: [0, 0, -height] },
-  ] as const;
-  for (const { o, u } of sides) {
-    b.rect({ o: [o[0], -SKIRT_LIP, o[2]], u, v: [0, SKIRT_LIP, 0] }, shade(GRASS, 0.8));
-    b.rect({ o: [o[0], -SKIRT_DEPTH * 0.55, o[2]], u, v: [0, SKIRT_DEPTH * 0.55 - SKIRT_LIP, 0] }, SOIL);
-    b.rect({ o: [o[0], -SKIRT_DEPTH, o[2]], u, v: [0, SKIRT_DEPTH * 0.45, 0] }, SOIL_DEEP);
-  }
-  return b.build();
-}

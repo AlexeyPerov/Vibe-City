@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:e2e": "node tools/e2e-preflight.ts && playwright test",
     "verify": "npm run check && npm test && npm run build",
-    "sim": "node tools/sim-cli.ts"
+    "sim": "node tools/sim-cli.ts",
+    "shots": "node tools/shots.ts"
   },
   "dependencies": {
     "@babylonjs/core": "^9.35.0",

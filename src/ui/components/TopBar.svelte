@@ -3,6 +3,7 @@
   import { formatCount, formatGameDate, formatMoney, formatMoneyDelta } from '../format.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
+  import GraphicsMenu from './GraphicsMenu.svelte';
   import Icon from './Icon.svelte';
   import SpeedControl from './SpeedControl.svelte';
 
@@ -105,6 +106,7 @@
     <button type="button" class="hud-button" title={h.newCityHint} data-testid="open-new-city" onclick={onNewCity}>
       <Icon name="newCity" size={17} /><span>{h.newCity}</span>
     </button>
+    <GraphicsMenu />
     <button type="button" class="hud-button bell" aria-label={h.logHint(unread)} title={h.logHint(unread)} data-testid="open-log" onclick={onLog}>
       <Icon name="bell" size={17} />
       {#if unread > 0}<span class="badge num" data-testid="unread">{unread > 9 ? '9+' : unread}</span>{/if}

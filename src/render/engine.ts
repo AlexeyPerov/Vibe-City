@@ -4,9 +4,10 @@
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { Color4 } from '@babylonjs/core/Maths/math.color';
 import { Scene } from '@babylonjs/core/scene';
+import { HAZE } from './backdrop.ts';
 
-/** Soft sky blue-grey around the map. */
-export const BACKGROUND = new Color4(0.76, 0.84, 0.89, 1);
+/** Haze the land around the map fades into (backdrop.ts): no seam between the land and the sky. */
+export const BACKGROUND = new Color4(HAZE[0], HAZE[1], HAZE[2], 1);
 
 export class WebGl2UnavailableError extends Error {
   constructor() {

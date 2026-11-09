@@ -9,6 +9,7 @@ import { createNewGame } from '../core/state.ts';
 import type { MapSize, TileCoord, ZoneKey } from '../core/types.ts';
 import { xy } from '../core/world/world.ts';
 import type { OverlayMode } from '../render/overlay-modes.ts';
+import type { GraphicsSettings } from '../render/quality.ts';
 import type { Speed } from './loop.ts';
 import type { SaveManager } from './saves.ts';
 import type { GameSession, Unsubscribe } from './session.ts';
@@ -43,6 +44,13 @@ export interface OverlayControl {
   subscribe(run: (mode: OverlayMode) => void): Unsubscribe;
 }
 
+/** Graphics settings of this browser (the renderer's `GraphicsControl`, T18) with a store contract. */
+export interface GraphicsSettingsControl {
+  readonly settings: GraphicsSettings;
+  set(patch: Partial<GraphicsSettings>): void;
+  subscribe(run: (settings: GraphicsSettings) => void): Unsubscribe;
+}
+
 export interface UiBridgeOptions {
   /** The tool controller (absent without the renderer); `flush` redraws its selection outline at once. */
   tools?: (ToolStateStore & { flush?(): void }) | null;
@@ -54,6 +62,8 @@ export interface UiBridgeOptions {
   saves?: SaveManager | null;
   /** Data overlays (T15); absent without the renderer. */
   overlays?: OverlayControl | null;
+  /** Graphics quality and tilt-shift (T18); absent without the renderer. */
+  graphics?: GraphicsSettingsControl | null;
   intervalMs?: number;
 }
 
@@ -180,6 +190,11 @@ export class UiBridge {
   /** Pause, or resume at the last running speed. */
   togglePause(): void {
     this.setSpeed(this.#session.speed === 0 ? this.#resumeSpeed : 0);
+  }
+
+  /** Graphics settings (T18); `null` without the renderer. Not part of the snapshot: a client setting. */
+  get graphics(): GraphicsSettingsControl | null {
+    return this.#options.graphics ?? null;
   }
 
   /** The info panel's close button: the selection outline goes too. */

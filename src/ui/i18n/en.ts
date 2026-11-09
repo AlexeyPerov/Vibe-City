@@ -132,6 +132,19 @@ export const en = {
     log: 'Notifications',
     logHint: (unread: number): string => (unread > 0 ? `Notifications (${formatCount(unread)} new)` : 'Notifications'),
   },
+  graphics: {
+    open: 'Graphics settings',
+    title: 'Graphics',
+    quality: 'Quality',
+    levels: { high: 'High', low: 'Low' },
+    hints: {
+      high: 'Sun shadows and full resolution.',
+      low: 'No shadows or effects, lower resolution on sharp screens: for slow computers.',
+    },
+    tiltShift: 'Tilt-shift',
+    tiltShiftHint: 'Miniature look: blurs the top and bottom of the view.',
+    tiltShiftLow: 'Needs High quality.',
+  },
   speed: {
     group: 'Game speed',
     pause: 'Pause (Space)',
