@@ -17,6 +17,10 @@ describe('growth texts', () => {
     expect(r({ code: 'too_young', value: 4, required: 6, daysLeft: 50, stage: 2 })).toBe('Too young for stage 2: ~2 months to go');
     expect(r({ code: 'too_young', value: 5, required: 6, daysLeft: 12, stage: 2 })).toBe('Too young for stage 2: 12 days to go');
     expect(r({ code: 'zone_demand_negative', value: -12, required: 0 }, 'C')).toBe('No demand for shops (-12)');
+    expect(r({ code: 'zone_demand_negative', value: -42, required: -40, noPower: true })).toBe(
+      'No demand for homes (-42): nobody moves to a town without power, build a power plant',
+    );
+    expect(r({ code: 'low_demand', value: 3, required: 5, stage: 2, noPower: true })).toContain('without power');
     expect(r({ code: 'zone_demand_negative', value: -45, required: -30, decline: true }, 'I')).toContain('below -30 buildings get abandoned');
     expect(r({ code: 'power_shortage', value: 1, required: 2, stage: 2 })).toBe('Spare power 1 / 2 needed for stage 2');
     expect(r({ code: 'under_construction', value: 1 })).toBe('Under construction: ready in 1 day');

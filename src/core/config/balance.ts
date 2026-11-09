@@ -56,8 +56,8 @@ export const BALANCE = {
    * power consumer and pumps only while it gets power (D-34).
    */
   utilities: {
-    power_plant: { w: 2, h: 2, cost: 5000, upkeep: 200, capacity: 500, powerUse: 0 },
-    water_pump: { w: 1, h: 1, cost: 1500, upkeep: 80, capacity: 250, powerUse: 10 },
+    power_plant: { w: 2, h: 2, cost: 5000, upkeep: 300, capacity: 500, powerUse: 0 },
+    water_pump: { w: 1, h: 1, cost: 1500, upkeep: 100, capacity: 250, powerUse: 10 },
   },
 
   buildings: {
@@ -89,30 +89,36 @@ export const BALANCE = {
 
   /** Growth of zone buildings (GAME_DESIGN §6.3–6.4); every tile is evaluated once a month. */
   growth: {
-    /** Empty lot: needs demand > spawnMinDemand; p = spawnBase · demand/100 · (spawnDesirabilityBias + desirability/100). */
-    spawnBase: 0.35,
-    spawnMinDemand: 0,
+    /**
+     * Empty lot: needs demand > spawnMinDemand;
+     * p = (spawnBase · max(0, demand)/100 + speculativeChance) · (spawnDesirabilityBias + desirability/100).
+     * Developers also build ahead of demand (`speculativeChance`) until it is clearly negative, so an
+     * overzoned zone gets overbuilt and its demand goes below zero (D-43).
+     */
+    spawnBase: 0.25,
+    speculativeChance: 0.04,
+    spawnMinDemand: -40,
     spawnDesirabilityBias: 0.5,
-    /** p = upgradeBase · demand/100 once every upgrade condition holds. */
-    upgradeBase: 0.3,
-    upgradeMinDemand: 20,
+    /** p = upgradeBase · demand/100 once every upgrade condition holds (demand ≥ upgradeMinDemand). */
+    upgradeBase: 0.12,
+    upgradeMinDemand: 5,
     /** First stage that needs the resource (a merged 2×2 needs both); consumption follows `buildings.power`/`water`. */
     requiresFromStage: { power: 2, water: 3 },
     /** Age since the building appeared (`bornAt`), in months, to reach a stage. */
     minAgeMonths: { 2: 6, 3: 12 },
     /** Minimum desirability to reach a stage. */
     levelThreshold: {
-      R: { 2: 40, 3: 55, big: 65 },
-      C: { 2: 40, 3: 55, big: 65 },
+      R: { 2: 40, 3: 55, big: 60 },
+      C: { 2: 40, 3: 55, big: 62 },
       I: { 2: 30, 3: 45, big: 55 },
     },
     /** Months in a row without the requirements of the stage before it drops (a 2×2 or stage 1 is abandoned). */
     troubleMonthsLimit: 3,
     /** demand < demandBelow: p = base · (demandBelow − demand)/span of being abandoned. */
-    abandon: { demandBelow: -30, base: 0.08, span: 70 },
+    abandon: { demandBelow: -25, base: 0.08, span: 75 },
     /** An abandoned building is cleared with this chance a month while demand > demandAbove. */
     abandonedSelfClear: { demandAbove: 10, chance: 0.15 },
-    merge: { base: 0.12, minDemand: 40 },
+    merge: { base: 0.12, minDemand: 10 },
   },
 
   /**
@@ -156,7 +162,12 @@ export const BALANCE = {
   demand: {
     min: -100,
     max: 100,
-    workforceShare: 0.5,
+    /**
+     * W = workforceShare · P. Job targets add up to (servicePerCapita + industryPerCapita) · P = 0.52·P,
+     * so a balanced city has ~1.37 jobs per worker: housing demand stays near +30 while jobs keep up,
+     * and the city keeps growing until land, taxes, desirability, power or water stop it (D-43).
+     */
+    workforceShare: 0.38,
     baseMigration: 30,
     servicePerCapita: 0.2,
     serviceBase: 12,
@@ -173,6 +184,12 @@ export const BALANCE = {
     desirabilityFactor: 0.2,
     /** Added to every zone while power or water demand exceeds supply. */
     shortagePenalty: -10,
+    /**
+     * R only, while the city has no working power plant (power supply 0): the target is capped at
+     * max → min as P goes from `from` to `to` residents (+100 at 400, 0 at 900, −100 at 1 400), so a
+     * town without electricity levels off at ~1 000–1 100 residents however much is zoned (D-43).
+     */
+    noPowerCap: { from: 400, to: 1400 },
   },
 
   economy: {
@@ -180,8 +197,8 @@ export const BALANCE = {
     /** Percent. Each month the effective rate moves `catchUp` of the way to the set rate. */
     tax: { min: 0, max: 20, default: 7, catchUp: 0.35 },
     /** Monthly income per resident / filled job at 100% tax. */
-    incomePerUnit: { R: 10, C: 14, I: 12 },
-    roadUpkeep: 1,
+    incomePerUnit: { R: 8, C: 10, I: 8 },
+    roadUpkeep: 2,
     historyMonths: 24,
   },
 

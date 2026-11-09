@@ -66,7 +66,7 @@ describe('UiBridge snapshot', () => {
     bridge.refresh();
     expect(bridge.snapshot.population).toBe(20);
     expect(bridge.snapshot.jobs).toBe(4);
-    expect(bridge.snapshot.workforce).toBe(10);
+    expect(bridge.snapshot.workforce).toBe(8); // round(0.38 · 20)
     expect(bridge.snapshot.stats.population).toBe(0); // the monthly record lags until the month closes
   });
 

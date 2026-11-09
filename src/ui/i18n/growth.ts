@@ -30,6 +30,8 @@ const wait = (n: number): string => (n < 1.5 * DAYS ? days(n) : `~${months(Math.
 type Texts = { [K in BlockerCode]: (b: Blocker, noun: string) => string };
 
 const v = (b: Blocker): number => b.value ?? 0;
+/** Housing demand held down by a town without electricity (D-43). */
+const noPower = (b: Blocker): string => (b.noPower ? ': nobody moves to a town without power, build a power plant' : '');
 const req = (b: Blocker): number => b.required ?? 0;
 
 const reasons: Texts = {
@@ -41,10 +43,10 @@ const reasons: Texts = {
   road_not_connected: (b) =>
     b.decline ? 'Its road is cut off from the highway' : 'The road nearby is not connected to the highway',
   zone_demand_negative: (b, noun) =>
-    b.decline
+    (b.decline
       ? `Demand for ${noun} is ${formatSigned(v(b))}: below ${formatSigned(req(b))} buildings get abandoned`
-      : `No demand for ${noun} (${formatSigned(v(b))})`,
-  low_demand: (b) => `Demand ${formatSigned(v(b))} / ${formatSigned(req(b))} needed for ${goal(b.stage)}`,
+      : `No demand for ${noun} (${formatSigned(v(b))})`) + noPower(b),
+  low_demand: (b) => `Demand ${formatSigned(v(b))} / ${formatSigned(req(b))} needed for ${goal(b.stage)}${noPower(b)}`,
   no_power: (b) => `${b.decline ? 'No power for its stage' : `${capital(goal(b.stage))} needs power`}: no working power plant on its roads`,
   power_shortage: (b) =>
     b.value !== undefined

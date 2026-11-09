@@ -14,7 +14,8 @@
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run",
     "test:e2e": "node tools/e2e-preflight.ts && playwright test",
-    "verify": "npm run check && npm test && npm run build"
+    "verify": "npm run check && npm test && npm run build",
+    "sim": "node tools/sim-cli.ts"
   },
   "dependencies": {
     "@babylonjs/core": "^9.35.0",

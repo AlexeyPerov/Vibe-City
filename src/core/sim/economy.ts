@@ -91,6 +91,16 @@ export function taxMod(t: number): number {
   return linear * (neutralRate - t) - quadratic * Math.max(0, t - highFrom) ** 2;
 }
 
+/**
+ * Cap of the housing demand target while the city has no working power plant (D-43): +100 up to
+ * `noPowerCap.from` residents, falling linearly to −100 at `noPowerCap.to`. Without electricity a town
+ * levels off at ~1 000–1 100 residents however much it zones (GAME_DESIGN §9.2, §10).
+ */
+export function noPowerCap(population: number): number {
+  const { from, to } = D.noPowerCap;
+  return D.max - (D.max - D.min) * clamp((population - from) / (to - from), 0, 1);
+}
+
 /** The effective rates one month later: each moves `catchUp` of the way to the set rate (D-05). */
 export function nextEffectiveRates(economy: Pick<EconomyState, 'taxRates' | 'effectiveTaxRates'>): PerZone<number> {
   const { catchUp } = E.tax;
@@ -112,7 +122,9 @@ export interface DemandBreakdown {
   desirability: PerZone<number>;
   /** `shortagePenalty` for every zone while power or water demand exceeds supply. */
   shortage: PerZone<number>;
-  /** clamp(rawWeight · raw + tax + desirability + shortage, −100, 100). */
+  /** Upper bound of the target: `demand.max`, for R `noPowerCap(P)` while the city has no power supply. */
+  cap: PerZone<number>;
+  /** min(cap, clamp(rawWeight · raw + tax + desirability + shortage, −100, 100)). */
   target: PerZone<number>;
   /** Smoothed: smoothing · current demand + (1 − smoothing) · target. */
   demand: PerZone<number>;
@@ -148,16 +160,18 @@ export function computeDemand(
     tax: perZone(() => 0),
     desirability: perZone(() => 0),
     shortage: perZone(() => shortage),
+    cap: perZone(() => D.max),
     target: perZone(() => 0),
     demand: perZone(() => 0),
   };
   out.desirability.R = D.desirabilityFactor * (avgDesirabilityR - BALANCE.desirability.base);
+  if (stats.powerSupply === 0) out.cap.R = noPowerCap(P);
   for (const z of ZONE_KEYS) {
     const raw = (100 * (targets[z] - current[z])) / Math.max(current[z], D.rawFloor[z]);
     out.raw[z] = clamp(raw, D.min, D.max);
     out.tax[z] = taxMod(state.economy.effectiveTaxRates[z]);
     const target = D.rawWeight * out.raw[z] + out.tax[z] + out.desirability[z] + out.shortage[z];
-    out.target[z] = clamp(target, D.min, D.max);
+    out.target[z] = Math.min(out.cap[z], clamp(target, D.min, D.max));
     out.demand[z] = D.smoothing * state.economy.demand[z] + (1 - D.smoothing) * out.target[z];
   }
   return out;

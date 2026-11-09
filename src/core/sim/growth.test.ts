@@ -45,7 +45,8 @@ describe('spawning', () => {
     const { world } = state;
     zoneRect(state, 'R', 2, 5, 10, 2); // next to the highway: access
     for (let x = 2; x < 12; x++) for (const y of [5, 6]) world.tree[idx(world, x, y)] = 1;
-    runMonths(state, 2); // demand 0: nothing
+    pinDemand(state, { R: G.spawnMinDemand });
+    runMonths(state, 2); // demand at the bound: not even speculative building
     expect(zoneBuildings(state)).toHaveLength(0);
 
     pinDemand(state, { R: 100 });
@@ -73,6 +74,21 @@ describe('spawning', () => {
     expect(done.changes.buildingsChanged).toContain(b.id);
     const active = zoneBuildings(state).filter((x) => x.state === 'active').length;
     expect(computeStats(state).population).toBe(active * B.capacity.R[1]);
+  });
+
+  it('mildly negative demand: developers still build ahead of it, slowly; stronger demand builds faster (D-43)', () => {
+    const built = (demand: number): number => {
+      const state = blankGame();
+      zoneRect(state, 'R', 2, 5, 20, 2); // 40 lots next to the highway
+      pinDemand(state, { R: demand });
+      runMonths(state, 6);
+      return zoneBuildings(state).length;
+    };
+    const speculative = built(-10);
+    expect(speculative).toBeGreaterThan(0);
+    expect(speculative).toBeLessThan(20); // ~4% a month: a trickle, not a boom
+    expect(built(G.spawnMinDemand)).toBe(0);
+    expect(built(60)).toBeGreaterThan(speculative * 2);
   });
 
   it('announces the first building of each zone once', () => {

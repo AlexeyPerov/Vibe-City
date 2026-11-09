@@ -123,14 +123,18 @@ test('the overlay follows the world: a new road recolours only the blocks in its
 test('the inspector says why a tile does not grow: no road, cut-off road, no power, pollution, no demand', async ({ page }) => {
   const errors: string[] = [];
   await boot(page, errors);
-  // Before the first month demand is 0: zoned lots by a road wait for demand.
+  // No demand: months of 20% housing tax push R demand below the point where even speculative
+  // building stops (D-43); a zoned lot by a road waits. Back to 7% before the town is built.
   await page.evaluate(() => {
     const c = window.__city!;
+    c.dispatch({ type: 'setTaxRate', zone: 'R', rate: 20 });
+    c.step(8 * 30);
     c.dispatch({ type: 'buildRoad', path: Array.from({ length: 4 }, (_, k) => ({ x: 34, y: 35 + k })) });
     c.dispatch({ type: 'zone', rect: { x: 35, y: 35, w: 1, h: 1 }, zone: 'R' });
   });
   expect(await reasons(page, 35, 35)).toEqual(['zone_demand_negative']);
   await expect(page.getByTestId('growth-blockers')).toContainText('No demand for homes');
+  await page.evaluate(() => window.__city!.dispatch({ type: 'setTaxRate', zone: 'R', rate: 7 }));
 
   await town(page);
   const info = page.getByTestId('growth-blockers');

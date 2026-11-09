@@ -10,6 +10,7 @@ import type { GameState } from '../state.ts';
 import { RoadType, zoneKeyOf, type StageKey, type TileRect } from '../types.ts';
 import { getBuildingAt, stageKeyOf } from '../world/buildings.ts';
 import { idx, inBounds, type World } from '../world/world.ts';
+import { noPowerCap } from './economy.ts';
 import { desirabilityTermsAt, type DesirabilityTerms } from './fields.ts';
 import { checkMergeSquare, mergeSquares } from './growth-merge.ts';
 import {
@@ -50,6 +51,18 @@ export interface Blocker {
    * after `troubleMonthsLimit` months it drops a stage or is abandoned.
    */
   decline?: true;
+  /**
+   * Housing demand (`zone_demand_negative`, `low_demand` of R) is held down because the town has no
+   * working power plant: nobody moves in beyond a few hundred residents (`noPowerCap`, D-43).
+   */
+  noPower?: true;
+}
+
+/** R demand reasons get `noPower` while the no-power cap is in force (GAME_DESIGN §9.2). */
+function markNoPower(state: GameState, zone: string, blockers: Blocker[]): Blocker[] {
+  const { stats } = state;
+  if (zone !== 'R' || stats.powerSupply !== 0 || noPowerCap(stats.population) >= BALANCE.demand.max) return blockers;
+  return blockers.map((b) => (b.code === 'zone_demand_negative' || b.code === 'low_demand' ? { ...b, noPower: true } : b));
 }
 
 /**
@@ -143,10 +156,11 @@ export function getDevelopmentBlockers(state: GameState, x: number, y: number): 
   const { world } = state;
   if (!inBounds(world, x, y)) return [];
   const b = getBuildingAt(state, x, y);
-  if (b) return isZoneBuilding(b) ? buildingBlockers(state, b) : [];
+  if (b) return isZoneBuilding(b) ? markNoPower(state, b.kind, buildingBlockers(state, b)) : [];
   const i = idx(world, x, y);
   if (world.road[i] !== RoadType.None) return [{ code: 'on_road' }];
-  return canSpawn(state, i).map((block) => refine(state, block, { x, y, w: 1, h: 1 }));
+  const lot = canSpawn(state, i).map((block) => refine(state, block, { x, y, w: 1, h: 1 }));
+  return markNoPower(state, zoneKeyOf(world.zone[i] ?? 0) ?? '', lot);
 }
 
 /**

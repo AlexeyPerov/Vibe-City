@@ -22,7 +22,8 @@ describe('canSpawn', () => {
   it('names what keeps an empty lot empty', () => {
     const state = blankGame();
     const { world } = state;
-    pinDemand(state, { R: 50, C: 0, I: -20 });
+    const low = G.spawnMinDemand; // speculative building stops here (D-43)
+    pinDemand(state, { R: 50, C: low, I: low - 20 });
     expect(canSpawn(state, idx(world, 3, 6))).toEqual([{ code: 'no_zone' }]);
 
     zoneRect(state, 'R', 3, 6);
@@ -31,11 +32,13 @@ describe('canSpawn', () => {
     expect(canSpawn(state, idx(world, 3, 20))).toEqual([{ code: 'no_road_access' }]);
 
     zoneRect(state, 'C', 4, 6);
-    expect(canSpawn(state, idx(world, 4, 6))).toEqual([{ code: 'zone_demand_negative', value: 0, required: G.spawnMinDemand }]);
+    expect(canSpawn(state, idx(world, 4, 6))).toEqual([{ code: 'zone_demand_negative', value: low, required: low }]);
+    pinDemand(state, { C: low + 1 }); // mildly negative demand: developers still build ahead of it
+    expect(canSpawn(state, idx(world, 4, 6))).toEqual([]);
     zoneRect(state, 'I', 5, 20);
     expect(canSpawn(state, idx(world, 5, 20))).toEqual([
       { code: 'no_road_access' },
-      { code: 'zone_demand_negative', value: -20, required: G.spawnMinDemand },
+      { code: 'zone_demand_negative', value: low - 20, required: low },
     ]);
 
     lot(state, 6, 6);
@@ -90,9 +93,10 @@ describe('canUpgrade', () => {
     state.tick = 4 * DAYS + 10;
     const house = lot(state, 3, 6);
     setDesirability(state, 35, 3, 6);
-    pinDemand(state, { R: 12 });
+    const weak = G.upgradeMinDemand - 1;
+    pinDemand(state, { R: weak });
     expect(canUpgrade(state, house)).toEqual([
-      { code: 'low_demand', value: 12, required: G.upgradeMinDemand },
+      { code: 'low_demand', value: weak, required: G.upgradeMinDemand },
       { code: 'too_young', value: 4, required: G.minAgeMonths[2] },
       { code: 'low_desirability', value: 35, required: G.levelThreshold.R[2] },
       { code: 'no_power' },
@@ -130,10 +134,20 @@ describe('chances', () => {
   it('follow GAME_DESIGN §6.3', () => {
     const state = blankGame();
     pinDemand(state, { R: 60, C: -65, I: 20 });
-    expect(spawnChance(state, 'R', 50)).toBeCloseTo(G.spawnBase * 0.6 * (G.spawnDesirabilityBias + 0.5));
+    const bias = G.spawnDesirabilityBias + 0.5;
+    expect(spawnChance(state, 'R', 50)).toBeCloseTo((G.spawnBase * 0.6 + G.speculativeChance) * bias);
+    // At or below zero demand only speculative building is left (canSpawn stops it at spawnMinDemand).
+    pinDemand(state, { R: -10 });
+    expect(spawnChance(state, 'R', 50)).toBeCloseTo(G.speculativeChance * bias);
+    expect(spawnChance(state, 'R', 0)).toBeLessThan(spawnChance(state, 'R', 50));
+    pinDemand(state, { R: 60 });
     expect(upgradeChance(state, 'R')).toBeCloseTo(G.upgradeBase * 0.6);
     expect(abandonChance(state, 'R')).toBe(0);
-    expect(abandonChance(state, 'C')).toBeCloseTo((G.abandon.base * 35) / G.abandon.span);
+    expect(abandonChance(state, 'C')).toBeCloseTo((G.abandon.base * (G.abandon.demandBelow + 65)) / G.abandon.span);
+    pinDemand(state, { C: G.abandon.demandBelow });
+    expect(abandonChance(state, 'C')).toBe(0);
+    pinDemand(state, { C: -100 });
+    expect(abandonChance(state, 'C')).toBeCloseTo(G.abandon.base); // span reaches the floor of demand
     expect(clearChance(state, 'R')).toBe(G.abandonedSelfClear.chance);
     expect(clearChance(state, 'C')).toBe(0);
     pinDemand(state, { I: G.abandonedSelfClear.demandAbove });

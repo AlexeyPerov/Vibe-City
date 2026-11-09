@@ -178,9 +178,13 @@ function clamp01(p: number): number {
   return Math.min(1, Math.max(0, p));
 }
 
-/** Monthly chance that an empty lot that passes `canSpawn` gets a building. */
+/**
+ * Monthly chance that an empty lot that passes `canSpawn` gets a building: the pull of positive demand
+ * plus speculative building ahead of demand (D-43), both scaled by the lot's desirability.
+ */
 export function spawnChance(state: GameState, zone: ZoneKey, desirability: number): number {
-  return clamp01(G.spawnBase * (state.economy.demand[zone] / 100) * (G.spawnDesirabilityBias + desirability / 100));
+  const pull = G.spawnBase * (Math.max(0, state.economy.demand[zone]) / 100);
+  return clamp01((pull + G.speculativeChance) * (G.spawnDesirabilityBias + desirability / 100));
 }
 
 /** Monthly chance of an upgrade once `canUpgrade` is empty. */

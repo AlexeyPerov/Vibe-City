@@ -9,7 +9,7 @@ import { ZoneType, type ZoneKey } from '../types.ts';
 import type { NewBuilding } from '../world/buildings.ts';
 import { idx } from '../world/world.ts';
 import { isMonthStart } from './clock.ts';
-import { computeBudget, computeDemand, computeStats, monthNet, taxMod } from './economy.ts';
+import { computeBudget, computeDemand, computeStats, monthNet, noPowerCap, taxMod } from './economy.ts';
 import { stepTick, SYSTEMS } from './tick.ts';
 
 const { incomePerUnit, roadUpkeep, historyMonths } = BALANCE.economy;
@@ -60,16 +60,25 @@ describe('computeStats', () => {
     stampBuilding(state, { x: 16, y: 10, kind: 'C', level: 2 });
     stampBuilding(state, { x: 17, y: 10, kind: 'I', level: 3, w: 2, h: 2 });
     stampBuilding(state, { x: 20, y: 10, kind: 'power_plant', w: 2, h: 2 });
+    stampBuilding(state, { x: 22, y: 10, kind: 'R', level: 3, w: 2, h: 2 });
 
     const stats = computeStats(state);
-    const P = 8 + 45 + 220;
+    const P = 8 + 45 + 220 + 220;
     expect(stats).toMatchObject({ population: P, jobsC: 10, jobsI: 120, powerSupply: 500, waterDemand: 12 });
-    expect(stats.workforce).toBe(Math.round(0.5 * P)); // 136.5 → 137
+    expect(BALANCE.demand.workforceShare * P).toBeCloseTo(187.34);
+    expect(stats.workforce).toBe(187); // rounded
     expect(stats.employed).toBe(130);
-    expect(stats.unemployment).toBeCloseTo((137 - 130) / 137);
+    expect(stats.unemployment).toBeCloseTo((187 - 130) / 187);
     expect(stats.jobFill).toBe(1);
+    // Fewer workers than jobs: everybody works, some jobs stay open.
+    const small = computeStats(blankGame());
+    expect(small).toMatchObject({ workforce: 0, employed: 0 });
+    stampBuilding(state, { x: 10, y: 14, kind: 'I', level: 3, w: 2, h: 2 });
+    const busy = computeStats(state);
+    expect(busy).toMatchObject({ jobsI: 240, employed: 187, unemployment: 0 });
+    expect(busy.jobFill).toBeCloseTo(187 / 250);
     expect(stats.buildingsByLevel).toEqual({
-      R: { 1: 1, 2: 0, 3: 1, big: 1 },
+      R: { 1: 1, 2: 0, 3: 1, big: 2 },
       C: { 1: 0, 2: 1, 3: 0, big: 0 },
       I: { 1: 0, 2: 0, 3: 0, big: 1 },
     });
@@ -178,6 +187,32 @@ describe('demand', () => {
     expect(nice.target.I).toBe(neutral.target.I);
   });
 
+  it('without a working power plant housing demand is capped: +100 → −100 between 400 and 1 400 residents', () => {
+    const { from, to } = BALANCE.demand.noPowerCap;
+    expect(noPowerCap(0)).toBe(100);
+    expect(noPowerCap(from)).toBe(100);
+    expect(noPowerCap((from + to) / 2)).toBeCloseTo(0);
+    expect(noPowerCap(to)).toBe(-100);
+    expect(noPowerCap(5 * to)).toBe(-100);
+
+    const state = blankGame();
+    connectedRoad(state);
+    stampRow(state, 10, 2, 25, { kind: 'R', level: 1 }); // P = 200
+    stampRow(state, 11, 2, 25, { kind: 'R', level: 1 }); // P = 400
+    stampRow(state, 12, 2, 25, { kind: 'R', level: 1 }); // P = 600
+    stampRow(state, 13, 2, 25, { kind: 'I', level: 3 }); // plenty of jobs: raw R demand is high
+    const stats = computeStats(state);
+    expect(stats.population).toBe(600);
+    const dark = computeDemand(state, { ...stats, powerSupply: 0 });
+    const lit = computeDemand(state, { ...stats, powerSupply: 500, powerDemand: 100 });
+    expect(dark.cap).toEqual({ R: noPowerCap(600), C: 100, I: 100 });
+    expect(lit.cap).toEqual({ R: 100, C: 100, I: 100 });
+    expect(lit.target.R).toBeGreaterThan(noPowerCap(600));
+    expect(dark.target.R).toBe(noPowerCap(600)); // 60
+    expect(dark.target.C).toBe(lit.target.C);
+    expect(dark.target.I).toBe(lit.target.I);
+  });
+
   it('a power or water shortage costs every zone the shortage penalty', () => {
     const state = blankGame();
     connectedRoad(state);
@@ -237,9 +272,9 @@ describe('monthly budget', () => {
   it('income follows the formulas at the set rates; roads cost upkeep per tile, the highway is free', () => {
     const state = blankGame();
     connectedRoad(state, 5, 6);
-    stampRow(state, 10, 8, 7, { kind: 'R', level: 2 }); // P = 140, W = 70
+    stampRow(state, 10, 8, 7, { kind: 'R', level: 2 }); // P = 140, W = round(0.38 · 140) = 53
     stampRow(state, 12, 8, 3, { kind: 'C', level: 3 }); // Jc = 66
-    stampRow(state, 13, 8, 2, { kind: 'I', level: 3 }); // Ji = 52 → J = 118, jobFill = 70/118
+    stampRow(state, 13, 8, 2, { kind: 'I', level: 3 }); // Ji = 52 → J = 118, jobFill = 53/118
     stampBuilding(state, { kind: 'power_plant', x: 20, y: 20, w: 2, h: 2 });
     stampBuilding(state, { kind: 'water_pump', x: 23, y: 20 });
     stampBuilding(state, { kind: 'water_pump', x: 24, y: 20 });
@@ -249,7 +284,8 @@ describe('monthly budget', () => {
     const funds = state.economy.funds;
     const events = closeMonth(state);
 
-    const fill = 70 / 118;
+    expect(state.stats.workforce).toBe(53);
+    const fill = 53 / 118;
     const report = state.economy.lastMonth;
     expect(report).not.toBeNull();
     expect(report?.income).toEqual({

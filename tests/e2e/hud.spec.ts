@@ -43,7 +43,7 @@ test('top bar, toolbar and speed buttons show and drive the real game', async ({
   await expect(page.getByTestId('tool-road')).toHaveAttribute('aria-pressed', 'false');
   await page.getByTestId('tool-place-power').hover();
   await expect(page.locator('#tool-tip-place-power')).toBeVisible();
-  await expect(page.locator('#tool-tip-place-power')).toContainText('$5,000 + $200/month');
+  await expect(page.locator('#tool-tip-place-power')).toContainText('$5,000 + $300/month');
 
   // A command from a tool shows in the top bar right away.
   await page.evaluate(() => window.__city!.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' }));
@@ -108,10 +108,10 @@ test('budget: the tax slider sets the rate, the next month earns at it, Esc clos
   await page.evaluate(() => window.__city!.step(30));
   const after = await snapshot(page);
   expect(after.lastMonth!.population).toBe(120);
-  expect(after.lastMonth!.income.R).toBe(Math.round((120 * 10 * 15) / 100));
+  expect(after.lastMonth!.income.R).toBe(Math.round((120 * 8 * 15) / 100)); // $8 per resident at 100%
   expect(after.effectiveTaxRates.R).toBeGreaterThan(7);
   await page.getByTestId('open-budget').click();
-  await expect(page.getByTestId('budget-report')).toContainText('$180');
+  await expect(page.getByTestId('budget-report')).toContainText('$144');
   await expect(page.getByTestId('spark-population')).toBeVisible();
   await page.screenshot({ path: 'test-results/shots/hud-budget.png' });
   await page.getByTestId('budget-panel').getByRole('button', { name: 'Close' }).click();

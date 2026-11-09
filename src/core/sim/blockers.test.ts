@@ -34,7 +34,8 @@ describe('getDevelopmentBlockers: empty tiles', () => {
   it('names what keeps a lot empty; a lot that can develop has none', () => {
     const state = blankGame();
     const { world } = state;
-    pinDemand(state, { R: 50, C: -5, I: 20 });
+    const low = G.spawnMinDemand - 5; // below the bound of speculative building (D-43)
+    pinDemand(state, { R: 50, C: low, I: 20 });
     expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'no_zone' }]);
     expect(getDevelopmentBlockers(state, 3, HIGHWAY_ROW)).toEqual([{ code: 'on_road' }]);
     expect(getDevelopmentBlockers(state, -1, 6)).toEqual([]);
@@ -48,7 +49,7 @@ describe('getDevelopmentBlockers: empty tiles', () => {
     expect(growthChance(state, 3, 20)).toBeNull();
 
     zoneRect(state, 'C', 5, 6);
-    expect(getDevelopmentBlockers(state, 5, 6)).toEqual([{ code: 'zone_demand_negative', value: -5, required: G.spawnMinDemand }]);
+    expect(getDevelopmentBlockers(state, 5, 6)).toEqual([{ code: 'zone_demand_negative', value: low, required: G.spawnMinDemand }]);
   });
 
   it('a road in reach that does not lead to the highway is "not connected", not "no road"', () => {
@@ -95,9 +96,10 @@ describe('getDevelopmentBlockers: buildings', () => {
     state.tick = 4 * DAYS + 10;
     lot(state, 3, 6);
     setDesirability(state, 32, 3, 6);
-    pinDemand(state, { R: 12 });
+    const weak = G.upgradeMinDemand - 1;
+    pinDemand(state, { R: weak });
     expect(getDevelopmentBlockers(state, 3, 6)).toEqual([
-      { code: 'low_demand', value: 12, required: G.upgradeMinDemand, stage: 2 },
+      { code: 'low_demand', value: weak, required: G.upgradeMinDemand, stage: 2 },
       { code: 'too_young', value: 4, required: G.minAgeMonths[2], daysLeft: G.minAgeMonths[2] * DAYS - (4 * DAYS + 10), stage: 2 },
       { code: 'low_desirability', value: 32, required: G.levelThreshold.R[2], stage: 2 },
       { code: 'no_power', stage: 2 },
@@ -183,7 +185,7 @@ describe('merge reasons', () => {
     for (const [x, y] of [[3, 6], [4, 6], [5, 6], [3, 7], [4, 7], [5, 7]] as const) lot(state, x, y, { level: 3 });
     recomputeUtilities(state);
     setDesirability(state, 90, 3, 6, 3, 2);
-    setDesirability(state, 30, 5, 6, 1, 2); // the square to the right of (4, 6): average 60, too low
+    setDesirability(state, 20, 5, 6, 1, 2); // the square to the right of (4, 6): average 55, too low
     setDesirability(state, 0, 3, 6); // the square to the left: 57.5, too low as well
     setDesirability(state, 50, 3, 7);
     state.world.water[idx(state.world, 5, 6)] = 0; // and on the right a partner without water
@@ -191,6 +193,31 @@ describe('merge reasons', () => {
     expect(getDevelopmentBlockers(state, 4, 6)).toEqual([
       { code: 'low_desirability', value: (0 + 90 + 50 + 90) / 4, required: G.levelThreshold.R.big, stage: 'big' },
     ]);
+  });
+});
+
+describe('housing demand in a town without power (D-43)', () => {
+  it('is tagged noPower while the cap is in force, and only for homes', () => {
+    const state = blankGame();
+    zoneRect(state, 'R', 3, 6);
+    zoneRect(state, 'C', 4, 6);
+    lot(state, 5, 6, { level: 1, bornAt: -12 * DAYS });
+    setDesirability(state, 80, 3, 6, 3, 1);
+    pinDemand(state, { R: G.spawnMinDemand - 2, C: G.spawnMinDemand - 2 });
+    state.stats.population = 1200; // above noPowerCap.from: the cap is what keeps R down
+    const lotReasons = getDevelopmentBlockers(state, 3, 6);
+    expect(lotReasons).toEqual([{ code: 'zone_demand_negative', value: G.spawnMinDemand - 2, required: G.spawnMinDemand, noPower: true }]);
+    expect(getDevelopmentBlockers(state, 4, 6).every((b) => !b.noPower)).toBe(true);
+    pinDemand(state, { R: G.upgradeMinDemand - 1 });
+    expect(getDevelopmentBlockers(state, 5, 6).find((b) => b.code === 'low_demand')).toMatchObject({ noPower: true });
+
+    // A small town is not held back by the cap yet; a working plant lifts it.
+    state.stats.population = BALANCE.demand.noPowerCap.from;
+    expect(getDevelopmentBlockers(state, 5, 6).find((b) => b.code === 'low_demand')?.noPower).toBeUndefined();
+    state.stats.population = 1200;
+    place(state, 'power_plant', 24, 5);
+    expect(state.stats.powerSupply).toBeGreaterThan(0);
+    expect(getDevelopmentBlockers(state, 5, 6).find((b) => b.code === 'low_demand')?.noPower).toBeUndefined();
   });
 });
 
@@ -241,9 +268,10 @@ describe('the five situations of the acceptance criteria', () => {
     expect(drags[0]!.value).toBeLessThan(-20);
 
     // 5. Negative demand: shops nobody needs.
-    pinDemand(state, { C: -20 });
+    const glut = G.spawnMinDemand - 10;
+    pinDemand(state, { C: glut });
     zoneRect(state, 'C', 9, 25);
-    expect(getDevelopmentBlockers(state, 9, 25)).toEqual([{ code: 'zone_demand_negative', value: -20, required: G.spawnMinDemand }]);
+    expect(getDevelopmentBlockers(state, 9, 25)).toEqual([{ code: 'zone_demand_negative', value: glut, required: G.spawnMinDemand }]);
   });
 });
 

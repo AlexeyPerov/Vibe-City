@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BALANCE } from '../core/config/balance.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../core/rules/test-helpers.ts';
 import { lot, pinDemand, place, roadColumn, setDesirability, zoneRect } from '../core/sim/growth-fixtures.ts';
 import { recomputeFields } from '../core/sim/fields.ts';
@@ -54,10 +55,11 @@ describe('describeTile', () => {
     const state = blankGame();
     place(state, 'power_plant', 3, HIGHWAY_ROW + 1);
     const plant = describeTile(state, 4, HIGHWAY_ROW + 2)?.building;
-    expect(plant).toMatchObject({ kind: 'power_plant', output: { resource: 'power', capacity: 500, working: true }, upkeep: 200, capacityUnit: null });
+    expect(plant).toMatchObject({ kind: 'power_plant', output: { resource: 'power', capacity: 500, working: true }, upkeep: BALANCE.utilities.power_plant.upkeep, capacityUnit: null });
+    expect(plant?.upkeep).toBe(300);
 
     place(state, 'water_pump', 20, 20); // far from roads: no access, no power
-    expect(describeTile(state, 20, 20)?.building).toMatchObject({ output: { resource: 'water', capacity: 250, working: false }, upkeep: 80 });
+    expect(describeTile(state, 20, 20)?.building).toMatchObject({ output: { resource: 'water', capacity: 250, working: false }, upkeep: 100 });
     expect(describeTile(state, 5, HIGHWAY_ROW + 1)).toMatchObject({ power: true });
   });
 
