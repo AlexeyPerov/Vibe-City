@@ -6,6 +6,7 @@ import { isSpeed } from './game/loop.ts';
 import { GameSession } from './game/session.ts';
 import { ToolController } from './game/tools/index.ts';
 import { createToolView } from './game/tools/render-view.ts';
+import { randomSeed, UiBridge } from './game/ui-bridge.ts';
 import { showRenderError, WebGl2UnavailableError } from './render/engine.ts';
 import { createRenderer } from './render/renderer.ts';
 import App from './ui/App.svelte';
@@ -16,12 +17,16 @@ if (!canvas || !uiRoot) {
   throw new Error('index.html must contain <canvas id="game"> and <div id="ui">');
 }
 
+/** Zoom (tiles across the screen) a notification click brings the camera to, at most. */
+const FOCUS_ZOOM_TILES = 28;
+
 const params = new URLSearchParams(window.location.search);
 const debug = import.meta.env.DEV || params.get('debug') === '1';
 
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-// A wall-clock seed is fine here: only the core has to be deterministic.
-const seed = Number.isFinite(seedParam) ? seedParam : Date.now();
+// A random seed is fine here: only the core has to be deterministic. Until saves (T14) the game
+// always starts a new city.
+const seed = Number.isFinite(seedParam) ? seedParam : randomSeed();
 const sizeParam = Number(params.get('size'));
 const speedParam = Number(params.get('speed') ?? 1);
 
@@ -48,6 +53,22 @@ try {
   showRenderError('This game needs WebGL 2', 'Please open it in a recent version of Chrome, Edge, Firefox or Safari.');
 }
 
-if (debug) installDebugApi(session, views);
+// The HUD (T13) reads snapshots of the bridge, refreshed by the frame loop at most 10 times a second.
+let bridge: UiBridge | null = null;
+if (views) {
+  const { renderer, tools } = views;
+  const ui = new UiBridge(session, {
+    tools,
+    focusTile: (tile) => {
+      if (renderer.camera.zoom > FOCUS_ZOOM_TILES) renderer.camera.setZoom(FOCUS_ZOOM_TILES);
+      renderer.camera.focus(tile.x + 0.5, tile.y + 0.5);
+    },
+    now: () => new Date().toISOString(),
+  });
+  renderer.onBeforeFrame(() => ui.update(performance.now()));
+  bridge = ui;
+}
 
-mount(App, { target: uiRoot, props: { tools: views?.tools ?? null } });
+if (debug) installDebugApi(session, views, bridge);
+
+mount(App, { target: uiRoot, props: { bridge, tools: views?.tools ?? null } });

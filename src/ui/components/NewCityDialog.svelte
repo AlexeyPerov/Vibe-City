@@ -1,0 +1,240 @@
+<script lang="ts">
+  import { BALANCE } from '../../core/config/balance.ts';
+  import type { MapSize } from '../../core/types.ts';
+  import { randomSeed } from '../../game/ui-bridge.ts';
+  import { en } from '../i18n/en.ts';
+  import { getHud } from '../session-context.ts';
+  import Icon from './Icon.svelte';
+  import Modal from './Modal.svelte';
+
+  let { onclose }: { onclose: () => void } = $props();
+
+  const { bridge } = getHud();
+  const t = en.newCity;
+  const SIZES = BALANCE.map.sizes;
+  const MAX_SEED = 0xffff_ffff;
+
+  let name = $state(BALANCE.city.defaultName);
+  let seedText = $state(String(randomSeed()));
+  let size: MapSize = $state(BALANCE.map.defaultSize);
+
+  const trimmed = $derived(name.trim());
+  const nameOk = $derived(trimmed.length > 0 && trimmed.length <= BALANCE.city.nameMaxLength);
+  const seed = $derived(/^\d{1,10}$/.test(seedText.trim()) ? Number(seedText.trim()) : Number.NaN);
+  const seedOk = $derived(Number.isInteger(seed) && seed >= 0 && seed <= MAX_SEED);
+
+  function create(event: SubmitEvent) {
+    event.preventDefault();
+    if (!nameOk || !seedOk) return;
+    bridge.newCity({ name: trimmed, seed, size });
+    onclose();
+  }
+</script>
+
+<Modal title={t.title} {onclose} testid="new-city-dialog" width={380}>
+  <form onsubmit={create} novalidate>
+    <label class="field">
+      <span>{t.name}</span>
+      <input
+        type="text"
+        bind:value={name}
+        maxlength={BALANCE.city.nameMaxLength}
+        autocomplete="off"
+        spellcheck="false"
+        aria-invalid={!nameOk}
+        data-testid="new-city-name"
+      />
+      {#if !nameOk}<small class="error">{t.invalidName}</small>{/if}
+    </label>
+
+    <div class="field">
+      <label for="new-city-seed">{t.seed}</label>
+      <div class="seed-row">
+        <input
+          id="new-city-seed"
+          type="text"
+          inputmode="numeric"
+          bind:value={seedText}
+          autocomplete="off"
+          aria-invalid={!seedOk}
+          aria-describedby="new-city-seed-hint"
+          data-testid="new-city-seed"
+        />
+        <button
+          type="button"
+          class="hud-button dice"
+          aria-label={t.reroll}
+          title={t.reroll}
+          data-testid="new-city-reroll"
+          onclick={() => (seedText = String(randomSeed()))}
+        >
+          <Icon name="dice" size={18} />
+        </button>
+      </div>
+      <small id="new-city-seed-hint" class={seedOk ? 'hint' : 'error'}>{seedOk ? t.seedHint : t.invalidSeed}</small>
+    </div>
+
+    <fieldset class="field">
+      <legend>{t.size}</legend>
+      <div class="sizes">
+        {#each SIZES as s (s)}
+          <label class={['size', { checked: size === s }]}>
+            <input type="radio" name="map-size" value={s} bind:group={size} data-testid={`new-city-size-${s}`} />
+            <strong>{t.sizeLabel(s)}</strong>
+            <small>{t.sizeHints[s]}</small>
+          </label>
+        {/each}
+      </div>
+    </fieldset>
+
+    <p class="warning">{t.warning}</p>
+
+    <div class="actions">
+      <button type="button" class="secondary" onclick={onclose}>{t.cancel}</button>
+      <button type="submit" class="primary" disabled={!nameOk || !seedOk} data-testid="new-city-create">{t.create}</button>
+    </div>
+  </form>
+</Modal>
+
+<style>
+  form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .field > span,
+  .field > label,
+  legend {
+    padding: 0;
+    color: var(--hud-muted);
+    font-size: 12px;
+  }
+
+  legend {
+    margin-bottom: 5px;
+  }
+
+  input[type='text'] {
+    width: 100%;
+    box-sizing: border-box;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid rgb(255 255 255 / 0.16);
+    border-radius: var(--hud-radius-sm);
+    background: rgb(0 0 0 / 0.25);
+    color: var(--hud-text);
+    font: inherit;
+    font-size: 14px;
+  }
+
+  input[type='text']:focus {
+    border-color: var(--hud-active);
+    outline: none;
+  }
+
+  input[aria-invalid='true'] {
+    border-color: var(--hud-bad);
+  }
+
+  .seed-row {
+    display: flex;
+    gap: 6px;
+  }
+
+  .dice {
+    width: 34px;
+    height: 34px;
+    border: 1px solid rgb(255 255 255 / 0.16);
+  }
+
+  .hint {
+    color: var(--hud-faint);
+  }
+
+  .error {
+    color: var(--hud-bad);
+  }
+
+  .sizes {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+
+  .size {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    padding: 7px 4px;
+    border: 1px solid rgb(255 255 255 / 0.14);
+    border-radius: var(--hud-radius-sm);
+    cursor: pointer;
+  }
+
+  .size:has(:focus-visible) {
+    outline: 2px solid var(--hud-active);
+  }
+
+  .size.checked {
+    border-color: var(--hud-active);
+    background: rgb(90 169 255 / 0.16);
+  }
+
+  .size input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .size small {
+    color: var(--hud-muted);
+  }
+
+  .warning {
+    margin: 0;
+    color: var(--hud-muted);
+    font-size: 12px;
+  }
+
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .actions button {
+    height: 34px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: var(--hud-radius-sm);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .secondary {
+    background: rgb(255 255 255 / 0.1);
+    color: var(--hud-text);
+  }
+
+  .primary {
+    background: var(--hud-active);
+    color: #0d1620;
+  }
+
+  .primary:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+</style>

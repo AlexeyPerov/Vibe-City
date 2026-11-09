@@ -1,10 +1,8 @@
-// window.__city — debug and test hook (ARCHITECTURE §10). T13 and T14 add the remaining methods.
+// window.__city — debug and test hook (ARCHITECTURE §10). T14 adds save/load.
 // Everything it returns is plain JSON-friendly data (copies), never live objects.
 
 import { hashState } from '../core/hash.ts';
 import type { Command, CommandOf, ValidationResult } from '../core/rules/commands.ts';
-import { dateOf, formatDate, type GameDate } from '../core/sim/clock.ts';
-import type { CityStats, MonthReport, PerZone } from '../core/state.ts';
 import type { Building } from '../core/world/buildings.ts';
 import { getBuildingAt } from '../core/world/buildings.ts';
 import { idx, inBounds, LAYER_NAMES, type LayerName } from '../core/world/world.ts';
@@ -15,36 +13,10 @@ import type { GameInput } from './input.ts';
 import { isSpeed, type Speed } from './loop.ts';
 import type { GameSession } from './session.ts';
 import { isToolId, type ToolController, type ToolId, type ToolPreview } from './tools/index.ts';
+import { buildUiSnapshot, type UiBridge, type UiSnapshot } from './ui-bridge.ts';
 
-export interface DebugSnapshot {
-  name: string;
-  seed: number;
-  tick: number;
-  date: GameDate;
-  dateLabel: string;
-  speed: Speed;
-  funds: number;
-  /** Residents of active R buildings (refreshed monthly, like the rest of `stats`). */
-  population: number;
-  /** Jobs of active C and I buildings. */
-  jobs: number;
-  /** Full city stats: workforce, employment, buildings by stage, power and water. */
-  stats: CityStats;
-  /** −100..100. */
-  demand: PerZone<number>;
-  /** Rates set by the player (income). */
-  taxRates: PerZone<number>;
-  /** Rates catching up with `taxRates` (demand). */
-  effectiveTaxRates: PerZone<number>;
-  /** Budget of the last closed month, `null` before the first one. */
-  lastMonth: MonthReport | null;
-  deficitStreak: number;
-  pendingCommands: number;
-  /** Active tool; `null` without the renderer. */
-  tool: ToolId | null;
-  /** Tile picked with the inspect tool. */
-  selectedTile: TileCoord | null;
-}
+/** `__city.getSnapshot()`: the HUD's snapshot, built fresh (T13). */
+export type DebugSnapshot = UiSnapshot;
 
 /** Camera and helper state (e2e checks of camera moves, hover, grid and overlay). */
 export interface ViewInfo {
@@ -109,37 +81,19 @@ function copyJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-export function createDebugApi(session: GameSession, views: DebugViews | null = null): CityDebugApi {
+export function createDebugApi(
+  session: GameSession,
+  views: DebugViews | null = null,
+  bridge: UiBridge | null = null,
+): CityDebugApi {
   const needViews = (): DebugViews => {
     if (!views) throw new Error('__city: the renderer is not running (WebGL2 unavailable?)');
     return views;
   };
   const renderer = (): Renderer => needViews().renderer;
 
-  const getSnapshot = (): DebugSnapshot => {
-    const { state } = session;
-    const { economy, stats } = state;
-    return {
-      name: state.meta.name,
-      seed: state.meta.seed,
-      tick: state.tick,
-      date: dateOf(state.tick),
-      dateLabel: formatDate(state.tick),
-      speed: session.speed,
-      funds: economy.funds,
-      population: stats.population,
-      jobs: stats.jobsC + stats.jobsI,
-      stats: copyJson(stats),
-      demand: { ...economy.demand },
-      taxRates: { ...economy.taxRates },
-      effectiveTaxRates: { ...economy.effectiveTaxRates },
-      lastMonth: economy.lastMonth ? copyJson(economy.lastMonth) : null,
-      deficitStreak: economy.deficitStreak,
-      pendingCommands: session.pendingCommands.length,
-      tool: views?.tools.tool ?? null,
-      selectedTile: session.selectedTile ? { ...session.selectedTile } : null,
-    };
-  };
+  const getSnapshot = (): DebugSnapshot =>
+    buildUiSnapshot(session, views?.tools.tool ?? null, bridge?.notifications ?? []);
 
   return {
     getSnapshot,
@@ -190,8 +144,12 @@ export function createDebugApi(session: GameSession, views: DebugViews | null = 
   };
 }
 
-export function installDebugApi(session: GameSession, views: DebugViews | null = null): CityDebugApi {
-  const api = createDebugApi(session, views);
+export function installDebugApi(
+  session: GameSession,
+  views: DebugViews | null = null,
+  bridge: UiBridge | null = null,
+): CityDebugApi {
+  const api = createDebugApi(session, views, bridge);
   window.__city = api;
   window.__cityDev = { session, ...views };
   return api;

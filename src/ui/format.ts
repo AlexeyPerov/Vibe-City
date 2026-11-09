@@ -1,6 +1,9 @@
-// Number formatting for the UI (en-US).
+// Number and date formatting for the UI (en-US).
 
 const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+const oneDecimal = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** `$1,240`, `-$50`: whole dollars. */
 export function formatMoney(value: number): string {
@@ -9,7 +12,60 @@ export function formatMoney(value: number): string {
   return `${sign}$${whole.format(Math.abs(rounded))}`;
 }
 
+/** `+$120`, `-$45`, `$0`: a change of money. */
+export function formatMoneyDelta(value: number): string {
+  const rounded = Math.round(value);
+  return rounded > 0 ? `+${formatMoney(rounded)}` : formatMoney(rounded);
+}
+
 /** `1,240`. */
 export function formatCount(value: number): string {
   return whole.format(value);
+}
+
+/** `+42`, `-7`, `0`: a signed whole number (demand). */
+export function formatSigned(value: number): string {
+  const rounded = Math.round(value);
+  return rounded > 0 ? `+${rounded}` : `${rounded === 0 ? 0 : rounded}`;
+}
+
+/** `7.0%` for 7, `12.8%`. */
+export function formatPercent1(value: number): string {
+  return `${oneDecimal.format(value)}%`;
+}
+
+/** `15%` for 0.153 (a share). */
+export function formatShare(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+
+/** `1.2k` above 10 000, else `1,240` — compact axis labels. */
+export function formatCompact(value: number): string {
+  const abs = Math.abs(value);
+  if (abs >= 1_000_000) return `${oneDecimal.format(value / 1_000_000)}M`;
+  if (abs >= 10_000) return `${oneDecimal.format(value / 1000)}k`;
+  return whole.format(value);
+}
+
+/** `$25.3k` from 10 000 up, else `$1,240`. */
+export function formatMoneyCompact(value: number): string {
+  if (Math.abs(value) < 10_000) return formatMoney(value);
+  return `${value < 0 ? '-' : ''}$${formatCompact(Math.abs(value))}`;
+}
+
+export interface DateParts {
+  day: number;
+  /** 1..12 */
+  month: number;
+  year: number;
+}
+
+/** `Mar 12, 2001`. */
+export function formatGameDate(d: DateParts): string {
+  return `${MONTHS[d.month - 1] ?? '?'} ${d.day}, ${d.year}`;
+}
+
+/** `Mar 2001`. */
+export function formatMonthYear(d: Pick<DateParts, 'month' | 'year'>): string {
+  return `${MONTHS[d.month - 1] ?? '?'} ${d.year}`;
 }

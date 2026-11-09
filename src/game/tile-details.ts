@@ -1,0 +1,135 @@
+// What the info panel shows about one tile (T13): zone, road and access, the building on it with
+// its capacity and needs, and the derived layers. Plain data built from the GameState, DOM-free.
+
+import { BALANCE } from '../core/config/balance.ts';
+import { HIGHWAY_NET } from '../core/rules/roads.ts';
+import { monthIndexOf } from '../core/sim/clock.ts';
+import { capacityOf } from '../core/sim/economy.ts';
+import { consumptionOf } from '../core/sim/utilities.ts';
+import type { GameState } from '../core/state.ts';
+import {
+  isUtilityKind,
+  RoadType,
+  zoneKeyOf,
+  type BuildingKind,
+  type BuildingLevel,
+  type BuildingState,
+  type StageKey,
+  type ZoneKey,
+} from '../core/types.ts';
+import { getBuildingAt, stageKeyOf, type Building } from '../core/world/buildings.ts';
+import { idx, inBounds } from '../core/world/world.ts';
+
+export interface UtilityOutput {
+  resource: 'power' | 'water';
+  /** Output while working. */
+  capacity: number;
+  /** Producing now (has road access to the network; a pump also needs power). */
+  working: boolean;
+}
+
+export interface BuildingDetails {
+  id: number;
+  kind: BuildingKind;
+  level: BuildingLevel;
+  w: 1 | 2;
+  h: 1 | 2;
+  /** `big` for a merged 2×2. */
+  stage: StageKey;
+  state: BuildingState;
+  /** Residents (R) or jobs (C, I) while active; 0 under construction or abandoned. */
+  capacity: number;
+  capacityUnit: 'residents' | 'jobs' | null;
+  /** Power plant and water pump: what they produce. */
+  output: UtilityOutput | null;
+  /** Monthly upkeep (utilities). */
+  upkeep: number;
+  /** Consumption on the current stage while active. */
+  powerUse: number;
+  waterUse: number;
+  /** Whole months since the building appeared. */
+  ageMonths: number;
+  /** Days left until construction ends; `null` unless under construction. */
+  readyInDays: number | null;
+  /** Months in a row without the requirements of its stage. */
+  troubleMonths: number;
+}
+
+export interface TileDetails {
+  x: number;
+  y: number;
+  zone: ZoneKey | null;
+  road: 'road' | 'highway' | null;
+  /** A road tile that is part of the highway's network. */
+  roadConnected: boolean;
+  /** A road connected to the highway within reach (GAME_DESIGN §3). */
+  access: boolean;
+  tree: boolean;
+  power: boolean;
+  water: boolean;
+  /** 0..100, as of the end of last month. */
+  pollution: number;
+  desirability: number;
+  building: BuildingDetails | null;
+}
+
+function describeBuilding(state: GameState, b: Building): BuildingDetails {
+  const { world } = state;
+  const stage = stageKeyOf(b);
+  const active = b.state === 'active';
+  let capacity = 0;
+  let capacityUnit: BuildingDetails['capacityUnit'] = null;
+  let output: UtilityOutput | null = null;
+  let upkeep = 0;
+  if (isUtilityKind(b.kind)) {
+    const def = BALANCE.utilities[b.kind];
+    const resource = b.kind === 'power_plant' ? 'power' : 'water';
+    const i = idx(world, b.x, b.y);
+    output = { resource, capacity: def.capacity, working: active && world[resource][i] === 1 };
+    upkeep = def.upkeep;
+  } else {
+    capacityUnit = b.kind === 'R' ? 'residents' : 'jobs';
+    capacity = active ? capacityOf(b.kind, stage) : 0;
+  }
+  return {
+    id: b.id,
+    kind: b.kind,
+    level: b.level,
+    w: b.w,
+    h: b.h,
+    stage,
+    state: b.state,
+    capacity,
+    capacityUnit,
+    output,
+    upkeep,
+    powerUse: consumptionOf(b, 'power'),
+    waterUse: consumptionOf(b, 'water'),
+    ageMonths: Math.max(0, monthIndexOf(state.tick) - monthIndexOf(b.bornAt)),
+    readyInDays: b.state === 'construction' ? Math.max(0, b.readyAt - state.tick) : null,
+    troubleMonths: b.troubleMonths,
+  };
+}
+
+/** Details of tile (x, y); `null` outside the map. */
+export function describeTile(state: GameState, x: number, y: number): TileDetails | null {
+  const { world } = state;
+  if (!inBounds(world, x, y)) return null;
+  const i = idx(world, x, y);
+  const road = world.road[i];
+  const building = getBuildingAt(state, x, y);
+  return {
+    x,
+    y,
+    zone: zoneKeyOf(world.zone[i] ?? 0),
+    road: road === RoadType.Highway ? 'highway' : road === RoadType.Road ? 'road' : null,
+    roadConnected: road !== RoadType.None && world.roadNet[i] === HIGHWAY_NET,
+    access: world.access[i] === 1,
+    tree: (world.tree[i] ?? 0) > 0,
+    power: world.power[i] === 1,
+    water: world.water[i] === 1,
+    pollution: world.pollution[i] ?? 0,
+    desirability: world.desirability[i] ?? 0,
+    building: building ? describeBuilding(state, building) : null,
+  };
+}

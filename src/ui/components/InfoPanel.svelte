@@ -1,0 +1,271 @@
+<script lang="ts">
+  import type { TileDetails } from '../../game/ui-bridge.ts';
+  import { formatCount, formatMoney } from '../format.ts';
+  import { en } from '../i18n/en.ts';
+  import { getHud } from '../session-context.ts';
+  import Icon from './Icon.svelte';
+
+  let { tile }: { tile: TileDetails } = $props();
+
+  const { bridge } = getHud();
+  const t = en.info;
+
+  const b = $derived(tile.building);
+  const zoneColor = $derived(tile.zone ? `var(--zone-${tile.zone.toLowerCase()})` : 'var(--hud-faint)');
+  const kindColor = $derived(
+    b && (b.kind === 'R' || b.kind === 'C' || b.kind === 'I') ? `var(--zone-${b.kind.toLowerCase()})` : 'var(--hud-accent)',
+  );
+</script>
+
+<aside class="info hud-panel" aria-label={t.title} data-testid="info-panel">
+  <header>
+    <h2 data-testid="info-title">{t.coords(tile.x, tile.y)}</h2>
+    <button type="button" class="hud-button" aria-label={t.close} onclick={() => bridge.clearSelection()}>
+      <Icon name="close" size={16} />
+    </button>
+  </header>
+
+  <dl>
+    <dt>{t.zone}</dt>
+    <dd><span class="swatch" style:background={zoneColor}></span>{tile.zone ? en.zones[tile.zone] : t.noZone}</dd>
+    {#if tile.road}
+      <dt>{t.road}</dt>
+      <dd>
+        {t.roads[tile.road]}
+        {#if tile.road === 'road' && !tile.roadConnected}<span class="bad">({t.roadDisconnected})</span>{/if}
+      </dd>
+    {:else}
+      <dt>{t.access}</dt>
+      <dd class={tile.access ? 'good' : 'bad'} data-testid="info-access">{tile.access ? t.yes : t.no}</dd>
+    {/if}
+    {#if tile.tree && !b}
+      <dt>{t.tree}</dt>
+      <dd>{t.yes}</dd>
+    {/if}
+  </dl>
+
+  {#if b}
+    <section class="building" style:--kind={kindColor} data-testid="info-building">
+      <h3>{t.buildings[b.kind]}</h3>
+      <div class="badges">
+        {#if !b.output}<span class="badge">{t.stage(b.stage)}</span>{/if}
+        <span class={['badge', b.state]}>{t.states[b.state]}</span>
+      </div>
+      <dl>
+        {#if b.capacityUnit}
+          <dt>{b.capacityUnit === 'residents' ? t.residents : t.jobs}</dt>
+          <dd class="num" data-testid="info-capacity">{formatCount(b.capacity)}</dd>
+        {/if}
+        {#if b.output}
+          <dt>{t.output[b.output.resource]}</dt>
+          <dd class="num">
+            {formatCount(b.output.capacity)}
+            <span class={b.output.working ? 'good' : 'bad'}>{b.output.working ? t.working : t.notWorking}</span>
+          </dd>
+          <dt>{t.upkeep}</dt>
+          <dd class="num">{t.perMonth(formatMoney(b.upkeep))}</dd>
+        {/if}
+        {#if b.powerUse > 0 || b.waterUse > 0}
+          <dt>{t.uses}</dt>
+          <dd class="num">{t.use(b.powerUse, b.waterUse)}</dd>
+        {/if}
+        {#if b.readyInDays !== null}
+          <dt>{t.readyIn}</dt>
+          <dd class="num">{t.days(b.readyInDays)}</dd>
+        {:else}
+          <dt>{t.age}</dt>
+          <dd class="num">{t.months(b.ageMonths)}</dd>
+        {/if}
+        {#if b.troubleMonths > 0}
+          <dt>{t.trouble}</dt>
+          <dd class="num bad">{t.months(b.troubleMonths)}</dd>
+        {/if}
+      </dl>
+    </section>
+  {/if}
+
+  <section class="services">
+    <div class="flags">
+      <span class={['flag', { on: tile.power }]} data-testid="info-power">
+        <Icon name="power" size={14} />{t.power}
+      </span>
+      <span class={['flag', 'water', { on: tile.water }]} data-testid="info-water">
+        <Icon name="water" size={14} />{t.water}
+      </span>
+    </div>
+    <div class="meter" data-testid="info-desirability">
+      <span>{t.desirability}</span>
+      <span class="track"><span class="fill good-fill" style:width={`${tile.desirability}%`}></span></span>
+      <span class="num value">{tile.desirability}</span>
+    </div>
+    <div class="meter" data-testid="info-pollution">
+      <span>{t.pollution}</span>
+      <span class="track"><span class="fill bad-fill" style:width={`${tile.pollution}%`}></span></span>
+      <span class="num value">{tile.pollution}</span>
+    </div>
+  </section>
+</aside>
+
+<style>
+  .info {
+    width: 270px;
+    padding: 10px 12px 12px;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: -2px -4px 4px 0;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 650;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--kind);
+  }
+
+  .hud-button {
+    min-width: 26px;
+    height: 26px;
+    padding: 0;
+    color: var(--hud-muted);
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 3px 12px;
+    margin: 0;
+  }
+
+  dt {
+    color: var(--hud-muted);
+  }
+
+  dd {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 0;
+    text-align: right;
+    justify-content: flex-end;
+  }
+
+  .swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+  }
+
+  section {
+    margin-top: 9px;
+    padding-top: 8px;
+    border-top: 1px solid var(--hud-divider);
+  }
+
+  .badges {
+    display: flex;
+    gap: 5px;
+    margin: 5px 0 7px;
+  }
+
+  .badge {
+    padding: 1px 7px;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 0.08);
+    font-size: 11px;
+  }
+
+  .badge.active {
+    color: var(--hud-good);
+  }
+
+  .badge.construction {
+    color: var(--hud-warn);
+  }
+
+  .badge.abandoned {
+    color: var(--hud-bad);
+  }
+
+  .good {
+    color: var(--hud-good);
+  }
+
+  .bad {
+    color: var(--hud-bad);
+  }
+
+  .flags {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .flag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px 2px 6px;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 0.06);
+    color: var(--hud-faint);
+    font-size: 12px;
+    text-decoration: line-through;
+  }
+
+  .flag.on {
+    color: var(--hud-warn);
+    background: rgb(255 198 92 / 0.12);
+    text-decoration: none;
+  }
+
+  .flag.water.on {
+    color: var(--hud-info);
+    background: rgb(124 196 255 / 0.12);
+  }
+
+  .meter {
+    display: grid;
+    grid-template-columns: 92px 1fr 26px;
+    align-items: center;
+    gap: 8px;
+    margin-top: 3px;
+    color: var(--hud-muted);
+  }
+
+  .track {
+    height: 6px;
+    border-radius: 3px;
+    background: rgb(255 255 255 / 0.08);
+    overflow: hidden;
+  }
+
+  .fill {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+  }
+
+  .good-fill {
+    background: var(--hud-good);
+  }
+
+  .bad-fill {
+    background: #b58b6b;
+  }
+
+  .value {
+    color: var(--hud-text);
+    text-align: right;
+  }
+</style>

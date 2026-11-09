@@ -1,0 +1,219 @@
+import { describe, expect, it } from 'vitest';
+import { stampBuilding } from '../core/rules/test-helpers.ts';
+import { createNewGame } from '../core/state.ts';
+import type { Speed } from './loop.ts';
+import { GameSession } from './session.ts';
+import type { ToolId, ToolUiState } from './tools/index.ts';
+import { NOTIFICATION_LOG_SIZE, randomSeed, RANDOM_SEED_MAX, UiBridge, type UiSnapshot } from './ui-bridge.ts';
+
+function setup(speed: Speed = 1) {
+  const session = new GameSession(createNewGame({ seed: 5, name: 'Testville' }), { speed });
+  const bridge = new UiBridge(session);
+  const published: UiSnapshot[] = [];
+  bridge.subscribe((s) => published.push(s));
+  published.length = 0; // drop the immediate call of `subscribe`
+  return { session, bridge, published };
+}
+
+/** A tool store whose active tool the test switches. */
+function fakeTools() {
+  let listener: ((s: ToolUiState) => void) | null = null;
+  const state = (tool: ToolId): ToolUiState => ({ tool, dragging: false, preview: null, cursor: null, notice: null });
+  return {
+    store: {
+      subscribe(run: (s: ToolUiState) => void) {
+        listener = run;
+        run(state('inspect'));
+        return () => (listener = null);
+      },
+    },
+    select: (tool: ToolId) => listener?.(state(tool)),
+  };
+}
+
+describe('UiBridge snapshot', () => {
+  it('shows the session: city, date, money, taxes, demand, resources', () => {
+    const { bridge } = setup();
+    const s = bridge.snapshot;
+    expect(s).toMatchObject({
+      name: 'Testville',
+      seed: 5,
+      mapSize: 64,
+      tick: 0,
+      date: { day: 1, month: 1, year: 2000 },
+      speed: 1,
+      funds: 20_000,
+      monthNet: null,
+      population: 0,
+      taxRates: { R: 7, C: 7, I: 7 },
+      effectiveTaxRates: { R: 7, C: 7, I: 7 },
+      lastMonth: null,
+      history: [],
+      power: { supply: 0, demand: 0 },
+      water: { supply: 0, demand: 0 },
+      selectedTile: null,
+      selected: null,
+      notifications: [],
+    });
+  });
+
+  it('counts population and jobs live from the buildings standing now', () => {
+    const { session, bridge } = setup(0);
+    stampBuilding(session.state, { x: 10, y: 10, kind: 'R', level: 2 });
+    stampBuilding(session.state, { x: 12, y: 10, kind: 'C', level: 1 });
+    stampBuilding(session.state, { x: 14, y: 10, kind: 'R', state: 'construction' });
+    bridge.refresh();
+    expect(bridge.snapshot.population).toBe(20);
+    expect(bridge.snapshot.jobs).toBe(4);
+    expect(bridge.snapshot.workforce).toBe(10);
+    expect(bridge.snapshot.stats.population).toBe(0); // the monthly record lags until the month closes
+  });
+
+  it('reports the last closed month and its net', () => {
+    const { session, bridge } = setup(0);
+    session.step(30);
+    bridge.refresh();
+    const s = bridge.snapshot;
+    expect(s.lastMonth).not.toBeNull();
+    expect(s.history).toHaveLength(1);
+    expect(s.monthNet).toBe(s.funds - 20_000);
+    expect(s.date).toMatchObject({ day: 1, month: 2 });
+  });
+
+  it('hands out copies, never live state', () => {
+    const { session, bridge } = setup(0);
+    session.step(30);
+    bridge.refresh();
+    bridge.snapshot.taxRates.R = 99;
+    bridge.snapshot.history[0]!.funds = -1;
+    expect(session.state.economy.taxRates.R).toBe(7);
+    expect(session.state.economy.history[0]!.funds).not.toBe(-1);
+  });
+});
+
+describe('UiBridge updates', () => {
+  it('publishes at most every 100 ms while the simulation runs, and only when something changed', () => {
+    const { session, bridge, published } = setup(1);
+    expect(bridge.update(1000)).toBe(false); // nothing changed yet
+    session.step(1);
+    expect(bridge.update(1000)).toBe(true);
+    session.step(1);
+    expect(bridge.update(1050)).toBe(false); // too soon
+    expect(bridge.update(1100)).toBe(true);
+    expect(published.map((s) => s.tick)).toEqual([1, 2]);
+    expect(bridge.update(1300)).toBe(false); // nothing new
+  });
+
+  it('notices speed changes made elsewhere (hotkeys)', () => {
+    const { session, bridge } = setup(1);
+    session.setSpeed(3);
+    expect(bridge.update(0)).toBe(true);
+    expect(bridge.snapshot.speed).toBe(3);
+  });
+
+  it('applies HUD commands and shows them right away', () => {
+    const paused = setup(0);
+    expect(paused.bridge.setTaxRate('R', 12).ok).toBe(true);
+    expect(paused.published.at(-1)?.taxRates.R).toBe(12);
+
+    const running = setup(1);
+    running.bridge.setTaxRate('C', 3);
+    expect(running.published.at(-1)).toMatchObject({ pendingCommands: 1, taxRates: { C: 7 } });
+    running.session.step(1);
+    running.bridge.update(0);
+    expect(running.bridge.snapshot).toMatchObject({ pendingCommands: 0, taxRates: { C: 3 } });
+
+    paused.bridge.setCityName('  Riverside ');
+    expect(paused.bridge.snapshot.name).toBe('Riverside');
+    expect(paused.bridge.setCityName('').ok).toBe(false);
+  });
+
+  it('shows tool commands on a paused map without waiting for the throttle', () => {
+    const { session, published } = setup(0);
+    session.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' });
+    expect(published).toHaveLength(1);
+    expect(published[0]!.funds).toBe(20_000 - 20);
+  });
+
+  it('pauses and resumes at the last running speed', () => {
+    const { session, bridge } = setup(2);
+    bridge.togglePause();
+    expect(session.speed).toBe(0);
+    bridge.togglePause();
+    expect(session.speed).toBe(2);
+    session.setSpeed(3); // a hotkey
+    bridge.update(0);
+    bridge.togglePause();
+    bridge.togglePause();
+    expect(session.speed).toBe(3);
+  });
+
+  it('drops the selection when a build tool is picked', () => {
+    const session = new GameSession(createNewGame({ seed: 5 }), { speed: 0 });
+    const tools = fakeTools();
+    const bridge = new UiBridge(session, { tools: tools.store });
+    session.selectTile({ x: 3, y: 4 });
+    bridge.refresh();
+    expect(bridge.snapshot.tool).toBe('inspect');
+    expect(bridge.snapshot.selected).toMatchObject({ x: 3, y: 4 });
+    tools.select('road');
+    expect(session.selectedTile).toBeNull();
+    expect(bridge.snapshot).toMatchObject({ tool: 'road', selected: null });
+  });
+
+  it('closing the info panel clears the selection and redraws the tool outline at once', () => {
+    const session = new GameSession(createNewGame({ seed: 5 }), { speed: 1 });
+    let flushed = 0;
+    const tools = { ...fakeTools().store, flush: () => (flushed += 1) };
+    const bridge = new UiBridge(session, { tools });
+    session.selectTile({ x: 3, y: 4 });
+    bridge.clearSelection();
+    expect(session.selectedTile).toBeNull();
+    expect(flushed).toBe(1);
+    expect(bridge.snapshot.selected).toBeNull();
+  });
+});
+
+describe('UiBridge notifications and new city', () => {
+  it('keeps the latest notifications with their tile and arrival tick', () => {
+    const { session, bridge } = setup(0);
+    // 16 zoned tiles far from any road: `no_access` at the end of the month, pointing at the first one.
+    session.dispatch({ type: 'zone', rect: { x: 0, y: 0, w: 4, h: 4 }, zone: 'R' });
+    session.step(30);
+    const n = bridge.snapshot.notifications.find((x) => x.key === 'no_access');
+    expect(n).toMatchObject({ severity: 'hint', params: { count: 16 }, tile: { x: 0, y: 0 }, tick: 30 });
+  });
+
+  it('caps the log and clears it for a new city', () => {
+    const { session, bridge } = setup(0);
+    const months = NOTIFICATION_LOG_SIZE + 5;
+    for (let m = 0; m < months; m++) {
+      session.state.economy.funds = 100; // funds_low every month once its cooldown is cleared
+      session.state.cooldowns = {};
+      session.step(30);
+    }
+    const log = bridge.snapshot.notifications;
+    expect(log).toHaveLength(NOTIFICATION_LOG_SIZE);
+    expect(log.at(-1)!.id - log[0]!.id).toBe(NOTIFICATION_LOG_SIZE - 1);
+    expect(log.every((n) => n.key === 'funds_low')).toBe(true);
+
+    bridge.newCity({ name: 'Second', seed: 77, size: 32 });
+    expect(bridge.snapshot).toMatchObject({ name: 'Second', seed: 77, mapSize: 32, notifications: [], funds: 20_000 });
+  });
+
+  it('creates the new city with the time from outside the core', () => {
+    const session = new GameSession(createNewGame({ seed: 1 }), { speed: 0 });
+    const bridge = new UiBridge(session, { now: () => '2026-11-09T10:00:00.000Z' });
+    bridge.newCity({ name: 'Dated', seed: 3, size: 64 });
+    expect(session.state.meta).toEqual({ name: 'Dated', seed: 3, createdAt: '2026-11-09T10:00:00.000Z' });
+  });
+
+  it('draws random seeds from 1 to RANDOM_SEED_MAX', () => {
+    expect(randomSeed(() => 0)).toBe(1);
+    expect(randomSeed(() => 0.999_999_999)).toBe(RANDOM_SEED_MAX);
+    for (let i = 0; i < 100; i++) {
+      const seed = randomSeed();
+      expect(Number.isInteger(seed) && seed >= 1 && seed <= RANDOM_SEED_MAX).toBe(true);
+    }
+  });
+});

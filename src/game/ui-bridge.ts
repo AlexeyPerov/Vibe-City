@@ -1,0 +1,212 @@
+// UI bridge (ARCHITECTURE §6, §8): the HUD's single view of the game and its single way to act.
+// It builds `UiSnapshot` — at most 10 times a second while the simulation runs, and right away after
+// the HUD's commands or a change of a paused world — keeps the log of notifications, and turns HUD
+// actions into session calls and commands. DOM-free: main.ts calls `update(now)` every frame.
+
+import type { SimEvent } from '../core/events.ts';
+import type { Command, ValidationResult } from '../core/rules/commands.ts';
+import { createNewGame } from '../core/state.ts';
+import type { MapSize, TileCoord, ZoneKey } from '../core/types.ts';
+import { xy } from '../core/world/world.ts';
+import type { Speed } from './loop.ts';
+import type { GameSession, Unsubscribe } from './session.ts';
+import type { ToolId, ToolStateStore } from './tools/index.ts';
+import { buildUiSnapshot, type UiNotification, type UiSnapshot } from './ui-snapshot.ts';
+
+export type { BuildingDetails, TileDetails, UtilityOutput } from './tile-details.ts';
+export { buildUiSnapshot, type ResourceBalance, type UiNotification, type UiSnapshot } from './ui-snapshot.ts';
+
+/** Minimum time between snapshots driven by the simulation (10 Hz). */
+export const SNAPSHOT_INTERVAL_MS = 100;
+/** Notifications kept for the log. */
+export const NOTIFICATION_LOG_SIZE = 50;
+/** Seeds offered for new cities: short enough to read out and type. */
+export const RANDOM_SEED_MAX = 999_999;
+
+export interface NewCityOptions {
+  name: string;
+  seed: number;
+  size: MapSize;
+}
+
+/** A random seed for a new city (the core stays deterministic: the seed is chosen outside it). */
+export function randomSeed(random: () => number = Math.random): number {
+  return 1 + Math.floor(random() * RANDOM_SEED_MAX);
+}
+
+export interface UiBridgeOptions {
+  /** The tool controller (absent without the renderer); `flush` redraws its selection outline at once. */
+  tools?: (ToolStateStore & { flush?(): void }) | null;
+  /** Centres the camera on a tile (notification clicks); absent without the renderer. */
+  focusTile?: (tile: TileCoord) => void;
+  /** Creation time of new cities (ISO); outside the core because the core has no clock. */
+  now?: () => string;
+  intervalMs?: number;
+}
+
+export class UiBridge {
+  readonly #session: GameSession;
+  readonly #options: UiBridgeOptions;
+  readonly #listeners = new Set<(snapshot: UiSnapshot) => void>();
+  readonly #offs: Unsubscribe[] = [];
+  #snapshot: UiSnapshot;
+  #notifications: UiNotification[] = [];
+  #nextId = 1;
+  #tool: ToolId | null = null;
+  #dirty = false;
+  #lastUpdate = Number.NEGATIVE_INFINITY;
+  #seen = '';
+  #resumeSpeed: Speed;
+
+  constructor(session: GameSession, options: UiBridgeOptions = {}) {
+    this.#session = session;
+    this.#options = options;
+    this.#resumeSpeed = session.speed === 0 ? 1 : session.speed;
+    this.#offs.push(
+      session.onChange((change) => {
+        if (change.full) this.#notifications = [];
+        this.#changed();
+      }),
+      session.onEvents((events) => {
+        this.#collect(events);
+        this.#changed();
+      }),
+    );
+    if (options.tools) {
+      this.#offs.push(
+        options.tools.subscribe((ui) => {
+          if (ui.tool === this.#tool) return;
+          const first = this.#tool === null;
+          this.#tool = ui.tool;
+          // The selection belongs to the inspect tool: a build tool drops it (the outline is gone too).
+          if (ui.tool !== 'inspect') session.selectTile(null);
+          if (!first) this.refresh();
+        }),
+      );
+    }
+    this.#snapshot = this.#build();
+    this.#seen = this.#signature();
+  }
+
+  get snapshot(): UiSnapshot {
+    return this.#snapshot;
+  }
+
+  /** The notification log (oldest first). */
+  get notifications(): readonly UiNotification[] {
+    return this.#notifications;
+  }
+
+  /** Svelte store contract: `run` is called right away and with every new snapshot. */
+  subscribe(run: (snapshot: UiSnapshot) => void): Unsubscribe {
+    this.#listeners.add(run);
+    run(this.#snapshot);
+    return () => this.#listeners.delete(run);
+  }
+
+  /**
+   * Called every frame: publishes a new snapshot when something changed and the last one is at least
+   * `intervalMs` old. Returns whether it published.
+   */
+  update(nowMs: number): boolean {
+    if (this.#session.speed !== 0) this.#resumeSpeed = this.#session.speed;
+    if (nowMs - this.#lastUpdate < (this.#options.intervalMs ?? SNAPSHOT_INTERVAL_MS)) return false;
+    if (!this.#dirty && this.#signature() === this.#seen) return false;
+    this.#lastUpdate = nowMs;
+    this.refresh();
+    return true;
+  }
+
+  /** Publishes a snapshot now. */
+  refresh(): void {
+    this.#dirty = false;
+    this.#snapshot = this.#build();
+    this.#seen = this.#signature();
+    for (const listener of this.#listeners) listener(this.#snapshot);
+  }
+
+  /** A command from the HUD; the snapshot follows right away. */
+  dispatch(cmd: Command): ValidationResult {
+    const result = this.#session.dispatch(cmd);
+    this.refresh();
+    return result;
+  }
+
+  setTaxRate(zone: ZoneKey, rate: number): ValidationResult {
+    return this.dispatch({ type: 'setTaxRate', zone, rate });
+  }
+
+  setCityName(name: string): ValidationResult {
+    return this.dispatch({ type: 'setCityName', name });
+  }
+
+  setSpeed(speed: Speed): void {
+    if (speed !== 0) this.#resumeSpeed = speed;
+    this.#session.setSpeed(speed);
+    this.refresh();
+  }
+
+  /** Pause, or resume at the last running speed. */
+  togglePause(): void {
+    this.setSpeed(this.#session.speed === 0 ? this.#resumeSpeed : 0);
+  }
+
+  /** The info panel's close button: the selection outline goes too. */
+  clearSelection(): void {
+    this.#session.selectTile(null);
+    this.#options.tools?.flush?.();
+    this.refresh();
+  }
+
+  focusTile(tile: TileCoord): void {
+    this.#options.focusTile?.(tile);
+  }
+
+  /** Replaces the game with a new city (ARCHITECTURE §6: the renderer rebuilds everything). */
+  newCity(options: NewCityOptions): void {
+    const createdAt = this.#options.now?.() ?? '';
+    this.#session.replaceState(createNewGame({ ...options, createdAt }));
+    this.refresh();
+  }
+
+  dispose(): void {
+    for (const off of this.#offs.splice(0)) off();
+    this.#listeners.clear();
+  }
+
+  #build(): UiSnapshot {
+    return buildUiSnapshot(this.#session, this.#tool, this.#notifications);
+  }
+
+  /** A cheap fingerprint of what the HUD shows and can change without a world change or an event. */
+  #signature(): string {
+    const { state, speed, selectedTile, pendingCommands } = this.#session;
+    const { economy, meta, tick } = state;
+    const t = economy.taxRates;
+    const sel = selectedTile ? `${selectedTile.x},${selectedTile.y}` : '-';
+    return `${tick}|${speed}|${economy.funds}|${t.R},${t.C},${t.I}|${meta.name}|${sel}|${pendingCommands.length}`;
+  }
+
+  /** A paused world changes only through commands: show them now. Running, the 10 Hz throttle applies. */
+  #changed(): void {
+    if (this.#session.speed === 0) this.refresh();
+    else this.#dirty = true;
+  }
+
+  #collect(events: readonly SimEvent[]): void {
+    const { world, tick } = this.#session.state;
+    for (const e of events) {
+      if (e.kind !== 'notification') continue;
+      this.#notifications.push({
+        id: this.#nextId++,
+        key: e.key,
+        severity: e.severity,
+        params: { ...e.params },
+        tile: e.tile === undefined ? null : xy(world, e.tile),
+        tick,
+      });
+    }
+    const extra = this.#notifications.length - NOTIFICATION_LOG_SIZE;
+    if (extra > 0) this.#notifications.splice(0, extra);
+  }
+}

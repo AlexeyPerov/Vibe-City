@@ -1,0 +1,129 @@
+// UiSnapshot (ARCHITECTURE §6, §8): everything the HUD shows, as plain data copied out of the
+// session. Built by the UI bridge (≤ 10 Hz) and by `__city.getSnapshot()` (fresh, T13).
+
+import type { NotificationSeverity } from '../core/events.ts';
+import { dateOf, formatDate, type GameDate } from '../core/sim/clock.ts';
+import { computeStats, monthNet } from '../core/sim/economy.ts';
+import type { NotificationKey } from '../core/sim/notifications.ts';
+import type { CityStats, MonthReport, PerZone } from '../core/state.ts';
+import type { TileCoord } from '../core/types.ts';
+import type { Speed } from './loop.ts';
+import type { GameSession } from './session.ts';
+import { describeTile, type TileDetails } from './tile-details.ts';
+import type { ToolId } from './tools/index.ts';
+
+export interface UiNotification {
+  /** Grows with every notification of the session (toasts track what they have shown). */
+  id: number;
+  key: NotificationKey;
+  severity: NotificationSeverity;
+  params: Record<string, string | number>;
+  /** Tile to focus the camera on. */
+  tile: TileCoord | null;
+  /** Game tick when it arrived. */
+  tick: number;
+}
+
+export interface ResourceBalance {
+  supply: number;
+  demand: number;
+}
+
+export interface UiSnapshot {
+  name: string;
+  seed: number;
+  mapSize: number;
+  tick: number;
+  date: GameDate;
+  /** Developer-facing date (`Mar 5, 2001`); the HUD formats `date` through i18n. */
+  dateLabel: string;
+  speed: Speed;
+  funds: number;
+  /** Income − expenses of the last closed month; `null` before the first one. */
+  monthNet: number | null;
+  /** Live figures from the buildings standing now (`stats` is the monthly record the economy uses). */
+  population: number;
+  /** Jobs of active C and I buildings (live). */
+  jobs: number;
+  jobsC: number;
+  jobsI: number;
+  workforce: number;
+  employed: number;
+  /** 0..1, live. */
+  unemployment: number;
+  jobFill: number;
+  /** City stats as of the last monthly update (economy) and the last utilities recompute. */
+  stats: CityStats;
+  /** −100..100. */
+  demand: PerZone<number>;
+  /** Rates set by the player (income follows them). */
+  taxRates: PerZone<number>;
+  /** Rates catching up with `taxRates` (demand follows them). */
+  effectiveTaxRates: PerZone<number>;
+  /** Budget of the last closed month, `null` before the first one. */
+  lastMonth: MonthReport | null;
+  /** Up to 24 closed months, oldest first. */
+  history: MonthReport[];
+  deficitStreak: number;
+  power: ResourceBalance;
+  water: ResourceBalance;
+  pendingCommands: number;
+  /** Active tool; `null` without the renderer. */
+  tool: ToolId | null;
+  /** Tile picked with the inspect tool. */
+  selectedTile: TileCoord | null;
+  /** What the info panel shows about `selectedTile`. */
+  selected: TileDetails | null;
+  /** The latest notifications (up to `NOTIFICATION_LOG_SIZE`), oldest first. */
+  notifications: UiNotification[];
+}
+
+/** Deep copy of plain JSON data: the snapshot never hands out live state objects. */
+function copyJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/** A fresh snapshot of the session (also what `__city.getSnapshot()` returns). */
+export function buildUiSnapshot(
+  session: GameSession,
+  tool: ToolId | null = null,
+  notifications: readonly UiNotification[] = [],
+): UiSnapshot {
+  const { state } = session;
+  const { economy, stats } = state;
+  const live = computeStats(state);
+  const selectedTile = session.selectedTile;
+  return {
+    name: state.meta.name,
+    seed: state.meta.seed,
+    mapSize: state.world.width,
+    tick: state.tick,
+    date: dateOf(state.tick),
+    dateLabel: formatDate(state.tick),
+    speed: session.speed,
+    funds: economy.funds,
+    monthNet: economy.lastMonth ? monthNet(economy.lastMonth) : null,
+    population: live.population,
+    jobs: live.jobsC + live.jobsI,
+    jobsC: live.jobsC,
+    jobsI: live.jobsI,
+    workforce: live.workforce,
+    employed: live.employed,
+    unemployment: live.unemployment,
+    jobFill: live.jobFill,
+    stats: copyJson(stats),
+    demand: { ...economy.demand },
+    taxRates: { ...economy.taxRates },
+    effectiveTaxRates: { ...economy.effectiveTaxRates },
+    lastMonth: economy.lastMonth ? copyJson(economy.lastMonth) : null,
+    history: copyJson(economy.history),
+    deficitStreak: economy.deficitStreak,
+    power: { supply: stats.powerSupply, demand: stats.powerDemand },
+    water: { supply: stats.waterSupply, demand: stats.waterDemand },
+    pendingCommands: session.pendingCommands.length,
+    tool,
+    selectedTile: selectedTile ? { ...selectedTile } : null,
+    selected: selectedTile ? describeTile(state, selectedTile.x, selectedTile.y) : null,
+    notifications: notifications.map((n) => ({ ...n, params: { ...n.params }, tile: n.tile && { ...n.tile } })),
+  };
+}

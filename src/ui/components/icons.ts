@@ -1,0 +1,63 @@
+// Inline SVG icons of the HUD (D-22: no icon library). 24×24 grid, round 2px strokes in
+// `currentColor`; `fill` paths are filled instead of stroked. Rendered by Icon.svelte.
+
+export interface IconDef {
+  stroke?: readonly string[];
+  fill?: readonly string[];
+}
+
+export const ICONS = {
+  inspect: { stroke: ['M10.5 4.5a6 6 0 1 0 0 12a6 6 0 1 0 0-12z', 'M15 15l5.5 5.5'] },
+  road: { stroke: ['M7.5 21L10 3', 'M16.5 21L14 3', 'M12 5.5v2.5', 'M12 11v2.5', 'M12 16.5V19'] },
+  bulldoze: { stroke: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v5.5', 'M14 11v5.5'] },
+  dezone: {
+    stroke: [
+      'M4 9V5a1 1 0 0 1 1-1h4',
+      'M15 4h4a1 1 0 0 1 1 1v4',
+      'M20 15v4a1 1 0 0 1-1 1h-4',
+      'M9 20H5a1 1 0 0 1-1-1v-4',
+      'M9.5 9.5l5 5',
+      'M14.5 9.5l-5 5',
+    ],
+  },
+  power: { fill: ['M13.5 2L4.5 13.5h6.5L9.5 22l10-12.5h-6.5z'] },
+  water: { fill: ['M12 2.5c-3.8 4.8-6.5 8.4-6.5 11.7a6.5 6.5 0 0 0 13 0c0-3.3-2.7-6.9-6.5-11.7z'] },
+  pause: { fill: ['M6.5 5h3.5v14H6.5z', 'M14 5h3.5v14H14z'] },
+  play: { fill: ['M7 4.5l12.5 7.5L7 19.5z'] },
+  budget: { stroke: ['M3 20.5h18', 'M6 20.5v-7', 'M11 20.5V8', 'M16 20.5v-10', 'M20.5 4.5l-5 4-4-2.5-6.5 4.5'] },
+  newCity: { stroke: ['M12 5v14', 'M5 12h14'] },
+  save: { stroke: ['M5 3.5h11l3.5 3.5v13.5H5z', 'M8.5 3.5v5h7v-5', 'M8.5 20.5V15h7v5.5'] },
+  bell: { stroke: ['M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z', 'M10 20.5a2 2 0 0 0 4 0'] },
+  people: {
+    stroke: [
+      'M9 11a3.2 3.2 0 1 0 0-6.4a3.2 3.2 0 1 0 0 6.4z',
+      'M3 20c0-3.4 2.7-6 6-6s6 2.6 6 6',
+      'M15.5 4.8a3.2 3.2 0 0 1 0 6',
+      'M17.5 14.3c2 .8 3.5 2.9 3.5 5.7',
+    ],
+  },
+  calendar: { stroke: ['M4 6h16v14.5H4z', 'M4 10.5h16', 'M8.5 3.5v4', 'M15.5 3.5v4'] },
+  close: { stroke: ['M6.5 6.5l11 11', 'M17.5 6.5l-11 11'] },
+  dice: {
+    stroke: ['M5.5 4h13a1.5 1.5 0 0 1 1.5 1.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4z'],
+    fill: [
+      'M8.5 7a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z',
+      'M15.5 14a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z',
+      'M12 10.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z',
+    ],
+  },
+  pencil: { stroke: ['M4 20h4L19.5 8.5l-4-4L4 16z', 'M13.5 6.5l4 4'] },
+  info: { stroke: ['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z', 'M12 11v6', 'M12 7.5v.01'] },
+  hint: {
+    stroke: [
+      'M9 17.5h6',
+      'M10 21h4',
+      'M12 3a6 6 0 0 0-3.8 10.6c.6.6.8 1.3.8 2.1V17.5h6v-1.8c0-.8.2-1.5.8-2.1A6 6 0 0 0 12 3z',
+    ],
+  },
+  warning: { stroke: ['M12 3.5L2.5 20h19z', 'M12 10v4.5', 'M12 17.2v.01'] },
+  critical: { stroke: ['M8 3h8l5 5v8l-5 5H8l-5-5V8z', 'M12 7.5v6', 'M12 16.5v.01'] },
+  target: { stroke: ['M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14z', 'M12 2v4', 'M12 18v4', 'M2 12h4', 'M18 12h4'] },
+} as const satisfies Record<string, IconDef>;
+
+export type IconName = keyof typeof ICONS;

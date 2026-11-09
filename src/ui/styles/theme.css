@@ -1,0 +1,93 @@
+/* HUD theme (T13): colours, panels, radii, shadows and the system font stack. Components use the
+   variables; zone colours match the ground tint (render/chunks/ground.ts ZONE_COLORS, GAME_DESIGN §13). */
+
+:root {
+  --hud-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --hud-text: #eef3ee;
+  --hud-muted: rgb(238 243 238 / 0.62);
+  --hud-faint: rgb(238 243 238 / 0.38);
+
+  --hud-panel: rgb(20 26 33 / 0.74);
+  --hud-panel-strong: rgb(20 26 33 / 0.92);
+  --hud-border: rgb(255 255 255 / 0.1);
+  --hud-divider: rgb(255 255 255 / 0.08);
+  --hud-hover: rgb(255 255 255 / 0.1);
+  --hud-pressed: rgb(255 255 255 / 0.16);
+  --hud-blur: blur(12px) saturate(1.3);
+  --hud-shadow: 0 6px 20px rgb(0 0 0 / 0.32), 0 1px 3px rgb(0 0 0 / 0.25);
+
+  --hud-radius: 12px;
+  --hud-radius-sm: 8px;
+  --hud-gap: 8px;
+  --hud-edge: 10px;
+
+  --hud-accent: #ffd166;
+  --hud-active: #5aa9ff;
+  --hud-good: #63d49c;
+  --hud-bad: #ff7d70;
+  --hud-warn: #ffc65c;
+  --hud-info: #7cc4ff;
+  --hud-hint: #c3b1ff;
+
+  --zone-r: #2fd08a;
+  --zone-c: #3a8ef0;
+  --zone-i: #f2a42a;
+}
+
+#ui {
+  font-family: var(--hud-font);
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--hud-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* A floating HUD card. */
+:where(#ui) .hud-panel {
+  background: var(--hud-panel);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-radius);
+  box-shadow: var(--hud-shadow);
+  backdrop-filter: var(--hud-blur);
+  -webkit-backdrop-filter: var(--hud-blur);
+  pointer-events: auto;
+}
+
+/* Square icon button of the HUD. */
+:where(#ui) .hud-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--hud-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+:where(#ui) .hud-button:hover:not(:disabled) {
+  background: var(--hud-hover);
+}
+
+:where(#ui) .hud-button:active:not(:disabled) {
+  background: var(--hud-pressed);
+}
+
+:where(#ui) .hud-button:disabled {
+  color: var(--hud-faint);
+  cursor: default;
+}
+
+:where(#ui) :focus-visible {
+  outline: 2px solid var(--hud-active);
+  outline-offset: 1px;
+}
+
+:where(#ui) .num {
+  font-variant-numeric: tabular-nums;
+}

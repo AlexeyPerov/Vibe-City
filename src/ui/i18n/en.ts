@@ -1,8 +1,12 @@
-// UI strings (D-09: English UI). Sections per feature; T13 adds HUD, budget and notifications.
+// UI strings (D-09: English UI). Sections per feature; numbers come from BALANCE, never hard-coded.
 
+import { BALANCE } from '../../core/config/balance.ts';
+import type { NotificationSeverity } from '../../core/events.ts';
 import type { IssueCode } from '../../core/rules/commands.ts';
+import type { BuildingKind, BuildingState, StageKey, ZoneKey } from '../../core/types.ts';
 import type { ToolId } from '../../game/tools/types.ts';
-import { formatCount } from '../format.ts';
+import { formatCount, formatMoney } from '../format.ts';
+import { notificationTexts } from './notifications.ts';
 
 const toolNames: Record<ToolId, string> = {
   inspect: 'Inspect',
@@ -14,6 +18,37 @@ const toolNames: Record<ToolId, string> = {
   bulldoze: 'Bulldoze',
   'place-power': 'Power plant',
   'place-water': 'Water pump',
+};
+
+const { costs, utilities } = BALANCE;
+const perTile = (n: number): string => `${formatMoney(n)} per tile`;
+const utilityCost = (u: { cost: number; upkeep: number }): string =>
+  `${formatMoney(u.cost)} + ${formatMoney(u.upkeep)}/month`;
+
+/** Price line of each tool in its toolbar tooltip. */
+const toolCosts: Record<ToolId, string> = {
+  inspect: 'Free',
+  road: perTile(costs.road),
+  bulldoze: `Road ${formatMoney(costs.bulldozeRoad)}, tree ${formatMoney(costs.bulldozeTree)}, building ${formatMoney(costs.bulldozeBuildingPerLevelTile)} × stage per tile`,
+  'zone-r': perTile(costs.zone),
+  'zone-c': perTile(costs.zone),
+  'zone-i': perTile(costs.zone),
+  dezone: perTile(costs.dezone),
+  'place-power': utilityCost(utilities.power_plant),
+  'place-water': utilityCost(utilities.water_pump),
+};
+
+/** What each tool does, one line. */
+const toolHints: Record<ToolId, string> = {
+  inspect: 'Click a tile to see what is on it',
+  road: 'Drag from a road or the highway; Shift swaps the bend',
+  bulldoze: 'Drag over roads, trees and buildings',
+  'zone-r': 'Homes. Drag a rectangle near roads',
+  'zone-c': 'Shops and offices. Drag a rectangle near roads',
+  'zone-i': 'Workshops and factories. Drag a rectangle near roads',
+  dezone: 'Remove zoning from empty lots',
+  'place-power': `${formatCount(utilities.power_plant.capacity)} power for buildings along connected roads`,
+  'place-water': `${formatCount(utilities.water_pump.capacity)} water; needs power itself`,
 };
 
 /** Why a tool action cannot (fully) happen, by validation issue code. */
@@ -31,10 +66,155 @@ const issues: Record<IssueCode, string> = {
   dev_only: 'Debug builds only',
 };
 
+const zoneNames: Record<ZoneKey, string> = { R: 'Residential', C: 'Commercial', I: 'Industrial' };
+
+const buildingNames: Record<BuildingKind, string> = {
+  R: 'Residential building',
+  C: 'Commercial building',
+  I: 'Industrial building',
+  power_plant: 'Power plant',
+  water_pump: 'Water pump',
+};
+
+const buildingStates: Record<BuildingState, string> = {
+  construction: 'Under construction',
+  active: 'Active',
+  abandoned: 'Abandoned',
+};
+
+const severities: Record<NotificationSeverity, string> = {
+  hint: 'Tip',
+  info: 'News',
+  warning: 'Warning',
+  critical: 'Critical',
+};
+
+const plural = (n: number, one: string, many: string): string => `${formatCount(n)} ${n === 1 ? one : many}`;
+
 export const en = {
   tools: {
     names: toolNames,
+    costs: toolCosts,
+    hints: toolHints,
     issues,
     tiles: (n: number): string => (n === 1 ? '1 tile' : `${formatCount(n)} tiles`),
+    toolbar: 'Build tools',
+  },
+  zones: zoneNames,
+  hud: {
+    cityName: 'City name',
+    rename: 'Rename the city',
+    renameInput: 'New city name',
+    date: 'Date',
+    funds: 'Funds',
+    monthNet: (delta: string): string => `${delta} last month`,
+    monthNetPending: 'First budget at the end of the month',
+    population: 'Population',
+    jobs: 'Jobs',
+    budget: 'Budget',
+    budgetHint: 'Taxes, income and expenses',
+    saveLoad: 'Save / Load',
+    saveLoadSoon: 'Saving and loading arrive in the next build',
+    newCity: 'New',
+    newCityHint: 'Start a new city',
+    log: 'Notifications',
+    logHint: (unread: number): string => (unread > 0 ? `Notifications (${formatCount(unread)} new)` : 'Notifications'),
+  },
+  speed: {
+    group: 'Game speed',
+    pause: 'Pause (Space)',
+    resume: 'Resume (Space)',
+    speeds: ['Pause', 'Normal speed', 'Fast', 'Fastest'] as const,
+    hotkeys: 'Slower / faster: [ and ]',
+  },
+  demand: {
+    title: 'Demand',
+    bar: (zone: string, value: string): string => `${zone} demand: ${value}`,
+    explain: 'Above zero the zone grows, below zero its buildings decline',
+  },
+  budget: {
+    title: 'Budget',
+    close: 'Close',
+    taxes: 'Taxes',
+    effective: 'effective',
+    effectiveHint: 'Demand follows the effective rate, which catches up with the set rate in about 3 months',
+    /** Long-run effect of a rate on the zone's demand (`taxMod`). */
+    taxEffect: (delta: number, signed: string): string => (Math.round(delta) === 0 ? 'Demand ±0' : `Demand ${signed}`),
+    taxHint: `Income follows the set rate right away; demand reacts over a few months. Above ${BALANCE.notifications.highTaxRate}% growth slows sharply.`,
+    lastMonth: 'Last month',
+    noMonthYet: 'The first monthly report arrives at the end of this month.',
+    income: 'Income',
+    expenses: 'Expenses',
+    expenseLines: { roads: 'Road upkeep', power: 'Power plants', water: 'Water pumps' } as const,
+    total: 'Total',
+    net: 'Balance',
+    funds: 'Funds',
+    history: 'Last 24 months',
+    fundsChart: 'Funds',
+    populationChart: 'Population',
+    noHistory: 'Charts appear after the first month.',
+    taxSlider: (zone: string): string => `${zone} tax rate`,
+  },
+  info: {
+    title: 'Tile',
+    close: 'Close tile info',
+    coords: (x: number, y: number): string => `Tile ${x}, ${y}`,
+    zone: 'Zone',
+    noZone: 'None',
+    road: 'Road',
+    roads: { road: 'Street', highway: 'Highway' } as const,
+    roadDisconnected: 'not connected to the highway',
+    access: 'Road access',
+    yes: 'Yes',
+    no: 'No',
+    tree: 'Trees',
+    building: 'Building',
+    buildings: buildingNames,
+    states: buildingStates,
+    stage: (stage: StageKey): string => (stage === 'big' ? 'Large (2×2)' : `Stage ${stage}`),
+    residents: 'Residents',
+    jobs: 'Jobs',
+    output: { power: 'Power output', water: 'Water output' } as const,
+    working: 'Working',
+    notWorking: 'Not working',
+    upkeep: 'Upkeep',
+    perMonth: (money: string): string => `${money}/month`,
+    uses: 'Uses',
+    use: (power: number, water: number): string =>
+      [power > 0 ? `${formatCount(power)} power` : '', water > 0 ? `${formatCount(water)} water` : ''].filter(Boolean).join(', '),
+    age: 'Age',
+    months: (n: number): string => plural(n, 'month', 'months'),
+    readyIn: 'Ready in',
+    days: (n: number): string => plural(n, 'day', 'days'),
+    trouble: 'Missing needs',
+    services: 'Services',
+    power: 'Power',
+    water: 'Water',
+    desirability: 'Desirability',
+    pollution: 'Pollution',
+  },
+  notifications: {
+    texts: notificationTexts,
+    severities,
+    dismiss: 'Dismiss',
+    log: 'Notifications',
+    empty: 'Nothing yet. News and warnings about the city appear here.',
+    showOnMap: 'Show on the map',
+    clear: 'Mark all read',
+  },
+  newCity: {
+    title: 'New city',
+    name: 'City name',
+    seed: 'Map seed',
+    seedHint: 'The same seed always makes the same map',
+    reroll: 'Random seed',
+    size: 'Map size',
+    sizeLabel: (n: number): string => `${n} × ${n}`,
+    sizeHints: { 32: 'Small', 64: 'Standard', 128: 'Large' } as const,
+    create: 'Create city',
+    cancel: 'Cancel',
+    warning: 'The current city will be replaced.',
+    invalidName: `Use 1–${BALANCE.city.nameMaxLength} characters`,
+    invalidSeed: 'Use a whole number from 0 to 4294967295',
   },
 } as const;
