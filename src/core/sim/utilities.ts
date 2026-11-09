@@ -150,10 +150,63 @@ export function distanceOf(world: World, b: Building, dist: Int32Array): number 
   return best;
 }
 
+/**
+ * Per tile: the best `dist[j] + |j − tile|` over reached roads `j` within the access radius
+ * (Manhattan), `UNREACHED` where none. Every reached road stamps its diamond once, so a whole
+ * shortage costs O(roads · r²) instead of O(buildings · (footprint + 2r)²) (T19).
+ */
+export function tileDistances(world: World, dist: Int32Array): Int32Array {
+  const { width, height } = world;
+  const out = new Int32Array(dist.length).fill(UNREACHED);
+  for (let j = 0; j < dist.length; j++) {
+    const d = dist[j] ?? UNREACHED;
+    if (d === UNREACHED) continue;
+    const jx = j % width;
+    const jy = (j - jx) / width;
+    for (let y = Math.max(0, jy - RADIUS); y <= Math.min(height - 1, jy + RADIUS); y++) {
+      const dy = y < jy ? jy - y : y - jy;
+      const span = RADIUS - dy;
+      const row = y * width;
+      for (let x = Math.max(0, jx - span); x <= Math.min(width - 1, jx + span); x++) {
+        const v = d + dy + (x < jx ? jx - x : x - jx);
+        if (v < (out[row + x] ?? UNREACHED)) out[row + x] = v;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * `distanceOf` through `tileDistances`: the best over the footprint tiles. The same number — a road
+ * within the radius of the footprint is within the radius of its nearest footprint tile, at the
+ * same offset.
+ */
+export function footprintDistance(world: World, b: Pick<Building, 'x' | 'y' | 'w' | 'h'>, tileDist: Int32Array): number {
+  let best = UNREACHED;
+  for (let y = b.y; y < b.y + b.h; y++) {
+    for (let x = b.x; x < b.x + b.w; x++) {
+      const v = tileDist[y * world.width + x] ?? UNREACHED;
+      if (v < best) best = v;
+    }
+  }
+  return best;
+}
+
 interface Distribution {
   flow: ResourceFlow;
-  /** Consumers in the network → whether they are served. */
-  served: Map<number, boolean>;
+  /**
+   * By position in `state.buildings`: −1 not a consumer in the network, 0 left without, 1 served.
+   * Typed arrays by position instead of maps by id keep a recompute of a 128×128 city under ~1 ms (T19).
+   */
+  served: Int8Array;
+}
+
+/** By position in `state.buildings`: 1 when a footprint tile touches the network. */
+function networkFlags(state: GameState): Uint8Array {
+  const { buildings, world } = state;
+  const flags = new Uint8Array(buildings.length);
+  for (let k = 0; k < buildings.length; k++) flags[k] = inNetwork(world, buildings[k]!) ? 1 : 0;
+  return flags;
 }
 
 /**
@@ -161,39 +214,46 @@ interface Distribution {
  * order only matters in a shortage: when supply covers demand everyone is served, and the distances
  * are not computed at all.
  */
-function distribute(state: GameState, resource: Resource, producers: readonly Building[]): Distribution {
-  const { world } = state;
+function distribute(state: GameState, resource: Resource, producers: readonly Building[], inNet: Uint8Array): Distribution {
+  const { world, buildings } = state;
   let supply = 0;
   for (const p of producers) supply += isUtilityKind(p.kind) ? BALANCE.utilities[p.kind].capacity : 0;
-  const consumers: { b: Building; dist: number; use: number }[] = [];
+  // Consumers as positions in `buildings` (id order) with their use.
+  let consumers: number[] = [];
+  const use = new Float64Array(buildings.length);
   let demand = 0;
-  for (const b of state.buildings) {
-    const use = consumptionOf(b, resource);
-    if (use === 0 || !inNetwork(world, b)) continue;
-    consumers.push({ b, dist: UNREACHED, use });
-    demand += use;
+  for (let k = 0; k < buildings.length; k++) {
+    if (inNet[k] === 0) continue;
+    const u = consumptionOf(buildings[k]!, resource);
+    if (u === 0) continue;
+    consumers.push(k);
+    use[k] = u;
+    demand += u;
   }
   if (demand > supply) {
+    const dist = new Float64Array(buildings.length).fill(UNREACHED);
     if (producers.length > 0) {
-      const dist = roadDistances(world, producers);
-      for (const c of consumers) c.dist = distanceOf(world, c.b, dist);
+      const tileDist = tileDistances(world, roadDistances(world, producers));
+      for (const k of consumers) dist[k] = footprintDistance(world, buildings[k]!, tileDist);
     }
     // Buildings are kept in id order, and the sort is stable, but the id tie-break says it outright.
-    consumers.sort((p, q) => p.dist - q.dist || p.b.id - q.b.id);
+    consumers = consumers.sort((p, q) => dist[p]! - dist[q]! || buildings[p]!.id - buildings[q]!.id);
   }
 
-  const served = new Map<number, boolean>();
+  const served = new Int8Array(buildings.length).fill(-1);
   let left = supply;
   let firstUnserved: TileIndex | null = null;
   let count = 0;
-  for (const c of consumers) {
-    const ok = firstUnserved === null && c.use <= left;
-    served.set(c.b.id, ok);
+  for (const k of consumers) {
+    const u = use[k]!;
+    const ok = firstUnserved === null && u <= left;
+    served[k] = ok ? 1 : 0;
     if (ok) {
-      left -= c.use;
+      left -= u;
       count += 1;
     } else {
-      firstUnserved ??= c.b.y * world.width + c.b.x;
+      const b = buildings[k]!;
+      firstUnserved ??= b.y * world.width + b.x;
     }
   }
   const flow: ResourceFlow = {
@@ -211,21 +271,23 @@ function distribute(state: GameState, resource: Resource, producers: readonly Bu
 /**
  * The layer of one resource: consumers show whether they are served, producers whether they work,
  * everything else in the network (empty lots, stage 1, roads) shows 1 while spare capacity is left
- * (GAME_DESIGN §7, item 4). A building's value covers its whole footprint.
+ * (GAME_DESIGN §7, item 4). A building's value covers its whole footprint. `working`: producers that
+ * work, by position.
  */
-function buildLayer(state: GameState, d: Distribution, producerKind: UtilityKind, working: ReadonlySet<number>): Uint8Array {
-  const { world } = state;
+function buildLayer(state: GameState, d: Distribution, producerKind: UtilityKind, working: Uint8Array, inNet: Uint8Array): Uint8Array {
+  const { world, buildings } = state;
   const { width, accessNet } = world;
   const layer = new Uint8Array(accessNet.length);
   const reach = d.flow.spare > 0 ? 1 : 0;
   if (reach) for (let i = 0; i < layer.length; i++) if (accessNet[i] === HIGHWAY_NET) layer[i] = 1;
-  for (const b of state.buildings) {
-    const served = d.served.get(b.id);
+  for (let k = 0; k < buildings.length; k++) {
+    const b = buildings[k]!;
+    const served = d.served[k]!;
     let value: number;
-    if (b.kind === producerKind) value = working.has(b.id) ? 1 : 0;
-    else if (served !== undefined) value = served ? 1 : 0;
+    if (b.kind === producerKind) value = working[k]!;
+    else if (served !== -1) value = served;
     else if (b.w === 1 && b.h === 1) continue; // the tile already shows the network
-    else value = reach && inNetwork(world, b) ? 1 : 0;
+    else value = reach && inNet[k] ? 1 : 0;
     for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) layer[y * width + x] = value;
   }
   return layer;
@@ -244,15 +306,31 @@ function commitLayer(world: World, layer: Uint8Array, next: Uint8Array, dirty: D
  * value changed are marked on the `overlays` channel of `dirty`.
  */
 export function recomputeUtilities(state: GameState, dirty?: DirtySet): UtilityReport {
-  const { world, stats } = state;
-  const plants = state.buildings.filter((b) => b.kind === 'power_plant' && b.state === 'active' && inNetwork(world, b));
-  const power = distribute(state, 'power', plants);
+  const { world, stats, buildings } = state;
+  const inNet = networkFlags(state);
+  const plantWorks = new Uint8Array(buildings.length);
+  const plants: Building[] = [];
+  for (let k = 0; k < buildings.length; k++) {
+    const b = buildings[k]!;
+    if (b.kind === 'power_plant' && b.state === 'active' && inNet[k]) {
+      plants.push(b);
+      plantWorks[k] = 1;
+    }
+  }
+  const power = distribute(state, 'power', plants, inNet);
   // A pump is a power consumer: it is in the network and served exactly when it has power.
-  const pumps = state.buildings.filter((b) => b.kind === 'water_pump' && power.served.get(b.id) === true);
-  const water = distribute(state, 'water', pumps);
+  const pumpWorks = new Uint8Array(buildings.length);
+  const pumps: Building[] = [];
+  for (let k = 0; k < buildings.length; k++) {
+    if (buildings[k]!.kind === 'water_pump' && power.served[k] === 1) {
+      pumps.push(buildings[k]!);
+      pumpWorks[k] = 1;
+    }
+  }
+  const water = distribute(state, 'water', pumps, inNet);
 
-  commitLayer(world, world.power, buildLayer(state, power, 'power_plant', new Set(plants.map((b) => b.id))), dirty);
-  commitLayer(world, world.water, buildLayer(state, water, 'water_pump', new Set(pumps.map((b) => b.id))), dirty);
+  commitLayer(world, world.power, buildLayer(state, power, 'power_plant', plantWorks, inNet), dirty);
+  commitLayer(world, world.water, buildLayer(state, water, 'water_pump', pumpWorks, inNet), dirty);
 
   stats.powerSupply = power.flow.supply;
   stats.powerDemand = power.flow.demand;

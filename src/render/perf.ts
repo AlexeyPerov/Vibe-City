@@ -20,6 +20,8 @@ export interface PerfStats {
   frameMsMax: number;
   /** Our work per frame (input, simulation, chunk rebuilds, scene.render), average ms. */
   cpuMs: number;
+  /** The longest of those frames over the last 2 s, ms (T19: the frame after an edit). */
+  cpuMsMax: number;
   /** GPU time per frame (EXT_disjoint_timer_query), `null` where the browser hides it. */
   gpuMs: number | null;
   drawCalls: number;
@@ -130,12 +132,14 @@ export class PerfMonitor {
     let interval = 0;
     let max = 0;
     let cpu = 0;
+    let cpuMax = 0;
     let sim = 0;
     let ticks = 0;
     for (const s of this.#samples) {
       interval += s.interval;
       max = Math.max(max, s.interval);
       cpu += s.cpu;
+      cpuMax = Math.max(cpuMax, s.cpu);
       sim += s.sim;
       ticks += s.ticks;
     }
@@ -146,6 +150,7 @@ export class PerfMonitor {
       frameMs: n > 0 ? interval / n : 0,
       frameMsMax: max,
       cpuMs: n > 0 ? cpu / n : 0,
+      cpuMsMax: cpuMax,
       gpuMs: this.#gpu && gpuNs > 0 ? gpuNs / 1e6 : null,
       drawCalls: this.#drawCalls,
       activeMeshes: this.#scene.getActiveMeshes().length,
@@ -171,7 +176,7 @@ export class PerfMonitor {
     const gpu = s.gpuMs === null ? 'n/a' : `${s.gpuMs.toFixed(1)} ms`;
     this.#el.textContent = [
       `FPS ${s.fps.toFixed(0).padStart(3)}   frame ${s.frameMs.toFixed(1)} / max ${s.frameMsMax.toFixed(1)} ms`,
-      `cpu ${s.cpuMs.toFixed(2)} ms   gpu ${gpu}`,
+      `cpu ${s.cpuMs.toFixed(2)} / max ${s.cpuMsMax.toFixed(1)} ms   gpu ${gpu}`,
       `draw calls ${s.drawCalls}   active meshes ${s.activeMeshes} / ${s.meshes}`,
       `tick ${s.tickMs.toFixed(3)} ms   ${s.ticksPerSecond.toFixed(0)} ticks/s`,
       `chunks rebuilt ${s.chunksRebuilt}   pending ${s.chunksPending}`,

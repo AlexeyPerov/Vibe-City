@@ -14,10 +14,12 @@ import { computeDemand, computeStats } from './economy.ts';
 import {
   consumptionOf,
   distanceOf,
+  footprintDistance,
   recomputeUtilities,
   reserveCapacity,
   roadDistances,
   spareCapacity,
+  tileDistances,
   UNREACHED,
   utilitiesMonthly,
 } from './utilities.ts';
@@ -104,6 +106,44 @@ describe('distances', () => {
     const at = (x: number, y: number): number => dist[idx(state.world, x, y)] ?? -1;
     expect([at(13, 6), at(13, 7), at(13, 8), at(13, 9), at(13, 10), at(13, 12)]).toEqual([2, 2, 1, 1, 2, 4]);
     expect(at(11, HIGHWAY_ROW)).toBe(2);
+  });
+});
+
+describe('tileDistances', () => {
+  it('gives every building the same distance as distanceOf (1×1 and 2×2, near and far, unreached)', () => {
+    const state = blankGame();
+    roadColumn(state, 13, 5, 15);
+    roadColumn(state, 20, 2, 12);
+    roadColumn(state, 26, 6, 9); // not connected: never reached
+    const plant = stampBuilding(state, { kind: 'power_plant', x: 10, y: 6, w: 2, h: 2 });
+    const second = stampBuilding(state, { kind: 'power_plant', x: 21, y: 3, w: 2, h: 2 });
+    // A building every 3 tiles where it fits: 2×2 R and 1×1 C alternating, near and far from the roads.
+    const { world } = state;
+    const fits = (x: number, y: number, side: number): boolean => {
+      for (let ty = y; ty < y + side; ty++) {
+        for (let tx = x; tx < x + side; tx++) {
+          if (tx >= world.width || ty >= world.height) return false;
+          const i = idx(world, tx, ty);
+          if (world.road[i] !== 0 || world.building[i] !== 0) return false;
+        }
+      }
+      return true;
+    };
+    const buildings: Building[] = [];
+    for (let y = 0; y < world.height; y += 3) {
+      for (let x = 0; x < world.width; x += 3) {
+        const side = (x + y) % 2 === 0 ? 2 : 1;
+        if (!fits(x, y, side)) continue;
+        buildings.push(stampBuilding(state, side === 2 ? { x, y, kind: 'R', level: 3, w: 2, h: 2 } : { x, y, kind: 'C', level: 2 }));
+      }
+    }
+    for (const producers of [[plant], [second], [plant, second]]) {
+      const dist = roadDistances(state.world, producers);
+      const tiles = tileDistances(state.world, dist);
+      for (const b of buildings) expect(footprintDistance(state.world, b, tiles), `#${b.id} at ${b.x},${b.y}`).toBe(distanceOf(state.world, b, dist));
+    }
+    expect(buildings.length).toBeGreaterThan(40);
+    expect(buildings.some((b) => distanceOf(state.world, b, roadDistances(state.world, [plant])) === UNREACHED)).toBe(true);
   });
 });
 

@@ -65,7 +65,8 @@ test('every kind, stage and state is drawn; one changed building rebuilds one ch
   expect(await page.evaluate(() => window.__cityDev!.renderer!.effects.spawned)).toBeGreaterThan(30);
 
   await page.keyboard.press('g');
-  // Ground 16 + skirt + grid, 4 building chunks × (main + shadow pass), decor hosts × 2.
+  // Ground 16 + land around + grid + 4 building chunks + decor hosts; the shadow pass (×2 for casters)
+  // only in frames that redraw the shadow map (T19: on demand).
   await expect.poll(() => page.evaluate(() => window.__city!.perf().drawCalls)).toBeGreaterThan(26);
   const perf = await page.evaluate(() => window.__city!.perf());
   expect(perf.drawCalls).toBeLessThanOrEqual(150);

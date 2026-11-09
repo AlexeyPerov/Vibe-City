@@ -113,7 +113,7 @@ export interface GameState {
 
 export interface NewGameOptions {
   seed: number;
-  size?: MapSize;
+  size?: SimMapSize;
   name?: string;
   createdAt?: string;
 }
@@ -148,6 +148,17 @@ export function isMapSize(value: number): value is MapSize {
 }
 
 /**
+ * Map sides a new game may have: the sizes the game offers plus 256 for runs without a renderer —
+ * the benchmark and the console run (T19, PLAN §6 "tick 256×256"). The game never asks for 256.
+ */
+export const SIM_MAP_SIZES = [...BALANCE.map.sizes, 256] as const;
+export type SimMapSize = (typeof SIM_MAP_SIZES)[number];
+
+export function isSimMapSize(value: number): value is SimMapSize {
+  return (SIM_MAP_SIZES as readonly number[]).includes(value);
+}
+
+/**
  * A new game: grass, trees and the highway generated from the seed (GAME_DESIGN §2), derived road
  * layers and the fields ready (desirability is not all zeros before the first month ends, D-35).
  * The map generator runs on its own forked RNG, so the simulation RNG starts at `seedRng(seed)`
@@ -155,8 +166,8 @@ export function isMapSize(value: number): value is MapSize {
  */
 export function createNewGame(options: NewGameOptions): GameState {
   const size = options.size ?? BALANCE.map.defaultSize;
-  if (!isMapSize(size)) {
-    throw new RangeError(`Map size must be one of ${BALANCE.map.sizes.join(', ')}, got ${size}`);
+  if (!isSimMapSize(size)) {
+    throw new RangeError(`Map size must be one of ${SIM_MAP_SIZES.join(', ')}, got ${size}`);
   }
   const seed = options.seed >>> 0;
   const tax = BALANCE.economy.tax.default;

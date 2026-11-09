@@ -50,6 +50,8 @@ export const FOOTPRINT_MARGIN = 0.05;
 
 const ZONE_HEIGHT: Readonly<Record<ZoneTier, number>> = { 1: 0.8, 2: 1.6, 3: 3.2, large: 6 };
 const UTILITY_HEIGHT: Readonly<Record<'power_plant' | 'water_pump', number>> = { power_plant: 6, water_pump: 1.6 };
+/** No vertex of any building is higher (`heightLimit` of every key); chunk bounds use it (T19). */
+export const MAX_BUILDING_HEIGHT = Math.max(...Object.values(ZONE_HEIGHT), ...Object.values(UTILITY_HEIGHT));
 
 const TABLES: Readonly<Record<ZoneKind, ArchetypeTable>> = {
   R: { ...RESIDENTIAL_SMALL, ...RESIDENTIAL_TALL },

@@ -6,6 +6,9 @@
 // sees the same floats (WebGL normalizes the attributes), a rebuild copies and uploads half the bytes.
 
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
+import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Geometry } from '@babylonjs/core/Meshes/geometry';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
@@ -71,11 +74,32 @@ export function packMeshData(data: MeshData): PackedMeshData {
   return { positions: data.positions, normals, colors, indices: data.indices };
 }
 
+/** Axis-aligned box that holds every vertex a mesh will ever get (world units). */
+export interface MeshBounds {
+  min: readonly [number, number, number];
+  max: readonly [number, number, number];
+}
+
+/**
+ * Gives the mesh's geometry fixed bounds, so setting positions does not scan them for the min and max
+ * (Babylon's `useBoundingInfoFromGeometry`): ~1 ms per rebuild of a dense building chunk (T19).
+ */
+function presetBounds(mesh: Mesh, bounds: MeshBounds): void {
+  const geometry = mesh.geometry ?? new Geometry(Geometry.RandomId(), mesh.getScene(), undefined, false, mesh);
+  geometry.useBoundingInfoFromGeometry = true;
+  const min = Vector3.FromArray(bounds.min);
+  const max = Vector3.FromArray(bounds.max);
+  if (geometry._boundingInfo) geometry._boundingInfo.reConstruct(min, max);
+  else geometry._boundingInfo = new BoundingInfo(min, max);
+}
+
 /**
  * Packed counterpart of `replaceGeometry` (also builds a fresh mesh's geometry): positions first
- * (they set the vertex count and the bounds), then the byte attributes, then the indices.
+ * (they set the vertex count and the bounds), then the byte attributes, then the indices. With
+ * `bounds` the positions are not scanned for the bounding box.
  */
-export function replacePackedGeometry(mesh: Mesh, data: PackedMeshData): void {
+export function replacePackedGeometry(mesh: Mesh, data: PackedMeshData, bounds?: MeshBounds): void {
+  if (bounds) presetBounds(mesh, bounds);
   const engine = mesh.getEngine();
   mesh.setVerticesData(VertexBuffer.PositionKind, data.positions, false);
   mesh.setVerticesBuffer(

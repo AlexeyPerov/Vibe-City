@@ -10,14 +10,20 @@
 //
 // The gallery lets Babylon fit the shadow map around all casters. The game calls
 // `fitShadowsToView` whenever the camera moves: the shadow map then covers just the visible area,
-// snapped to whole texels so shadows do not shimmer while panning.
+// snapped to whole texels so shadows do not shimmer while panning. Once fitted, only the casters
+// inside that window are drawn into the map (Babylon's shadow pass does not cull on its own), and
+// with `onDemandShadows` the map is redrawn only after `invalidateShadows()` — the world here is
+// static between edits, growth and camera moves (T19, D-46).
 
 import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
 import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
 import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent';
+import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Frustum } from '@babylonjs/core/Maths/math.frustum';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import type { Scene } from '@babylonjs/core/scene';
 import { ISO_ALPHA } from './camera.ts';
 
@@ -55,6 +61,11 @@ const SUN_DISTANCE = 250;
 export interface LightingOptions {
   /** Shadows on at start (default true). They can be switched later for slow machines. */
   shadows?: boolean;
+  /**
+   * Draw the shadow map only when `invalidateShadows()` was called (or the fitted window moved)
+   * instead of every frame. The owner must invalidate whenever a caster changes (default false).
+   */
+  onDemandShadows?: boolean;
 }
 
 export interface Lighting {
@@ -63,6 +74,10 @@ export interface Lighting {
   readonly shadows: ShadowGenerator;
   readonly shadowsEnabled: boolean;
   setShadowsEnabled(enabled: boolean): void;
+  /** Casters changed: redraw the shadow map in the next frame (only matters with `onDemandShadows`). */
+  invalidateShadows(): void;
+  /** Shadow map draws so far (T19: how often on-demand shadows redraw). */
+  readonly shadowRenders: number;
   /**
    * Fits the shadow map to the visible area. `visible` are world points that bound it — the
    * screen corners on the ground and at `MAX_CASTER_HEIGHT`; `anchor` (the map centre) fixes the
@@ -95,6 +110,27 @@ export function createLighting(scene: Scene, options: LightingOptions = {}): Lig
   shadows.setDarkness(SHADOW_DARKNESS);
   sun.shadowEnabled = options.shadows ?? true;
 
+  const shadowMap = shadows.getShadowMap()!;
+  if (options.onDemandShadows) shadowMap.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+  let shadowRenders = 0;
+  shadowMap.onBeforeRenderObservable.add(() => {
+    shadowRenders++;
+  });
+  // Casters inside the fitted light window. Thin-instance hosts span the whole map: always drawn.
+  const lightPlanes = Frustum.GetPlanes(Matrix.Identity());
+  const casters: AbstractMesh[] = [];
+  let fitted = false;
+  shadowMap.getCustomRenderList = (_layer, list, length) => {
+    if (!fitted || !list) return null;
+    Frustum.GetPlanesToRef(shadows.getTransformMatrix(), lightPlanes);
+    casters.length = 0;
+    for (let i = 0; i < length; i++) {
+      const mesh = list[i]!;
+      if (mesh.alwaysSelectAsActiveMesh || mesh.isInFrustum(lightPlanes)) casters.push(mesh as AbstractMesh);
+    }
+    return casters;
+  };
+
   const lightView = new Matrix();
   let last: ShadowWindow | null = null;
 
@@ -106,7 +142,14 @@ export function createLighting(scene: Scene, options: LightingOptions = {}): Lig
       return sun.shadowEnabled;
     },
     setShadowsEnabled(enabled) {
+      if (enabled && !sun.shadowEnabled) shadowMap.resetRefreshCounter();
       sun.shadowEnabled = enabled;
+    },
+    invalidateShadows() {
+      shadowMap.resetRefreshCounter();
+    },
+    get shadowRenders() {
+      return shadowRenders;
     },
     fitShadowsToView(visible, anchor) {
       const position = anchor.subtract(SUN_DIRECTION.scale(SUN_DISTANCE));
@@ -118,6 +161,8 @@ export function createLighting(scene: Scene, options: LightingOptions = {}): Lig
       const w = computeShadowWindow(lightView, visible, MAX_CASTER_HEIGHT, SHADOW_MAP_SIZE);
       if (last && sameWindow(last, w)) return;
       last = w;
+      fitted = true;
+      shadowMap.resetRefreshCounter();
       sun.autoUpdateExtends = false;
       sun.autoCalcShadowZBounds = false;
       sun.shadowOrthoScale = 0;

@@ -85,7 +85,8 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
   let world: World = session.state.world;
 
   const camera = new IsoCamera(scene, world.width, world.height, viewport);
-  const lighting = createLighting(scene);
+  // The world is static between edits, growth and camera moves: the shadow map is redrawn on demand.
+  const lighting = createLighting(scene, { onDemandShadows: true });
   const material = vertexColorMaterial(scene);
   const chunks = new ChunkManager(scene, session, { material, shadows: lighting.shadows });
   chunks.addLayer(groundLayer);
@@ -121,6 +122,8 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
 
   chunks.rebuildAll();
   decor.update();
+  // A restored WebGL context comes back with an empty shadow map.
+  const contextRestored = engine.onContextRestoredObservable.add(() => lighting.invalidateShadows());
 
   const hooks = new Set<(dtMs: number) => void>();
   let fittedVersion = -1;
@@ -136,7 +139,8 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     const simMs = performance.now() - simStart;
     const rebuilt = chunks.update(CHUNK_BUDGET_MS);
     overlays.update();
-    decor.update();
+    // Buildings and decor cast shadows (the ground only receives them, but redrawing on any chunk is simpler).
+    if (decor.update() || rebuilt > 0) lighting.invalidateShadows();
     effects.update(performance.now());
     if (camera.version !== fittedVersion) {
       fittedVersion = camera.version;
@@ -187,6 +191,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     },
     dispose() {
       engine.stopRenderLoop(frame);
+      contextRestored.remove();
       resizeObserver.disconnect();
       unsubscribe();
       hooks.clear();

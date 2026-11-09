@@ -15,8 +15,8 @@ import { RoadType, type TileIndex, type TileRect } from '../../core/types.ts';
 import type { Building } from '../../core/world/buildings.ts';
 import { chunkIdOf, type ChunkId, type DirtyChannel } from '../../core/world/chunks.ts';
 import type { World } from '../../core/world/world.ts';
-import type { BuildingKey } from '../../procgen/buildings/index.ts';
-import type { PackedMeshData } from '../mesh-convert.ts';
+import { MAX_BUILDING_HEIGHT, type BuildingKey } from '../../procgen/buildings/index.ts';
+import type { MeshBounds, PackedMeshData } from '../mesh-convert.ts';
 import { buildingCacheKey, BuildingMeshCache } from './building-cache.ts';
 import type { ChunkLayer } from './chunk-manager.ts';
 import type { QuarterTurns } from './road-pieces.ts';
@@ -261,6 +261,14 @@ export class BuildingLayer implements ChunkLayer {
       }
     }
     return out;
+  }
+
+  /**
+   * Every building stays inside its footprint (procgen `FOOTPRINT_MARGIN`) and below
+   * `MAX_BUILDING_HEIGHT`; a 2×2 anchored on the last row or column reaches one tile past the chunk.
+   */
+  bounds(rect: TileRect): MeshBounds {
+    return { min: [rect.x, 0, rect.y], max: [rect.x + rect.w + 1, MAX_BUILDING_HEIGHT, rect.y + rect.h + 1] };
   }
 
   build(state: GameState, chunk: ChunkId, rect: TileRect): PackedMeshData | null {

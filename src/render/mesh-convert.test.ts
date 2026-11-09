@@ -64,6 +64,29 @@ describe('mesh-convert', () => {
     engine.dispose();
   });
 
+  it('takes preset bounds instead of scanning the positions, on a new mesh and on a rebuild (T19)', () => {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    const data = packMeshData(new MeshBuilder({ ao: null }).box(2, 0, 3, 6, 4, 9, [1, 1, 1]).build());
+    const mesh = new Mesh('chunk', scene);
+    replacePackedGeometry(mesh, data, { min: [0, 0, 0], max: [16, 6, 16] });
+    mesh.freezeWorldMatrix();
+    const box = (): number[][] => {
+      const b = mesh.getBoundingInfo().boundingBox;
+      return [b.minimumWorld.asArray(), b.maximumWorld.asArray()];
+    };
+    expect(box()).toEqual([[0, 0, 0], [16, 6, 16]]);
+    expect(mesh.getTotalVertices()).toBe(data.positions.length / 3);
+    replacePackedGeometry(mesh, data, { min: [16, 0, 0], max: [33, 6, 17] });
+    expect(box()).toEqual([[16, 0, 0], [33, 6, 17]]);
+    expect(mesh.subMeshes[0]!.getBoundingInfo().boundingBox.maximumWorld.asArray()).toEqual([33, 6, 17]);
+    // Without bounds the positions decide, as before.
+    const plain = new Mesh('plain', scene);
+    replacePackedGeometry(plain, data);
+    expect(plain.getBoundingInfo().boundingBox.maximumWorld.asArray()).toEqual([6, 4, 9]);
+    engine.dispose();
+  });
+
   it('packs normals and colours into bytes and uploads them as normalized attributes (T12)', () => {
     const data = new MeshBuilder({ ao: null }).box(2, 0, 3, 6, 4, 9, [1, 0.5, 0]).build();
     const packed = packMeshData(data);

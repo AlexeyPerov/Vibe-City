@@ -23,6 +23,8 @@
 | `npm test` | Vitest: `src/**/*.test.ts`, `tools/**/*.test.ts` |
 | `npm run test:e2e` | Playwright, сам поднимает dev-сервер на порту 5299 (`E2E_PORT` переопределяет) |
 | `npm run verify` | `check` + `test` + `build` — обязательно зелёный перед сдачей задачи |
+| `npm run bench` | Бенчмарк симуляции в Node (64/128/256), PASS/FAIL по PLAN §6; `--json` — отчёт в `test-results/bench/` |
+| `npm run perf` | FPS и кадры в Chromium с окном (свой dev-сервер на 5297, `--build` — сборка), отчёт в `test-results/perf/` |
 
 Перед первым `test:e2e`: `npx playwright install chromium` (без него скрипт сразу скажет, что делать).
 

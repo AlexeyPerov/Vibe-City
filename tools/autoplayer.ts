@@ -6,8 +6,7 @@
 import type { Command, ValidationResult } from '../src/core/rules/commands.ts';
 import { dateOf } from '../src/core/sim/clock.ts';
 import { monthNet, totalExpenses, totalIncome } from '../src/core/sim/economy.ts';
-import { createNewGame, type GameState, type PerZone, type StageCounts } from '../src/core/state.ts';
-import type { MapSize } from '../src/core/types.ts';
+import { createNewGame, type GameState, type PerZone, type SimMapSize, type StageCounts } from '../src/core/state.ts';
 import { GameSession } from '../src/game/session.ts';
 
 const DAYS_PER_MONTH = 30;
@@ -57,7 +56,7 @@ export interface MonthRecord {
 
 export interface AutoplayerOptions {
   seed: number;
-  size?: MapSize;
+  size?: SimMapSize;
   strategy: Strategy;
   name?: string;
   createdAt?: string;

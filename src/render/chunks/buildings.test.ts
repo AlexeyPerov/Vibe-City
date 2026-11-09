@@ -159,6 +159,24 @@ describe('BuildingLayer', () => {
     expect(layer.footprintOf(state.buildings[0]!.id)).toEqual({ x: 15, y: 15, w: 2, h: 2 });
   });
 
+  it('keeps every vertex of a chunk inside its preset bounds, 2×2 over the border and tall buildings included (T19)', () => {
+    const state = game();
+    spawn(state, 15, 15, { w: 2, kind: 'C' });
+    spawn(state, 0, 0, { w: 2, kind: 'I' });
+    spawn(state, 14, 2, { kind: 'R', level: 3 });
+    apply(state, { type: 'debugSpawnBuilding', kind: 'power_plant', x: 6, y: 10 } as Command);
+    const layer = new BuildingLayer();
+    const rect = chunkRect(state.world, 0);
+    const data = layer.build(state, 0, rect)!;
+    const { min, max } = bounds(data);
+    const box = layer.bounds(rect);
+    for (let k = 0; k < 3; k++) {
+      expect(min[k]!).toBeGreaterThanOrEqual(box.min[k]!);
+      expect(max[k]!).toBeLessThanOrEqual(box.max[k]!);
+    }
+    expect(max[0]).toBeGreaterThan(rect.x + rect.w); // the 2×2 reaches into the next chunk
+  });
+
   it('caches meshes by visual key: equal houses share one generated mesh', () => {
     const state = game();
     spawn(state, 6, 6, { variant: 3 });

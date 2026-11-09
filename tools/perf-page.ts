@@ -1,0 +1,256 @@
+// In-page parts of `npm run perf` (tools/perf.ts, T19). Every exported function is handed to
+// `page.evaluate`, so it must be self-contained: no imports or module-level helpers at run time
+// (types are fine — they are erased).
+
+import type { PerfStats } from '../src/render/perf.ts';
+
+export interface ViewOptions {
+  /** Tiles across the screen height (clamped by the camera; 999 = farthest). */
+  zoom: number;
+  seconds: number;
+  /** Pan along a Lissajous path over the map during the run. */
+  pan: boolean;
+  /** Game speed during the run (0 = paused, 3 = fastest). */
+  speed: 0 | 1 | 2 | 3;
+  warmupMs: number;
+}
+
+export interface PerfSample {
+  drawCalls: number;
+  activeMeshes: number;
+  gpuMs: number | null;
+  cpuMs: number;
+}
+
+export interface ViewRun {
+  /** Zoom the camera actually took. */
+  zoom: number;
+  /** requestAnimationFrame intervals, ms. */
+  intervals: number[];
+  /** `__city.perf()` every 500 ms. */
+  samples: PerfSample[];
+  /** At the end of the run. */
+  perf: PerfStats;
+  ticks: number;
+  chunksRebuilt: number;
+  /** Shadow map draws during the run (on demand: camera moves, rebuilt chunks, decor changes). */
+  shadowRenders: number;
+}
+
+/** Measures `seconds` of frames at one zoom, optionally panning and with the clock running. */
+export async function runView(o: ViewOptions): Promise<ViewRun> {
+  const city = window.__city!;
+  const dev = window.__cityDev!;
+  const chunks = dev.renderer!.chunks;
+  const { width, height } = dev.session.state.world;
+  const frame = (): Promise<number> => new Promise((done) => requestAnimationFrame(done));
+  city.setSpeed(0);
+  city.setCamera({ x: width / 2, y: height / 2, zoom: o.zoom });
+  const zoom = city.view().zoom;
+  const w0 = await frame();
+  let last = w0;
+  while (last - w0 < o.warmupMs) last = await frame();
+
+  city.setSpeed(o.speed);
+  const tick0 = dev.session.state.tick;
+  const rebuilt0 = chunks.stats.rebuiltTotal;
+  const shadows0 = dev.renderer!.lighting.shadowRenders;
+  const start = last;
+  const length = o.seconds * 1000;
+  const intervals: number[] = [];
+  const samples: PerfSample[] = [];
+  let nextSample = start + 500;
+  while (last - start < length) {
+    const now = await frame();
+    intervals.push(now - last);
+    last = now;
+    if (o.pan) {
+      // One loop over the map: across in x, twice up and down in y.
+      const p = (2 * Math.PI * (now - start)) / length;
+      city.setCamera({ x: width * (0.5 + 0.42 * Math.sin(p)), y: height * (0.5 + 0.42 * Math.sin(2 * p)) });
+    }
+    if (now >= nextSample) {
+      nextSample += 500;
+      const s = city.perf();
+      samples.push({ drawCalls: s.drawCalls, activeMeshes: s.activeMeshes, gpuMs: s.gpuMs, cpuMs: s.cpuMs });
+    }
+  }
+  city.setSpeed(0);
+  return {
+    zoom,
+    intervals,
+    samples,
+    perf: city.perf(),
+    ticks: dev.session.state.tick - tick0,
+    chunksRebuilt: chunks.stats.rebuiltTotal - rebuilt0,
+    shadowRenders: dev.renderer!.lighting.shadowRenders - shadows0,
+  };
+}
+
+export interface EditRun {
+  name: string;
+  /** What was edited (tile) and whether the command applied. */
+  tile: { x: number; y: number } | null;
+  ok: boolean;
+  /** `dispatch` itself: validation, the edit and derived layers (roads, power, water). */
+  dispatchMs: number;
+  /** Longest requestAnimationFrame interval from the edit through the next `settleMs`. */
+  frameMsMax: number;
+  /** Median interval over the same frames (the display's frame time). */
+  frameMsMedian: number;
+  /** Longest frame of our work over the 500 ms after the edit (`perf().cpuMsMax`): chunk rebuilds, render. */
+  cpuMsMax: number;
+  chunksRebuilt: number;
+}
+
+/**
+ * One-tile edits on a paused city, each made inside a frame like an input handler would, then
+ * `settleMs` of frames: bulldozing buildings (1×1 and 2×2) and a street, a new road tile, zoning and
+ * a water pump. Targets are the candidates nearest to the map centre.
+ */
+export async function runEdits(o: { settleMs: number }): Promise<EditRun[]> {
+  const city = window.__city!;
+  const dev = window.__cityDev!;
+  const state = dev.session.state;
+  const { world } = state;
+  const { width, height } = world;
+  const frame = (): Promise<number> => new Promise((done) => requestAnimationFrame(done));
+  const cx = width / 2;
+  const cy = height / 2;
+  const near = <T extends { x: number; y: number }>(items: T[]): T[] =>
+    items.sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+  const free = (i: number): boolean => world.road[i] === 0 && world.building[i] === 0;
+  const roadNear = (x: number, y: number): boolean =>
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+      const nx = x + dx!;
+      const ny = y + dy!;
+      return nx >= 0 && ny >= 0 && nx < width && ny < height && world.road[ny * width + nx] === 1;
+    });
+  const tiles: { x: number; y: number; i: number }[] = [];
+  for (let i = 0; i < world.road.length; i++) tiles.push({ x: i % width, y: Math.floor(i / width), i });
+
+  const small = near(state.buildings.filter((b) => b.w === 1 && (b.kind === 'R' || b.kind === 'C') && b.state === 'active'));
+  const big = near(state.buildings.filter((b) => b.w === 2 && b.kind !== 'power_plant'));
+  const straight = near(tiles.filter((t) => world.road[t.i] === 1 && (world.roadMask[t.i] === 5 || world.roadMask[t.i] === 10)));
+  const besideRoad = near(tiles.filter((t) => free(t.i) && roadNear(t.x, t.y)));
+  const unzoned = besideRoad.filter((t) => world.zone[t.i] === 0);
+  const pumpLot = besideRoad.filter((t) => world.access[t.i] === 1);
+
+  type Edit = { name: string; tile: { x: number; y: number } | undefined; cmd: (t: { x: number; y: number }) => Parameters<typeof city.dispatch>[0] };
+  const bulldoze = (t: { x: number; y: number }) => ({ type: 'bulldoze' as const, rect: { x: t.x, y: t.y, w: 1, h: 1 } });
+  const edits: Edit[] = [
+    { name: 'bulldoze building', tile: small[0], cmd: bulldoze },
+    { name: 'bulldoze building', tile: small[small.length >> 1], cmd: bulldoze },
+    { name: 'bulldoze 2×2', tile: big[0], cmd: bulldoze },
+    { name: 'bulldoze street', tile: straight[0], cmd: bulldoze },
+    { name: 'build road tile', tile: besideRoad[0], cmd: (t) => ({ type: 'buildRoad', path: [t] }) },
+    { name: 'zone tile', tile: unzoned[0], cmd: (t) => ({ type: 'zone', rect: { x: t.x, y: t.y, w: 1, h: 1 }, zone: 'R' }) },
+    { name: 'water pump', tile: pumpLot[3] ?? pumpLot[0], cmd: (t) => ({ type: 'placeBuilding', kind: 'water_pump', x: t.x, y: t.y }) },
+  ];
+
+  city.setSpeed(0);
+  const runs: EditRun[] = [];
+  for (const edit of edits) {
+    const tile = edit.tile ? { x: edit.tile.x, y: edit.tile.y } : null;
+    // Let the previous edit's rebuilds finish and the 2 s perf window forget them.
+    let last = await frame();
+    const quiet = last;
+    while (last - quiet < 2200 || dev.renderer!.chunks.stats.pending > 0) last = await frame();
+    const rebuilt0 = dev.renderer!.chunks.stats.rebuiltTotal;
+    let ok = false;
+    let dispatchMs = 0;
+    last = await new Promise<number>((done) =>
+      requestAnimationFrame((now) => {
+        if (tile) {
+          const t0 = performance.now();
+          ok = city.dispatch(edit.cmd(tile)).ok;
+          dispatchMs = performance.now() - t0;
+        }
+        done(now);
+      }),
+    );
+    const start = last;
+    const intervals: number[] = [];
+    let cpuMsMax = 0;
+    while (last - start < o.settleMs) {
+      const now = await frame();
+      intervals.push(now - last);
+      last = now;
+      // The perf window is 2 s: read it while the edit's frames are in it (the 2.2 s before were quiet).
+      if (cpuMsMax === 0 && now - start >= 500) cpuMsMax = city.perf().cpuMsMax;
+    }
+    const sorted = [...intervals].sort((a, b) => a - b);
+    runs.push({
+      name: edit.name,
+      tile,
+      ok,
+      dispatchMs,
+      frameMsMax: sorted.at(-1) ?? 0,
+      frameMsMedian: sorted[sorted.length >> 1] ?? 0,
+      cpuMsMax,
+      chunksRebuilt: dev.renderer!.chunks.stats.rebuiltTotal - rebuilt0,
+    });
+  }
+  return runs;
+}
+
+export interface SaveLoadRun {
+  saveMs: number;
+  /** `__city.load` until the promise settles: fetch or IndexedDB, parse, checks, `replaceState`. */
+  loadMs: number;
+  /** Load plus the full rebuild of the scene until the next frame is drawn. */
+  loadAndDrawMs: number;
+  bytes: number;
+}
+
+/** Saves the city to a scratch slot, loads it back (timed, with the rebuild), deletes the slot. */
+export async function runSaveLoad(slot: string): Promise<SaveLoadRun> {
+  const city = window.__city!;
+  const dev = window.__cityDev!;
+  const frame = (): Promise<number> => new Promise((done) => requestAnimationFrame(done));
+  city.setSpeed(0);
+  await frame();
+  const t0 = performance.now();
+  await city.save(slot);
+  const saveMs = performance.now() - t0;
+  const meta = (await city.listSaves()).find((s) => s.name === slot);
+  await frame();
+  const t1 = performance.now();
+  await city.load(slot);
+  const loadMs = performance.now() - t1;
+  // The full rebuild runs in the next frame's chunk update; the frame after it is on screen.
+  while (dev.renderer!.chunks.stats.pending > 0) await frame();
+  await frame();
+  await frame();
+  const loadAndDrawMs = performance.now() - t1;
+  await city.removeSave(slot);
+  return { saveMs, loadMs, loadAndDrawMs, bytes: meta?.bytes ?? 0 };
+}
+
+export interface PageInfo {
+  userAgent: string;
+  gpu: string;
+  viewport: { width: number; height: number; dpr: number };
+  /** Render buffer size. */
+  canvas: { width: number; height: number };
+  quality: string;
+  buildings: number;
+  mapSize: number;
+  decorInstances: number;
+}
+
+export function pageInfo(): PageInfo {
+  const dev = window.__cityDev!;
+  const r = dev.renderer!;
+  const info = r.engine.getGlInfo();
+  return {
+    userAgent: navigator.userAgent,
+    gpu: `${info.vendor} / ${info.renderer}`,
+    viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio },
+    canvas: { width: r.engine.getRenderWidth(), height: r.engine.getRenderHeight() },
+    quality: r.graphics.quality,
+    buildings: dev.session.state.buildings.length,
+    mapSize: dev.session.state.world.width,
+    decorInstances: r.decor.store.instanceCount,
+  };
+}

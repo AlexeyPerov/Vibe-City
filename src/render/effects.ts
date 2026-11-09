@@ -167,9 +167,13 @@ export class GrowthEffects {
     host.doNotSyncBoundingInfo = true;
     host.thinInstanceSetBuffer('matrix', this.#matrices, 16, false);
     host.thinInstanceSetBuffer('color', this.#colors, 4, false);
-    host.thinInstanceCount = 0;
+    // One (degenerate) instance while the host is off, so the shader is compiled now, with the
+    // thin-instance defines it is drawn with, and not in the frame of the first bulldoze or new
+    // building (~4 ms of shader processing there, T19).
+    host.thinInstanceCount = 1;
     host.freezeWorldMatrix();
     host.setEnabled(false);
+    material.forceCompilation(host, undefined, { useInstances: true });
     this.host = host;
     this.#unsubscribe = [session.onChange((c) => this.#onChange(c)), session.onEvents((e) => this.#onEvents(e))];
   }

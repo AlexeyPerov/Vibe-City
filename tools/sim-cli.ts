@@ -8,7 +8,7 @@ import { BALANCE } from '../src/core/config/balance.ts';
 import { hashState } from '../src/core/hash.ts';
 import { getDevelopmentBlockers } from '../src/core/sim/blockers.ts';
 import type { PerZone, StageCounts } from '../src/core/state.ts';
-import { isMapSize } from '../src/core/state.ts';
+import { isSimMapSize, SIM_MAP_SIZES } from '../src/core/state.ts';
 import { ZONE_KEYS, zoneKeyOf } from '../src/core/types.ts';
 import { getBuildingAt } from '../src/core/world/buildings.ts';
 import { saveFileText, serialize } from '../src/persistence/format.ts';
@@ -19,7 +19,7 @@ const HELP = `Usage: npm run sim -- [options]
 
   --strategy <name>   ${STRATEGY_NAMES.join(', ')} (default: reasonable)
   --seed <n>          map and simulation seed (default: 1)
-  --size <n>          map side: ${BALANCE.map.sizes.join(', ')} (default: 64)
+  --size <n>          map side: ${SIM_MAP_SIZES.join(', ')} (default: 64; 256 only here and in the bench)
   --years <n>         years to play (default: 12)
   --months <n>        extra months after the years (e.g. --years 0 --months 8)
   --tax R,C,I         tax rates in percent instead of the strategy's (e.g. 9,7,7)
@@ -152,7 +152,7 @@ function main(): void {
   if (!isStrategyName(name)) fail(`unknown strategy "${name}"`);
   const seed = intOption(values.seed, 'seed', 1);
   const size = intOption(values.size, 'size', BALANCE.map.defaultSize);
-  if (!isMapSize(size)) fail(`--size must be one of ${BALANCE.map.sizes.join(', ')}`);
+  if (!isSimMapSize(size)) fail(`--size must be one of ${SIM_MAP_SIZES.join(', ')}`);
   const years = intOption(values.years, 'years', 12);
   const extraMonths = intOption(values.months, 'months', 0);
   const months = years * 12 + extraMonths;

@@ -15,7 +15,14 @@ import { chunkColumns, chunkRect, chunkRows, type ChunkId, type DirtyChannel } f
 import type { World } from '../../core/world/world.ts';
 import type { GameSession } from '../../game/session.ts';
 import type { MeshData } from '../../procgen/mesh-data.ts';
-import { isEmptyMeshData, isPackedMeshData, replaceGeometry, replacePackedGeometry, type PackedMeshData } from '../mesh-convert.ts';
+import {
+  isEmptyMeshData,
+  isPackedMeshData,
+  replaceGeometry,
+  replacePackedGeometry,
+  type MeshBounds,
+  type PackedMeshData,
+} from '../mesh-convert.ts';
 
 export interface ChunkLayer {
   /** Mesh name prefix, unique per manager ('ground', 'buildings'). */
@@ -34,6 +41,11 @@ export interface ChunkLayer {
    * return the compact `PackedMeshData` (buildings).
    */
   build(state: GameState, chunk: ChunkId, rect: TileRect): MeshData | PackedMeshData | null;
+  /**
+   * A box every vertex of the chunk's mesh stays in, if the layer knows one: the rebuild then skips
+   * the bounding-box pass over the positions (packed meshes only, T19). Culling uses this box.
+   */
+  bounds?(rect: TileRect): MeshBounds;
 }
 
 export interface ShadowCasterSink {
@@ -213,7 +225,8 @@ export class ChunkManager {
   }
 
   #buildMesh(slot: LayerSlot, state: GameState, chunk: ChunkId): void {
-    const data = slot.layer.build(state, chunk, chunkRect(state.world, chunk));
+    const rect = chunkRect(state.world, chunk);
+    const data = slot.layer.build(state, chunk, rect);
     let mesh = slot.meshes[chunk] ?? null;
     if (!data || isEmptyMeshData(data)) {
       mesh?.setEnabled(false);
@@ -224,12 +237,12 @@ export class ChunkManager {
       mesh.material = this.#material;
       mesh.isPickable = false;
       mesh.receiveShadows = slot.layer.receiveShadows;
-      setGeometry(mesh, data);
+      setGeometry(mesh, data, slot.layer.bounds?.(rect));
       mesh.freezeWorldMatrix();
       if (slot.layer.castShadows) this.#shadows?.addShadowCaster(mesh, false);
       slot.meshes[chunk] = mesh;
     } else {
-      setGeometry(mesh, data);
+      setGeometry(mesh, data, slot.layer.bounds?.(rect));
     }
     mesh.setEnabled(true);
   }
@@ -259,8 +272,8 @@ export class ChunkManager {
   }
 }
 
-function setGeometry(mesh: Mesh, data: MeshData | PackedMeshData): void {
-  if (isPackedMeshData(data)) replacePackedGeometry(mesh, data);
+function setGeometry(mesh: Mesh, data: MeshData | PackedMeshData, bounds: MeshBounds | undefined): void {
+  if (isPackedMeshData(data)) replacePackedGeometry(mesh, data, bounds);
   else replaceGeometry(mesh, data);
 }
 

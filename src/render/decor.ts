@@ -220,8 +220,11 @@ export class DecorLayer {
     return Object.fromEntries(DECOR_IDS.map((id, k) => [id, this.store.buffers[k]!.count])) as Record<DecorId, number>;
   }
 
-  /** Applies pending tile changes (everything after a new game or load) and syncs the GPU buffers. */
-  update(): void {
+  /**
+   * Applies pending tile changes (everything after a new game or load) and syncs the GPU buffers.
+   * Returns whether any instance changed (the shadow map then needs a redraw, T19).
+   */
+  update(): boolean {
     const state = this.#session.state;
     let tiles = 0;
     if (this.#full) {
@@ -237,7 +240,12 @@ export class DecorLayer {
       this.#pending.clear();
     }
     this.#updatedTiles = tiles;
-    for (const k of this.store.takeChanged()) this.#sync(k);
+    let changed = false;
+    for (const k of this.store.takeChanged()) {
+      this.#sync(k);
+      changed = true;
+    }
+    return changed;
   }
 
   dispose(): void {

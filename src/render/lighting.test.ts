@@ -1,6 +1,10 @@
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { Scene } from '@babylonjs/core/scene';
+import { MeshBuilder } from '../procgen/mesh-data.ts';
+import { toMesh } from './mesh-convert.ts';
 import { describe, expect, it } from 'vitest';
 import { ISO_ALPHA, ISO_BETA } from './camera.ts';
 import {
@@ -111,5 +115,62 @@ describe('sun and fill (T18)', () => {
     expect(mean(shadow)).toBeGreaterThan(0.5);
     expect(mean(shadow)).toBeLessThan(0.7);
     expect(shadow[2]).toBeGreaterThan(shadow[0]!); // cool sky light in the shade
+  });
+});
+
+describe('shadow casters and on-demand redraws (T19)', () => {
+  function setup() {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    new FreeCamera('camera', new Vector3(0, 50, -50), scene);
+    const lighting = createLighting(scene, { onDemandShadows: true });
+    const box = (name: string, x: number, z: number): AbstractMesh => {
+      const mesh = toMesh(name, new MeshBuilder({ ao: null }).box(x, 0, z, x + 1, 2, z + 1, [1, 1, 1]).build(), scene);
+      lighting.shadows.addShadowCaster(mesh, false);
+      return mesh;
+    };
+    return { engine, scene, lighting, box };
+  }
+
+  it('draws only the casters inside the fitted light window; hosts spanning the map always', () => {
+    const { engine, scene, lighting, box } = setup();
+    const near = box('near', 20, 20);
+    const far = box('far', 110, 110);
+    const host = box('host', 120, 5);
+    host.alwaysSelectAsActiveMesh = true;
+    const map = lighting.shadows.getShadowMap()!;
+    const list = map.renderList!;
+    // Before the game fits the window (the gallery never does) the default list is used.
+    expect(map.getCustomRenderList!(0, list, list.length)).toBeNull();
+    // The list is asked for while the map is drawn, in a new frame (the light matrix is per frame).
+    lighting.fitShadowsToView(visibleArea(20, 20, 8), new Vector3(64, 0, 64));
+    scene.incrementRenderId();
+    expect(map.getCustomRenderList!(0, list, list.length)).toEqual([near, host]);
+    lighting.fitShadowsToView(visibleArea(110, 110, 8), new Vector3(64, 0, 64));
+    scene.incrementRenderId();
+    expect(map.getCustomRenderList!(0, list, list.length)).toEqual([far, host]);
+    engine.dispose();
+  });
+
+  it('redraws the map after an invalidation, a window move or turning shadows back on, not every frame', () => {
+    const { engine, scene, lighting, box } = setup();
+    box('house', 20, 20);
+    const renders = (frames: number): number => {
+      const before = lighting.shadowRenders;
+      for (let k = 0; k < frames; k++) scene.render();
+      return lighting.shadowRenders - before;
+    };
+    expect(renders(3)).toBe(1); // the first frame draws it
+    lighting.invalidateShadows();
+    expect(renders(3)).toBe(1);
+    lighting.fitShadowsToView(visibleArea(20, 20, 8), new Vector3(32, 0, 32));
+    expect(renders(2)).toBe(1);
+    lighting.fitShadowsToView(visibleArea(20, 20, 8), new Vector3(32, 0, 32)); // same window
+    expect(renders(2)).toBe(0);
+    lighting.setShadowsEnabled(false);
+    expect(renders(2)).toBe(0);
+    lighting.setShadowsEnabled(true);
+    expect(renders(2)).toBe(1);
+    engine.dispose();
   });
 });
