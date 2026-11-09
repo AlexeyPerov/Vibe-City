@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { clickTile as clickAt, collectConsoleErrors, gotoGame, snapshot } from './helpers.ts';
 
 // Svelte HUD (T13): numbers from the real snapshot, toolbar and speed buttons, budget with tax
 // sliders, info panel, notifications, new city, rename, keyboard isolation and the layout at the
@@ -6,28 +7,16 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-async function boot(page: Page, errors: string[], query = '?seed=7&speed=0'): Promise<void> {
-  page.on('console', (msg) => {
-    // Errors, and Svelte's runtime warnings (WebGL driver performance notes from SwiftShader are not ours).
-    if (msg.type() === 'error' || (msg.type() === 'warning' && /svelte/i.test(msg.text()))) {
-      errors.push(`console ${msg.type()}: ${msg.text()}`);
-    }
-  });
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-  await page.goto(`/${query}`);
-  await page.waitForFunction(() => (window.__city?.perf().drawCalls ?? 0) > 0, undefined, { timeout: 30_000 });
+async function boot(page: Page, query = '?seed=7&speed=0'): Promise<string[]> {
+  const errors = collectConsoleErrors(page);
+  await gotoGame(page, query);
+  return errors;
 }
 
-const snapshot = (page: Page) => page.evaluate(() => window.__city!.getSnapshot());
-
-async function clickTile(page: Page, x: number, y: number): Promise<void> {
-  const p = await page.evaluate(([tx, ty]) => window.__city!.tileToScreen(tx!, ty!), [x, y]);
-  await page.mouse.click(p.x, p.y);
-}
+const clickTile = (page: Page, x: number, y: number) => clickAt(page, { x, y });
 
 test('top bar, toolbar and speed buttons show and drive the real game', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   await expect(page.getByTestId('hud-date')).toHaveText('Jan 1, 2000');
   await expect(page.getByTestId('hud-funds')).toHaveText('$20,000');
   await expect(page.getByTestId('hud-population')).toHaveText('0');
@@ -53,12 +42,14 @@ test('top bar, toolbar and speed buttons show and drive the real game', async ({
   await page.getByTestId('speed-3').click();
   expect((await snapshot(page)).speed).toBe(3);
   await expect(page.getByTestId('speed-3')).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(async () => (await snapshot(page)).tick, { timeout: 10_000 }).toBeGreaterThan(30);
+  await expect.poll(async () => (await snapshot(page)).tick).toBeGreaterThan(30);
   await page.getByTestId('speed-0').click();
   expect((await snapshot(page)).speed).toBe(0);
   const { tick, dateLabel } = await snapshot(page);
   await expect(page.getByTestId('hud-date')).toHaveText(dateLabel);
-  await page.waitForTimeout(300);
+  // Paused: frames go on (10 of them, however long they take), the clock stays.
+  const frames = await page.evaluate(() => window.__city!.perf().frames);
+  await expect.poll(() => page.evaluate(() => window.__city!.perf().frames)).toBeGreaterThan(frames + 10);
   expect((await snapshot(page)).tick).toBe(tick);
   await page.getByTestId('speed-0').click(); // resume at the last speed
   expect((await snapshot(page)).speed).toBe(3);
@@ -74,8 +65,7 @@ test('top bar, toolbar and speed buttons show and drive the real game', async ({
 });
 
 test('budget: the tax slider sets the rate, the next month earns at it, Esc closes without touching the game', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   // A small town so that taxes earn something.
   await page.evaluate(() => {
     const c = window.__city!;
@@ -120,8 +110,7 @@ test('budget: the tax slider sets the rate, the next month earns at it, Esc clos
 });
 
 test('info panel shows the inspected tile; notifications toast, focus the camera and fill the log', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   await page.evaluate(() => {
     const c = window.__city!;
     c.dispatch({ type: 'zone', rect: { x: 20, y: 2, w: 4, h: 4 }, zone: 'I' }); // far from any road
@@ -163,8 +152,7 @@ test('info panel shows the inspected tile; notifications toast, focus the camera
 });
 
 test('new city dialog and renaming in the top bar', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   await page.getByTestId('city-name').click();
   await page.getByTestId('city-name-input').fill('Riverside');
   await page.keyboard.press('r'); // typing into a field is not a hotkey
@@ -209,9 +197,8 @@ for (const size of [
   { width: 1366, height: 768 },
 ]) {
   test(`layout at ${size.width}×${size.height}: panels keep off the map centre and each other`, async ({ page }) => {
-    const errors: string[] = [];
     await page.setViewportSize(size);
-    await boot(page, errors);
+    const errors = await boot(page);
     await page.evaluate(() => {
       const c = window.__city!;
       c.dispatch({ type: 'zone', rect: { x: 20, y: 2, w: 4, h: 4 }, zone: 'I' });

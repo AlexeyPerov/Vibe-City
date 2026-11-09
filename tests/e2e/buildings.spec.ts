@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { collectConsoleErrors, gotoGame } from './helpers.ts';
 
 // Buildings and decor on the map (T12): every kind, stage and state through the debug spawn command,
 // one chunk rebuilt per changed building, trees giving way to roads and buildings, lamps along
@@ -6,22 +7,17 @@ import { expect, test, type Page } from '@playwright/test';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-async function boot(page: Page, errors: string[]): Promise<void> {
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
-  });
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-  await page.goto('/?seed=42&speed=0');
-  await expect(page).toHaveTitle('City Builder');
-  await page.waitForFunction(() => (window.__city?.perf().drawCalls ?? 0) > 0, undefined, { timeout: 30_000 });
+async function boot(page: Page): Promise<string[]> {
+  const errors = collectConsoleErrors(page);
+  await gotoGame(page, { seed: 42, speed: 0 });
+  return errors;
 }
 
 const settle = (page: Page) => expect.poll(() => page.evaluate(() => window.__cityDev!.renderer!.chunks.stats.pending)).toBe(0);
 const buildingBuilds = (page: Page) => page.evaluate(() => window.__cityDev!.renderer!.chunks.timing('buildings').builds);
 
 test('every kind, stage and state is drawn; one changed building rebuilds one chunk; draw calls stay in budget', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   const spawned = await page.evaluate(() => {
     const city = window.__city!;
     const road = (x0: number, y0: number, x1: number, y1: number): boolean => {
@@ -85,8 +81,7 @@ test('every kind, stage and state is drawn; one changed building rebuilds one ch
 });
 
 test('trees give way to roads and buildings; lamps line straight streets', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   // A tree tile of seed 42 and its trees.
   const { x, y, before } = await page.evaluate(() => {
     const city = window.__city!;

@@ -1,0 +1,161 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { DebugSnapshot, ViewInfo } from '../../src/game/debug-api.ts';
+import type { ToolId, ToolPreview } from '../../src/game/tools/index.ts';
+
+// Shared e2e helpers (T17). Tests act like a player — the mouse on the canvas, clicks on the HUD — and
+// use `window.__city` only to aim the mouse (tile → screen), to fast-forward time and to read state.
+//
+// Waiting is by condition, never by a fixed pause: headless Chromium draws WebGL in software
+// (SwiftShader), and with several workers in parallel a frame can take far longer than on a GPU.
+
+export interface Tile {
+  x: number;
+  y: number;
+}
+
+export type QueryParams = Record<string, string | number | boolean>;
+
+/** The project runs against the static build (`npm run preview`): the debug API needs `?debug=1` there. */
+export function isStaticBuild(): boolean {
+  return test.info().project.metadata?.['build'] === 'static';
+}
+
+/**
+ * Collects console errors, Svelte runtime warnings and uncaught exceptions of the page; call before
+ * `goto`. WebGL performance warnings of SwiftShader ("GPU stall due to ReadPixels") are not ours.
+ */
+export function collectConsoleErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' || (msg.type() === 'warning' && /svelte/i.test(msg.text()))) {
+      errors.push(`console ${msg.type()}: ${msg.text()}`);
+    }
+  });
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  return errors;
+}
+
+/** Waits until the game runs: the debug API is installed and a frame with the map was drawn. */
+export async function waitForGame(page: Page): Promise<void> {
+  await page.waitForFunction(() => (window.__city?.perf().drawCalls ?? 0) > 0, undefined, { timeout: 30_000 });
+}
+
+/** Opens the game page with URL parameters (`?debug=1` is added on the static build) and waits for it. */
+export async function gotoGame(page: Page, params: QueryParams | string = {}): Promise<void> {
+  const query = new URLSearchParams(typeof params === 'string' ? params.replace(/^\?/, '') : stringify(params));
+  if (isStaticBuild() && !query.has('debug')) query.set('debug', '1');
+  const search = query.toString();
+  await page.goto(search ? `/?${search}` : '/');
+  await expect(page).toHaveTitle('City Builder'); // not some other app on a reused port
+  await waitForGame(page);
+}
+
+function stringify(params: QueryParams): Record<string, string> {
+  return Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)]));
+}
+
+export const snapshot = (page: Page): Promise<DebugSnapshot> => page.evaluate(() => window.__city!.getSnapshot());
+export const view = (page: Page): Promise<ViewInfo> => page.evaluate(() => window.__city!.view());
+export const hash = (page: Page): Promise<string> => page.evaluate(() => window.__city!.hash());
+export const preview = (page: Page): Promise<ToolPreview | null> => page.evaluate(() => window.__city!.getPreview());
+export const funds = async (page: Page): Promise<number> => (await snapshot(page)).funds;
+export const tileInfo = (page: Page, t: Tile) => page.evaluate(([x, y]) => window.__city!.getTile(x!, y!)!, [t.x, t.y]);
+
+/** Runs `ticks` days of simulation at once (`__city.step`) and returns the snapshot after them. */
+export const advance = (page: Page, ticks: number): Promise<DebugSnapshot> =>
+  page.evaluate((n) => window.__city!.step(n), ticks);
+
+/** Waits until every changed map chunk has been rebuilt. */
+export const settleChunks = (page: Page): Promise<void> =>
+  expect.poll(() => page.evaluate(() => window.__city!.perf().chunksPending)).toBe(0);
+
+/** Waits until the camera holds still for a few frames (wheel zoom is smoothed over several frames). */
+export async function waitForCameraIdle(page: Page): Promise<void> {
+  await page.evaluate(() => delete (window as { __e2eCamera?: unknown }).__e2eCamera);
+  await page.waitForFunction(
+    () => {
+      const w = window as { __e2eCamera?: { key: string; frames: number } };
+      const v = window.__city!.view();
+      const key = `${v.zoom}|${v.target.x}|${v.target.y}`;
+      if (w.__e2eCamera?.key === key) w.__e2eCamera.frames++;
+      else w.__e2eCamera = { key, frames: 0 };
+      return w.__e2eCamera.frames >= 3;
+    },
+    undefined,
+    { polling: 'raf' },
+  );
+}
+
+/**
+ * Centre of a tile in page pixels. Fails when the point is off the canvas or a HUD panel covers it:
+ * the mouse would hit the panel, not the map.
+ */
+export async function screenOf(page: Page, t: Tile): Promise<{ x: number; y: number }> {
+  const hit = await page.evaluate(([x, y]) => {
+    const p = window.__city!.tileToScreen(x!, y!);
+    const el = document.elementFromPoint(p.x, p.y);
+    const what = el ? `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}.${el.className}` : 'nothing';
+    return { ...p, onCanvas: el?.id === 'game', what };
+  }, [t.x, t.y]);
+  expect(hit.onCanvas, `tile ${t.x},${t.y} at (${hit.x.toFixed(0)}, ${hit.y.toFixed(0)}) is under ${hit.what}`).toBe(true);
+  return { x: hit.x, y: hit.y };
+}
+
+/** Moves the mouse over a tile and waits until the game's input sees the pointer there. */
+export async function hoverTile(page: Page, t: Tile): Promise<void> {
+  const p = await screenOf(page, t);
+  await page.mouse.move(p.x, p.y);
+  await expect.poll(async () => (await view(page)).pointer).toEqual({ x: t.x, y: t.y });
+}
+
+/** Left click on a tile, like a player (inspect, place a building, bulldoze one tile). */
+export async function clickTile(page: Page, t: Tile): Promise<void> {
+  await hoverTile(page, t);
+  await page.mouse.down();
+  await page.mouse.up();
+}
+
+/** Presses LMB on `from` and drags to `to`; the button stays down (`page.mouse.up()` applies the tool). */
+export async function startDrag(page: Page, from: Tile, to: Tile, steps = 8): Promise<void> {
+  await hoverTile(page, from);
+  const b = await screenOf(page, to);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps });
+}
+
+/** A whole LMB drag from tile to tile: roads, zone rectangles, bulldozing an area. */
+export async function dragTiles(page: Page, from: Tile, to: Tile, steps = 8): Promise<void> {
+  await startDrag(page, from, to, steps);
+  await page.mouse.up();
+}
+
+/** Picks a tool with its toolbar button (not the API) and checks the button lights up. */
+export async function selectTool(page: Page, id: ToolId): Promise<void> {
+  const button = page.getByTestId(`tool-${id}`);
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  expect((await snapshot(page)).tool).toBe(id);
+}
+
+/** `$1,234` (HUD and tooltip money) → 1234. */
+export function parseMoney(text: string | null): number {
+  const match = /^(-?)\$([\d,]+)$/.exec((text ?? '').trim().replace('−', '-'));
+  if (!match) throw new Error(`Not a money amount: ${JSON.stringify(text)}`);
+  return (match[1] ? -1 : 1) * Number(match[2]!.replaceAll(',', ''));
+}
+
+/** Finds the highway (it runs along a whole row or column): `at(along, across)` hides which one. */
+export async function highwayFrame(page: Page): Promise<(along: number, across: number) => Tile> {
+  const found = await page.evaluate(() => {
+    const c = window.__city!;
+    const n = c.getSnapshot().mapSize;
+    for (let i = 0; i < n; i++) {
+      if (c.getTile(0, i)!.road === 2 && c.getTile(n - 1, i)!.road === 2) return { axis: 'row', at: i };
+      if (c.getTile(i, 0)!.road === 2 && c.getTile(i, n - 1)!.road === 2) return { axis: 'col', at: i };
+    }
+    return null;
+  });
+  expect(found, 'the map has a highway').not.toBeNull();
+  const { axis, at } = found!;
+  return (along, across) => (axis === 'row' ? { x: along, y: at + across } : { x: at + across, y: along });
+}

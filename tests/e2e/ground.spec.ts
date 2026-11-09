@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { collectConsoleErrors, gotoGame } from './helpers.ts';
 
 // Roads, highway and zones on the ground (T11): a 4×4 grid of blocks off the highway, zoned R/C/I;
 // incremental chunk rebuilds; draw calls; screenshots of every road piece for review.
@@ -6,14 +7,10 @@ import { expect, test, type Page } from '@playwright/test';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-async function boot(page: Page, errors: string[]): Promise<void> {
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
-  });
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-  await page.goto('/?seed=42&speed=0');
-  await expect(page).toHaveTitle('City Builder');
-  await page.waitForFunction(() => (window.__city?.perf().drawCalls ?? 0) > 0, undefined, { timeout: 30_000 });
+async function boot(page: Page): Promise<string[]> {
+  const errors = collectConsoleErrors(page);
+  await gotoGame(page, { seed: 42, speed: 0 });
+  return errors;
 }
 
 /** Streets every 5 tiles (x, y = 20…35) down to the highway, a crossing over it, a dead end, a lone tile, zoned blocks. */
@@ -56,8 +53,7 @@ async function shot(page: Page, name: string, x: number, y: number, zoom: number
 }
 
 test('road edits rebuild only the chunks they touch; the city stays within the draw-call budget', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   await buildBlocks(page);
   const base = await settledRebuilds(page);
 
@@ -85,8 +81,7 @@ test('road edits rebuild only the chunks they touch; the city stays within the d
 });
 
 test('screenshots: blocks, highway junctions, every road piece', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   await buildBlocks(page);
   await settledRebuilds(page);
   // Pieces the masks produce: crossings, tees, a corner, a dead end, a lone tile, highway tee and cross.

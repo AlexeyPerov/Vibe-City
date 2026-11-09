@@ -1,4 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
+import {
+  collectConsoleErrors,
+  funds,
+  gotoGame,
+  highwayFrame,
+  preview,
+  screenOf,
+  startDrag,
+  tileInfo as tileAt,
+} from './helpers.ts';
 
 // Build tools (T04): mouse drags with hotkeys, previews that match what gets applied, red tiles for
 // issues, the cost tooltip, cancelling, and no mesh churn while dragging. Paused game (speed=0):
@@ -6,51 +16,16 @@ import { expect, test, type Page } from '@playwright/test';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-interface Tile {
-  x: number;
-  y: number;
+async function boot(page: Page): Promise<string[]> {
+  const errors = collectConsoleErrors(page);
+  await gotoGame(page, { seed: 7, speed: 0 });
+  return errors;
 }
 
-async function boot(page: Page, errors: string[]): Promise<void> {
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
-  });
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-  await page.goto('/?seed=7&speed=0');
-  await page.waitForFunction(() => (window.__city?.perf().drawCalls ?? 0) > 0, undefined, { timeout: 30_000 });
-}
-
-/** Maps "k tiles off the highway, at position p along it" to a tile, whatever the highway's axis. */
-async function highwayFrame(page: Page): Promise<(p: number, k: number) => Tile> {
-  const found = await page.evaluate(() => {
-    const city = window.__city!;
-    for (let y = 0; y < 64; y++) if (city.getTile(0, y)?.road === 2 && city.getTile(1, y)?.road === 2) return { axis: 'h', at: y };
-    for (let x = 0; x < 64; x++) if (city.getTile(x, 0)?.road === 2 && city.getTile(x, 1)?.road === 2) return { axis: 'v', at: x };
-    return null;
-  });
-  expect(found).not.toBeNull();
-  const { axis, at } = found!;
-  return (p, k) => (axis === 'h' ? { x: p, y: at + k } : { x: at + k, y: p });
-}
-
-const screenOf = (page: Page, t: Tile) => page.evaluate(([x, y]) => window.__city!.tileToScreen(x!, y!), [t.x, t.y]);
-const preview = (page: Page) => page.evaluate(() => window.__city!.getPreview());
-const funds = (page: Page) => page.evaluate(() => window.__city!.getSnapshot().funds);
 const meshes = (page: Page) => page.evaluate(() => window.__city!.perf().meshes);
-const tileAt = (page: Page, t: Tile) => page.evaluate(([x, y]) => window.__city!.getTile(x!, y!)!, [t.x, t.y]);
-
-/** Presses LMB on `from` and drags to `to` (LMB stays down). */
-async function startDrag(page: Page, from: Tile, to: Tile): Promise<void> {
-  const a = await screenOf(page, from);
-  const b = await screenOf(page, to);
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.mouse.move(b.x, b.y, { steps: 10 });
-}
 
 test('road from the highway by mouse drag: preview cost equals the charge, no new meshes', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   const at = await highwayFrame(page);
   await page.keyboard.press('r');
   expect(await page.evaluate(() => window.__city!.getSnapshot().tool)).toBe('road');
@@ -86,8 +61,7 @@ test('road from the highway by mouse drag: preview cost equals the charge, no ne
 });
 
 test('zone next to and over a road: road tiles are red, the rest is zoned for the previewed cost', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   const at = await highwayFrame(page);
   await page.evaluate((path) => window.__city!.dispatch({ type: 'buildRoad', path }), [1, 2, 3, 4, 5, 6].map((k) => at(20, k)));
 
@@ -127,10 +101,10 @@ test('zone next to and over a road: road tiles are red, the rest is zoned for th
 });
 
 test('not enough money: red tooltip while dragging, nothing applied, the reason lingers', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   await page.keyboard.press('3');
-  await startDrag(page, { x: 0, y: 0 }, { x: 63, y: 63 });
+  // Corner to corner: every step re-validates thousands of tiles, so few steps (a slow frame each).
+  await startDrag(page, { x: 0, y: 0 }, { x: 63, y: 63 }, 3);
   await expect.poll(async () => (await preview(page))?.issue).toBe('insufficient_funds');
   const p = (await preview(page))!;
   expect(p.result.cost).toBeGreaterThan(20_000);
@@ -142,19 +116,19 @@ test('not enough money: red tooltip while dragging, nothing applied, the reason 
   await expect(page.getByTestId('tool-cost')).toHaveText(`$${p.result.cost.toLocaleString('en-US')}`);
   await page.screenshot({ path: 'test-results/shots/tools-no-money.png' });
 
+  // The notice lives NOTICE_MS (1.5 s) of real time: leave the map right after the release and look
+  // at once, the state checks come after.
   await page.mouse.up();
+  await page.mouse.move(5, 5); // off the map: only the notice keeps the tooltip up
+  await expect(page.getByTestId('tool-reason')).toHaveText('Not enough money');
   expect(await funds(page)).toBe(20_000);
   expect((await tileAt(page, { x: 1, y: 1 })).zone).toBe(0);
-  await expect(page.getByTestId('tool-reason')).toHaveText('Not enough money');
-  await page.mouse.move(5, 5); // off the map: only the notice keeps the tooltip up
-  await expect(tooltip).toBeVisible();
-  await expect(tooltip).toBeHidden({ timeout: 3000 });
+  await expect(tooltip).toBeHidden({ timeout: 5000 });
   expect(errors).toEqual([]);
 });
 
 test('RMB click and Esc cancel a drag; a second Esc returns to inspect', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   const at = await highwayFrame(page);
   await page.keyboard.press('r');
   await startDrag(page, at(30, 1), at(30, 6));
@@ -185,8 +159,7 @@ test('RMB click and Esc cancel a drag; a second Esc returns to inspect', async (
 });
 
 test('power plant: green footprint and price at the cursor, a click builds it and powers the network (T06)', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   const at = await highwayFrame(page);
   await page.keyboard.press('p');
 

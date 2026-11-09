@@ -31,8 +31,10 @@ export interface ViewInfo {
   maxZoom: number;
   /** Map point at the screen centre. */
   target: { x: number; y: number };
-  /** Tile highlighted under the cursor (top-left of the frame). */
+  /** Tile highlighted under the cursor (top-left of the frame; `null` for tools that draw a footprint instead). */
   hover: TileCoord | null;
+  /** Map tile under the mouse pointer as the input last saw it, whatever the tool draws (e2e aiming, T17). */
+  pointer: TileCoord | null;
   grid: boolean;
   perfOverlay: boolean;
   shadows: boolean;
@@ -147,12 +149,14 @@ export function createDebugApi(
     view() {
       const r = renderer();
       const hover = r.hover.rect;
+      const pointer = needViews().input.hover;
       return {
         zoom: r.camera.zoom,
         minZoom: r.camera.minZoom,
         maxZoom: r.camera.maxZoom,
         target: r.camera.target,
         hover: hover ? { x: hover.x, y: hover.y } : null,
+        pointer: pointer ? { x: pointer.x, y: pointer.y } : null,
         grid: r.grid.visible,
         perfOverlay: r.perf.visible,
         shadows: r.lighting.shadowsEnabled,

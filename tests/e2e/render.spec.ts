@@ -1,26 +1,22 @@
 import { expect, test, type Page } from '@playwright/test';
+import { collectConsoleErrors, gotoGame, view, waitForCameraIdle } from './helpers.ts';
 
 // Render foundation (T02): map on screen, picking ⇄ hover, camera controls, grid and perf overlay,
 // tile events for the tools. Talks to the canvas through window.__city (dev build).
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-async function boot(page: Page, errors: string[]): Promise<void> {
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
-  });
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-  await page.goto('/?seed=7&speed=0');
-  await expect(page).toHaveTitle('City Builder');
-  await page.waitForFunction(() => (window.__city?.perf().drawCalls ?? 0) > 0, undefined, { timeout: 30_000 });
+async function boot(page: Page): Promise<string[]> {
+  const errors = collectConsoleErrors(page);
+  await gotoGame(page, { seed: 7, speed: 0 });
+  return errors;
 }
 
 const tileToScreen = (page: Page, x: number, y: number) =>
   page.evaluate(([tx, ty]) => window.__city!.tileToScreen(tx!, ty!), [x, y]);
 
 test('64×64 map fits the screen and stays within the draw-call budget', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   const view = await page.evaluate(() => window.__city!.view());
   expect(view.zoom).toBeCloseTo(view.maxZoom, 3);
   for (const [x, y] of [[0, 0], [63, 63], [0, 63], [63, 0]] as const) {
@@ -50,8 +46,7 @@ test('64×64 map fits the screen and stays within the draw-call budget', async (
 });
 
 test('hover highlights exactly the tile under the cursor, corners included', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   for (const [x, y] of [[0, 0], [63, 63], [0, 63], [63, 0], [20, 41]] as const) {
     const p = await tileToScreen(page, x, y);
     await page.mouse.move(p.x, p.y);
@@ -65,20 +60,19 @@ test('hover highlights exactly the tile under the cursor, corners included', asy
 });
 
 test('wheel zooms at the cursor, RMB/keys pan, G and F3 toggle', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   const anchor = await tileToScreen(page, 20, 30);
   await page.mouse.move(anchor.x, anchor.y);
-  const before = await page.evaluate(() => window.__city!.view().zoom);
+  const before = (await view(page)).zoom;
   await page.mouse.wheel(0, -400);
   await page.mouse.wheel(0, -400);
-  await expect.poll(() => page.evaluate(() => window.__city!.view().zoom)).toBeLessThan(before / 2);
-  await page.waitForTimeout(400); // smoothing settles
+  await expect.poll(async () => (await view(page)).zoom).toBeLessThan(before / 2);
+  await waitForCameraIdle(page); // the wheel zoom is smoothed over several frames
   // The tile under the cursor stays under the cursor (within a few pixels at the new zoom).
   const after = await tileToScreen(page, 20, 30);
   expect(Math.abs(after.x - anchor.x)).toBeLessThan(6);
   expect(Math.abs(after.y - anchor.y)).toBeLessThan(6);
-  await expect.poll(() => page.evaluate(() => window.__city!.view().hover)).toEqual({ x: 20, y: 30 });
+  await expect.poll(async () => (await view(page)).hover).toEqual({ x: 20, y: 30 });
 
   // RMB drag: the map follows the pointer.
   const grabbed = await page.evaluate(([px, py]) => window.__city!.screenToTile(px!, py!), [640, 400]);
@@ -89,13 +83,15 @@ test('wheel zooms at the cursor, RMB/keys pan, G and F3 toggle', async ({ page }
   await page.mouse.up({ button: 'right' });
   expect(await page.evaluate(() => window.__city!.screenToTile(740, 460))).toEqual(grabbed);
 
-  // Keyboard: D moves the view right (the map slides left).
-  const t0 = await page.evaluate(() => window.__city!.view().target);
+  // Keyboard: holding D moves the view right (the map slides left). The pan speed is per second of
+  // frame time, so the key stays down until the view has moved instead of for a fixed time.
+  const t0 = (await view(page)).target;
   await page.keyboard.down('d');
-  await page.waitForTimeout(250);
+  await expect.poll(async () => { const t = (await view(page)).target; return t.x + t.y; }).toBeGreaterThan(t0.x + t0.y + 1);
   await page.keyboard.up('d');
-  const t1 = await page.evaluate(() => window.__city!.view().target);
-  expect(t1.x + t1.y).toBeGreaterThan(t0.x + t0.y + 1);
+  const t1 = (await view(page)).target;
+  expect(t1.x - t0.x).toBeCloseTo(t1.y - t0.y, 3); // screen-right is +x +y on the map
+  await waitForCameraIdle(page); // no drift once the key is up
 
   expect(await page.evaluate(() => window.__city!.view().grid)).toBe(false);
   await page.keyboard.press('g');
@@ -122,8 +118,7 @@ test('wheel zooms at the cursor, RMB/keys pan, G and F3 toggle', async ({ page }
 });
 
 test('tile events: LMB drag for tools, RMB click apart from RMB drag', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   await page.evaluate(() => {
     const log: string[] = [];
     (window as unknown as { __log: string[] }).__log = log;

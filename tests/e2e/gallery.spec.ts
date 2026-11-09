@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { collectConsoleErrors } from './helpers.ts';
 
 // Building gallery (T09) and its decor section (T10): every view renders without console errors
 // and within budget.
@@ -22,12 +23,8 @@ test.use({ viewport: { width: 1600, height: 1000 } });
 for (const view of VIEWS) {
   test(`gallery: ${view.name}`, async ({ page }) => {
     test.setTimeout(90_000);
-    const errors: string[] = [];
-    // Errors only: headless SwiftShader logs "GPU stall due to ReadPixels" warnings for screenshots.
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
-    });
-    page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+    // Errors (and Svelte warnings): headless SwiftShader logs "GPU stall due to ReadPixels" warnings for screenshots.
+    const errors = collectConsoleErrors(page);
 
     await page.goto(`/gallery.html?${view.query}`);
     await expect(page).toHaveTitle('City Builder — Building Gallery');

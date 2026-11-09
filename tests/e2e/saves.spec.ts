@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { collectConsoleErrors, gotoGame, hash, snapshot, waitForGame } from './helpers.ts';
 
 // Saves (T14): Save / Load dialog with dev files, `?load=` and fixtures, export and import, autosave on
 // reload, IndexedDB in a real browser. The e2e dev server keeps its saves in test-results/e2e-saves
@@ -10,19 +11,13 @@ const SAVES_DIR = resolve('test-results/e2e-saves');
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-async function boot(page: Page, errors: string[], query: string): Promise<void> {
-  page.on('console', (msg) => {
-    if (msg.type() === 'error' || (msg.type() === 'warning' && /svelte/i.test(msg.text()))) {
-      errors.push(`console ${msg.type()}: ${msg.text()}`);
-    }
-  });
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-  await page.goto(`/${query}`);
-  await ready(page);
+async function boot(page: Page, query: string): Promise<string[]> {
+  const errors = collectConsoleErrors(page);
+  await gotoGame(page, query);
+  return errors;
 }
 
-const ready = (page: Page) =>
-  page.waitForFunction(() => (window.__city?.perf().drawCalls ?? 0) > 0, undefined, { timeout: 30_000 });
+const ready = waitForGame;
 
 /** A small town: a street across the highway, homes and shops along it; then `ticks` days of growth. */
 async function buildTown(page: Page, ticks: number): Promise<void> {
@@ -48,12 +43,9 @@ async function buildTown(page: Page, ticks: number): Promise<void> {
   }, ticks);
 }
 
-const hash = (page: Page) => page.evaluate(() => window.__city!.hash());
-const snapshot = (page: Page) => page.evaluate(() => window.__city!.getSnapshot());
 
 test('Save as writes a dev file, ?load= restores it bit for bit, Delete removes it', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors, '?seed=31&speed=0');
+  const errors = await boot(page, '?seed=31&speed=0');
   await buildTown(page, 375);
   const before = await snapshot(page);
   const expected = await hash(page);
@@ -85,7 +77,7 @@ test('Save as writes a dev file, ?load= restores it bit for bit, Delete removes 
 
   // Load from the dialog while the game runs: the saved city comes back.
   await page.getByTestId('speed-3').click();
-  await expect.poll(async () => (await snapshot(page)).tick, { timeout: 10_000 }).toBeGreaterThan(before.tick + 30);
+  await expect.poll(async () => (await snapshot(page)).tick).toBeGreaterThan(before.tick + 30);
   await page.getByTestId('speed-0').click();
   await page.getByTestId('open-save-load').click();
   await page.getByTestId(`save-load-${slot}`).click();
@@ -103,8 +95,7 @@ test('Save as writes a dev file, ?load= restores it bit for bit, Delete removes 
 });
 
 test('export downloads a .citysave.json, import brings the city back, a wrong file is refused', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors, '?seed=32&speed=0');
+  const errors = await boot(page, '?seed=32&speed=0');
   await buildTown(page, 200);
   const expected = await hash(page);
 
@@ -158,8 +149,7 @@ test('a reload continues from the autosave: every 12 game months and when the ta
       await route.fulfill({ status: 404, json: { error: 'not_found' } });
     }
   });
-  const errors: string[] = [];
-  await boot(page, errors, '?seed=33&speed=0');
+  const errors = await boot(page, '?seed=33&speed=0');
   await buildTown(page, 13 * 30 + 5); // twelve months pass: the autosave is written
   await expect.poll(() => files.has('autosave')).toBe(true);
   const yearly = await hash(page);
@@ -190,8 +180,7 @@ test('a reload continues from the autosave: every 12 game months and when the ta
 });
 
 test('?load=fixture: loads a committed fixture; a missing save opens the dialog with the reason', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors, '?load=fixture:e2e-town-32&speed=0');
+  const errors = await boot(page, '?load=fixture:e2e-town-32&speed=0');
   const s = await snapshot(page);
   expect(s).toMatchObject({ name: 'Fixture Falls', mapSize: 32, tick: 400 });
   expect(s.population).toBeGreaterThan(100);
@@ -208,8 +197,7 @@ test('?load=fixture: loads a committed fixture; a missing save opens the dialog 
 });
 
 test('IndexedDB store (the static build) saves, lists, loads and deletes in a real browser', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors, '?seed=35&speed=0');
+  const errors = await boot(page, '?seed=35&speed=0');
   const result = await page.evaluate(async () => {
     const { IndexedDbStore } = await import('/src/persistence/indexeddb-store.ts' as string);
     const { serialize, deserialize } = await import('/src/persistence/format.ts' as string);

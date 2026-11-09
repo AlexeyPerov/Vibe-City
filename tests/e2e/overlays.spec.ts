@@ -1,19 +1,15 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { collectConsoleErrors, clickTile as clickAt, gotoGame, settleChunks } from './helpers.ts';
 
 // Data overlays and the "why isn't it growing?" inspector (T15). Seed 42 on 64×64: the highway runs
 // along row 39. A paused game (speed=0): commands apply at once.
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-async function boot(page: Page, errors: string[], query = '?seed=42&speed=0'): Promise<void> {
-  page.on('console', (msg) => {
-    if (msg.type() === 'error' || (msg.type() === 'warning' && /svelte/i.test(msg.text()))) {
-      errors.push(`console ${msg.type()}: ${msg.text()}`);
-    }
-  });
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-  await page.goto(`/${query}`);
-  await page.waitForFunction(() => (window.__city?.perf().drawCalls ?? 0) > 0, undefined, { timeout: 30_000 });
+async function boot(page: Page, query = '?seed=42&speed=0'): Promise<string[]> {
+  const errors = collectConsoleErrors(page);
+  await gotoGame(page, query);
+  return errors;
 }
 
 /** A small town south of x = 28: a street from the highway, R/C/I zones, a plant by the industry. */
@@ -42,8 +38,7 @@ const view = (page: Page) => page.evaluate(() => window.__city!.view());
 const perf = (page: Page) => page.evaluate(() => window.__city!.perf());
 
 async function clickTile(page: Page, x: number, y: number): Promise<void> {
-  const p = await page.evaluate(([tx, ty]) => window.__city!.tileToScreen(tx!, ty!), [x, y]);
-  await page.mouse.click(p.x, p.y);
+  await clickAt(page, { x, y });
   await expect(page.getByTestId('info-title')).toHaveText(`Tile ${x}, ${y}`);
 }
 
@@ -57,12 +52,13 @@ async function reasons(page: Page, x: number, y: number): Promise<string[]> {
 }
 
 test('overlay buttons and the O key switch modes with a legend, without new meshes, within budget', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   await town(page);
-  await expect.poll(async () => (await perf(page)).chunksPending).toBe(0);
+  await settleChunks(page);
   await page.mouse.move(640, 300); // the hover frame is on in both counts (and no tooltips in the screenshots)
-  await page.waitForTimeout(800); // growth effects of the spawned buildings fade
+  // Growth effects of the spawned buildings (~0.5 s of real time) are gone, their draw call with them.
+  await expect.poll(() => page.evaluate(() => window.__cityDev!.renderer!.effects.active)).toBe(0);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const before = await perf(page);
   await expect(page.getByTestId('overlay-legend')).toHaveCount(0);
 
@@ -109,8 +105,7 @@ test('overlay buttons and the O key switch modes with a legend, without new mesh
 });
 
 test('the overlay follows the world: a new road recolours only the blocks in its reach', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   await town(page);
   await page.evaluate(() => window.__city!.setOverlay('access'));
   const start = (await view(page)).overlay.recolored;
@@ -121,8 +116,7 @@ test('the overlay follows the world: a new road recolours only the blocks in its
 });
 
 test('the inspector says why a tile does not grow: no road, cut-off road, no power, pollution, no demand', async ({ page }) => {
-  const errors: string[] = [];
-  await boot(page, errors);
+  const errors = await boot(page);
   // No demand: months of 20% housing tax push R demand below the point where even speculative
   // building stops (D-43); a zoned lot by a road waits. Back to 7% before the town is built.
   await page.evaluate(() => {
@@ -187,9 +181,8 @@ const overlap = (a: { x: number; y: number; width: number; height: number }, b: 
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 test('layout at 1366×768: overlay toggle and legend keep off the other panels and the map centre', async ({ page }) => {
-  const errors: string[] = [];
   await page.setViewportSize({ width: 1366, height: 768 });
-  await boot(page, errors);
+  const errors = await boot(page);
   await town(page);
   await page.getByTestId('overlay-desirability').click();
   await clickTile(page, 29, 36);

@@ -1,11 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { collectConsoleErrors } from './helpers.ts';
 
 test('game page boots with a full-screen canvas and no console errors', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
-  });
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  const errors = collectConsoleErrors(page);
 
   await page.goto('/');
 

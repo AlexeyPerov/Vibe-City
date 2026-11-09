@@ -1,0 +1,82 @@
+import { expect, test } from '@playwright/test';
+import {
+  advance,
+  collectConsoleErrors,
+  dragTiles,
+  gotoGame,
+  hash,
+  highwayFrame,
+  selectTool,
+  snapshot,
+  waitForGame,
+} from './helpers.ts';
+
+// The static build (`preview` project: `npm run build` + `npm run preview` on port 4299, D-24): saves go
+// to IndexedDB of the browser and outlive a reload. Each test has a fresh browser context, so a fresh
+// database. `?debug=1` (added by gotoGame) turns the debug API on in the build.
+
+test.use({ viewport: { width: 1280, height: 800 } });
+
+test('static build: no debug API without ?debug=1; a save in IndexedDB survives a reload and loads back bit for bit', async ({ page }) => {
+  const errors = collectConsoleErrors(page);
+  await page.goto('/?seed=11&size=32&speed=0&autosave=0');
+  await expect(page).toHaveTitle('City Builder');
+  await expect(page.locator('canvas#game')).toBeVisible();
+  await expect(page.getByTestId('hud-funds')).toHaveText('$20,000');
+  expect(await page.evaluate(() => typeof window.__city)).toBe('undefined');
+
+  await gotoGame(page, { seed: 11, size: 32, speed: 0, autosave: 0 });
+  const at = await highwayFrame(page);
+  await selectTool(page, 'road');
+  await dragTiles(page, at(10, 0), at(10, 6));
+  await selectTool(page, 'zone-r');
+  await dragTiles(page, at(8, 1), at(9, 6));
+  await selectTool(page, 'zone-c');
+  await dragTiles(page, at(11, 1), at(12, 6));
+  await page.keyboard.press('Escape');
+  const city = await advance(page, 200);
+  expect(city.population).toBeGreaterThan(0);
+  const expected = await hash(page);
+
+  await page.getByTestId('open-save-load').click();
+  await expect(page.getByTestId('storage-mode')).toContainText('Browser storage');
+  await page.getByTestId('save-name').fill('preview-city');
+  await page.getByTestId('save-submit').click();
+  await expect(page.getByTestId('save-status')).toHaveText('Saved as “preview-city”');
+  await page.keyboard.press('Escape');
+
+  await page.reload(); // ?seed=11: a fresh city; the save waits in IndexedDB
+  await waitForGame(page);
+  expect(await hash(page)).not.toBe(expected);
+  await page.getByTestId('open-save-load').click();
+  const row = page.getByTestId('save-row-preview-city');
+  await expect(row).toContainText(`${city.population.toLocaleString('en-US')} residents`);
+  await page.getByTestId('save-load-preview-city').click();
+  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
+  expect(await hash(page)).toBe(expected);
+  await expect(page.getByTestId('hud-date')).toHaveText(city.dateLabel);
+  expect(errors).toEqual([]);
+});
+
+test('static build: leaving the tab autosaves to IndexedDB, a plain reload continues that city', async ({ page }) => {
+  const errors = collectConsoleErrors(page);
+  await gotoGame(page, { seed: 12, size: 32, speed: 0 });
+  await page.getByTestId('city-name').click();
+  await page.getByTestId('city-name-input').fill('Tab Town');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('city-name')).toHaveText('Tab Town');
+  await advance(page, 45);
+  const expected = await hash(page);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect
+    .poll(async () => page.evaluate(async () => (await window.__city!.listSaves()).find((m) => m.name === 'autosave')?.summary?.tick))
+    .toBe(45);
+
+  await gotoGame(page, { speed: 0 }); // no ?seed / ?size / ?load: the autosave (paused, so it stays put)
+  expect(await hash(page)).toBe(expected);
+  expect((await snapshot(page)).name).toBe('Tab Town');
+  expect(errors).toEqual([]);
+});
