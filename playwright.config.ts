@@ -33,5 +33,7 @@ export default defineConfig({
     url: baseURL,
     reuseExistingServer: true,
     timeout: 60_000,
+    // Dev saves of the e2e run stay out of the developer's ./saves/ (tools/vite-plugin-saves.ts).
+    env: { CITY_SAVES_DIR: 'test-results/e2e-saves' },
   },
 });

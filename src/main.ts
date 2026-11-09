@@ -3,10 +3,13 @@ import { createNewGame, isMapSize } from './core/state.ts';
 import { installDebugApi, type DebugViews } from './game/debug-api.ts';
 import { createInput } from './game/input.ts';
 import { isSpeed } from './game/loop.ts';
+import { chooseStartGame, SaveManager, type SaveSource } from './game/saves.ts';
 import { GameSession } from './game/session.ts';
 import { ToolController } from './game/tools/index.ts';
 import { createToolView } from './game/tools/render-view.ts';
 import { randomSeed, UiBridge } from './game/ui-bridge.ts';
+import { localStorageStash } from './persistence/autosave.ts';
+import { getSaveStore, loadFixture } from './persistence/store.ts';
 import { showRenderError, WebGl2UnavailableError } from './render/engine.ts';
 import { createRenderer } from './render/renderer.ts';
 import App from './ui/App.svelte';
@@ -24,20 +27,37 @@ const params = new URLSearchParams(window.location.search);
 const debug = import.meta.env.DEV || params.get('debug') === '1';
 
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-// A random seed is fine here: only the core has to be deterministic. Until saves (T14) the game
-// always starts a new city.
+// A random seed is fine here: only the core has to be deterministic.
 const seed = Number.isFinite(seedParam) ? seedParam : randomSeed();
 const sizeParam = Number(params.get('size'));
 const speedParam = Number(params.get('speed') ?? 1);
+const isoNow = (): string => new Date().toISOString();
 
-const session = new GameSession(
-  createNewGame({
-    seed,
-    ...(isMapSize(sizeParam) ? { size: sizeParam } : {}),
-    createdAt: new Date().toISOString(),
-  }),
-  { devCommands: debug, speed: isSpeed(speedParam) ? speedParam : 1 },
+// Saves (T14): files in ./saves/ under `npm run dev`, IndexedDB in the static build. The page starts
+// from `?load=<name>` / `?load=fixture:<name>`, a new city for `?seed=` / `?size=`, else the autosave.
+const saveSource: SaveSource = {
+  store: getSaveStore(),
+  fixture: (name) => loadFixture(name),
+  stash: localStorageStash(),
+};
+const start = await chooseStartGame(params, saveSource, () =>
+  createNewGame({ seed, ...(isMapSize(sizeParam) ? { size: sizeParam } : {}), createdAt: isoNow() }),
 );
+if (start.error) console.warn(`Could not load "${start.requested}" (${start.error.code}): ${start.error.message}`);
+
+const session = new GameSession(start.state, { devCommands: debug, speed: isSpeed(speedParam) ? speedParam : 1 });
+const saves = new SaveManager(session, {
+  ...saveSource,
+  now: isoNow,
+  clock: () => performance.now(),
+  autosave: params.get('autosave') !== '0',
+  startup: start,
+  onAutosaveError: (error) => console.warn('Autosave failed:', error),
+});
+// Leaving the tab (switching away, closing, reloading) autosaves a game that was played.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') void saves.autosave.hidden();
+});
 
 // The renderer owns the frame loop: it advances the session every frame (T02).
 let views: DebugViews | null = null;
@@ -63,12 +83,13 @@ if (views) {
       if (renderer.camera.zoom > FOCUS_ZOOM_TILES) renderer.camera.setZoom(FOCUS_ZOOM_TILES);
       renderer.camera.focus(tile.x + 0.5, tile.y + 0.5);
     },
-    now: () => new Date().toISOString(),
+    now: isoNow,
+    saves,
   });
   renderer.onBeforeFrame(() => ui.update(performance.now()));
   bridge = ui;
 }
 
-if (debug) installDebugApi(session, views, bridge);
+if (debug) installDebugApi(session, views, bridge, saves);
 
 mount(App, { target: uiRoot, props: { bridge, tools: views?.tools ?? null } });

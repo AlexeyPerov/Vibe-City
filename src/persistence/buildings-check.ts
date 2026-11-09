@@ -1,0 +1,78 @@
+// Loaded buildings must be real buildings, ordered by id, and agree with the `building` layer tile for
+// tile (ARCHITECTURE §3.2): a save that says otherwise is corrupted, not something to simulate.
+
+import { isUtilityKind, isZoneKey } from '../core/types.ts';
+import type { Building } from '../core/world/buildings.ts';
+import type { World } from '../core/world/world.ts';
+import { corrupted } from './errors.ts';
+
+/** Every field of `Building`: TypeScript fails here when the record gains or loses one. */
+const BUILDING_FIELDS = {
+  id: true,
+  kind: true,
+  x: true,
+  y: true,
+  w: true,
+  h: true,
+  level: true,
+  variant: true,
+  state: true,
+  readyAt: true,
+  bornAt: true,
+  troubleMonths: true,
+} as const satisfies Record<keyof Building, true>;
+
+const FIELDS = Object.keys(BUILDING_FIELDS);
+const STATES: readonly unknown[] = ['construction', 'active', 'abandoned'];
+
+function isWhole(value: unknown, min: number, max = 0xffff_ffff): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
+function checkRecord(b: Record<string, unknown>, world: World, path: string): void {
+  const keys = Object.keys(b);
+  const missing = FIELDS.find((f) => !keys.includes(f));
+  if (missing) throw corrupted(`${path}.${missing}: missing`);
+  const extra = keys.find((k) => !FIELDS.includes(k));
+  if (extra) throw corrupted(`${path}.${extra}: not a building field`);
+  if (!isWhole(b.id, 1, 0x7fff_ffff)) throw corrupted(`${path}.id: bad id`);
+  if (!isZoneKey(b.kind) && !isUtilityKind(b.kind)) throw corrupted(`${path}.kind: unknown kind`);
+  if (!STATES.includes(b.state)) throw corrupted(`${path}.state: unknown state`);
+  if (!isWhole(b.level, 1, 3)) throw corrupted(`${path}.level: must be 1..3`);
+  if (!isWhole(b.w, 1, 2) || !isWhole(b.h, 1, 2)) throw corrupted(`${path}: footprint must be 1 or 2 tiles a side`);
+  if (!isWhole(b.x, 0, world.width - b.w) || !isWhole(b.y, 0, world.height - b.h)) {
+    throw corrupted(`${path}: footprint outside the map`);
+  }
+  for (const field of ['variant', 'readyAt', 'bornAt', 'troubleMonths'] as const) {
+    if (!isWhole(b[field], 0)) throw corrupted(`${path}.${field}: expected a whole number ≥ 0`);
+  }
+}
+
+/**
+ * Checks decoded building records against the world and returns them as buildings: valid fields,
+ * ids strictly ascending, no overlaps, and the `building` layer equal to the stamped footprints.
+ */
+export function checkBuildings(records: Record<string, unknown>[], world: World): Building[] {
+  const stamped = new Int32Array(world.width * world.height);
+  let lastId = 0;
+  records.forEach((record, n) => {
+    const path = `state.buildings[${n}]`;
+    checkRecord(record, world, path);
+    const b = record as unknown as Building;
+    if (b.id <= lastId) throw corrupted(`${path}.id: ids must ascend`);
+    lastId = b.id;
+    for (let y = b.y; y < b.y + b.h; y++) {
+      for (let x = b.x; x < b.x + b.w; x++) {
+        const i = y * world.width + x;
+        if (stamped[i] !== 0) throw corrupted(`${path}: overlaps building ${stamped[i]}`);
+        stamped[i] = b.id;
+      }
+    }
+  });
+  for (let i = 0; i < stamped.length; i++) {
+    if (stamped[i] !== world.building[i]) {
+      throw corrupted(`state.world.layers.building: tile ${i} says ${world.building[i]}, the buildings say ${stamped[i]}`);
+    }
+  }
+  return records as unknown as Building[];
+}

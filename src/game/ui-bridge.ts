@@ -9,6 +9,7 @@ import { createNewGame } from '../core/state.ts';
 import type { MapSize, TileCoord, ZoneKey } from '../core/types.ts';
 import { xy } from '../core/world/world.ts';
 import type { Speed } from './loop.ts';
+import type { SaveManager } from './saves.ts';
 import type { GameSession, Unsubscribe } from './session.ts';
 import type { ToolId, ToolStateStore } from './tools/index.ts';
 import { buildUiSnapshot, type UiNotification, type UiSnapshot } from './ui-snapshot.ts';
@@ -41,6 +42,8 @@ export interface UiBridgeOptions {
   focusTile?: (tile: TileCoord) => void;
   /** Creation time of new cities (ISO); outside the core because the core has no clock. */
   now?: () => string;
+  /** Saves, loads, export and import (T14): the Save / Load dialog uses it. */
+  saves?: SaveManager | null;
   intervalMs?: number;
 }
 
@@ -64,8 +67,11 @@ export class UiBridge {
     this.#resumeSpeed = session.speed === 0 ? 1 : session.speed;
     this.#offs.push(
       session.onChange((change) => {
-        if (change.full) this.#notifications = [];
-        this.#changed();
+        if (change.full) {
+          // New city or load: the old log is about another city; show the new game at once.
+          this.#notifications = [];
+          this.refresh();
+        } else this.#changed();
       }),
       session.onEvents((events) => {
         this.#collect(events);
@@ -90,6 +96,11 @@ export class UiBridge {
 
   get snapshot(): UiSnapshot {
     return this.#snapshot;
+  }
+
+  /** Save / Load (T14); `null` when the page has no storage wired. */
+  get saves(): SaveManager | null {
+    return this.#options.saves ?? null;
   }
 
   /** The notification log (oldest first). */
@@ -162,11 +173,13 @@ export class UiBridge {
     this.#options.focusTile?.(tile);
   }
 
-  /** Replaces the game with a new city (ARCHITECTURE §6: the renderer rebuilds everything). */
+  /**
+   * Replaces the game with a new city (ARCHITECTURE §6: the renderer rebuilds everything). Like a load,
+   * the full world change publishes the snapshot at once.
+   */
   newCity(options: NewCityOptions): void {
     const createdAt = this.#options.now?.() ?? '';
     this.#session.replaceState(createNewGame({ ...options, createdAt }));
-    this.refresh();
   }
 
   dispose(): void {

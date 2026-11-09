@@ -5,6 +5,7 @@ import type { NotificationSeverity } from '../../core/events.ts';
 import type { IssueCode } from '../../core/rules/commands.ts';
 import type { BuildingKind, BuildingState, StageKey, ZoneKey } from '../../core/types.ts';
 import type { ToolId } from '../../game/tools/types.ts';
+import type { SaveErrorCode } from '../../persistence/errors.ts';
 import { formatCount, formatMoney } from '../format.ts';
 import { notificationTexts } from './notifications.ts';
 
@@ -91,6 +92,16 @@ const severities: Record<NotificationSeverity, string> = {
 
 const plural = (n: number, one: string, many: string): string => `${formatCount(n)} ${n === 1 ? one : many}`;
 
+/** What went wrong with a save, by `SaveError` code. */
+const saveErrors: Record<SaveErrorCode, string> = {
+  unknown_format: 'This is not a City Builder save',
+  future_version: 'This save comes from a newer version of the game',
+  corrupted: 'The save is damaged and cannot be loaded',
+  not_found: 'There is no such save',
+  invalid_name: 'Use letters, digits, - and _ for the name',
+  storage: 'The storage is not available',
+};
+
 export const en = {
   tools: {
     names: toolNames,
@@ -114,7 +125,7 @@ export const en = {
     budget: 'Budget',
     budgetHint: 'Taxes, income and expenses',
     saveLoad: 'Save / Load',
-    saveLoadSoon: 'Saving and loading arrive in the next build',
+    saveLoadHint: 'Save, load, export and import cities',
     newCity: 'New',
     newCityHint: 'Start a new city',
     log: 'Notifications',
@@ -201,6 +212,48 @@ export const en = {
     empty: 'Nothing yet. News and warnings about the city appear here.',
     showOnMap: 'Show on the map',
     clear: 'Mark all read',
+  },
+  saves: {
+    title: 'Save / Load',
+    modes: {
+      files: 'Files',
+      browser: 'Browser storage',
+    },
+    modeHints: {
+      files: 'Dev server: saves are JSON files in the saves/ folder of the project',
+      browser: 'Saves stay in this browser (IndexedDB). Export a file to keep a copy elsewhere.',
+    },
+    saveAs: 'Save as',
+    nameHint: (slot: string): string => (slot ? `Saves as “${slot}”` : 'Letters and digits make the name'),
+    save: 'Save',
+    overwrite: 'Overwrite?',
+    overwriteHint: (slot: string): string => `“${slot}” exists: press again to replace it`,
+    list: 'Saved cities',
+    loading: 'Loading saves…',
+    empty: 'No saves yet.',
+    autosave: 'Autosave',
+    autosaveHint: 'Written every 12 game months and when you leave the tab; opening the game continues it',
+    unreadable: 'Unreadable file',
+    load: 'Load',
+    loadHint: (name: string): string => `Load “${name}”: the current city is replaced`,
+    delete: 'Delete',
+    deleteHint: (name: string): string => `Delete “${name}”`,
+    confirmDelete: 'Delete?',
+    yes: 'Yes',
+    no: 'No',
+    population: (n: number): string => plural(n, 'resident', 'residents'),
+    mapSize: (w: number, h: number): string => `${w}×${h}`,
+    savedAt: (when: string): string => `saved ${when}`,
+    export: 'Export file',
+    exportHint: 'Download the current city as a .citysave.json file',
+    import: 'Import file',
+    importHint: 'Load a city from a .citysave.json file: the current city is replaced',
+    warning: 'Loading or importing replaces the current city.',
+    saved: (slot: string): string => `Saved as “${slot}”`,
+    deleted: (slot: string): string => `Deleted “${slot}”`,
+    exported: (file: string): string => `Exported ${file}`,
+    startFailed: (name: string): string => `Could not load “${name}” at start, a new city began instead.`,
+    errors: saveErrors,
   },
   newCity: {
     title: 'New city',

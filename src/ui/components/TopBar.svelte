@@ -9,11 +9,13 @@
   interface Props {
     unread: number;
     onBudget: () => void;
+    /** Absent when the page has no save storage. */
+    onSaveLoad: (() => void) | null;
     onNewCity: () => void;
     onLog: () => void;
   }
 
-  let { unread, onBudget, onNewCity, onLog }: Props = $props();
+  let { unread, onBudget, onSaveLoad, onNewCity, onLog }: Props = $props();
 
   const { bridge, snapshot } = getHud();
   const snap = $derived(snapshot.current);
@@ -97,7 +99,7 @@
     <button type="button" class="hud-button" title={h.budgetHint} data-testid="open-budget" onclick={onBudget}>
       <Icon name="budget" size={17} /><span>{h.budget}</span>
     </button>
-    <button type="button" class="hud-button" title={h.saveLoadSoon} disabled data-testid="open-save-load">
+    <button type="button" class="hud-button" title={h.saveLoadHint} disabled={!onSaveLoad} data-testid="open-save-load" onclick={() => onSaveLoad?.()}>
       <Icon name="save" size={17} /><span>{h.saveLoad}</span>
     </button>
     <button type="button" class="hud-button" title={h.newCityHint} data-testid="open-new-city" onclick={onNewCity}>

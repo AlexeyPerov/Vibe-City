@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vite';
+import { savesPlugin } from './tools/vite-plugin-saves.ts';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
   version: string;
@@ -10,7 +11,7 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 // Ports are deliberately not Vite's defaults (5173/4173): other Vite projects on this machine
 // use those. Dev falls back to the next free port; e2e pins its own port (playwright.config.ts).
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [svelte(), savesPlugin()],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },

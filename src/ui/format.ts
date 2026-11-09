@@ -69,3 +69,18 @@ export function formatGameDate(d: DateParts): string {
 export function formatMonthYear(d: Pick<DateParts, 'month' | 'year'>): string {
   return `${MONTHS[d.month - 1] ?? '?'} ${d.year}`;
 }
+
+const savedAtFormat = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+/** `Nov 9, 2026, 14:05` (local time) for an ISO time; `''` when it does not parse. */
+export function formatSavedAt(iso: string): string {
+  const time = Date.parse(iso);
+  return Number.isNaN(time) ? '' : savedAtFormat.format(time);
+}

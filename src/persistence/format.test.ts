@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest';
+import { hashState } from '../core/hash.ts';
+import { createNewGame } from '../core/state.ts';
+import { isSaveError, type SaveErrorCode } from './errors.ts';
+import { deserialize, parseSaveText, SAVE_VERSION, saveFileText, serialize, type SaveFile } from './format.ts';
+import { denseCity, grownTown, runScript } from './test-cities.ts';
+import { bytesToBase64 } from './typed.ts';
+
+const SAVED_AT = '2026-11-09T12:00:00.000Z';
+
+/** Through text, as a file on disk or an export would go. */
+function viaText(file: SaveFile): unknown {
+  return parseSaveText(saveFileText(file));
+}
+
+function expectSaveError(run: () => unknown, code: SaveErrorCode, message?: RegExp): void {
+  try {
+    run();
+  } catch (error) {
+    expect(isSaveError(error, code), String(error)).toBe(true);
+    if (message) expect((error as Error).message).toMatch(message);
+    return;
+  }
+  throw new Error(`expected SaveError ${code}`);
+}
+
+/** A mutable deep copy of a save for breaking it in tests. */
+function editable(file: SaveFile): Record<string, any> {
+  return JSON.parse(saveFileText(file)) as Record<string, any>;
+}
+
+describe('save format: round trip', () => {
+  it('a new game survives serialize → text → deserialize with the same hash and fields', () => {
+    const state = createNewGame({ seed: 123, size: 64, name: 'Fresh', createdAt: '2026-01-01T00:00:00.000Z' });
+    const file = serialize(state, SAVED_AT);
+    expect(file).toMatchObject({ format: 'city-builder-save', version: SAVE_VERSION, savedAt: SAVED_AT, name: 'Fresh' });
+    const loaded = deserialize(viaText(file));
+    expect(hashState(loaded)).toBe(hashState(state));
+    expect(loaded.meta.createdAt).toBe(state.meta.createdAt);
+    expect(loaded.world.building).toBeInstanceOf(Int32Array);
+    expect(loaded.world.roadNet).toBeInstanceOf(Uint16Array);
+    expect(loaded.buildingIndex.size).toBe(0);
+  });
+
+  it('a grown town (buildings, history, flags, cooldowns, growth counters) keeps every field', () => {
+    const state = grownTown(2 * 360 + 15);
+    expect(state.buildings.length).toBeGreaterThan(20);
+    expect(state.economy.history.length).toBe(24);
+    expect(Object.keys(state.cooldowns).length + Object.keys(state.flags).length).toBeGreaterThan(0);
+    const loaded = deserialize(viaText(serialize(state, SAVED_AT)));
+    expect(hashState(loaded)).toBe(hashState(state));
+    expect(loaded.buildings).toEqual(state.buildings);
+    expect(loaded.economy).toEqual(state.economy);
+    expect(loaded.growth).toEqual(state.growth);
+    expect(loaded.stats).toEqual(state.stats);
+    expect(loaded.cooldowns).toEqual(state.cooldowns);
+    expect(loaded.flags).toEqual(state.flags);
+    expect(loaded.rng).toEqual(state.rng);
+    // Derived index and the lastMonth === history[-1] identity are restored.
+    for (const b of loaded.buildings) expect(loaded.buildingIndex.get(b.id)).toBe(b);
+    expect(loaded.economy.lastMonth).toBe(loaded.economy.history.at(-1));
+  });
+
+  it('continuing after save → load gives the same future as never saving (mid-month)', () => {
+    const N = 360 + 15; // the middle of a month: growth counters and slices are half done
+    const M = 400;
+    const straight = grownTown(N + M);
+    const first = grownTown(N);
+    const resumed = runScript(deserialize(viaText(serialize(first, SAVED_AT))), N + M);
+    expect(hashState(resumed)).toBe(hashState(straight));
+    // And the save itself did not disturb the original run.
+    expect(hashState(runScript(first, N + M))).toBe(hashState(straight));
+  });
+
+  it('the file does not alias the state, and two loads of one file are independent', () => {
+    const state = grownTown(100);
+    const file = serialize(state, SAVED_AT);
+    const before = saveFileText(file);
+    state.economy.funds += 1000;
+    state.world.zone[0] = 3;
+    expect(saveFileText(file)).toBe(before);
+    const a = deserialize(file);
+    const b = deserialize(file);
+    a.economy.taxRates.R = 20;
+    a.world.road[5] = 1;
+    a.buildings[0]!.level = 3;
+    expect(b.economy.taxRates.R).not.toBe(20);
+    expect(hashState(deserialize(file))).toBe(hashState(b));
+  });
+
+  it('a state field JSON cannot hold fails serialize with its path (no silent loss)', () => {
+    const state = createNewGame({ seed: 1, size: 32 });
+    (state as unknown as Record<string, unknown>).cache = new Map();
+    expect(() => serialize(state, SAVED_AT)).toThrow(/"cache" is \[object Map\]/);
+    const other = createNewGame({ seed: 1, size: 32 });
+    (other.economy as unknown as Record<string, unknown>).ratio = Number.NaN;
+    expect(() => serialize(other, SAVED_AT)).toThrow(/economy\.ratio/);
+  });
+
+  it('a dense 64×64 with ~3 000 buildings: ≤ 200 KB and serialize + deserialize ≤ 200 ms', () => {
+    const state = denseCity();
+    expect(state.buildings.length).toBe(3000);
+    deserialize(serialize(state, SAVED_AT)); // warm-up (template state, JIT)
+    const start = performance.now();
+    const text = saveFileText(serialize(state, SAVED_AT));
+    const loaded = deserialize(parseSaveText(text));
+    const ms = performance.now() - start;
+    const bytes = new TextEncoder().encode(text).length;
+    console.info(`dense 64×64, ${state.buildings.length} buildings: ${(bytes / 1024).toFixed(1)} KB, ${ms.toFixed(1)} ms`);
+    expect(hashState(loaded)).toBe(hashState(state));
+    expect(bytes).toBeLessThanOrEqual(200 * 1024);
+    expect(ms).toBeLessThanOrEqual(200);
+  });
+});
+
+describe('save format: errors', () => {
+  const file = serialize(grownTown(45), SAVED_AT);
+
+  it('not a save: unknown_format', () => {
+    for (const data of [null, 42, 'text', [], {}, { format: 'something-else', version: 1 }]) {
+      expectSaveError(() => deserialize(data), 'unknown_format');
+    }
+  });
+
+  it('a newer version: future_version', () => {
+    const next = { ...editable(file), version: SAVE_VERSION + 1 };
+    expectSaveError(() => deserialize(next), 'future_version', /newer/);
+  });
+
+  it('a version without a migration path: unknown_format', () => {
+    expectSaveError(() => deserialize({ ...editable(file), version: 0 }), 'unknown_format', /migration/);
+  });
+
+  it('broken JSON text: corrupted', () => {
+    expectSaveError(() => parseSaveText(saveFileText(file).slice(0, 500)), 'corrupted', /JSON/);
+  });
+
+  it('damaged base64, wrong layer type or length: corrupted with the layer path', () => {
+    const bad = editable(file);
+    bad.state.world.layers.zone.base64 = '@@@not-base64@@@';
+    expectSaveError(() => deserialize(bad), 'corrupted', /layers\.zone: not valid base64/);
+
+    const unpadded = editable(file);
+    unpadded.state.world.layers.road.base64 = unpadded.state.world.layers.road.base64.slice(0, -2);
+    expectSaveError(() => deserialize(unpadded), 'corrupted', /layers\.road/);
+
+    const type = editable(file);
+    type.state.world.layers.building.type = 'Uint8Array';
+    expectSaveError(() => deserialize(type), 'corrupted', /expected Int32Array/);
+
+    const short = editable(file);
+    short.state.world.layers.tree.base64 = bytesToBase64(new Uint8Array(10));
+    expectSaveError(() => deserialize(short), 'corrupted', /layers\.tree: expected 4096 values/);
+
+    const missing = editable(file);
+    delete missing.state.world.layers.power;
+    expectSaveError(() => deserialize(missing), 'corrupted', /layers\.power: missing/);
+  });
+
+  it('missing or mistyped state fields: corrupted with the path', () => {
+    const noGrowth = editable(file);
+    delete noGrowth.state.growth;
+    expectSaveError(() => deserialize(noGrowth), 'corrupted', /state\.growth: missing/);
+
+    const funds = editable(file);
+    funds.state.economy.funds = '1000';
+    expectSaveError(() => deserialize(funds), 'corrupted', /state\.economy\.funds: expected number/);
+
+    const history = editable(file);
+    delete history.state.economy.history[0].income;
+    expectSaveError(() => deserialize(history), 'corrupted', /history\[0\]\.income: missing/);
+
+    const rng = editable(file);
+    rng.state.rng = [1, 2, 3];
+    expectSaveError(() => deserialize(rng), 'corrupted', /rng/);
+
+    const flags = editable(file);
+    flags.state.flags = { x: 1 };
+    expectSaveError(() => deserialize(flags), 'corrupted', /flags\.x/);
+  });
+
+  it('buildings that disagree with the building layer or with themselves: corrupted', () => {
+    const state = grownTown(200);
+    const b = state.buildings[0]!;
+    const moved = editable(serialize({ ...state, buildings: state.buildings.map((x) => (x === b ? { ...x, x: x.x + 1 } : x)) }, SAVED_AT));
+    expectSaveError(() => deserialize(moved), 'corrupted');
+
+    const kinds = editable(serialize(state, SAVED_AT));
+    kinds.state.buildings.columns.kind.values[0] = 'Q';
+    expectSaveError(() => deserialize(kinds), 'corrupted', /kind: unknown kind/);
+
+    const codes = editable(serialize(state, SAVED_AT));
+    codes.state.buildings.columns.state.codes.base64 = bytesToBase64(new Uint8Array(state.buildings.length).fill(9));
+    expectSaveError(() => deserialize(codes), 'corrupted', /enum code 9/);
+
+    const ids = editable(serialize(state, SAVED_AT));
+    ids.state.nextBuildingId = 1;
+    expectSaveError(() => deserialize(ids), 'corrupted', /nextBuildingId/);
+  });
+});

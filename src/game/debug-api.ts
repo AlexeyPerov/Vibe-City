@@ -1,4 +1,4 @@
-// window.__city — debug and test hook (ARCHITECTURE §10). T14 adds save/load.
+// window.__city — debug and test hook (ARCHITECTURE §10).
 // Everything it returns is plain JSON-friendly data (copies), never live objects.
 
 import { hashState } from '../core/hash.ts';
@@ -7,10 +7,12 @@ import type { Building } from '../core/world/buildings.ts';
 import { getBuildingAt } from '../core/world/buildings.ts';
 import { idx, inBounds, LAYER_NAMES, type LayerName } from '../core/world/world.ts';
 import type { TileCoord } from '../core/types.ts';
+import type { SaveMeta } from '../persistence/slots.ts';
 import type { PerfStats } from '../render/perf.ts';
 import type { Renderer } from '../render/renderer.ts';
 import type { GameInput } from './input.ts';
 import { isSpeed, type Speed } from './loop.ts';
+import type { SaveManager } from './saves.ts';
 import type { GameSession } from './session.ts';
 import { isToolId, type ToolController, type ToolId, type ToolPreview } from './tools/index.ts';
 import { buildUiSnapshot, type UiBridge, type UiSnapshot } from './ui-bridge.ts';
@@ -59,6 +61,14 @@ export interface CityDebugApi {
   selectTool(id: ToolId): void;
   /** The current tool preview (command, validation, green/red tiles), `null` when there is none. */
   getPreview(): ToolPreview | null;
+  /** Saves the current game to slot `name` (`[a-z0-9_-]{1,64}`; `autosave` is the autosave slot). T14. */
+  save(name: string): Promise<void>;
+  /** Loads slot `name` or `fixture:<name>` (fixtures/saves/<name>.json) into the game. T14. */
+  load(name: string): Promise<void>;
+  /** Saves of the current store, autosave first, then newest first. T14. */
+  listSaves(): Promise<SaveMeta[]>;
+  /** Deletes slot `name`. T14. */
+  removeSave(name: string): Promise<void>;
 }
 
 /** Render-side parts of the API; absent when there is no WebGL2 (or in Node). */
@@ -72,7 +82,7 @@ declare global {
   interface Window {
     __city?: CityDebugApi;
     /** Raw objects for poking around in devtools (unstable, debug builds only). */
-    __cityDev?: { session: GameSession } & Partial<DebugViews>;
+    __cityDev?: { session: GameSession; saves?: SaveManager } & Partial<DebugViews>;
   }
 }
 
@@ -85,10 +95,15 @@ export function createDebugApi(
   session: GameSession,
   views: DebugViews | null = null,
   bridge: UiBridge | null = null,
+  saves: SaveManager | null = null,
 ): CityDebugApi {
   const needViews = (): DebugViews => {
     if (!views) throw new Error('__city: the renderer is not running (WebGL2 unavailable?)');
     return views;
+  };
+  const needSaves = (): SaveManager => {
+    if (!saves) throw new Error('__city: saves are not available on this page');
+    return saves;
   };
   const renderer = (): Renderer => needViews().renderer;
 
@@ -141,6 +156,12 @@ export function createDebugApi(
       const preview = needViews().tools.state.preview;
       return preview ? copyJson(preview) : null;
     },
+    async save(name) {
+      await needSaves().save(name);
+    },
+    load: (name) => needSaves().load(name),
+    listSaves: () => needSaves().list(),
+    removeSave: (name) => needSaves().remove(name),
   };
 }
 
@@ -148,9 +169,10 @@ export function installDebugApi(
   session: GameSession,
   views: DebugViews | null = null,
   bridge: UiBridge | null = null,
+  saves: SaveManager | null = null,
 ): CityDebugApi {
-  const api = createDebugApi(session, views, bridge);
+  const api = createDebugApi(session, views, bridge, saves);
   window.__city = api;
-  window.__cityDev = { session, ...views };
+  window.__cityDev = { session, ...views, ...(saves ? { saves } : {}) };
   return api;
 }

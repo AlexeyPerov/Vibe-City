@@ -6,6 +6,7 @@
   import InfoPanel from './components/InfoPanel.svelte';
   import NewCityDialog from './components/NewCityDialog.svelte';
   import Notifications from './components/Notifications.svelte';
+  import SaveLoadDialog from './components/SaveLoadDialog.svelte';
   import Toolbar from './components/Toolbar.svelte';
   import ToolTooltip from './components/ToolTooltip.svelte';
   import TopBar from './components/TopBar.svelte';
@@ -26,6 +27,8 @@
   onDestroy(() => snapshot.dispose());
 
   let budgetOpen = $state(false);
+  // A save the page could not start from (`?load=`, a broken autosave): the dialog explains why.
+  let saveLoadOpen = $state(bridge.saves?.startupError != null);
   let newCityOpen = $state(false);
   let logOpen = $state(false);
   /** Notifications up to this id have been seen in the log. */
@@ -54,6 +57,7 @@
     <TopBar
       {unread}
       onBudget={() => (budgetOpen = true)}
+      onSaveLoad={bridge.saves ? () => (saveLoadOpen = true) : null}
       onNewCity={() => (newCityOpen = true)}
       onLog={() => setLog(!logOpen)}
     />
@@ -72,6 +76,7 @@
 
 {#if budgetOpen}<BudgetPanel onclose={() => (budgetOpen = false)} />{/if}
 {#if newCityOpen}<NewCityDialog onclose={() => (newCityOpen = false)} />{/if}
+{#if saveLoadOpen && bridge.saves}<SaveLoadDialog saves={bridge.saves} onclose={() => (saveLoadOpen = false)} />{/if}
 
 <style>
   .hud {

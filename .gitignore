@@ -2,7 +2,7 @@
 /specs/
 
 # Dev saves written by the Vite middleware (D-03); fixtures live in fixtures/saves/.
-saves/
+/saves/
 
 # Dependencies and build output
 node_modules/

@@ -201,6 +201,18 @@ describe('UiBridge notifications and new city', () => {
     expect(bridge.snapshot).toMatchObject({ name: 'Second', seed: 77, mapSize: 32, notifications: [], funds: 20_000 });
   });
 
+  it('a load (any replaced state) publishes at once even while running, without the old log', () => {
+    const { session, bridge, published } = setup(3);
+    session.state.economy.funds = 100;
+    session.step(30);
+    bridge.update(0);
+    expect(bridge.snapshot.notifications.length).toBeGreaterThan(0);
+    published.length = 0;
+    session.replaceState(createNewGame({ seed: 9, size: 32, name: 'Loaded' }));
+    expect(published).toHaveLength(1);
+    expect(bridge.snapshot).toMatchObject({ name: 'Loaded', seed: 9, mapSize: 32, tick: 0, notifications: [] });
+  });
+
   it('creates the new city with the time from outside the core', () => {
     const session = new GameSession(createNewGame({ seed: 1 }), { speed: 0 });
     const bridge = new UiBridge(session, { now: () => '2026-11-09T10:00:00.000Z' });
