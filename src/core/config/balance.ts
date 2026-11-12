@@ -1,6 +1,9 @@
 // Every tunable number of the game (GAME_DESIGN.md is the narrative; this file is the source of truth).
 // Systems never hard-code balance values: they read them from BALANCE.
 // Stage tables use keys 1/2/3 for 1×1 buildings and `big` for merged 2×2 buildings.
+// The proto-2 systems keep their starting numbers in balance-proto2.ts, spread in at the end.
+
+import { PROTO2_BALANCE } from './balance-proto2.ts';
 
 export const BALANCE = {
   map: {
@@ -217,6 +220,8 @@ export const BALANCE = {
     highTaxRate: 12,
     abandonedPerMonth: 3,
   },
+
+  ...PROTO2_BALANCE,
 } as const;
 
 export type Balance = typeof BALANCE;

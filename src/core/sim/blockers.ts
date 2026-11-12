@@ -149,7 +149,7 @@ function buildingBlockers(state: GameState, b: ZoneBuilding): Blocker[] {
  * - zone building: construction or abandonment; requirements of its stage it no longer meets and
  *   demand low enough for abandonment (`decline`); then what holds back the next stage (`canUpgrade`),
  *   or a merge into 2×2 for stage 3 (the square closest to qualifying), or `max_level` for a 2×2;
- * - power plants and water pumps never grow: empty.
+ * - utilities and civic buildings never grow: empty.
  * `no_road_access` becomes `road_not_connected` when a road in reach exists but is cut off from the highway.
  */
 export function getDevelopmentBlockers(state: GameState, x: number, y: number): Blocker[] {

@@ -4,9 +4,10 @@ import { BALANCE } from './config/balance.ts';
 import { fork, seedRng, type RngState } from './rng.ts';
 import { recomputeRoadNetwork } from './rules/roads.ts';
 import { recomputeFields } from './sim/fields.ts';
-import type { MapSize, StageKey, ZoneKey } from './types.ts';
+import { DEPARTMENTS, type Department, type MapSize, type StageKey, type ZoneKey } from './types.ts';
 import type { Building } from './world/buildings.ts';
 import { generateMap, MAPGEN_SALT } from './world/mapgen.ts';
+import { emptyWasteStore, type WasteStore } from './world/waste-store.ts';
 import { createWorld, type World } from './world/world.ts';
 
 export type PerZone<T> = Record<ZoneKey, T>;
@@ -29,8 +30,27 @@ export interface MonthReport {
   demand: PerZone<number>;
 }
 
+/**
+ * Funding of each department, integer percent `funding.min..max` in steps of `funding.step`
+ * (GAME_DESIGN proto-2 §4.1), 100 by default. Read by parks (P2-02), services (P2-04) and waste
+ * (P2-05); set by `setFunding` (P2-03). With no civic building it changes nothing.
+ */
+export type FundingLevels = Record<Department, number>;
+
+export function defaultFunding(): FundingLevels {
+  return Object.fromEntries(DEPARTMENTS.map((d) => [d, BALANCE.funding.default])) as FundingLevels;
+}
+
+/** A level `setFunding` accepts and a save may hold: a whole percent in range, a multiple of the step. */
+export function isFundingLevel(value: unknown): value is number {
+  const { min, max, step } = BALANCE.funding;
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max && value % step === 0;
+}
+
 export interface EconomyState {
   funds: number;
+  /** Proto-2 department funding (P2-00 storage, P2-03 command and expenses). */
+  funding: FundingLevels;
   /** Rates set by the player, integer percent (income uses these). */
   taxRates: PerZone<number>;
   /** Rates that catch up with `taxRates` monthly (demand uses these, D-05). */
@@ -88,6 +108,59 @@ export interface CityStats {
   waterDemand: number;
 }
 
+/** City options chosen in the New City dialog (proto-2). */
+export interface CityOptions {
+  /** Local fires of R/C/I buildings (GAME_DESIGN §3.4), on by default. Owner: P2-06. */
+  localFires: boolean;
+}
+
+export function defaultCityOptions(): CityOptions {
+  return { localFires: true };
+}
+
+/** Salt of the incident RNG stream (`fork(seed, INCIDENT_SALT)`): "fire". */
+export const INCIDENT_SALT = 0x66697265;
+
+/** Incidents (P2-06) draw from their own saved stream, so a fire never shifts the growth RNG. */
+export interface IncidentState {
+  rng: RngState;
+}
+
+/**
+ * The transition of a city loaded from a v1 save (GAME_DESIGN §6): new penalties and waste
+ * generation ramp from 0 at `startTick` to full at `endTick` (24 months later), no fires before it.
+ * Set once by the v1 migration (P2-07), saved, never restarted; cities started under proto-2 rules
+ * have `null`. Hooks: P2-06.
+ */
+export interface AdaptationState {
+  startTick: number;
+  endTick: number;
+}
+
+/**
+ * Parts of the state proto-2 added, by path, with their neutral values: what a v1 save lacks and the
+ * loader fills in (P2-00; P2-07 turns it into the v1 → v2 migration). Neutral values create no
+ * service, waste or expense by themselves. Tasks that add a saved field add it here too.
+ */
+export const PROTO2_STATE_PATHS = [['economy', 'funding'], ['options'], ['incidents'], ['adaptation'], ['waste']] as const;
+export type Proto2StatePath = (typeof PROTO2_STATE_PATHS)[number];
+
+/** The neutral value of `path` for a city with `seed` (fresh objects). */
+export function proto2StateDefault(path: Proto2StatePath, seed: number): unknown {
+  switch (path[0]) {
+    case 'economy':
+      return defaultFunding();
+    case 'options':
+      return defaultCityOptions();
+    case 'incidents':
+      return { rng: fork(seed, INCIDENT_SALT) } satisfies IncidentState;
+    case 'adaptation':
+      return null;
+    case 'waste':
+      return emptyWasteStore();
+  }
+}
+
 export interface GameState {
   version: 1;
   /** `createdAt` is set outside the core (no clock here) and is excluded from the state hash. */
@@ -109,6 +182,13 @@ export interface GameState {
   flags: Record<string, boolean>;
   /** Notification slot → month index (`monthIndexOf`) it last fired in, for cooldowns (sim/notifications.ts). */
   cooldowns: Record<string, number>;
+  // Proto-2 (P2-00 storage, neutral until the owner tasks; table in specs/proto-2/ARCHITECTURE.md §2).
+  options: CityOptions;
+  incidents: IncidentState;
+  /** `null` unless the city came from a v1 save (P2-07). */
+  adaptation: AdaptationState | null;
+  /** Street waste of demolished sources and landfill contents (P2-05); building backlogs are on the records. */
+  waste: WasteStore;
 }
 
 export interface NewGameOptions {
@@ -116,6 +196,8 @@ export interface NewGameOptions {
   size?: SimMapSize;
   name?: string;
   createdAt?: string;
+  /** Local fires (GAME_DESIGN §3.4); default on. */
+  localFires?: boolean;
 }
 
 export function perZone<T>(make: () => T): PerZone<T> {
@@ -185,6 +267,7 @@ export function createNewGame(options: NewGameOptions): GameState {
     nextBuildingId: 1,
     economy: {
       funds: BALANCE.economy.startingFunds,
+      funding: defaultFunding(),
       taxRates: perZone(() => tax),
       effectiveTaxRates: perZone(() => tax),
       demand: perZone(() => 0),
@@ -196,6 +279,10 @@ export function createNewGame(options: NewGameOptions): GameState {
     stats: emptyStats(),
     flags: {},
     cooldowns: {},
+    options: { ...defaultCityOptions(), ...(options.localFires === undefined ? {} : { localFires: options.localFires }) },
+    incidents: { rng: fork(seed, INCIDENT_SALT) },
+    adaptation: null,
+    waste: emptyWasteStore(),
   };
   recomputeFields(state);
   return state;

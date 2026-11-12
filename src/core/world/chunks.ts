@@ -8,7 +8,11 @@ export const CHUNK_SIZE = 16;
 /** Chunk id: `cy * chunkColumns(world) + cx`. */
 export type ChunkId = number;
 
-export const DIRTY_CHANNELS = ['ground', 'roads', 'buildings', 'decor', 'overlays'] as const;
+/**
+ * `waste` (proto-2): street waste and landfill fill changed on these tiles — P2-05 marks it, P2-08
+ * draws it. Civic buildings use `buildings` like every other building.
+ */
+export const DIRTY_CHANNELS = ['ground', 'roads', 'buildings', 'decor', 'overlays', 'waste'] as const;
 export type DirtyChannel = (typeof DIRTY_CHANNELS)[number];
 
 export function chunkColumns(world: World): number {
@@ -54,7 +58,7 @@ export interface DirtySet {
 }
 
 function channelSets<T>(): Record<DirtyChannel, Set<T>> {
-  return { ground: new Set(), roads: new Set(), buildings: new Set(), decor: new Set(), overlays: new Set() };
+  return { ground: new Set(), roads: new Set(), buildings: new Set(), decor: new Set(), overlays: new Set(), waste: new Set() };
 }
 
 export function createDirtySet(): DirtySet {

@@ -1,7 +1,9 @@
 // Loaded buildings must be real buildings, ordered by id, and agree with the `building` layer tile for
 // tile (ARCHITECTURE §3.2): a save that says otherwise is corrupted, not something to simulate.
+// Kinds, footprints by class and the proto-2 fields follow the core checks (state-check.ts).
 
-import { isUtilityKind, isZoneKey } from '../core/types.ts';
+import { buildingIssue } from '../core/state-check.ts';
+import { isBuildingKind } from '../core/types.ts';
 import type { Building } from '../core/world/buildings.ts';
 import type { World } from '../core/world/world.ts';
 import { corrupted } from './errors.ts';
@@ -20,6 +22,11 @@ const BUILDING_FIELDS = {
   readyAt: true,
   bornAt: true,
   troubleMonths: true,
+  education: true,
+  health: true,
+  waste: true,
+  wasteRemainder: true,
+  abandonCause: true,
 } as const satisfies Record<keyof Building, true>;
 
 const FIELDS = Object.keys(BUILDING_FIELDS);
@@ -36,7 +43,7 @@ function checkRecord(b: Record<string, unknown>, world: World, path: string): vo
   const extra = keys.find((k) => !FIELDS.includes(k));
   if (extra) throw corrupted(`${path}.${extra}: not a building field`);
   if (!isWhole(b.id, 1, 0x7fff_ffff)) throw corrupted(`${path}.id: bad id`);
-  if (!isZoneKey(b.kind) && !isUtilityKind(b.kind)) throw corrupted(`${path}.kind: unknown kind`);
+  if (!isBuildingKind(b.kind)) throw corrupted(`${path}.kind: unknown kind`);
   if (!STATES.includes(b.state)) throw corrupted(`${path}.state: unknown state`);
   if (!isWhole(b.level, 1, 3)) throw corrupted(`${path}.level: must be 1..3`);
   if (!isWhole(b.w, 1, 2) || !isWhole(b.h, 1, 2)) throw corrupted(`${path}: footprint must be 1 or 2 tiles a side`);
@@ -46,6 +53,8 @@ function checkRecord(b: Record<string, unknown>, world: World, path: string): vo
   for (const field of ['variant', 'readyAt', 'bornAt', 'troubleMonths'] as const) {
     if (!isWhole(b[field], 0)) throw corrupted(`${path}.${field}: expected a whole number ≥ 0`);
   }
+  const issue = buildingIssue(b as unknown as Building);
+  if (issue) throw corrupted(`${path}: ${issue}`);
 }
 
 /**

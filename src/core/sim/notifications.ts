@@ -6,7 +6,7 @@ import { BALANCE } from '../config/balance.ts';
 import type { NotificationSeverity } from '../events.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
-import { ZONE_KEYS, ZoneType, type TileIndex } from '../types.ts';
+import { isRciZone, ZONE_KEYS, type TileIndex } from '../types.ts';
 import type { World } from '../world/world.ts';
 import { monthIndexOf } from './clock.ts';
 import type { SimSystem } from './tick.ts';
@@ -105,12 +105,12 @@ export interface NoAccessSummary {
   first: TileIndex | null;
 }
 
-/** Zoned tiles without road access (GAME_DESIGN §3). */
+/** R/C/I tiles without road access (GAME_DESIGN §3); a landfill without access is another problem (P2-05). */
 export function zonedWithoutAccess(world: World): NoAccessSummary {
   let count = 0;
   let first: TileIndex | null = null;
   for (let i = 0; i < world.zone.length; i++) {
-    if (world.zone[i] === ZoneType.None || world.access[i] !== 0) continue;
+    if (!isRciZone(world.zone[i] ?? 0) || world.access[i] !== 0) continue;
     count += 1;
     first ??= i;
   }

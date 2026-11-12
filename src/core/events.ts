@@ -1,6 +1,7 @@
 // What a tick (or an immediately applied command) reports outward: world changes for the renderer
 // and simulation events for UI and notifications. Both are plain data (D-12).
 
+import type { LocalFireReport } from './contracts.ts';
 import type { Command, Issue } from './rules/commands.ts';
 import type { NotificationKey } from './sim/notifications.ts';
 import type { MonthReport } from './state.ts';
@@ -23,7 +24,10 @@ export interface WorldChange {
 
 export type NotificationSeverity = 'hint' | 'info' | 'warning' | 'critical';
 
-/** A zone building as growth events name it; the footprint stays valid after the building is gone. */
+/**
+ * A zone building as growth events name it; the footprint stays valid after the building is gone.
+ * Civic buildings never grow, so they never appear here.
+ */
 export interface BuildingRef {
   id: number;
   kind: ZoneKey;
@@ -50,7 +54,7 @@ export type GrowthEvent =
   /** An abandoned building was torn down by the city itself; the lot is free again. */
   | { kind: 'buildingCleared'; building: BuildingRef };
 
-/** Simulation events. Later tasks extend the union (budget, growth, ...). */
+/** Simulation events. Later tasks extend the union (budget, growth, ...); proto-2 owners are named per variant. */
 export type SimEvent =
   /** A month has just ended; `tick` is the first day of the new month. */
   | { kind: 'monthStarted'; tick: number }
@@ -67,6 +71,8 @@ export type SimEvent =
     }
   /** A queued command became invalid by the time it was applied. */
   | { kind: 'commandRejected'; cmd: Command; issues: Issue[] }
+  /** P2-06: the month's local fire (at most one), emitted at the month close; P2-08 shows the effect. */
+  | { kind: 'localFire'; fire: LocalFireReport }
   | GrowthEvent;
 
 export function createWorldChange(): WorldChange {

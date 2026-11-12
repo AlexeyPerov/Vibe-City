@@ -97,7 +97,9 @@ describe('save format: round trip', () => {
     expect(() => serialize(other, SAVED_AT)).toThrow(/economy\.ratio/);
   });
 
-  it('a dense 64×64 with ~3 000 buildings: ≤ 200 KB and serialize + deserialize ≤ 200 ms', () => {
+  // First prototype: ≤ 200 KB. Proto-2 adds the density layer and five building columns (P2-00:
+  // 175.7 → 201.7 KB); 240 KB is the provisional budget until P2-07/P2-13 measure real v2 saves (P2-D12).
+  it('a dense 64×64 with ~3 000 buildings: ≤ 240 KB and serialize + deserialize ≤ 200 ms', () => {
     const state = denseCity();
     expect(state.buildings.length).toBe(3000);
     deserialize(serialize(state, SAVED_AT)); // warm-up (template state, JIT)
@@ -108,7 +110,7 @@ describe('save format: round trip', () => {
     const bytes = new TextEncoder().encode(text).length;
     console.info(`dense 64×64, ${state.buildings.length} buildings: ${(bytes / 1024).toFixed(1)} KB, ${ms.toFixed(1)} ms`);
     expect(hashState(loaded)).toBe(hashState(state));
-    expect(bytes).toBeLessThanOrEqual(200 * 1024);
+    expect(bytes).toBeLessThanOrEqual(240 * 1024);
     expect(ms).toBeLessThanOrEqual(200);
   });
 });

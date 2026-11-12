@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
-import { RoadType, ZoneType } from '../types.ts';
+import { RoadType, ZoneType, type CivicKind } from '../types.ts';
 import { idx } from '../world/world.ts';
-import type { Command } from './commands.ts';
+import { PLANNED_PLACEMENTS, type Command } from './commands.ts';
 import { blankGame, changedTiles, HIGHWAY_ROW, run, snapshotBase, stampBuilding } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
 
@@ -109,13 +109,22 @@ describe('placeBuilding', () => {
   it('rejects malformed commands from the debug console', () => {
     const state = blankGame();
     const bad = [
-      { type: 'placeBuilding', kind: 'school', x: 1, y: 1 },
+      { type: 'placeBuilding', kind: 'stadium', x: 1, y: 1 },
       { type: 'placeBuilding', kind: 'R', x: 1, y: 1 },
       { type: 'placeBuilding', kind: 'water_pump', x: 1.5, y: 1 },
       { type: 'placeBuilding', kind: 'water_pump', x: 1 },
     ] as unknown as Command[];
     for (const cmd of bad) {
       expect(validateCommand(state, cmd)).toMatchObject({ ok: false, issues: [{ code: 'invalid_value' }] });
+    }
+  });
+
+  it('civic kinds have a contract but no handler yet: not_implemented names the owner task (P2-00)', () => {
+    const state = blankGame();
+    for (const [kind, task] of Object.entries(PLANNED_PLACEMENTS)) {
+      const result = validateCommand(state, { type: 'placeBuilding', kind: kind as CivicKind, x: 10, y: 10 });
+      expect(result).toMatchObject({ ok: false, cost: 0, issues: [{ code: 'not_implemented' }] });
+      expect(result.issues[0]?.detail).toContain(task);
     }
   });
 

@@ -87,4 +87,24 @@ describe('describeTile', () => {
     // Utilities never grow: no section.
     expect(describeTile(state, 6, HIGHWAY_ROW + 1)?.growth).toBeNull();
   });
+
+  it('describes a civic building by its class: no stage, no capacity, catalog upkeep, no growth (P2-00)', () => {
+    const state = blankGame();
+    stampBuilding(state, { x: 12, y: 12, kind: 'school', w: 2, h: 2 });
+    const tile = describeTile(state, 13, 13);
+    expect(tile?.building).toMatchObject({
+      kind: 'school',
+      class: 'civic',
+      stage: null,
+      capacity: 0,
+      capacityUnit: null,
+      output: null,
+      upkeep: BALANCE.civic.school.upkeep,
+      powerUse: BALANCE.civic.school.powerUse,
+      waterUse: BALANCE.civic.school.waterUse,
+    });
+    expect(tile?.growth).toBeNull();
+    stampBuilding(state, { x: 2, y: 12, kind: 'R', w: 2, h: 2, level: 3 });
+    expect(describeTile(state, 3, 13)?.building).toMatchObject({ class: 'zone', stage: 'big' });
+  });
 });

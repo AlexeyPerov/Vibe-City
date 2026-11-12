@@ -5,7 +5,7 @@
 import { BALANCE } from '../config/balance.ts';
 import type { MonthReport, CityStats, EconomyState, ExpenseItem, GameState, PerZone } from '../state.ts';
 import { emptyStageCounts, perZone } from '../state.ts';
-import { RoadType, ZONE_KEYS, type StageKey, type UtilityKind, type ZoneKey } from '../types.ts';
+import { isZoneKey, RoadType, ZONE_KEYS, type StageKey, type UtilityKind, type ZoneKey } from '../types.ts';
 import { stageKeyOf } from '../world/buildings.ts';
 import type { World } from '../world/world.ts';
 import { HIGHWAY_NET } from '../rules/roads.ts';
@@ -34,14 +34,14 @@ export function capacityOf(zone: ZoneKey, stage: StageKey): number {
 
 /**
  * P, Jc, Ji, W, employment and buildings by stage from the `active` R/C/I buildings (construction
- * and abandoned ones house and employ nobody). Power and water figures are kept from `state.stats`:
- * the utilities system owns them.
+ * and abandoned ones house and employ nobody; utilities and civic buildings have no residents or
+ * jobs). Power and water figures are kept from `state.stats`: the utilities system owns them.
  */
 export function computeStats(state: GameState): CityStats {
   const count = perZone(() => 0);
   const buildingsByLevel = perZone(emptyStageCounts);
   for (const b of state.buildings) {
-    if (b.state !== 'active' || isUtility(b.kind)) continue;
+    if (b.state !== 'active' || !isZoneKey(b.kind)) continue;
     const stage = stageKeyOf(b);
     count[b.kind] += capacityOf(b.kind, stage);
     buildingsByLevel[b.kind][stage] += 1;

@@ -2,7 +2,7 @@
 // its capacity and needs, the derived layers and why it does not grow (T15). Plain data built from
 // the GameState, DOM-free.
 
-import { BALANCE } from '../core/config/balance.ts';
+import { placeableSpec } from '../core/config/civic.ts';
 import { HIGHWAY_NET } from '../core/rules/roads.ts';
 import {
   desirabilityDrags,
@@ -16,9 +16,11 @@ import { capacityOf } from '../core/sim/economy.ts';
 import { consumptionOf } from '../core/sim/utilities.ts';
 import type { GameState } from '../core/state.ts';
 import {
-  isUtilityKind,
+  buildingClassOf,
+  isZoneKey,
   RoadType,
   zoneKeyOf,
+  type BuildingClass,
   type BuildingKind,
   type BuildingLevel,
   type BuildingState,
@@ -39,18 +41,20 @@ export interface UtilityOutput {
 export interface BuildingDetails {
   id: number;
   kind: BuildingKind;
+  /** R/C/I (`zone`), power plant or water pump (`utility`), park, service or waste plant (`civic`). */
+  class: BuildingClass;
   level: BuildingLevel;
   w: 1 | 2;
   h: 1 | 2;
-  /** `big` for a merged 2×2. */
-  stage: StageKey;
+  /** Stage of an R/C/I building, `big` for a merged 2×2; `null` for every other kind. */
+  stage: StageKey | null;
   state: BuildingState;
   /** Residents (R) or jobs (C, I) while active; 0 under construction or abandoned. */
   capacity: number;
   capacityUnit: 'residents' | 'jobs' | null;
   /** Power plant and water pump: what they produce. */
   output: UtilityOutput | null;
-  /** Monthly upkeep (utilities). */
+  /** Monthly upkeep from the catalog (utilities; civic buildings at 100% funding until P2-03 scales it). */
   upkeep: number;
   /** Consumption on the current stage while active. */
   powerUse: number;
@@ -105,25 +109,30 @@ function describeGrowth(state: GameState, x: number, y: number): TileGrowth {
 
 function describeBuilding(state: GameState, b: Building): BuildingDetails {
   const { world } = state;
-  const stage = stageKeyOf(b);
   const active = b.state === 'active';
+  const cls = buildingClassOf(b.kind);
+  let stage: StageKey | null = null;
   let capacity = 0;
   let capacityUnit: BuildingDetails['capacityUnit'] = null;
   let output: UtilityOutput | null = null;
   let upkeep = 0;
-  if (isUtilityKind(b.kind)) {
-    const def = BALANCE.utilities[b.kind];
-    const resource = b.kind === 'power_plant' ? 'power' : 'water';
-    const i = idx(world, b.x, b.y);
-    output = { resource, capacity: def.capacity, working: active && world[resource][i] === 1 };
-    upkeep = def.upkeep;
-  } else {
+  if (isZoneKey(b.kind)) {
+    stage = stageKeyOf(b);
     capacityUnit = b.kind === 'R' ? 'residents' : 'jobs';
     capacity = active ? capacityOf(b.kind, stage) : 0;
+  } else {
+    const spec = placeableSpec(b.kind);
+    upkeep = spec.upkeep;
+    if (spec.class === 'utility') {
+      const resource = b.kind === 'power_plant' ? 'power' : 'water';
+      const i = idx(world, b.x, b.y);
+      output = { resource, capacity: spec.capacity, working: active && world[resource][i] === 1 };
+    }
   }
   return {
     id: b.id,
     kind: b.kind,
+    class: cls,
     level: b.level,
     w: b.w,
     h: b.h,
@@ -161,6 +170,7 @@ export function describeTile(state: GameState, x: number, y: number): TileDetail
     pollution: world.pollution[i] ?? 0,
     desirability: world.desirability[i] ?? 0,
     building: building ? describeBuilding(state, building) : null,
-    growth: building && isUtilityKind(building.kind) ? null : describeGrowth(state, x, y),
+    // Only R/C/I lots grow; utilities and civic buildings have no development blockers.
+    growth: building && !isZoneKey(building.kind) ? null : describeGrowth(state, x, y),
   };
 }

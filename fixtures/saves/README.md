@@ -6,6 +6,12 @@ demos and benchmarks load with `?load=fixture:<name>` or `__city.load('fixture:<
 - `npm run dev` serves them from this folder: `GET /__saves/fixtures/<name>` (`tools/vite-plugin-saves.ts`).
 - `npm run build` copies them to `dist/fixtures/<name>.json`, so the static build loads them too.
 - File names are slot names: `[a-z0-9_-]{1,64}.json`.
+- `legacy/` holds the immutable golden v1 saves (`legacy/README.md`): never re-saved, not served to the game.
+
+Since proto-2 (P2-00) the state has parts that these v1 files lack (density layer, proto-2 building
+fields, funding, options, incident RNG, adaptation, waste store). Loading fills them with neutral
+values; the hashes below are therefore of the v1 projection, `hashState(v1Projection(state))`
+(`src/core/v1-projection.ts`), which is what `__city.hash()` showed under the first prototype.
 
 | File | What | Used by |
 |---|---|---|
@@ -28,7 +34,7 @@ npm run sim -- --strategy stress --seed 3 --size 128 --years 12 --name "Stress C
 npm run sim -- --strategy starter --seed 2026 --size 32 --years 0 --months 8 --name "Starter Town" --save fixtures/saves/e2e-start.json
 ```
 
-Hashes when the fixtures were made: `demo-64` `7c3ff984b4fbfa60`, `stress-64` `bb16a3720d62d80e`,
+v1-projection hashes when the fixtures were made: `demo-64` `7c3ff984b4fbfa60`, `stress-64` `bb16a3720d62d80e`,
 `stress-128` `ceaa10b2c5971997`, `e2e-start` `1dbd808c184458d6`. A balance change (`src/core/config/balance.ts`) grows different cities:
 rerun the commands, check the numbers in the table above and update them.
 

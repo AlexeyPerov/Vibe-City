@@ -6,7 +6,7 @@ import { BALANCE } from '../../core/config/balance.ts';
 import { createWorldChange, fullWorldChange, type WorldChange } from '../../core/events.ts';
 import { applyCommand } from '../../core/rules/apply.ts';
 import type { Command } from '../../core/rules/commands.ts';
-import { blankGame, newContext } from '../../core/rules/test-helpers.ts';
+import { blankGame, newContext, stampBuilding } from '../../core/rules/test-helpers.ts';
 import { upgradeBuilding } from '../../core/sim/growth-actions.ts';
 import type { ZoneBuilding } from '../../core/sim/growth-rules.ts';
 import type { GameState } from '../../core/state.ts';
@@ -175,6 +175,17 @@ describe('BuildingLayer', () => {
       expect(max[k]!).toBeLessThanOrEqual(box.max[k]!);
     }
     expect(max[0]).toBeGreaterThan(rect.x + rect.w); // the 2×2 reaches into the next chunk
+  });
+
+  it('leaves out civic buildings until they have meshes (P2-08)', () => {
+    const state = game();
+    spawn(state, 6, 6, { kind: 'C' });
+    const school = stampBuilding(state, { kind: 'school', x: 8, y: 6, w: 2, h: 2 });
+    expect(buildingKeyOf(school)).toBeNull();
+    const layer = new BuildingLayer();
+    expect(layer.build(state, 0, chunkRect(state.world, 0))).not.toBeNull();
+    expect(layer.stats.buildings).toBe(1);
+    expect(layer.footprintOf(school.id)).toBeUndefined();
   });
 
   it('caches meshes by visual key: equal houses share one generated mesh', () => {

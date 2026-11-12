@@ -8,7 +8,8 @@ import { BALANCE } from '../config/balance.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { GameState } from '../state.ts';
-import { isUtilityKind, type TileIndex, type UtilityKind } from '../types.ts';
+import { placeableSpec } from '../config/civic.ts';
+import { isUtilityKind, isZoneKey, type TileIndex, type UtilityKind } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import type { World } from '../world/world.ts';
@@ -45,13 +46,15 @@ const RADIUS = BALANCE.roads.accessRadius;
 
 /**
  * What an `active` building draws of `resource` (0: not a consumer). R/C/I follow the stage tables
- * (power from stage 2, water from stage 3); a pump draws power; construction and abandoned buildings
- * draw nothing. Pass a modified copy (`{ ...b, level: 2 }`) to price an upgrade (T08).
+ * (power from stage 2, water from stage 3); utilities and civic buildings draw what the catalog says
+ * (a pump draws power); construction and abandoned buildings draw nothing. Pass a modified copy
+ * (`{ ...b, level: 2 }`) to price an upgrade (T08).
  */
 export function consumptionOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>, resource: Resource): number {
   if (b.state !== 'active') return 0;
-  if (isUtilityKind(b.kind)) return resource === 'power' ? BALANCE.utilities[b.kind].powerUse : 0;
-  return BALANCE.buildings[resource][b.kind][stageKeyOf(b)];
+  if (isZoneKey(b.kind)) return BALANCE.buildings[resource][b.kind][stageKeyOf(b)];
+  const spec = placeableSpec(b.kind);
+  return resource === 'power' ? spec.powerUse : spec.waterUse;
 }
 
 /** Free capacity of the network for `resource`, as of the last recompute plus reservations (T08). */

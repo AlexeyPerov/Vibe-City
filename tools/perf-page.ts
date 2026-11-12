@@ -130,7 +130,8 @@ export async function runEdits(o: { settleMs: number }): Promise<EditRun[]> {
   for (let i = 0; i < world.road.length; i++) tiles.push({ x: i % width, y: Math.floor(i / width), i });
 
   const small = near(state.buildings.filter((b) => b.w === 1 && (b.kind === 'R' || b.kind === 'C') && b.state === 'active'));
-  const big = near(state.buildings.filter((b) => b.w === 2 && b.kind !== 'power_plant'));
+  // R/C/I merged 2×2 only: a 2×2 plant or civic building is not a `big` zone building (P2-00).
+  const big = near(state.buildings.filter((b) => b.w === 2 && (b.kind === 'R' || b.kind === 'C' || b.kind === 'I')));
   const straight = near(tiles.filter((t) => world.road[t.i] === 1 && (world.roadMask[t.i] === 5 || world.roadMask[t.i] === 10)));
   const besideRoad = near(tiles.filter((t) => free(t.i) && roadNear(t.x, t.y)));
   const unzoned = besideRoad.filter((t) => world.zone[t.i] === 0);

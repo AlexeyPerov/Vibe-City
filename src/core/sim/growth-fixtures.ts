@@ -7,6 +7,7 @@ import { blankGame, run, stampBuilding } from '../rules/test-helpers.ts';
 import type { GameState, PerZone } from '../state.ts';
 import { zoneTypeOf, type UtilityKind, type ZoneKey } from '../types.ts';
 import type { Building, NewBuilding } from '../world/buildings.ts';
+import { setZone } from '../world/density.ts';
 import { idx } from '../world/world.ts';
 import { isMonthStart } from './clock.ts';
 import { growthSystem } from './growth.ts';
@@ -23,9 +24,9 @@ export function pinDemand(state: GameState, demand: Partial<PerZone<number>>): v
   Object.assign(state.economy.demand, demand);
 }
 
-/** Zones the rectangle directly (no command, no cost). */
+/** Zones the rectangle directly (no command, no cost), at `high` density: no stage limit (P2-01). */
 export function zoneRect(state: GameState, zone: ZoneKey, x: number, y: number, w = 1, h = 1): void {
-  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) state.world.zone[idx(state.world, xx, yy)] = zoneTypeOf(zone);
+  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) setZone(state.world, idx(state.world, xx, yy), zoneTypeOf(zone), 'high');
 }
 
 export function setDesirability(state: GameState, value: number, x: number, y: number, w = 1, h = 1): void {

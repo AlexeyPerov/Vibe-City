@@ -4,6 +4,7 @@
 import { BALANCE } from '../config/balance.ts';
 import { RoadType, ZoneType, type TileCoord, type TileIndex } from '../types.ts';
 import { markTileDirty } from '../world/chunks.ts';
+import { setZone } from '../world/density.ts';
 import { idx, inBounds } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { IssueList, isTileCoord, mapResult } from './area.ts';
@@ -50,7 +51,7 @@ export const buildRoad: CommandHandler<CommandOf<'buildRoad'>> = {
       world.road[i] = RoadType.Road;
       markTileDirty(dirty, world, 'roads', i);
       if (world.zone[i] !== ZoneType.None) {
-        world.zone[i] = ZoneType.None;
+        setZone(world, i, ZoneType.None);
         markTileDirty(dirty, world, 'ground', i);
       }
       if (world.tree[i] !== 0) {

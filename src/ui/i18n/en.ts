@@ -61,6 +61,11 @@ const issues: Record<IssueCode, string> = {
   highway_protected: 'The highway cannot be demolished',
   on_road: 'Zones cannot go on roads',
   same_zone: 'Already zoned',
+  same_density: 'Already zoned at this density',
+  partial_footprint: 'A 2×2 building changes density only as a whole: select all of it',
+  special_zone: 'Landfill: free it and remove the zone first',
+  landfill_not_empty: 'The landfill still holds waste',
+  loan_outstanding: 'A loan is still being repaid',
   nothing_to_do: 'Nothing to change',
   invalid_value: 'Cannot do that here',
   unknown_command: 'Unknown action',
@@ -81,6 +86,14 @@ const buildingNames: Record<BuildingKind, string> = {
   I: 'Industrial building',
   power_plant: 'Power plant',
   water_pump: 'Water pump',
+  park: 'Small park',
+  plaza: 'Plaza',
+  police_station: 'Police station',
+  fire_station: 'Fire station',
+  school: 'School',
+  hospital: 'Hospital',
+  recycling_center: 'Recycling center',
+  incinerator: 'Incinerator',
 };
 
 const buildingStates: Record<BuildingState, string> = {

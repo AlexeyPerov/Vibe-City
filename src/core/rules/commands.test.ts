@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createWorldChange } from '../events.ts';
 import { createNewGame } from '../state.ts';
 import { applyCommand } from './apply.ts';
-import type { Command } from './commands.ts';
+import { isCommandType, PLANNED_COMMANDS, type Command, type CommandType } from './commands.ts';
 import type { ApplyContext } from './registry.ts';
 import { validateCommand } from './validate.ts';
 
@@ -42,7 +42,7 @@ describe('command validation and application', () => {
     expect(validateCommand(state, { type: 'setCityName', name: 'x'.repeat(41) }).ok).toBe(false);
   });
 
-  it('every command type has a handler (nothing answers not_implemented any more)', () => {
+  it('every command type has a handler, except the planned proto-2 ones (P2-00)', () => {
     const state = createNewGame({ seed: 1 });
     const commands: Command[] = [
       { type: 'buildRoad', path: [{ x: 0, y: 0 }] },
@@ -56,6 +56,28 @@ describe('command validation and application', () => {
     for (const cmd of commands) {
       expect(validateCommand(state, cmd).issues.map((i) => i.code), cmd.type).not.toContain('not_implemented');
     }
+  });
+
+  it('planned commands have a fixed contract and answer not_implemented with their owner task (P2-00)', () => {
+    const state = createNewGame({ seed: 1 });
+    const planned: Command[] = [
+      { type: 'setZoneDensity', rect: { x: 0, y: 0, w: 1, h: 1 }, density: 'high' },
+      { type: 'zoneLandfill', rect: { x: 0, y: 0, w: 1, h: 1 } },
+      { type: 'setFunding', department: 'police', level: 50 },
+      { type: 'takeLoan' },
+    ];
+    expect(planned.map((c) => c.type).sort()).toEqual(Object.keys(PLANNED_COMMANDS).sort());
+    const funds = state.economy.funds;
+    for (const cmd of planned) {
+      expect(isCommandType(cmd.type)).toBe(true);
+      const result = applyCommand(state, cmd, ctx());
+      expect(result, cmd.type).toMatchObject({ ok: false, cost: 0, issues: [{ code: 'not_implemented' }] });
+      expect(PLANNED_COMMANDS[cmd.type as CommandType]).toMatch(/^P2-\d\d$/);
+    }
+    expect(state.economy.funds).toBe(funds);
+    // Zoning with an explicit density is P2-01's; without one new tiles get the default `low`.
+    const dense: Command = { type: 'zone', rect: { x: 0, y: 0, w: 1, h: 1 }, zone: 'R', density: 'high' };
+    expect(validateCommand(state, dense).issues[0]?.code).toBe('not_implemented');
   });
 
   it('unknown or malformed commands are rejected', () => {

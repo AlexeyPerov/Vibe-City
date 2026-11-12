@@ -15,14 +15,18 @@ import { RoadType, type TileIndex, type TileRect } from '../../core/types.ts';
 import type { Building } from '../../core/world/buildings.ts';
 import { chunkIdOf, type ChunkId, type DirtyChannel } from '../../core/world/chunks.ts';
 import type { World } from '../../core/world/world.ts';
-import { MAX_BUILDING_HEIGHT, type BuildingKey } from '../../procgen/buildings/index.ts';
+import { isRenderableKind, MAX_BUILDING_HEIGHT, type BuildingKey } from '../../procgen/buildings/index.ts';
 import type { MeshBounds, PackedMeshData } from '../mesh-convert.ts';
 import { buildingCacheKey, BuildingMeshCache } from './building-cache.ts';
 import type { ChunkLayer } from './chunk-manager.ts';
 import type { QuarterTurns } from './road-pieces.ts';
 
-/** Visual key of a building (D-25): the state is part of it (construction and abandoned look different). */
-export function buildingKeyOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'variant' | 'state'>): BuildingKey {
+/**
+ * Visual key of a building (D-25): the state is part of it (construction and abandoned look different).
+ * `null` for kinds the generator has no meshes for yet (civic buildings until P2-08): not drawn.
+ */
+export function buildingKeyOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'variant' | 'state'>): BuildingKey | null {
+  if (!isRenderableKind(b.kind)) return null;
   return { kind: b.kind, level: b.level, w: b.w, h: b.h, variant: b.variant, state: b.state };
 }
 
@@ -296,6 +300,7 @@ export class BuildingLayer implements ChunkLayer {
         const b = state.buildingIndex.get(id);
         if (!b || b.x !== x || b.y !== y) continue;
         const visual = buildingKeyOf(b);
+        if (!visual) continue;
         const key = buildingCacheKey(visual);
         const turns = buildingFacing(world, b);
         const mesh = this.cache.get(visual);

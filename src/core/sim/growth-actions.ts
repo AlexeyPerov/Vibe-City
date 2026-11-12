@@ -107,6 +107,7 @@ export function downgradeBuilding(state: GameState, ctx: ApplyContext, b: ZoneBu
 /** Houses and employs nobody, lowers desirability around; counted for the monthly summary. */
 export function abandonBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
   b.state = 'abandoned';
+  b.abandonCause = 'decline';
   b.troubleMonths = 0;
   state.growth.abandonedThisMonth += 1;
   touch(state, ctx, b, { kind: 'buildingAbandoned', building: buildingRef(b) });

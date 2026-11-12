@@ -1,18 +1,53 @@
 // Player intents. Every world change goes through a Command: validate → apply at a tick boundary.
 
-import type { BuildingKind, BuildingLevel, BuildingState, TileCoord, TileIndex, TileRect, UtilityKind, ZoneKey } from '../types.ts';
+import type {
+  BuildingKind,
+  BuildingLevel,
+  BuildingState,
+  CivicKind,
+  Department,
+  PlaceableKind,
+  TileCoord,
+  TileIndex,
+  TileRect,
+  ZoneDensity,
+  ZoneKey,
+} from '../types.ts';
 
 export type Command =
   /** L-shaped path from the road tool. */
   | { type: 'buildRoad'; path: TileCoord[] }
-  | { type: 'zone'; rect: TileRect; zone: ZoneKey }
+  /**
+   * Empty land becomes R/C/I. `density` (P2-01; until then omitted — new tiles get the default
+   * `low`): one operation with the zone, priced by the target density per changed tile.
+   */
+  | { type: 'zone'; rect: TileRect; zone: ZoneKey; density?: ZoneDensity }
+  /** Removes R/C/I or landfill from tiles without a building; a landfill holding waste is refused (P2-05). */
   | { type: 'dezone'; rect: TileRect }
   /** Roads, buildings, trees; the highway is protected. */
   | { type: 'bulldoze'; rect: TileRect }
-  | { type: 'placeBuilding'; kind: UtilityKind; x: number; y: number }
+  /**
+   * Utilities; civic kinds with their owner tasks — parks P2-02, services P2-04, waste processing
+   * P2-05 (`not_implemented` until then). Footprint, price and needs come from `config/civic.ts`.
+   */
+  | { type: 'placeBuilding'; kind: PlaceableKind; x: number; y: number }
   /** Integer percent, clamped to the balance range. */
   | { type: 'setTaxRate'; zone: ZoneKey; rate: number }
   | { type: 'setCityName'; name: string }
+  /**
+   * P2-01: density of R/C/I tiles that are already zoned, buildings kept (a higher building stays,
+   * it just cannot grow further); a 2×2 changes only as a whole (`partial_footprint` otherwise).
+   */
+  | { type: 'setZoneDensity'; rect: TileRect; density: ZoneDensity }
+  /** P2-05: empty land becomes landfill (special zone, not R/C/I). Removing it is `dezone`. */
+  | { type: 'zoneLandfill'; rect: TileRect }
+  /**
+   * P2-03: funding of a department, integer percent in `funding.min..max`, multiple of `funding.step`.
+   * Free, allowed with negative funds; changes previews at once, the month's expense at its close.
+   */
+  | { type: 'setFunding'; department: Department; level: number }
+  /** P2-03: the one loan of `BALANCE.loan`, paid out at once; refused while one is outstanding. */
+  | { type: 'takeLoan' }
   /**
    * Debug only (T12, `cmd-debug.ts`): any building on free tiles. Defaults: 1×1, stage 1 (a 2×2 zone
    * building is stage 3), `active`, variant from the simulation RNG.
@@ -40,7 +75,34 @@ const COMMAND_TYPES: Record<CommandType, true> = {
   placeBuilding: true,
   setTaxRate: true,
   setCityName: true,
+  setZoneDensity: true,
+  zoneLandfill: true,
+  setFunding: true,
+  takeLoan: true,
   debugSpawnBuilding: true,
+};
+
+/**
+ * Commands whose contract is fixed (P2-00) but whose handler is not registered yet, with the task
+ * that registers it: until then they answer `not_implemented`. The owner removes its entry.
+ */
+export const PLANNED_COMMANDS: Readonly<Partial<Record<CommandType, string>>> = {
+  setZoneDensity: 'P2-01',
+  zoneLandfill: 'P2-05',
+  setFunding: 'P2-03',
+  takeLoan: 'P2-03',
+};
+
+/** Civic kinds `placeBuilding` refuses with `not_implemented` until the task named here places them. */
+export const PLANNED_PLACEMENTS: Readonly<Record<CivicKind, string>> = {
+  park: 'P2-02',
+  plaza: 'P2-02',
+  police_station: 'P2-04',
+  fire_station: 'P2-04',
+  school: 'P2-04',
+  hospital: 'P2-04',
+  recycling_center: 'P2-05',
+  incinerator: 'P2-05',
 };
 
 export function isCommandType(type: unknown): type is CommandType {
@@ -60,6 +122,16 @@ export type IssueCode =
   | 'on_road'
   /** The tile already has this zone: skipped for free. */
   | 'same_zone'
+  /** P2-01: the tile already has this zone and density: skipped for free. */
+  | 'same_density'
+  /** P2-01: a 2×2 building only partly inside the rect: its tiles are skipped (density changes as a whole). */
+  | 'partial_footprint'
+  /** P2-01, P2-05: a landfill tile is skipped by R/C/I zoning and density (free it and dezone first). */
+  | 'special_zone'
+  /** P2-05: a landfill tile still holds waste: it cannot be dezoned, bulldozed or built over. */
+  | 'landfill_not_empty'
+  /** P2-03: a loan is outstanding; a second one is refused. */
+  | 'loan_outstanding'
   /** Valid command, but no tile would change. */
   | 'nothing_to_do'
   | 'invalid_value'

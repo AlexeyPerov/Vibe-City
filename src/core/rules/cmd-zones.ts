@@ -3,6 +3,7 @@
 import { BALANCE } from '../config/balance.ts';
 import { isZoneKey, RoadType, ZoneType, zoneTypeOf, type TileIndex } from '../types.ts';
 import { markTileDirty } from '../world/chunks.ts';
+import { setZone } from '../world/density.ts';
 import { forEachInRect } from '../world/world.ts';
 import { checkRect, IssueList, mapResult } from './area.ts';
 import { rejected, type CommandOf } from './commands.ts';
@@ -11,10 +12,12 @@ import type { CommandHandler } from './registry.ts';
 /**
  * Zones (or rezones) empty grass, trees and zoned tiles without a building. Skipped: roads and the
  * highway (`on_road`), tiles already in this zone (`same_zone`, free), buildings (`occupied`).
+ * New R/C/I tiles get the default density (`setZone`); choosing one is P2-01 (`cmd.density`).
  */
 export const zone: CommandHandler<CommandOf<'zone'>> = {
   validate(state, cmd) {
     if (!isZoneKey(cmd.zone)) return rejected('invalid_value', 'zone must be R, C or I');
+    if (cmd.density !== undefined) return rejected('not_implemented', 'zoning with a density arrives with P2-01');
     const { world } = state;
     const issues = new IssueList();
     const area = checkRect(world, cmd.rect, issues);
@@ -34,7 +37,7 @@ export const zone: CommandHandler<CommandOf<'zone'>> = {
     const { world } = state;
     const target = zoneTypeOf(cmd.zone);
     for (const i of validation.affected) {
-      world.zone[i] = target;
+      setZone(world, i, target);
       markTileDirty(ctx.changes.dirty, world, 'ground', i);
     }
   },
@@ -62,7 +65,7 @@ export const dezone: CommandHandler<CommandOf<'dezone'>> = {
   apply(state, _cmd, validation, ctx) {
     const { world } = state;
     for (const i of validation.affected) {
-      world.zone[i] = ZoneType.None;
+      setZone(world, i, ZoneType.None);
       markTileDirty(ctx.changes.dirty, world, 'ground', i);
     }
   },

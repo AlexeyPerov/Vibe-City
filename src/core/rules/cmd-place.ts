@@ -1,24 +1,30 @@
 // placeBuilding (GAME_DESIGN §5): the player puts a power plant (2×2) or a water pump (1×1) with its
 // top-left tile at (x, y). All or nothing: the footprint must fit the map and have no roads or
 // buildings; zones and trees under it go for free. Utilities are built at once (`active`).
+// Footprint and price come from the catalog (config/civic.ts); civic kinds are refused with
+// `not_implemented` until their tasks (`PLANNED_PLACEMENTS`) add them.
 
-import { BALANCE } from '../config/balance.ts';
+import { placeableSpec } from '../config/civic.ts';
 import { nextU32 } from '../rng.ts';
-import { isUtilityKind, RoadType, ZoneType, type TileIndex } from '../types.ts';
+import { isCivicKind, isUtilityKind, RoadType, ZoneType, type TileIndex } from '../types.ts';
 import { addBuilding, footprintTiles } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
+import { setZone } from '../world/density.ts';
 import { inBounds } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { IssueList } from './area.ts';
-import { accepted, rejected, type CommandOf } from './commands.ts';
+import { accepted, PLANNED_PLACEMENTS, rejected, type CommandOf } from './commands.ts';
 import type { CommandHandler } from './registry.ts';
 
 export const placeBuilding: CommandHandler<CommandOf<'placeBuilding'>> = {
   validate(state, cmd) {
+    if (isCivicKind(cmd.kind)) {
+      return rejected('not_implemented', `placing ${cmd.kind} arrives with ${PLANNED_PLACEMENTS[cmd.kind]}`);
+    }
     if (!isUtilityKind(cmd.kind)) return rejected('invalid_value', 'kind must be power_plant or water_pump');
     if (!Number.isInteger(cmd.x) || !Number.isInteger(cmd.y)) return rejected('invalid_value', 'x and y must be integers');
     const { world } = state;
-    const { w, h, cost } = BALANCE.utilities[cmd.kind];
+    const { w, h, cost } = placeableSpec(cmd.kind);
     if (!inBounds(world, cmd.x, cmd.y) || !inBounds(world, cmd.x + w - 1, cmd.y + h - 1)) {
       return rejected('out_of_bounds', `a ${w}×${h} footprint at (${cmd.x}, ${cmd.y}) leaves the map`);
     }
@@ -35,11 +41,11 @@ export const placeBuilding: CommandHandler<CommandOf<'placeBuilding'>> = {
   apply(state, cmd, validation, ctx) {
     const { world } = state;
     const { dirty } = ctx.changes;
-    const { w, h } = BALANCE.utilities[cmd.kind];
+    const { w, h } = placeableSpec(cmd.kind);
     const tiles: TileIndex[] = validation.affected;
     for (const i of tiles) {
       if (world.zone[i] !== ZoneType.None) {
-        world.zone[i] = ZoneType.None;
+        setZone(world, i, ZoneType.None);
         markTileDirty(dirty, world, 'ground', i);
       }
       if (world.tree[i] !== 0) {

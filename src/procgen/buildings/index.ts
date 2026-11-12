@@ -39,6 +39,14 @@ export interface BuildingKey {
 export type BuildingTier = ZoneTier | 'utility';
 
 export const BUILDING_KINDS: readonly BuildingKind[] = ['R', 'C', 'I', 'power_plant', 'water_pump'];
+
+/**
+ * Whether the generator draws this core kind. Civic kinds of proto-2 (parks, services, waste
+ * processing) get their archetypes with P2-08; until then the renderer leaves them out.
+ */
+export function isRenderableKind(kind: string): kind is BuildingKind {
+  return (BUILDING_KINDS as readonly string[]).includes(kind);
+}
 export const ZONE_TIERS: readonly ZoneTier[] = [1, 2, 3, 'large'];
 export const BUILDING_STATES: readonly BuildingState[] = ['active', 'construction', 'abandoned'];
 

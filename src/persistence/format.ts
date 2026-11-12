@@ -2,15 +2,28 @@
 // in base64 with their type, the building list is a column table (table.ts), everything else is plain
 // JSON copied field by field — so state fields added later are saved without changes here, and one
 // that JSON cannot hold fails `serialize` at once (the round-trip test catches it).
+// Proto-2 (P2-00): the state grew fields that v1 files written before it lack; reading fills them
+// with neutral values (legacy-v1.ts) and checks the present ones (core/state-check.ts). The version
+// stays 1 until P2-07 releases v2 with its migration.
 
 import { computeStats } from '../core/sim/economy.ts';
 import { stepTick } from '../core/sim/tick.ts';
+import { proto2StateIssue } from '../core/state-check.ts';
 import { createNewGame, type GameState } from '../core/state.ts';
 import { rebuildBuildingIndex } from '../core/world/buildings.ts';
-import { createWorld, LAYER_NAMES, LAYER_TYPES, MAX_WORLD_SIDE, type LayerName, type World } from '../core/world/world.ts';
+import {
+  createWorld,
+  LAYER_NAMES,
+  LAYER_TYPES,
+  MAX_WORLD_SIDE,
+  PROTO2_LAYERS,
+  type LayerName,
+  type World,
+} from '../core/world/world.ts';
 import { checkBuildings } from './buildings-check.ts';
 import { corrupted, SaveError } from './errors.ts';
 import { checkShape, copyJson, isPlainObject, type JsonObject } from './json.ts';
+import { fillLegacyBuildingFields, fillLegacyLayers, fillLegacyState } from './legacy-v1.ts';
 import { migrate, type MigrationTable, type VersionedFile } from './migrations.ts';
 import { decodeTable, encodeTable, type RecordTable } from './table.ts';
 import { decodeTyped, encodeTyped, typedArrayName, type TypedBlob } from './typed.ts';
@@ -166,15 +179,24 @@ function deserializeWorld(data: unknown): World {
   const world = createWorld(width as number, height as number);
   const unknown = Object.keys(layers).find((name) => !(LAYER_NAMES as string[]).includes(name));
   if (unknown !== undefined) throw corrupted(`state.world.layers.${unknown}: unknown layer`);
+  const absent: LayerName[] = [];
   for (const name of LAYER_NAMES) {
     const path = `state.world.layers.${name}`;
-    if (!Object.hasOwn(layers, name)) throw corrupted(`${path}: missing`);
+    if (!Object.hasOwn(layers, name)) {
+      // A v1 file from before proto-2: derived from its other layers below.
+      if (PROTO2_LAYERS.includes(name)) {
+        absent.push(name);
+        continue;
+      }
+      throw corrupted(`${path}: missing`);
+    }
     const values = decodeTyped(layers[name], path, {
       type: typedArrayName(LAYER_TYPES[name]),
       length: world.width * world.height,
     });
     (world[name] as { set(values: ArrayLike<number>): void }).set(values);
   }
+  fillLegacyLayers(world, absent);
   return world;
 }
 
@@ -205,7 +227,10 @@ export function deserialize(data: unknown, options: DeserializeOptions = {}): Ga
 
   const { world: worldData, buildings: table, ...restData } = source;
   const world = deserializeWorld(worldData);
-  const buildings = checkBuildings(decodeTable(table, 'state.buildings'), world);
+  const records = decodeTable(table, 'state.buildings');
+  fillLegacyBuildingFields(records);
+  const buildings = checkBuildings(records, world);
+  fillLegacyState(restData);
   checkState(restData);
   const rest = structuredClone(restData) as unknown as Omit<GameState, 'world' | 'buildings' | 'buildingIndex'>;
   const maxId = buildings.at(-1)?.id ?? 0;
@@ -214,6 +239,8 @@ export function deserialize(data: unknown, options: DeserializeOptions = {}): Ga
   }
 
   const state: GameState = { ...rest, world, buildings, buildingIndex: new Map() };
+  const issue = proto2StateIssue(state);
+  if (issue) throw corrupted(issue);
   rebuildBuildingIndex(state);
   // `lastMonth` is the same record as the newest history entry (economy.ts): keep it one object.
   const { economy } = state;

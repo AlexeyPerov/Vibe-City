@@ -10,6 +10,8 @@ export const LAYER_TYPES = {
   road: Uint8Array,
   building: Int32Array,
   tree: Uint8Array,
+  /** Proto-2: `DensityCode` of R/C/I tiles, 0 (`none`) everywhere else (density.ts keeps it in step with `zone`). */
+  density: Uint8Array,
   // Derived layers (still saved, D-13).
   roadMask: Uint8Array,
   roadNet: Uint16Array,
@@ -23,6 +25,8 @@ export const LAYER_TYPES = {
 
 export type LayerName = keyof typeof LAYER_TYPES;
 export const LAYER_NAMES = Object.keys(LAYER_TYPES) as LayerName[];
+/** Layers proto-2 added: a v1 save has none of them (the loader derives them, density.ts). */
+export const PROTO2_LAYERS: readonly LayerName[] = ['density'];
 
 export type World = { readonly width: number; readonly height: number } & {
   readonly [K in LayerName]: InstanceType<(typeof LAYER_TYPES)[K]>;

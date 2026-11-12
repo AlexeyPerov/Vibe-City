@@ -2,6 +2,7 @@
 // any kind. A building touched by one tile goes as a whole; zones under it stay.
 
 import { BALANCE } from '../config/balance.ts';
+import { catalogSpec } from '../config/civic.ts';
 import { RoadType, type TileIndex } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { footprintTiles, removeBuilding } from '../world/buildings.ts';
@@ -12,13 +13,15 @@ import { checkRect, IssueList, mapResult } from './area.ts';
 import type { CommandOf } from './commands.ts';
 import type { CommandHandler } from './registry.ts';
 
-/** Demolition price of a building (GAME_DESIGN §9.5). */
+/**
+ * Demolition price of a building (GAME_DESIGN §9.5): placed kinds (utilities, civic) from the catalog,
+ * R/C/I by stage and footprint.
+ */
 export function demolitionCost(b: Pick<Building, 'kind' | 'level' | 'state' | 'w' | 'h'>): number {
   const { costs } = BALANCE;
   const tiles = b.w * b.h;
-  if (b.kind === 'power_plant' || b.kind === 'water_pump') {
-    return Math.round(BALANCE.utilities[b.kind].cost * costs.utilityDemolishShare);
-  }
+  const placed = catalogSpec(b.kind);
+  if (placed) return placed.demolishCost;
   if (b.state === 'abandoned') return costs.bulldozeAbandonedPerTile * tiles;
   return costs.bulldozeBuildingPerLevelTile * b.level * tiles;
 }

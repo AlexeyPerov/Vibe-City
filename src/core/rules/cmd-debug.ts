@@ -8,6 +8,7 @@
 import { BALANCE } from '../config/balance.ts';
 import { nextInt, nextU32 } from '../rng.ts';
 import {
+  isCivicKind,
   isUtilityKind,
   isZoneKey,
   RoadType,
@@ -20,6 +21,7 @@ import {
 } from '../types.ts';
 import { addBuilding, footprintTiles } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
+import { setZone } from '../world/density.ts';
 import { inBounds } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { IssueList } from './area.ts';
@@ -46,6 +48,8 @@ export interface DebugSpawnSpec {
  */
 export function debugSpawnSpec(cmd: CommandOf<'debugSpawnBuilding'>): DebugSpawnSpec | string {
   const { kind, x, y } = cmd;
+  // Civic buildings get their records and meshes with P2-02/P2-04/P2-05 and P2-08.
+  if (isCivicKind(kind)) return `${kind} cannot be spawned yet`;
   const zone = isZoneKey(kind);
   if (!zone && !isUtilityKind(kind)) return 'kind must be R, C, I, power_plant or water_pump';
   if (!Number.isInteger(x) || !Number.isInteger(y)) return 'x and y must be integers';
@@ -96,10 +100,8 @@ export const debugSpawnBuilding: CommandHandler<CommandOf<'debugSpawnBuilding'>>
     const tiles: TileIndex[] = validation.affected;
     for (const i of tiles) {
       // Zone buildings stand on their zone (growth evaluates them as grown ones); utilities clear it.
-      if (world.zone[i] !== zone) {
-        world.zone[i] = zone;
-        markTileDirty(dirty, world, 'ground', i);
-      }
+      // `high` density: any stage, a 2×2 included, is within the limit of its lot (P2-01).
+      if (setZone(world, i, zone, 'high')) markTileDirty(dirty, world, 'ground', i);
       if (world.tree[i] !== 0) {
         world.tree[i] = 0;
         markTileDirty(dirty, world, 'decor', i);

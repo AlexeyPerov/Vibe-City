@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { BALANCE } from './config/balance.ts';
+import { EXPENSE_LINES, type ExpenseLine } from './config/civic.ts';
+import {
+  allocationIssue,
+  ledgerClosing,
+  ledgerIssue,
+  loanIssue,
+  loanPrincipalPart,
+  massReportIssue,
+  type CashLedger,
+  type LoanState,
+  type ServiceAllocation,
+  type WasteMassReport,
+} from './contracts.ts';
+
+const zeroLines = (): Record<ExpenseLine, number> => Object.fromEntries(EXPENSE_LINES.map((l) => [l, 0])) as Record<ExpenseLine, number>;
+
+describe('proto-2 contracts (P2-00)', () => {
+  it('loan: the starting loan repays in equal whole parts, the outstanding amount follows the schedule', () => {
+    const { principal, termMonths, monthlyRateBp } = BALANCE.loan;
+    const loan: LoanState = { principal, termMonths, monthlyRateBp, monthsPaid: 0, outstanding: principal, takenTick: 90 };
+    expect(loanPrincipalPart(loan)).toBe(166);
+    expect(loanIssue(loan)).toBeNull();
+    expect(loanIssue({ ...loan, monthsPaid: 59, outstanding: principal - 59 * 166 })).toBeNull();
+    expect(principal - 59 * 166).toBe(206); // the last payment takes the rest
+    expect(loanIssue({ ...loan, monthsPaid: 60, outstanding: 0 })).toMatch(/monthsPaid/);
+    expect(loanIssue({ ...loan, outstanding: principal - 1 })).toMatch(/schedule says 10000/);
+    expect(loanIssue({ ...loan, monthlyRateBp: -1 })).toMatch(/monthlyRateBp/);
+    expect(loanIssue({ ...loan, principal: 0 })).toMatch(/principal/);
+  });
+
+  it('ledger: closing = opening + taxes + draws − capital − operating − principal', () => {
+    const ledger: CashLedger = {
+      openingFunds: -500,
+      taxes: { R: 900, C: 300, I: 200 },
+      loanDraws: 10_000,
+      capitalOutflows: 4_500,
+      operating: { ...zeroLines(), roads: 120, police: 176, loanInterest: 50 },
+      principalPaid: 166,
+    };
+    expect(ledgerClosing(ledger)).toBe(-500 + 1400 + 10_000 - 4_500 - 346 - 166);
+    expect(ledgerIssue(ledger, 5_888)).toBeNull();
+    expect(ledgerIssue(ledger, 5_889)).toMatch(/closes at 5888/);
+    expect(ledgerIssue({ ...ledger, loanDraws: -1 }, 0)).toMatch(/loanDraws/);
+    expect(ledgerIssue({ ...ledger, operating: { ...ledger.operating, waste: 0.5 } }, 0)).toMatch(/operating\.waste/);
+  });
+
+  it('allocation: nobody over 100%, facilities and consumers add up, a stopped facility has no capacity', () => {
+    const a: ServiceAllocation = {
+      service: 'police',
+      demand: 30,
+      served: 25,
+      facilities: [
+        { id: 7, status: 'working', nominal: 20, effective: 20, served: 20 },
+        { id: 9, status: 'working', nominal: 20, effective: 10, served: 5 },
+        { id: 11, status: 'no_power', nominal: 20, effective: 0, served: 0 },
+      ],
+      consumers: [
+        { id: 1, demand: 20, served: 20, coverage: 1, gap: 'none' },
+        { id: 2, demand: 10, served: 5, coverage: 0.5, gap: 'out_of_range' },
+      ],
+    };
+    expect(allocationIssue(a)).toBeNull();
+    expect(allocationIssue({ ...a, consumers: [{ ...a.consumers[0]!, served: 21 }, a.consumers[1]!] })).toMatch(/consumer 1/);
+    expect(allocationIssue({ ...a, facilities: [{ ...a.facilities[2]!, effective: 5 }] })).toMatch(/no_power but has capacity/);
+    expect(allocationIssue({ ...a, served: 26 })).toMatch(/totals/);
+    expect(allocationIssue({ ...a, facilities: a.facilities.slice(1) })).toMatch(/facilities served 5/);
+  });
+
+  it('waste mass report: the city balance and its parts', () => {
+    const r: WasteMassReport = {
+      storedStart: 1000,
+      generated: 300,
+      recycled: 60,
+      burned: 100,
+      decomposed: 15,
+      storedEnd: 1125,
+      street: 125,
+      landfill: 1000,
+      landfillFree: 1500,
+      intakeCapacity: 100,
+      recyclingCapacity: 250,
+      incinerationCapacity: 100,
+      unprocessed: 20,
+    };
+    expect(massReportIssue(r)).toBeNull();
+    expect(massReportIssue({ ...r, storedEnd: 1126, landfill: 1001 })).toMatch(/balance says 1125/);
+    expect(massReportIssue({ ...r, street: 124 })).toMatch(/street \+ landfill/);
+    expect(massReportIssue({ ...r, burned: -1 })).toMatch(/burned/);
+  });
+});

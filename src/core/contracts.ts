@@ -1,0 +1,282 @@
+// Contracts of the proto-2 data that later tasks produce (P2-00): shapes, units and invariants fixed
+// before the systems exist, so the simulation, inspector, forecast, UI and saves agree. Nothing here
+// runs the systems; the few functions are the invariant checks every producer and loader must pass.
+// The saved storage that already exists (density, building fields, funding, options, incidents,
+// adaptation, waste store) is in state.ts and world/. Owner of each part: see its comment and
+// specs/proto-2/ARCHITECTURE.md §2–§3.
+
+import type { ExpenseLine } from './config/civic.ts';
+import type { PerZone } from './state.ts';
+import type { Department, ServiceKind, TileIndex } from './types.ts';
+
+// ---------------------------------------------------------------- finance (P2-03)
+
+/**
+ * The one loan (GAME_DESIGN §4.3), `economy.loan` (`null` when none is outstanding; the record is
+ * dropped after the last payment). Whole dollars. Principal is repaid in equal whole parts rounded
+ * down, the last payment takes the rest; interest is `round(outstanding · monthlyRateBp / 10 000)`,
+ * charged at each month close before the principal, starting with the month it was taken.
+ */
+export interface LoanState {
+  principal: number;
+  outstanding: number;
+  termMonths: number;
+  monthlyRateBp: number;
+  /** Closed months paid so far, 0..termMonths − 1 while outstanding. */
+  monthsPaid: number;
+  /** Tick of the `takeLoan` command. */
+  takenTick: number;
+}
+
+/** The regular principal part: equal whole parts, the last one takes the remainder. */
+export function loanPrincipalPart(loan: Pick<LoanState, 'principal' | 'termMonths'>): number {
+  return Math.floor(loan.principal / loan.termMonths);
+}
+
+function isWhole(value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
+/** What is wrong with a loan record, or `null`: bounds and the outstanding amount its schedule implies. */
+export function loanIssue(loan: LoanState): string | null {
+  if (!isWhole(loan.principal, 1)) return 'principal: expected a whole number ≥ 1';
+  if (!isWhole(loan.termMonths, 1, 1200)) return 'termMonths: expected 1..1200';
+  if (!isWhole(loan.monthlyRateBp, 0, 10_000)) return 'monthlyRateBp: expected 0..10 000';
+  if (!isWhole(loan.monthsPaid, 0, loan.termMonths - 1)) return 'monthsPaid: expected 0..termMonths − 1 while outstanding';
+  if (!isWhole(loan.takenTick)) return 'takenTick: expected a whole tick';
+  const expected = loan.principal - loan.monthsPaid * loanPrincipalPart(loan);
+  return loan.outstanding === expected ? null : `outstanding: ${loan.outstanding}, the schedule says ${expected}`;
+}
+
+/**
+ * Money of the open month (`economy.ledger`, GAME_DESIGN §4.2): every movement of funds is posted
+ * here at the moment it happens — paid commands as `capitalOutflows`, a loan as `loanDraws` — and
+ * the month close posts taxes, operating expenses and principal. Whole dollars, flows ≥ 0. A
+ * preview or a rejected command posts nothing. Invariant: `ledgerClosing(ledger) === economy.funds`.
+ */
+export interface CashLedger {
+  /** Funds when the month opened (for a migrated v1 city: funds at the migration). */
+  openingFunds: number;
+  taxes: PerZone<number>;
+  loanDraws: number;
+  /** One-off construction, zoning, demolition costs of the month. */
+  capitalOutflows: number;
+  operating: Record<ExpenseLine, number>;
+  principalPaid: number;
+}
+
+export function ledgerClosing(l: CashLedger): number {
+  let operating = 0;
+  for (const value of Object.values(l.operating)) operating += value;
+  return l.openingFunds + l.taxes.R + l.taxes.C + l.taxes.I + l.loanDraws - l.capitalOutflows - operating - l.principalPaid;
+}
+
+/** What is wrong with a ledger against the funds it must explain, or `null`. */
+export function ledgerIssue(l: CashLedger, funds: number): string | null {
+  if (!Number.isSafeInteger(l.openingFunds)) return 'openingFunds: expected a whole number';
+  const flows: [string, number][] = [
+    ['taxes.R', l.taxes.R],
+    ['taxes.C', l.taxes.C],
+    ['taxes.I', l.taxes.I],
+    ['loanDraws', l.loanDraws],
+    ['capitalOutflows', l.capitalOutflows],
+    ['principalPaid', l.principalPaid],
+    ...Object.entries(l.operating).map(([line, v]): [string, number] => [`operating.${line}`, v]),
+  ];
+  const bad = flows.find(([, v]) => !isWhole(v));
+  if (bad) return `${bad[0]}: expected a whole number ≥ 0`;
+  const closing = ledgerClosing(l);
+  return closing === funds ? null : `ledger closes at ${closing}, funds are ${funds}`;
+}
+
+/**
+ * What a closed month adds to `MonthReport` (P2-03 extends it; legacy v1 rows get `legacy: true` and
+ * no invented cash flow, P2-07). `expenses` grows to every `ExpenseLine`.
+ */
+export interface MonthCashflow {
+  openingFunds: number;
+  taxes: number;
+  loanDraws: number;
+  capitalOutflows: number;
+  operatingExpenses: number;
+  principalPaid: number;
+  closingFunds: number;
+}
+
+export interface MonthReportProto2 {
+  /** Taxed population (snapshot of step 1 of the close, ARCHITECTURE §4) and the population after the close. */
+  populationForTaxes: number;
+  populationEnd: number;
+  /** Operating result: taxes − operating expenses (interest included, principal and one-offs not). */
+  operatingNet: number;
+  /** `null` on legacy rows. */
+  cashflow: MonthCashflow | null;
+  legacy: boolean;
+}
+
+/** One month of the conditional 12-month forecast (GAME_DESIGN §4.2): unchanged city, exact debt schedule. */
+export interface ForecastMonth {
+  monthStartTick: number;
+  taxes: number;
+  operatingExpenses: number;
+  interest: number;
+  principal: number;
+  closingFunds: number;
+}
+
+/** What the forecast does not assume; the UI shows them next to it. */
+export type ForecastAssumption = 'no_growth' | 'no_demolition' | 'no_new_loans' | 'current_taxes_and_funding' | 'construction_upkeep_included';
+
+export interface Forecast {
+  months: ForecastMonth[];
+  /** Index into `months` of the first month that closes below zero, or `null`. */
+  firstNegative: number | null;
+  assumptions: ForecastAssumption[];
+}
+
+// ---------------------------------------------------------------- services (P2-04)
+
+/** Why a facility serves nobody, or `working` (GAME_DESIGN §3.1); upkeep is paid in every status. */
+export type FacilityStatus = 'working' | 'construction' | 'no_road' | 'no_power' | 'no_water' | 'unfunded';
+
+export interface FacilityLoad {
+  id: number;
+  status: FacilityStatus;
+  /** Catalog capacity at 100% funding. */
+  nominal: number;
+  /** floor(nominal · funding / 100) while working, else 0. */
+  effective: number;
+  served: number;
+}
+
+/** Why a consumer is not fully covered (the inspector and the city summary tell them apart). */
+export type CoverageGap = 'none' | 'out_of_range' | 'over_capacity';
+
+export interface ConsumerCoverage {
+  /** R/C/I building id. */
+  id: number;
+  /** Whole demand units (`services.demand`). */
+  demand: number;
+  served: number;
+  /** served / demand, 0..1; 1 with no demand (counted as 0 served). */
+  coverage: number;
+  gap: CoverageGap;
+}
+
+/**
+ * Result of one service's monthly allocation: pairs facility–consumer within the radius, by distance,
+ * then facility id, then consumer id; each step takes min(remaining capacity, unmet demand), so a
+ * consumer is never served twice and coverage never exceeds 1. Derived, not saved.
+ */
+export interface ServiceAllocation {
+  service: ServiceKind;
+  demand: number;
+  served: number;
+  facilities: FacilityLoad[];
+  /** Consumers with demand, ascending id. */
+  consumers: ConsumerCoverage[];
+}
+
+/** Invariants of an allocation (P2-04 tests and the debug snapshot): totals add up, nothing over 100%. */
+export function allocationIssue(a: ServiceAllocation): string | null {
+  let demand = 0;
+  let served = 0;
+  for (const c of a.consumers) {
+    if (!isWhole(c.demand) || !isWhole(c.served, 0, c.demand)) return `consumer ${c.id}: served outside 0..demand`;
+    demand += c.demand;
+    served += c.served;
+  }
+  let given = 0;
+  for (const f of a.facilities) {
+    if (!isWhole(f.effective, 0, f.nominal) || !isWhole(f.served, 0, f.effective)) return `facility ${f.id}: served outside 0..effective`;
+    if (f.status !== 'working' && f.effective !== 0) return `facility ${f.id}: ${f.status} but has capacity`;
+    given += f.served;
+  }
+  if (demand !== a.demand || served !== a.served) return 'totals do not match the consumers';
+  return given === served ? null : `facilities served ${given}, consumers got ${served}`;
+}
+
+// ---------------------------------------------------------------- waste (P2-05)
+
+/**
+ * Mass report of one month close (GAME_DESIGN §5.2), whole units. `stored*` is every backlog, street
+ * pile and landfill tile (`totalStoredMass`); moving waste between them is not in the balance.
+ */
+export interface WasteMassReport {
+  storedStart: number;
+  generated: number;
+  recycled: number;
+  burned: number;
+  decomposed: number;
+  storedEnd: number;
+  /** Of `storedEnd`: on the street (backlogs and piles) and in landfills. */
+  street: number;
+  landfill: number;
+  /** Free landfill room and the month's limits that were available. */
+  landfillFree: number;
+  intakeCapacity: number;
+  recyclingCapacity: number;
+  incinerationCapacity: number;
+  /** Generated or old waste nobody could take this month (stays on the street). */
+  unprocessed: number;
+}
+
+/** `storedEnd = storedStart + generated − recycled − burned − decomposed`, and the parts add up. */
+export function massReportIssue(r: WasteMassReport): string | null {
+  const fields = Object.entries(r) as [keyof WasteMassReport, number][];
+  const bad = fields.find(([, v]) => !isWhole(v));
+  if (bad) return `${bad[0]}: expected a whole number ≥ 0`;
+  const expected = r.storedStart + r.generated - r.recycled - r.burned - r.decomposed;
+  if (r.storedEnd !== expected) return `storedEnd ${r.storedEnd}, the balance says ${expected}`;
+  return r.street + r.landfill === r.storedEnd ? null : 'street + landfill differs from storedEnd';
+}
+
+// ---------------------------------------------------------------- incidents (P2-06)
+
+/** A local fire (GAME_DESIGN §3.4): at most one a month, one active R/C/I building. */
+export interface LocalFireReport {
+  buildingId: number;
+  /** Anchor tile, for the camera. */
+  tile: TileIndex;
+  /** `damaged`: the building is now abandoned with cause `fire`. */
+  outcome: 'extinguished' | 'damaged';
+  /** The month's city chance and the building's chance of damage, as drawn against. */
+  chance: number;
+  damageChance: number;
+}
+
+// ---------------------------------------------------------------- diagnostics (P2-11)
+
+/** Problems the city summary ranks; one entry per cause, never one per building (GAME_DESIGN §7). */
+export type CityProblemCode =
+  | 'service_out_of_range'
+  | 'service_over_capacity'
+  | 'facility_not_working'
+  | 'street_waste'
+  | 'landfill_full'
+  | 'waste_capacity'
+  | 'high_crime'
+  | 'high_fire_risk'
+  | 'low_health'
+  | 'low_education'
+  | 'deficit'
+  | 'loan_due'
+  | 'adaptation_ending';
+
+/** What the player can do about a problem: open a tool or a department. */
+export interface ProblemAction {
+  tool: 'place' | 'zoneLandfill' | 'density' | 'budget' | null;
+  department: Department | null;
+}
+
+export interface CityProblem {
+  code: CityProblemCode;
+  /** Residents affected (or objects for facility problems); the ranking key. */
+  affected: number;
+  /** Buildings or tiles involved. */
+  count: number;
+  /** Where to look first. */
+  exampleTile: TileIndex | null;
+  service: ServiceKind | null;
+  action: ProblemAction;
+}

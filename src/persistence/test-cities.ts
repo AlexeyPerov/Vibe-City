@@ -8,6 +8,7 @@ import { stepTick } from '../core/sim/tick.ts';
 import { createNewGame, type GameState, type MonthReport } from '../core/state.ts';
 import { RoadType, ZoneType, type BuildingLevel, type BuildingState } from '../core/types.ts';
 import { addBuilding } from '../core/world/buildings.ts';
+import { setZone } from '../core/world/density.ts';
 
 /** A straight road from (x0, y0) to (x1, y1) along one axis. */
 export function road(x0: number, y0: number, x1: number, y1: number): Command {
@@ -73,7 +74,7 @@ export function denseCity(target = 3000): GameState {
       state.nextBuildingId += nextInt(rng, 3); // cleared and merged ids leave gaps
       const utility = nextInt(rng, 200) === 0;
       const kind = utility ? 'water_pump' : (['R', 'C', 'I'] as const)[nextInt(rng, 3)]!;
-      if (!utility) world.zone[i] = ZoneType[kind as 'R' | 'C' | 'I'];
+      if (!utility) setZone(world, i, ZoneType[kind as 'R' | 'C' | 'I'], 'high');
       const bornAt = nextInt(rng, state.tick);
       addBuilding(state, {
         kind,

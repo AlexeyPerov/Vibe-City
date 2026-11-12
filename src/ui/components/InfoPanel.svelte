@@ -49,7 +49,7 @@
     <section class="building" style:--kind={kindColor} data-testid="info-building">
       <h3>{t.buildings[b.kind]}</h3>
       <div class="badges">
-        {#if !b.output}<span class="badge">{t.stage(b.stage)}</span>{/if}
+        {#if b.stage !== null}<span class="badge">{t.stage(b.stage)}</span>{/if}
         <span class={['badge', b.state]}>{t.states[b.state]}</span>
       </div>
       <dl>
@@ -63,6 +63,8 @@
             {formatCount(b.output.capacity)}
             <span class={b.output.working ? 'good' : 'bad'}>{b.output.working ? t.working : t.notWorking}</span>
           </dd>
+        {/if}
+        {#if b.class !== 'zone'}
           <dt>{t.upkeep}</dt>
           <dd class="num">{t.perMonth(formatMoney(b.upkeep))}</dd>
         {/if}
