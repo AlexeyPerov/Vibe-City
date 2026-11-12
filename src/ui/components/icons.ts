@@ -1,7 +1,23 @@
-// Inline SVG icons of the HUD (D-22: no icon library). 24×24 grid, round 2px strokes in
-// `currentColor`; `fill` paths are filled instead of stroked. Rendered by Icon.svelte.
+// HUD icons (D-22: no icon library). Existing controls use 24×24 currentColor paths;
+// proto-2 uses the approved v4 colour SVG assets. Rendered by Icon.svelte.
+
+import police from '../assets/icons/proto-2/police.svg';
+import fire from '../assets/icons/proto-2/fire.svg';
+import school from '../assets/icons/proto-2/school.svg';
+import hospital from '../assets/icons/proto-2/hospital.svg';
+import park from '../assets/icons/proto-2/park.svg';
+import plaza from '../assets/icons/proto-2/plaza.svg';
+import waste from '../assets/icons/proto-2/waste.svg';
+import landfill from '../assets/icons/proto-2/landfill.svg';
+import recycling from '../assets/icons/proto-2/recycling.svg';
+import incinerator from '../assets/icons/proto-2/incinerator.svg';
+import densityLow from '../assets/icons/proto-2/densityLow.svg';
+import densityMedium from '../assets/icons/proto-2/densityMedium.svg';
+import densityHigh from '../assets/icons/proto-2/densityHigh.svg';
 
 export interface IconDef {
+  /** A bundled, self-coloured SVG on the same 24×24 grid. */
+  src?: string;
   stroke?: readonly string[];
   fill?: readonly string[];
 }
@@ -68,6 +84,20 @@ export const ICONS = {
   // Overlays (T15).
   smoke: { stroke: ['M7 19h9.5a3.5 3.5 0 0 0 .4-7a5.2 5.2 0 0 0-10-1.3A3.9 3.9 0 0 0 7 19z', 'M9 6.5c0-1.5 1.5-1.5 1.5-3'] },
   heart: { stroke: ['M12 19.5s-7-4.4-7-10a3.9 3.9 0 0 1 7-2.4a3.9 3.9 0 0 1 7 2.4c0 5.6-7 10-7 10z'] },
+  // Proto-2: the approved Recraft v4 set is the default for these names.
+  police: { src: police },
+  fire: { src: fire },
+  school: { src: school },
+  hospital: { src: hospital },
+  park: { src: park },
+  plaza: { src: plaza },
+  waste: { src: waste },
+  landfill: { src: landfill },
+  recycling: { src: recycling },
+  incinerator: { src: incinerator },
+  densityLow: { src: densityLow },
+  densityMedium: { src: densityMedium },
+  densityHigh: { src: densityHigh },
   // Graphics settings (T18).
   sliders: {
     stroke: ['M4 7h9', 'M17 7h3', 'M15 5a2 2 0 1 0 0 4a2 2 0 1 0 0-4z', 'M4 17h3', 'M11 17h9', 'M9 15a2 2 0 1 0 0 4a2 2 0 1 0 0-4z'],

@@ -19,13 +19,22 @@
   aria-hidden="true"
   focusable="false"
 >
-  {#each icon.stroke ?? [] as d (d)}<path {d} />{/each}
-  {#each icon.fill ?? [] as d (d)}<path {d} fill="currentColor" stroke="none" />{/each}
+  {#if icon.src}
+    <image class="asset" href={icon.src} width="24" height="24" />
+  {:else}
+    {#each icon.stroke ?? [] as d (d)}<path {d} />{/each}
+    {#each icon.fill ?? [] as d (d)}<path {d} fill="currentColor" stroke="none" />{/each}
+  {/if}
 </svg>
 
 <style>
   .icon {
     display: block;
     flex: none;
+  }
+
+  :global(button:disabled) .asset {
+    opacity: 0.38;
+    filter: grayscale(1);
   }
 </style>

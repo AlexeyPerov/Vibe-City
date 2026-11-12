@@ -175,7 +175,10 @@ fixtures/saves/   demo, stress and e2e cities
 
 Coding rules, commands and notes for contributors (and coding agents) are in
 [`CLAUDE.md`](CLAUDE.md) (the same text as [`AGENTS.md`](AGENTS.md)). The design documents, the plan
-and the work journal of the prototype live in `specs/`, which is kept out of git.
+and the work journal of the first prototype remain in the local, ignored `specs/first-proto/` archive.
+The [proto-2 plan and agent handoff](specs/proto-2/README.md), including working art references,
+are versioned in `specs/proto-2/`. Proto-2 city mechanics are still planned; its approved v4 icon set
+is already available through the shared `Icon` component.
 
 ## Known limitations
 

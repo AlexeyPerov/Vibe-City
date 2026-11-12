@@ -6,13 +6,14 @@
 
 ## С чего начинать
 
-План, архитектура, геймдизайн, решения, журнал и задачи `T00`–`T20` лежат в `specs/first-proto/`. Папка `specs/` **не хранится в git** (D-01): она есть только в основной копии репозитория.
+**Proto-2:** начни с [`specs/proto-2/README.md`](specs/proto-2/README.md), затем прочитай его `PLAN.md`, `ARCHITECTURE.md`, нужные разделы `GAME_DESIGN.md`, `DECISIONS.md`, последние записи `JOURNAL.md` и файл задачи. Этот комплект и рабочий арт **хранятся в git** для передачи между сессиями. Следующая задача — `P2-00`; городские механики ещё не реализованы, набор иконок v4 уже подключён к `Icon`.
 
-1. Прочитай `specs/first-proto/README.md` — там порядок работы над задачей, Definition of Done и правила параллельной работы.
-2. Затем `PLAN.md`, `ARCHITECTURE.md`, нужные разделы `GAME_DESIGN.md`, последние записи `JOURNAL.md`, свой файл задачи.
-3. В git worktree `specs/` нет — сделай симлинк:
+**Первый прототип:** план и задачи `T00`–`T20` находятся в локальном архиве `specs/first-proto/`, который по-прежнему исключён из git (D-01). Если работа относится к нему, читай его README и документы в указанном там порядке. Для proto-2 локальный архив не обязателен: актуальная база — код, корневой README и комплект proto-2.
+
+Если в другой копии нужен именно исторический архив, подключи только его, не заменяя отслеживаемую папку proto-2:
    ```bash
-   ln -s /Users/alexeyperov/Projects/City-Builder/specs specs
+   mkdir -p specs
+   ln -s /Users/alexeyperov/Projects/City-Builder/specs/first-proto specs/first-proto
    ```
 
 ## Команды
@@ -50,7 +51,7 @@
 
 - `src/core/**` — чистый TypeScript: **без DOM, Babylon.js и Svelte**, без `Math.random`/`Date.now`/`performance.now` (детерминизм, D-15).
 - Относительные импорты — с расширением `.ts` (`import { x } from './x.ts'`): так `node tools/*.ts` работает без сборки (D-21). Только стираемый синтаксис TS (`erasableSyntaxOnly`): без `enum`, `namespace`, parameter properties.
-- Новая зависимость — только с записью причины в `specs/first-proto/DECISIONS.md` (D-22).
+- Новая зависимость — только с записью причины в `DECISIONS.md` текущего этапа: для proto-2 это `specs/proto-2/DECISIONS.md` (правило D-22).
 - Код, идентификаторы, комментарии и UI — на английском; документация в `specs/` — на русском.
 - Unit-тесты рядом с кодом: `foo.ts` → `foo.test.ts`.
 
