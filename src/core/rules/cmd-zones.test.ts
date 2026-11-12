@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
-import { RoadType, ZoneType } from '../types.ts';
+import { DensityCode, RoadType, ZoneType } from '../types.ts';
+import { densityAt, setZone } from '../world/density.ts';
 import { idx } from '../world/world.ts';
 import type { Command } from './commands.ts';
 import { blankGame, changedTiles, HIGHWAY_ROW, run, snapshotBase, stampBuilding } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
 
-const { zone: ZONE, dezone: DEZONE } = BALANCE.costs;
+const { dezone: DEZONE } = BALANCE.costs;
+const PRICE = BALANCE.density.zoneCost;
+/** Zoning without a density: the default `low`. */
+const ZONE = PRICE.low;
 
 describe('zone', () => {
-  it('zones grass and trees at ZONE_COST per tile, trees stay', () => {
+  it('zones grass and trees at the low price per tile, trees stay', () => {
     const state = blankGame();
     const { world } = state;
     world.tree[idx(world, 11, 11)] = 2;
@@ -88,6 +92,84 @@ describe('zone', () => {
   });
 });
 
+describe('zone with a density (P2-01, GAME_DESIGN proto-2 §1)', () => {
+  it('zones each density at its own price per tile; preview and apply agree', () => {
+    for (const density of ['low', 'medium', 'high'] as const) {
+      const state = blankGame();
+      const { world } = state;
+      const cmd: Command = { type: 'zone', rect: { x: 10, y: 10, w: 3, h: 2 }, zone: 'C', density };
+      const preview = validateCommand(state, cmd);
+      const { result, spent } = run(state, cmd);
+      expect(result).toEqual(preview);
+      expect(result).toMatchObject({ ok: true, cost: 6 * PRICE[density], issues: [] });
+      expect(spent).toBe(6 * PRICE[density]);
+      expect(result.affected.map((i) => [world.zone[i], densityAt(world, i)])).toEqual(Array(6).fill([ZoneType.C, density]));
+    }
+    expect([PRICE.low, PRICE.medium, PRICE.high]).toEqual([5, 10, 20]);
+  });
+
+  it('changes the density of empty tiles of the same zone; a repeat is free; without a density they keep theirs', () => {
+    const state = blankGame();
+    const { world } = state;
+    const rect = { x: 10, y: 10, w: 2, h: 2 };
+    run(state, { type: 'zone', rect, zone: 'R' });
+    const up = run(state, { type: 'zone', rect, zone: 'R', density: 'high' });
+    expect(up.result).toMatchObject({ ok: true, cost: 4 * PRICE.high, issues: [] });
+    expect(up.spent).toBe(4 * PRICE.high);
+    expect([...up.ctx.changes.dirty.tiles.ground]).toEqual(up.result.affected);
+    expect(densityAt(world, idx(world, 11, 11))).toBe('high');
+
+    const again = run(state, { type: 'zone', rect, zone: 'R', density: 'high' });
+    expect(again.result).toMatchObject({ ok: false, cost: 0, affected: [], issues: [{ code: 'same_density' }] });
+    expect(again.spent).toBe(0);
+    // The zone tool names no density: zoning over the block again neither lowers it nor charges.
+    const plain = run(state, { type: 'zone', rect, zone: 'R' });
+    expect(plain.result.issues.map((i) => i.code)).toEqual(['same_zone']);
+    expect(plain.spent).toBe(0);
+    expect(densityAt(world, idx(world, 10, 10))).toBe('high');
+
+    // Lowering is a real change too: priced by the target density, nothing refunded.
+    const down = run(state, { type: 'zone', rect: { x: 10, y: 10, w: 1, h: 2 }, zone: 'R', density: 'low' });
+    expect(down.spent).toBe(2 * PRICE.low);
+    expect(densityAt(world, idx(world, 10, 11))).toBe('low');
+    // Rezoning to another zone without a density gives the default.
+    run(state, { type: 'zone', rect: { x: 11, y: 10, w: 1, h: 1 }, zone: 'I' });
+    expect([world.zone[idx(world, 11, 10)], densityAt(world, idx(world, 11, 10))]).toEqual([ZoneType.I, 'low']);
+  });
+
+  it('skips landfill as a special zone and buildings as occupied, unless nothing would change', () => {
+    const state = blankGame();
+    const { world } = state;
+    setZone(world, idx(world, 10, 10), ZoneType.Landfill);
+    stampBuilding(state, { x: 11, y: 10 });
+    setZone(world, idx(world, 11, 10), ZoneType.R, 'medium');
+    stampBuilding(state, { x: 12, y: 10 });
+    setZone(world, idx(world, 12, 10), ZoneType.R, 'high');
+    const before = snapshotBase(state);
+    const density = world.density.slice();
+    const { result, spent } = run(state, { type: 'zone', rect: { x: 10, y: 10, w: 4, h: 1 }, zone: 'R', density: 'high' });
+    expect(result.issues).toEqual([
+      { code: 'special_zone', tiles: [idx(world, 10, 10)] },
+      { code: 'occupied', tiles: [idx(world, 11, 10)] },
+      { code: 'same_density', tiles: [idx(world, 12, 10)] },
+    ]);
+    expect(result.affected).toEqual([idx(world, 13, 10)]);
+    expect(changedTiles(before, state)).toEqual([idx(world, 13, 10)]);
+    expect(spent).toBe(PRICE.high);
+    expect(world.zone[idx(world, 10, 10)]).toBe(ZoneType.Landfill);
+    expect(world.density[idx(world, 10, 10)]).toBe(DensityCode.none);
+    expect(world.density[idx(world, 11, 10)]).toBe(density[idx(world, 11, 10)]);
+  });
+
+  it('rejects a density that is not low, medium or high', () => {
+    const state = blankGame();
+    for (const density of ['none', 'max', 3, null]) {
+      const cmd = { type: 'zone', rect: { x: 1, y: 6, w: 1, h: 1 }, zone: 'R', density } as unknown as Command;
+      expect(validateCommand(state, cmd)).toMatchObject({ ok: false, issues: [{ code: 'invalid_value' }] });
+    }
+  });
+});
+
 describe('dezone', () => {
   it('removes zones at DEZONE_COST per tile, skips unzoned tiles silently and buildings as occupied', () => {
     const state = blankGame();
@@ -104,6 +186,8 @@ describe('dezone', () => {
     expect(result.issues).toEqual([{ code: 'occupied', tiles: [idx(world, 12, 10)] }]);
     expect(spent).toBe(2 * DEZONE);
     expect(world.zone[idx(world, 12, 10)]).toBe(ZoneType.R);
+    // Clearing a zone clears its density; the tile under the building keeps both.
+    expect([densityAt(world, idx(world, 10, 10)), densityAt(world, idx(world, 12, 10))]).toEqual(['none', 'low']);
     expect([...ctx.changes.dirty.tiles.ground]).toEqual(result.affected);
   });
 

@@ -42,7 +42,7 @@ export const BALANCE = {
 
   costs: {
     road: 10,
-    zone: 5,
+    /** Zoning is priced by the target density per changed tile: `density.zoneCost` (proto-2 §1). */
     dezone: 1,
     bulldozeRoad: 5,
     bulldozeTree: 5,

@@ -17,12 +17,16 @@ import { deserialize, parseSaveText } from '../src/persistence/format.ts';
 import { Autoplayer } from './autoplayer.ts';
 import { createStrategy, type StrategyName } from './strategies/index.ts';
 
-/** Hashes of the v1 projection (`v1Projection`) of each loaded fixture. */
+/**
+ * Hashes of the v1 projection (`v1Projection`) of each loaded fixture. The autoplayer cities were
+ * regrown when P2-01 limited growth by density (the strategies zone `high`); e2e-town-32 is still the
+ * v1 file of the first prototype.
+ */
 const HASHES: Record<string, string> = {
-  'demo-64': '7c3ff984b4fbfa60',
-  'stress-64': 'bb16a3720d62d80e',
-  'stress-128': 'ceaa10b2c5971997',
-  'e2e-start': '1dbd808c184458d6',
+  'demo-64': '241b9e849421f8d1',
+  'stress-64': '4e003adfa4974977',
+  'stress-128': '1aa371f84b4ac56a',
+  'e2e-start': '36137ca456420415',
   'e2e-town-32': '75d24eb8f8d3727e',
 };
 

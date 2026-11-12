@@ -7,7 +7,10 @@
 export const PROTO2_BALANCE = {
   /** Zone density (GAME_DESIGN §1). Owner: P2-01. */
   density: {
-    /** Price per tile that actually changes zone or density, by the target density (no refunds). */
+    /**
+     * Price per tile that actually changes zone or density, by the target density (no refunds, a
+     * repeat is free): `zone` and `setZoneDensity`, preview and apply alike (`zoneChangeCost`).
+     */
     zoneCost: { low: 5, medium: 10, high: 20 },
     /** Highest stage a building may reach on its density. A 2×2 merge needs `high` on all four tiles. */
     maxStage: { low: 1, medium: 2, high: 3 },

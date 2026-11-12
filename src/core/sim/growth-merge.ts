@@ -1,6 +1,6 @@
 // Merging four stage-3 buildings into one 2×2 (GAME_DESIGN §6.4, D-07). Checked when the monthly
 // pass reaches a stage-3 building: the four squares containing its tile are tried in a fixed order
-// and the first one that qualifies may merge (one chance draw).
+// and the first one that qualifies may merge (one chance draw). Proto-2 §1: only on four `high` lots.
 
 import { BALANCE } from '../config/balance.ts';
 import { nextFloat } from '../rng.ts';
@@ -13,6 +13,7 @@ import { mergeBuildings } from './growth-actions.ts';
 import {
   checkCapacity,
   checkRequirements,
+  densityBlock,
   extraConsumption,
   isZoneBuilding,
   type GrowthBlock,
@@ -57,12 +58,15 @@ export function squareDesirability(state: GameState, x: number, y: number): numb
 
 /**
  * Reasons the square with top-left (x, y) does not merge into a 2×2 `kind` building (empty: it may):
- * four partners, each meeting its own requirements (stage 3 = those of a 2×2), average desirability,
- * demand and spare capacity for the extra consumption.
+ * four partners, `high` density on all four lots (alone, proto-2 §1), each partner meeting its own
+ * requirements (stage 3 = those of a 2×2), average desirability, demand and spare capacity for the
+ * extra consumption.
  */
 export function checkMergeSquare(state: GameState, kind: ZoneKey, x: number, y: number): GrowthBlock[] {
   const parts = squareBuildings(state, kind, x, y);
   if (!parts) return [{ code: 'no_merge_partners' }];
+  const limit = densityBlock(state.world, { x, y, w: 2, h: 2 }, 'big');
+  if (limit) return [limit];
   const out: GrowthBlock[] = [];
   for (const p of parts) {
     for (const block of checkRequirements(state, p)) if (!out.some((o) => o.code === block.code)) out.push(block);

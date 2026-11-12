@@ -18,8 +18,9 @@ export type Command =
   /** L-shaped path from the road tool. */
   | { type: 'buildRoad'; path: TileCoord[] }
   /**
-   * Empty land becomes R/C/I. `density` (P2-01; until then omitted — new tiles get the default
-   * `low`): one operation with the zone, priced by the target density per changed tile.
+   * Empty land becomes R/C/I at `density` (default `low`; GAME_DESIGN proto-2 §1): one operation with
+   * the zone, priced by the target density per changed tile. Without `density` tiles already in the
+   * zone keep theirs; a building's density changes with `setZoneDensity`.
    */
   | { type: 'zone'; rect: TileRect; zone: ZoneKey; density?: ZoneDensity }
   /** Removes R/C/I or landfill from tiles without a building; a landfill holding waste is refused (P2-05). */
@@ -35,8 +36,8 @@ export type Command =
   | { type: 'setTaxRate'; zone: ZoneKey; rate: number }
   | { type: 'setCityName'; name: string }
   /**
-   * P2-01: density of R/C/I tiles that are already zoned, buildings kept (a higher building stays,
-   * it just cannot grow further); a 2×2 changes only as a whole (`partial_footprint` otherwise).
+   * Density of R/C/I tiles that are already zoned (`cmd-density.ts`), buildings kept (a higher building
+   * stays, it just cannot grow further); a 2×2 changes only as a whole (`partial_footprint` otherwise).
    */
   | { type: 'setZoneDensity'; rect: TileRect; density: ZoneDensity }
   /** P2-05: empty land becomes landfill (special zone, not R/C/I). Removing it is `dezone`. */
@@ -87,7 +88,6 @@ const COMMAND_TYPES: Record<CommandType, true> = {
  * that registers it: until then they answer `not_implemented`. The owner removes its entry.
  */
 export const PLANNED_COMMANDS: Readonly<Partial<Record<CommandType, string>>> = {
-  setZoneDensity: 'P2-01',
   zoneLandfill: 'P2-05',
   setFunding: 'P2-03',
   takeLoan: 'P2-03',
@@ -122,11 +122,11 @@ export type IssueCode =
   | 'on_road'
   /** The tile already has this zone: skipped for free. */
   | 'same_zone'
-  /** P2-01: the tile already has this zone and density: skipped for free. */
+  /** The tile already has this zone and density: skipped for free (proto-2 §1). */
   | 'same_density'
-  /** P2-01: a 2×2 building only partly inside the rect: its tiles are skipped (density changes as a whole). */
+  /** A 2×2 building only partly inside the rect: its tiles are skipped (density changes as a whole). */
   | 'partial_footprint'
-  /** P2-01, P2-05: a landfill tile is skipped by R/C/I zoning and density (free it and dezone first). */
+  /** A landfill tile is skipped by R/C/I zoning and density (P2-05: free it and dezone first). */
   | 'special_zone'
   /** P2-05: a landfill tile still holds waste: it cannot be dezoned, bulldozed or built over. */
   | 'landfill_not_empty'

@@ -61,7 +61,6 @@ describe('command validation and application', () => {
   it('planned commands have a fixed contract and answer not_implemented with their owner task (P2-00)', () => {
     const state = createNewGame({ seed: 1 });
     const planned: Command[] = [
-      { type: 'setZoneDensity', rect: { x: 0, y: 0, w: 1, h: 1 }, density: 'high' },
       { type: 'zoneLandfill', rect: { x: 0, y: 0, w: 1, h: 1 } },
       { type: 'setFunding', department: 'police', level: 50 },
       { type: 'takeLoan' },
@@ -75,9 +74,12 @@ describe('command validation and application', () => {
       expect(PLANNED_COMMANDS[cmd.type as CommandType]).toMatch(/^P2-\d\d$/);
     }
     expect(state.economy.funds).toBe(funds);
-    // Zoning with an explicit density is P2-01's; without one new tiles get the default `low`.
-    const dense: Command = { type: 'zone', rect: { x: 0, y: 0, w: 1, h: 1 }, zone: 'R', density: 'high' };
-    expect(validateCommand(state, dense).issues[0]?.code).toBe('not_implemented');
+    // P2-01 registered its handlers: zoning with a density and setZoneDensity are real commands.
+    const dense: Command[] = [
+      { type: 'zone', rect: { x: 0, y: 0, w: 1, h: 1 }, zone: 'R', density: 'high' },
+      { type: 'setZoneDensity', rect: { x: 0, y: 0, w: 1, h: 1 }, density: 'high' },
+    ];
+    for (const cmd of dense) expect(validateCommand(state, cmd).issues.map((i) => i.code), cmd.type).not.toContain('not_implemented');
   });
 
   it('unknown or malformed commands are rejected', () => {

@@ -56,8 +56,10 @@ const PRESETS = {
     ...REASONABLE,
     name: 'stress',
     description: 'reasonable, but zones every block as fast as the budget allows (stress cities)',
-    power: { fromMonth: 6, spareShare: 0.2 },
-    water: { fromMonth: 12, spareShare: 0.2 },
+    // Power at once: high zoning (P2-01) costs 4× the first prototype's price, and a town that spent
+    // its start money on blocks first never saved up for a plant.
+    power: { fromMonth: 0, spareShare: 0.2 },
+    water: { fromMonth: 6, spareShare: 0.2 },
     expandDemand: -100,
     minFreeLots: Number.MAX_SAFE_INTEGER,
     maxExpansionsPerDecision: 3,

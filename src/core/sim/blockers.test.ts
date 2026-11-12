@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { HIGHWAY_ROW, run } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
+import { DensityCode, ZoneType } from '../types.ts';
+import { setZone } from '../world/density.ts';
 import { idx } from '../world/world.ts';
 import { desirabilityDrags, getDevelopmentBlockers, growthChance, unconnectedRoadNear } from './blockers.ts';
 import { recomputeFields } from './fields.ts';
@@ -175,6 +177,49 @@ describe('getDevelopmentBlockers: buildings', () => {
     expect(getDevelopmentBlockers(state, 4, 7)).toEqual([
       { code: 'low_demand', value: G.merge.minDemand - 1, required: G.merge.minDemand, stage: 'big' },
     ]);
+  });
+});
+
+describe('density limit in the inspector (P2-01)', () => {
+  it('is the one reason of the next stage; the chance is gone', () => {
+    const state = servedTown();
+    state.tick = 2 * 12 * DAYS;
+    pinDemand(state, { R: 100 });
+    lot(state, 3, 6, { density: 'low' });
+    lot(state, 4, 6, { density: 'medium', level: 2 });
+    lot(state, 5, 6, { density: 'medium' });
+    setDesirability(state, 90, 3, 6, 3, 1);
+    recomputeUtilities(state);
+    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'density_limit', value: DensityCode.low, required: DensityCode.medium, stage: 2 }]);
+    expect(growthChance(state, 3, 6)).toBeNull();
+    expect(getDevelopmentBlockers(state, 4, 6)).toEqual([{ code: 'density_limit', value: DensityCode.medium, required: DensityCode.high, stage: 3 }]);
+    expect(getDevelopmentBlockers(state, 5, 6)).toEqual([]);
+    expect(growthChance(state, 5, 6)).toBe(upgradeChance(state, 'R'));
+  });
+
+  it('stage 3 below high cannot merge even without partners; a mixed square names density, not partners', () => {
+    const state = servedTown();
+    pinDemand(state, { R: 100 });
+    lot(state, 3, 6, { level: 3, density: 'medium' }); // downzoned after it grew
+    setDesirability(state, 90, 3, 6, 2, 2);
+    recomputeUtilities(state);
+    const big = { code: 'density_limit', value: DensityCode.medium, required: DensityCode.high, stage: 'big' };
+    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([big]);
+
+    for (const [x, y] of [[4, 6], [3, 7], [4, 7]] as const) lot(state, x, y, { level: 3 });
+    recomputeUtilities(state);
+    // (4, 7) is high, but every square around it holding four partners includes the medium lot.
+    expect(getDevelopmentBlockers(state, 4, 7)).toEqual([big]);
+    setZone(state.world, idx(state.world, 3, 6), ZoneType.R, 'high');
+    expect(getDevelopmentBlockers(state, 4, 7)).toEqual([]);
+  });
+
+  it('a building above its density keeps its decline reasons first', () => {
+    const state = servedTown();
+    state.tick = 2 * 12 * DAYS;
+    pinDemand(state, { R: 100 });
+    lot(state, 3, 20, { level: 2, density: 'low' }); // no road: fails its own stage
+    expect(codes(state, 3, 20)).toEqual(['no_road_access', 'no_power', 'density_limit']);
   });
 });
 

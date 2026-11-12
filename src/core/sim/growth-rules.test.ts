@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
-import { RoadType } from '../types.ts';
+import { DensityCode, RoadType, ZoneType } from '../types.ts';
+import { setZone } from '../world/density.ts';
 import { idx } from '../world/world.ts';
 import { blankGame, lot, pinDemand, place, setDesirability, zoneRect } from './growth-fixtures.ts';
 import {
@@ -9,6 +10,9 @@ import {
   canUpgrade,
   checkRequirements,
   clearChance,
+  densityAllows,
+  densityBlock,
+  densityFor,
   spawnChance,
   stageRequires,
   upgradeChance,
@@ -127,6 +131,56 @@ describe('canUpgrade', () => {
       { code: 'too_young', value: G.minAgeMonths[3] - 1, required: G.minAgeMonths[3] },
       { code: 'no_water' },
     ]);
+  });
+});
+
+describe('density limit (P2-01, GAME_DESIGN proto-2 §1)', () => {
+  it('low allows stage 1, medium 1–2, high 1–3; a 2×2 merge only high', () => {
+    const stages = [1, 2, 3, 'big'] as const;
+    expect(stages.map((s) => densityFor(s))).toEqual(['low', 'medium', 'high', 'high']);
+    expect((['none', 'low', 'medium', 'high'] as const).map((d) => stages.map((s) => densityAllows(d, s)))).toEqual([
+      [false, false, false, false],
+      [true, false, false, false],
+      [true, true, false, false],
+      [true, true, true, true],
+    ]);
+    const state = blankGame();
+    const { world } = state;
+    setZone(world, idx(world, 3, 6), ZoneType.R, 'high');
+    setZone(world, idx(world, 4, 6), ZoneType.R, 'medium');
+    // A rect reports its lowest lot; a lot without a zone allows nothing.
+    expect(densityBlock(world, { x: 3, y: 6, w: 1, h: 1 }, 'big')).toBeNull();
+    expect(densityBlock(world, { x: 3, y: 6, w: 2, h: 1 }, 'big')).toEqual({ code: 'density_limit', value: DensityCode.medium, required: DensityCode.high });
+    expect(densityBlock(world, { x: 5, y: 6, w: 1, h: 1 }, 1)).toEqual({ code: 'density_limit', value: DensityCode.none, required: DensityCode.low });
+  });
+
+  it('canUpgrade: a density below the next stage is the one reason, whatever else holds', () => {
+    const state = blankGame();
+    state.tick = 2 * 12 * DAYS; // old enough for any stage
+    place(state, 'power_plant', 24, 5);
+    place(state, 'water_pump', 22, 5);
+    const low1 = lot(state, 3, 6, { density: 'low' });
+    const medium1 = lot(state, 4, 6, { density: 'medium' });
+    const medium2 = lot(state, 5, 6, { density: 'medium', level: 2 });
+    const high2 = lot(state, 6, 6, { density: 'high', level: 2 });
+    const lowAbove = lot(state, 7, 6, { density: 'low', level: 2 }); // above its limit (downzoned)
+    recomputeUtilities(state);
+    setDesirability(state, 90, 3, 6, 5, 1);
+    pinDemand(state, { R: 100 });
+    const limit = (value: number, required: number) => [{ code: 'density_limit', value, required }];
+    expect(canUpgrade(state, low1)).toEqual(limit(DensityCode.low, DensityCode.medium));
+    expect(canUpgrade(state, medium1)).toEqual([]);
+    expect(canUpgrade(state, medium2)).toEqual(limit(DensityCode.medium, DensityCode.high));
+    expect(canUpgrade(state, high2)).toEqual([]);
+    expect(canUpgrade(state, lowAbove)).toEqual(limit(DensityCode.low, DensityCode.high));
+
+    // Young, unwanted, without power: still the one reason.
+    pinDemand(state, { R: G.upgradeMinDemand - 1 });
+    const young = lot(state, 3, 20, { density: 'low' });
+    young.bornAt = state.tick;
+    expect(canUpgrade(state, young)).toEqual(limit(DensityCode.low, DensityCode.medium));
+    // The state of the building comes first: construction and abandonment are not about density.
+    expect(canUpgrade(state, lot(state, 8, 6, { density: 'low', state: 'construction' }))).toEqual([{ code: 'under_construction' }]);
   });
 });
 

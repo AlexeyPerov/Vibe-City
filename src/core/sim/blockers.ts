@@ -18,6 +18,7 @@ import {
   canSpawn,
   canUpgrade,
   checkRequirements,
+  densityBlock,
   isZoneBuilding,
   spawnChance,
   upgradeChance,
@@ -37,10 +38,11 @@ export interface Blocker {
   code: BlockerCode;
   /**
    * The checked quantity: demand, desirability (a 2×2 square: the average), age in whole months,
-   * spare capacity; days left for `under_construction`, demand for `abandoned`.
+   * spare capacity; days left for `under_construction`, demand for `abandoned`, the lot's lowest
+   * `DensityCode` for `density_limit`.
    */
   value?: number;
-  /** What the rule needs (`too_young`: the minimum age in months). */
+  /** What the rule needs (`too_young`: the minimum age in months, `density_limit`: the `DensityCode`). */
   required?: number;
   /** `too_young`: days until the building is old enough. */
   daysLeft?: number;
@@ -106,8 +108,13 @@ function append(state: GameState, out: Blocker[], blocks: readonly GrowthBlock[]
   }
 }
 
-/** Stage 3 (1×1): the reasons of the merge square closest to qualifying, or none if one may merge. */
+/**
+ * Stage 3 (1×1): the reasons of the merge square closest to qualifying, or none if one may merge. A lot
+ * below `high` itself can be in no qualifying square: its density is the one reason (proto-2 §1).
+ */
 function mergeBlocks(state: GameState, b: ZoneBuilding): GrowthBlock[] {
+  const own = densityBlock(state.world, b, 'big');
+  if (own) return [own];
   let best: GrowthBlock[] | null = null;
   for (const square of mergeSquares(b.x, b.y)) {
     const blocks = checkMergeSquare(state, b.kind, square.x, square.y);
@@ -149,6 +156,7 @@ function buildingBlockers(state: GameState, b: ZoneBuilding): Blocker[] {
  * - zone building: construction or abandonment; requirements of its stage it no longer meets and
  *   demand low enough for abandonment (`decline`); then what holds back the next stage (`canUpgrade`),
  *   or a merge into 2×2 for stage 3 (the square closest to qualifying), or `max_level` for a 2×2;
+ *   a density too low for the next stage is its one reason (`density_limit`, proto-2 §1);
  * - utilities and civic buildings never grow: empty.
  * `no_road_access` becomes `road_not_connected` when a road in reach exists but is cut off from the highway.
  */

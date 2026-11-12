@@ -1,12 +1,12 @@
 {
   "format": "city-builder-save",
   "version": 1,
-  "savedAt": "2026-11-09T08:12:43.455Z",
+  "savedAt": "2026-11-12T20:04:40.050Z",
   "name": "Starter Town",
   "summary": {
     "tick": 240,
     "population": 320,
-    "funds": 8016,
+    "funds": 5496,
     "mapWidth": 32,
     "mapHeight": 32,
     "buildings": 97
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Starter Town",
       "seed": 2026,
-      "createdAt": "2026-11-09T08:12:43.433Z"
+      "createdAt": "2026-11-12T20:04:40.025Z"
     },
     "tick": 240,
     "rng": [
@@ -27,7 +27,15 @@
     ],
     "nextBuildingId": 98,
     "economy": {
-      "funds": 8016,
+      "funds": 5496,
+      "funding": {
+        "police": 100,
+        "fire": 100,
+        "education": 100,
+        "health": 100,
+        "parks": 100,
+        "waste": 100
+      },
       "taxRates": {
         "R": 7,
         "C": 7,
@@ -45,7 +53,7 @@
       },
       "lastMonth": {
         "monthStartTick": 210,
-        "funds": 8016,
+        "funds": 5496,
         "income": {
           "R": 179,
           "C": 26,
@@ -66,7 +74,7 @@
       "history": [
         {
           "monthStartTick": 0,
-          "funds": 11732,
+          "funds": 10292,
           "income": {
             "R": 0,
             "C": 0,
@@ -86,7 +94,7 @@
         },
         {
           "monthStartTick": 30,
-          "funds": 11203,
+          "funds": 9763,
           "income": {
             "R": 13,
             "C": 6,
@@ -106,7 +114,7 @@
         },
         {
           "monthStartTick": 60,
-          "funds": 10551,
+          "funds": 8931,
           "income": {
             "R": 45,
             "C": 11,
@@ -126,7 +134,7 @@
         },
         {
           "monthStartTick": 90,
-          "funds": 10093,
+          "funds": 8473,
           "income": {
             "R": 76,
             "C": 17,
@@ -146,7 +154,7 @@
         },
         {
           "monthStartTick": 120,
-          "funds": 9667,
+          "funds": 8047,
           "income": {
             "R": 99,
             "C": 21,
@@ -166,7 +174,7 @@
         },
         {
           "monthStartTick": 150,
-          "funds": 9034,
+          "funds": 6874,
           "income": {
             "R": 130,
             "C": 27,
@@ -186,7 +194,7 @@
         },
         {
           "monthStartTick": 180,
-          "funds": 8665,
+          "funds": 6505,
           "income": {
             "R": 148,
             "C": 26,
@@ -206,7 +214,7 @@
         },
         {
           "monthStartTick": 210,
-          "funds": 8016,
+          "funds": 5496,
           "income": {
             "R": 179,
             "C": 26,
@@ -275,9 +283,51 @@
       "deficit_streak": 2,
       "worker_shortage": 2
     },
+    "options": {
+      "localFires": true
+    },
+    "incidents": {
+      "rng": [
+        1227247478,
+        1080291972,
+        2240463124,
+        2809568273
+      ]
+    },
+    "adaptation": null,
+    "waste": {
+      "street": [],
+      "landfill": []
+    },
     "buildings": {
       "count": 97,
       "columns": {
+        "education": {
+          "type": "Uint8Array",
+          "base64": "KCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKA=="
+        },
+        "health": {
+          "type": "Uint8Array",
+          "base64": "MjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMg=="
+        },
+        "waste": {
+          "type": "Uint8Array",
+          "base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        },
+        "wasteRemainder": {
+          "type": "Uint8Array",
+          "base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        },
+        "abandonCause": {
+          "type": "enum",
+          "values": [
+            "none"
+          ],
+          "codes": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+          }
+        },
         "kind": {
           "type": "enum",
           "values": [
@@ -364,6 +414,10 @@
         "tree": {
           "type": "Uint8Array",
           "base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAgAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAEAAAAAgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAEAAADAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAEBAQEAQQAAAABAwQBAgAAAwAAAAAAAAAAAAAAAAAAAgQCBAQBAQAAAAMBAQEEAAAAAAAAAAAAAAAAAAAAAAAEAQMEBAEBAAAAAQMBBAMAAAAAAAAAAAAAAAAAAAAAAAABBAQEAQIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMEBAQEBAAAAAEBAgEBAAQDAAADAAAAAAAAAAAAAAAAAAAAAwMEAAAAAQEBAQMAAAAAAAIDAAAAAAAAAAAAAAAAAAAAAAIAAAABAwEBAwAAAAAAAwEBAAAAAAAAAAAAAAAAAAAAAQAAAAEBAQECAAAAAAACAgIAAAAAAAAAAAAAAAAAAAAEAAAAAQEDAQMAAAAAAAQBAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEDAwAAAAAAAQICAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAQAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQAAAAAAAA=="
+        },
+        "density": {
+          "type": "Uint8Array",
+          "base64": "AAAAAAAAAAAAAAAAAAADAwMDAwMAAwMDAwMDAAAAAAAAAAAAAAAAAAAAAAAAAAMDAwMDAwADAwMDAwMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAwMDAwMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDAwMDAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwMDAwMDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAwMDAwMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDAwMDAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwMDAwMDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAwMDAwMAAwMDAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDAwMDAwADAwMDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwMDAwMDAAMDAwMAAAAAAAAAAAAAAAAAAAAAAAAAAAADAwMDAwMAAwMDAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDAwMDAwADAwMDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwMDAwMDAAMDAwMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAwMDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDAwMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwMDAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAwMDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDAwMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwMDAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDAwMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwMDAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAwMDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDAwMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwMDAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAwMDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
         },
         "roadMask": {
           "type": "Uint8Array",

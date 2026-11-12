@@ -5,7 +5,7 @@
 import { createWorldChange, mergeChanges, type SimEvent, type WorldChange } from '../events.ts';
 import { blankGame, run, stampBuilding } from '../rules/test-helpers.ts';
 import type { GameState, PerZone } from '../state.ts';
-import { zoneTypeOf, type UtilityKind, type ZoneKey } from '../types.ts';
+import { zoneTypeOf, type UtilityKind, type ZoneDensity, type ZoneKey } from '../types.ts';
 import type { Building, NewBuilding } from '../world/buildings.ts';
 import { setZone } from '../world/density.ts';
 import { idx } from '../world/world.ts';
@@ -24,20 +24,29 @@ export function pinDemand(state: GameState, demand: Partial<PerZone<number>>): v
   Object.assign(state.economy.demand, demand);
 }
 
-/** Zones the rectangle directly (no command, no cost), at `high` density: no stage limit (P2-01). */
-export function zoneRect(state: GameState, zone: ZoneKey, x: number, y: number, w = 1, h = 1): void {
-  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) setZone(state.world, idx(state.world, xx, yy), zoneTypeOf(zone), 'high');
+/** Zones the rectangle directly (no command, no cost), by default at `high` density: no stage limit (P2-01). */
+export function zoneRect(state: GameState, zone: ZoneKey, x: number, y: number, w = 1, h = 1, density: ZoneDensity = 'high'): void {
+  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) setZone(state.world, idx(state.world, xx, yy), zoneTypeOf(zone), density);
 }
 
 export function setDesirability(state: GameState, value: number, x: number, y: number, w = 1, h = 1): void {
   for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) state.world.desirability[idx(state.world, xx, yy)] = value;
 }
 
-/** A zoned lot with a building on it: an active stage-1 R house born at tick 0 unless `spec` says otherwise. */
-export function lot(state: GameState, x: number, y: number, spec: Partial<NewBuilding> & { kind?: ZoneKey } = {}): ZoneBuilding {
-  const kind = spec.kind ?? 'R';
-  zoneRect(state, kind, x, y, spec.w ?? 1, spec.h ?? 1);
-  return stampBuilding(state, { ...spec, kind, x, y }) as ZoneBuilding;
+/**
+ * A zoned lot with a building on it: an active stage-1 R house born at tick 0 on a `high` lot unless
+ * `spec` says otherwise.
+ */
+export function lot(
+  state: GameState,
+  x: number,
+  y: number,
+  spec: Partial<NewBuilding> & { kind?: ZoneKey; density?: ZoneDensity } = {},
+): ZoneBuilding {
+  const { density = 'high', ...building } = spec;
+  const kind = building.kind ?? 'R';
+  zoneRect(state, kind, x, y, building.w ?? 1, building.h ?? 1, density);
+  return stampBuilding(state, { ...building, kind, x, y }) as ZoneBuilding;
 }
 
 export function place(state: GameState, kind: UtilityKind, x: number, y: number): Building {

@@ -5,11 +5,26 @@
 
 import { BALANCE } from '../config/balance.ts';
 import type { GameState } from '../state.ts';
-import { isZoneKey, RoadType, zoneKeyOf, type StageKey, type TileIndex, type ZoneKey } from '../types.ts';
+import {
+  DensityCode,
+  densityOf,
+  isZoneKey,
+  RoadType,
+  ZONE_DENSITIES,
+  zoneKeyOf,
+  type Density,
+  type StageKey,
+  type TileIndex,
+  type TileRect,
+  type ZoneDensity,
+  type ZoneKey,
+} from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
+import type { World } from '../world/world.ts';
 import { consumptionOf, spareCapacity, type Resource } from './utilities.ts';
 
 const G = BALANCE.growth;
+const D = BALANCE.density;
 const DAYS = BALANCE.time.daysPerMonth;
 export const RESOURCES: readonly Resource[] = ['power', 'water'];
 
@@ -41,7 +56,13 @@ export type GrowthBlockCode =
   | 'abandoned'
   | 'max_level'
   /** The 2×2 square is not four active stage-3 buildings of this zone. */
-  | 'no_merge_partners';
+  | 'no_merge_partners'
+  /**
+   * The lot's density (proto-2, GAME_DESIGN §1) does not allow the next stage, or a tile of the merge
+   * square is not `high`. Value: the lowest `DensityCode` of the lots, required: the code the stage needs.
+   * The only reason given: no other condition matters until the density is raised.
+   */
+  | 'density_limit';
 
 export interface GrowthBlock {
   code: GrowthBlockCode;
@@ -56,6 +77,37 @@ export type ZoneBuilding = Building & { kind: ZoneKey };
 
 export function isZoneBuilding(b: Building): b is ZoneBuilding {
   return isZoneKey(b.kind);
+}
+
+/** Density a 2×2 merge needs on all four lots (GAME_DESIGN §1). */
+export const MERGE_DENSITY: ZoneDensity = 'high';
+
+/** Lowest density that allows `stage` (`density.maxStage`); a 2×2 merge needs `MERGE_DENSITY`. */
+export function densityFor(stage: StageKey): ZoneDensity {
+  if (stage === 'big') return MERGE_DENSITY;
+  const density = ZONE_DENSITIES.find((d) => D.maxStage[d] >= stage);
+  if (!density) throw new Error(`No density allows stage ${stage}`);
+  return density;
+}
+
+/** Whether a lot of `density` may hold (or grow) a building of `stage`; `none` allows nothing. */
+export function densityAllows(density: Density, stage: StageKey): boolean {
+  if (density === 'none') return false;
+  return stage === 'big' ? density === MERGE_DENSITY : D.maxStage[density] >= stage;
+}
+
+/**
+ * `density_limit` when a lot of `rect` (a footprint or a merge square) is zoned below what `stage`
+ * needs, else null. The one density check of upgrades, merges and the inspector (GAME_DESIGN §1):
+ * a building above its density keeps its stage, it only cannot grow further.
+ */
+export function densityBlock(world: World, rect: TileRect, stage: StageKey): GrowthBlock | null {
+  let lowest: number = DensityCode.high;
+  for (let y = rect.y; y < rect.y + rect.h; y++) {
+    for (let x = rect.x; x < rect.x + rect.w; x++) lowest = Math.min(lowest, world.density[y * world.width + x] ?? 0);
+  }
+  if (densityAllows(densityOf(lowest) ?? 'none', stage)) return null;
+  return { code: 'density_limit', value: lowest, required: DensityCode[densityFor(stage)] };
 }
 
 /** Whether a stage needs the resource (GAME_DESIGN §6.2): power from stage 2, water from 3, a 2×2 both. */
@@ -152,15 +204,17 @@ export function checkCapacity(
 }
 
 /**
- * Reasons a 1×1 building does not go up a stage (GAME_DESIGN §6.3, item 3): demand, age, desirability,
- * the requirements of the next stage and spare capacity for the extra consumption. The chance
- * (`upgradeChance`) is not a reason.
+ * Reasons a 1×1 building does not go up a stage (GAME_DESIGN §6.3, item 3): the density of its lot
+ * (alone, proto-2 §1), then demand, age, desirability, the requirements of the next stage and spare
+ * capacity for the extra consumption. The chance (`upgradeChance`) is not a reason.
  */
 export function canUpgrade(state: GameState, b: Building): GrowthBlock[] {
   const blocked = stateBlock(b);
   if (blocked) return [blocked];
   if (!isZoneBuilding(b) || stageKeyOf(b) === 'big' || b.level === 3) return [{ code: 'max_level' }];
   const next = b.level === 1 ? 2 : 3;
+  const limit = densityBlock(state.world, b, next);
+  if (limit) return [limit];
   const out: GrowthBlock[] = [];
   const demand = state.economy.demand[b.kind];
   if (demand < G.upgradeMinDemand) out.push({ code: 'low_demand', value: demand, required: G.upgradeMinDemand });

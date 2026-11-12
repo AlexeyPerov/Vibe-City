@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { RoadType, ZoneType } from '../types.ts';
+import { densityAt, setZone } from '../world/density.ts';
 import { idx } from '../world/world.ts';
 import { demolitionCost } from './cmd-bulldoze.ts';
 import type { Command } from './commands.ts';
@@ -117,5 +118,18 @@ describe('bulldoze', () => {
     expect(spent).toBe(0);
     expect(changedTiles(before, state)).toEqual([]);
     expect(state.buildings).toHaveLength(1);
+  });
+});
+
+describe('bulldoze and density (P2-01)', () => {
+  it('a demolished building leaves its zone and density: the lot grows by them again', () => {
+    const state = blankGame();
+    const { world } = state;
+    for (const [x, y] of [[10, 10], [11, 10], [10, 11], [11, 11]] as const) setZone(world, idx(world, x, y), ZoneType.C, 'low');
+    stampBuilding(state, { kind: 'C', x: 10, y: 10, w: 2, h: 2, level: 3 }); // a 2×2 kept after a downzone
+    const { result } = run(state, { type: 'bulldoze', rect: { x: 11, y: 11, w: 1, h: 1 } });
+    expect(result.ok).toBe(true);
+    expect(state.buildings).toEqual([]);
+    expect(result.affected.map((i) => [world.zone[i], densityAt(world, i)])).toEqual(Array(4).fill([ZoneType.C, 'low']));
   });
 });

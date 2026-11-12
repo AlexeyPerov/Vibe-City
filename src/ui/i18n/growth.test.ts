@@ -6,7 +6,7 @@ import { growthTexts, overlayTexts } from './growth.ts';
 const ALL: BlockerCode[] = [
   'no_zone', 'on_road', 'occupied', 'no_road_access', 'road_not_connected', 'zone_demand_negative', 'low_demand',
   'no_power', 'no_water', 'power_shortage', 'water_shortage', 'low_desirability', 'too_young', 'under_construction',
-  'abandoned', 'max_level', 'no_merge_partners',
+  'abandoned', 'max_level', 'no_merge_partners', 'density_limit',
 ];
 
 describe('growth texts', () => {
@@ -25,6 +25,11 @@ describe('growth texts', () => {
     expect(r({ code: 'power_shortage', value: 1, required: 2, stage: 2 })).toBe('Spare power 1 / 2 needed for stage 2');
     expect(r({ code: 'under_construction', value: 1 })).toBe('Under construction: ready in 1 day');
     expect(r({ code: 'road_not_connected' })).toBe('The road nearby is not connected to the highway');
+    expect(r({ code: 'density_limit', value: 1, required: 2, stage: 2 })).toBe('Low density: stage 2 needs medium or high density');
+    expect(r({ code: 'density_limit', value: 2, required: 3, stage: 3 })).toBe('Medium density: stage 3 needs high density');
+    expect(r({ code: 'density_limit', value: 2, required: 3, stage: 'big' })).toBe(
+      'Medium density: a 2×2 merge needs high density on all four lots',
+    );
     for (const code of ALL) expect(r({ code, value: 1, required: 2, stage: 2 }, null).length).toBeGreaterThan(10);
     expect(growthTexts.drags([{ term: 'pollution', value: -21 }, { term: 'highwayNoise', value: -10 }])).toBe(
       'Pulled down by pollution -21, highway noise -10',

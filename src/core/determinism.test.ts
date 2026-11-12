@@ -23,19 +23,22 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   [0, { type: 'setCityName', name: 'Determinism Falls' }],
   [0, road(10, 2, 10, 60)], // crosses a horizontal highway
   [0, road(10, 20, 50, 20)], // crosses a vertical highway
-  [1, { type: 'zone', rect: { x: 11, y: 10, w: 4, h: 9 }, zone: 'R' }],
-  [1, { type: 'zone', rect: { x: 11, y: 21, w: 12, h: 2 }, zone: 'C' }],
+  [1, { type: 'zone', rect: { x: 11, y: 10, w: 4, h: 9 }, zone: 'R', density: 'high' }],
+  [1, { type: 'zone', rect: { x: 11, y: 21, w: 12, h: 2 }, zone: 'C', density: 'medium' }],
   [1, { type: 'placeBuilding', kind: 'power_plant', x: 6, y: 12 }], // reaches road x = 10
   [1, { type: 'placeBuilding', kind: 'water_pump', x: 8, y: 15 }],
   [15, { type: 'setTaxRate', zone: 'R', rate: 9 }],
   [15, { type: 'setTaxRate', zone: 'C', rate: 5 }],
-  [40, { type: 'zone', rect: { x: 6, y: 30, w: 4, h: 6 }, zone: 'I' }],
+  [40, { type: 'zone', rect: { x: 6, y: 30, w: 4, h: 6 }, zone: 'I', density: 'medium' }],
   [100, { type: 'dezone', rect: { x: 11, y: 10, w: 2, h: 2 } }],
   [200, { type: 'setTaxRate', zone: 'I', rate: 14 }],
   [200, { type: 'bulldoze', rect: { x: 9, y: 40, w: 3, h: 3 } }],
+  [300, { type: 'setZoneDensity', rect: { x: 13, y: 17, w: 2, h: 2 }, density: 'low' }], // P2-01: buildings kept
   [400, { type: 'bulldoze', rect: { x: 8, y: 15, w: 1, h: 1 } }], // the pump
+  [500, { type: 'setZoneDensity', rect: { x: 13, y: 17, w: 2, h: 2 }, density: 'high' }],
   [700, { type: 'setTaxRate', zone: 'R', rate: 6 }],
-  [1000, { type: 'placeBuilding', kind: 'water_pump', x: 8, y: 15 }], // water again: stage 3
+  // Water again: stage 3 (P2-01: high zoning costs more, the town can afford it by 700, not by 1000).
+  [700, { type: 'placeBuilding', kind: 'water_pump', x: 8, y: 15 }],
   [1500, { type: 'setTaxRate', zone: 'C', rate: 20 }], // C demand collapses: abandonment
   [2400, { type: 'setTaxRate', zone: 'C', rate: 7 }], // and recovers: abandoned shops are cleared
 ];

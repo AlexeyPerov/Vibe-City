@@ -23,6 +23,7 @@ const toolNames: Record<ToolId, string> = {
 };
 
 const { costs, utilities } = BALANCE;
+const zoneCost = BALANCE.density.zoneCost[BALANCE.density.zoneDefault];
 const perTile = (n: number): string => `${formatMoney(n)} per tile`;
 const utilityCost = (u: { cost: number; upkeep: number }): string =>
   `${formatMoney(u.cost)} + ${formatMoney(u.upkeep)}/month`;
@@ -32,9 +33,10 @@ const toolCosts: Record<ToolId, string> = {
   inspect: 'Free',
   road: perTile(costs.road),
   bulldoze: `Road ${formatMoney(costs.bulldozeRoad)}, tree ${formatMoney(costs.bulldozeTree)}, building ${formatMoney(costs.bulldozeBuildingPerLevelTile)} × stage per tile`,
-  'zone-r': perTile(costs.zone),
-  'zone-c': perTile(costs.zone),
-  'zone-i': perTile(costs.zone),
+  // The zone tools zone at the default density (the density choice is P2-09).
+  'zone-r': perTile(zoneCost),
+  'zone-c': perTile(zoneCost),
+  'zone-i': perTile(zoneCost),
   dezone: perTile(costs.dezone),
   'place-power': utilityCost(utilities.power_plant),
   'place-water': utilityCost(utilities.water_pump),

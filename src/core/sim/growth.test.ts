@@ -3,7 +3,8 @@ import { BALANCE } from '../config/balance.ts';
 import { recomputeRoadNetwork } from '../rules/roads.ts';
 import { newContext, run, stampBuilding } from '../rules/test-helpers.ts';
 import { createNewGame, type GameState } from '../state.ts';
-import { RoadType } from '../types.ts';
+import { RoadType, ZoneType, type ZoneDensity } from '../types.ts';
+import { densityAt } from '../world/density.ts';
 import { idx } from '../world/world.ts';
 import { computeStats } from './economy.ts';
 import { recomputeFields } from './fields.ts';
@@ -157,6 +158,68 @@ describe('stages', () => {
     expect(spareCapacity(state, 'power')).toBe(1);
     const waiting = houses.find((h) => h.level === 1)!;
     expect(canUpgrade(state, waiting)).toEqual([{ code: 'power_shortage', value: 1, required: extra }]);
+  });
+});
+
+describe('density (P2-01, GAME_DESIGN proto-2 §1)', () => {
+  /** A powered and watered street by the highway, everything an upgrade needs, desirability 90, demand 100. */
+  function servedStreet(): GameState {
+    const state = blankGame();
+    state.tick = 2 * 12 * DAYS; // houses born at tick 0 are old enough for every stage
+    place(state, 'power_plant', 26, 5);
+    place(state, 'water_pump', 24, 5);
+    setDesirability(state, 90, 0, 5, 22, 2);
+    pinDemand(state, { R: 100 });
+    return state;
+  }
+
+  /** Zone buildings with their top-left tile in the rect. */
+  const within = (state: GameState, x: number, w: number) => zoneBuildings(state).filter((b) => b.x >= x && b.x < x + w);
+
+  it('with everything else in place low stays at stage 1, medium at 2, high grows to 3 and merges', () => {
+    const state = servedStreet();
+    const block = (x: number, density: ZoneDensity) => {
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) lot(state, x + dx, 5 + dy, { density });
+    };
+    block(2, 'low');
+    block(8, 'medium');
+    block(14, 'high');
+    recomputeUtilities(state);
+    const months = monthsUntil(state, () => within(state, 14, 2).some((b) => b.w === 2), 120);
+    expect(months).toBeLessThanOrEqual(120);
+    runMonths(state, 24);
+    const levels = (x: number) => within(state, x, 2).map((b) => (b.w > 1 ? 'big' : b.level));
+    expect(levels(2)).toEqual([1, 1, 1, 1]);
+    expect(levels(8)).toEqual([2, 2, 2, 2]);
+    expect(levels(14)).toContain('big');
+  });
+
+  it('high → low keeps a stage-3 house and a 2×2 as they are; once bulldozed the lots grow only to stage 1', () => {
+    const state = servedStreet();
+    const big = lot(state, 2, 5, { w: 2, h: 2, level: 3, waste: 12, wasteRemainder: 340 });
+    const tall = lot(state, 4, 5, { level: 3, education: 70, health: 64, waste: 3 });
+    lot(state, 5, 5, { level: 3 }); // the rest of a square: a merge partner for `tall`
+    lot(state, 4, 6, { level: 3 });
+    lot(state, 5, 6, { level: 3 });
+    recomputeUtilities(state);
+    const residents = computeStats(state).population;
+    const records = structuredClone([big, tall]);
+
+    const { result } = run(state, { type: 'setZoneDensity', rect: { x: 2, y: 5, w: 3, h: 2 }, density: 'low' });
+    expect(result).toMatchObject({ ok: true, cost: 6 * BALANCE.density.zoneCost.low });
+    runMonths(state, 36);
+    // Same ids, stage, footprint, residents and waste; no merge of the square that now has a low lot.
+    expect([state.buildingIndex.get(big.id), state.buildingIndex.get(tall.id)]).toEqual(records);
+    expect(computeStats(state).population).toBe(residents);
+    expect(within(state, 4, 2).every((b) => b.w === 1 && b.level === 3)).toBe(true);
+
+    expect(run(state, { type: 'bulldoze', rect: { x: 2, y: 5, w: 3, h: 1 } }).result.ok).toBe(true);
+    const lots = [idx(state.world, 2, 5), idx(state.world, 3, 5), idx(state.world, 2, 6), idx(state.world, 3, 6), idx(state.world, 4, 5)];
+    expect(lots.map((i) => [state.world.zone[i], densityAt(state.world, i)])).toEqual(Array(5).fill([ZoneType.R, 'low']));
+    expect(monthsUntil(state, () => lots.every((i) => state.world.building[i] !== 0), 60)).toBeLessThanOrEqual(60);
+    runMonths(state, 36);
+    const rebuilt = lots.map((i) => state.buildingIndex.get(state.world.building[i]!)!);
+    expect(rebuilt.map((b) => [b.w, b.level])).toEqual(Array(5).fill([1, 1]));
   });
 });
 

@@ -6,7 +6,7 @@
 import { BALANCE } from '../../src/core/config/balance.ts';
 import type { Command } from '../../src/core/rules/commands.ts';
 import type { PerZone } from '../../src/core/state.ts';
-import { RoadType, ZONE_KEYS, ZoneType, type TileCoord, type UtilityKind, type ZoneKey } from '../../src/core/types.ts';
+import { RoadType, ZONE_KEYS, ZoneType, type TileCoord, type UtilityKind, type ZoneDensity, type ZoneKey } from '../../src/core/types.ts';
 import type { Strategy, StrategyContext } from '../autoplayer.ts';
 import { blockStreets, createLayout, neighbours, rectTiles, type Block, type Layout } from './layout.ts';
 
@@ -29,6 +29,11 @@ export interface PlannerOptions {
   taxes: PerZone<number>;
   /** Target shares of the zoned area. */
   shares: PerZone<number>;
+  /**
+   * Density of every zoned block (proto-2 §1). `high` keeps the stages and merges of the first
+   * prototype's baseline; choosing densities by need is P2-12's.
+   */
+  density: ZoneDensity;
   placement: Placement;
   power: UtilityPlan | null;
   water: UtilityPlan | null;
@@ -53,9 +58,10 @@ export interface PlannerOptions {
 
 export const REASONABLE: PlannerOptions = {
   name: 'reasonable',
-  description: 'street grid from the highway, R:C:I ≈ 50:20:30, power in year 2, water in year 3, taxes 7%',
+  description: 'street grid from the highway, R:C:I ≈ 50:20:30 at high density, power in year 2, water in year 3, taxes 7%',
   taxes: { R: 7, C: 7, I: 7 },
   shares: { R: 0.5, C: 0.2, I: 0.3 },
+  density: 'high',
   placement: 'reasonable',
   power: { fromMonth: 12, spareShare: 0.2 },
   water: { fromMonth: 24, spareShare: 0.2 },
@@ -200,7 +206,7 @@ export class PlannerStrategy implements Strategy {
     const block = this.#pickBlock(use);
     if (!block) return null;
     const commands: Command[] = blockStreets(this.layout, block, this.options.connected);
-    if (use !== 'utility') commands.push({ type: 'zone', rect: block.rect, zone: use });
+    if (use !== 'utility') commands.push({ type: 'zone', rect: block.rect, zone: use, density: this.options.density });
     if (!this.#afford(ctx, commands)) return null;
     for (const cmd of commands) {
       const result = ctx.dispatch(cmd);

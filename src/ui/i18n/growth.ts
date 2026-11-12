@@ -3,7 +3,7 @@
 
 import { BALANCE } from '../../core/config/balance.ts';
 import type { Blocker, BlockerCode, DesirabilityDrag } from '../../core/sim/blockers.ts';
-import type { StageKey, ZoneKey } from '../../core/types.ts';
+import { DensityCode, densityOf, type StageKey, type ZoneKey } from '../../core/types.ts';
 import type { OverlayCategory, OverlayKind } from '../../render/overlay-modes.ts';
 import { formatCount, formatSigned } from '../format.ts';
 
@@ -33,6 +33,8 @@ const v = (b: Blocker): number => b.value ?? 0;
 /** Housing demand held down by a town without electricity (D-43). */
 const noPower = (b: Blocker): string => (b.noPower ? ': nobody moves to a town without power, build a power plant' : '');
 const req = (b: Blocker): number => b.required ?? 0;
+/** A `DensityCode` of `density_limit` as a word. */
+const densityName = (code: number): string => densityOf(code) ?? 'none';
 
 const reasons: Texts = {
   no_zone: () => 'Not zoned: zone it for homes, shops or industry',
@@ -69,6 +71,12 @@ const reasons: Texts = {
   abandoned: (b, noun) => `Abandoned: torn down once demand for ${noun} is above ${formatSigned(req(b))} (now ${formatSigned(v(b))})`,
   max_level: () => 'Fully grown: the largest building there is',
   no_merge_partners: () => 'Top stage of a single lot: four stage-3 neighbours in a square can merge into 2×2',
+  density_limit: (b) => {
+    const now = `${capital(densityName(v(b)))} density`;
+    if (b.stage === 'big') return `${now}: a 2×2 merge needs high density on all four lots`;
+    const need = req(b) >= DensityCode.high ? 'high density' : `${densityName(req(b))} or high density`;
+    return `${now}: ${goal(b.stage)} needs ${need}`;
+  },
 };
 
 const drags: Record<DesirabilityDrag, string> = {

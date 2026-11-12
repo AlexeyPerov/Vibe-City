@@ -1,51 +1,59 @@
-// zone / dezone over a rectangle (GAME_DESIGN §4). Trees stay on zoned tiles until growth builds there.
+// zone / dezone over a rectangle (GAME_DESIGN §4, proto-2 §1). Trees stay on zoned tiles until growth
+// builds there. On empty land the zone and its density are one operation.
 
 import { BALANCE } from '../config/balance.ts';
-import { isZoneKey, RoadType, ZoneType, zoneTypeOf, type TileIndex } from '../types.ts';
+import { DensityCode, isZoneDensity, isZoneKey, RoadType, ZoneType, zoneTypeOf, type TileIndex } from '../types.ts';
 import { markTileDirty } from '../world/chunks.ts';
-import { setZone } from '../world/density.ts';
+import { DEFAULT_ZONE_DENSITY, setZone } from '../world/density.ts';
 import { forEachInRect } from '../world/world.ts';
 import { checkRect, IssueList, mapResult } from './area.ts';
+import { DENSITY_DETAIL, zoneChangeCost } from './cmd-density.ts';
 import { rejected, type CommandOf } from './commands.ts';
 import type { CommandHandler } from './registry.ts';
 
 /**
- * Zones (or rezones) empty grass, trees and zoned tiles without a building. Skipped: roads and the
- * highway (`on_road`), tiles already in this zone (`same_zone`, free), buildings (`occupied`).
- * New R/C/I tiles get the default density (`setZone`); choosing one is P2-01 (`cmd.density`).
+ * Zones (or rezones) empty grass, trees and zoned tiles without a building at `cmd.density` (default
+ * `low`), priced by that density per changed tile. Skipped: roads and the highway (`on_road`),
+ * landfill (`special_zone`), tiles already in this zone (`same_zone`, free; they keep their density
+ * when the command names none) or in this zone and density (`same_density`, free), buildings
+ * (`occupied`: a zone under a building changes only after it is bulldozed; its density changes with
+ * `setZoneDensity`).
  */
 export const zone: CommandHandler<CommandOf<'zone'>> = {
   validate(state, cmd) {
     if (!isZoneKey(cmd.zone)) return rejected('invalid_value', 'zone must be R, C or I');
-    if (cmd.density !== undefined) return rejected('not_implemented', 'zoning with a density arrives with P2-01');
+    if (cmd.density !== undefined && !isZoneDensity(cmd.density)) return rejected('invalid_value', DENSITY_DETAIL);
     const { world } = state;
     const issues = new IssueList();
     const area = checkRect(world, cmd.rect, issues);
     if (!area.ok) return area.result;
     const target = zoneTypeOf(cmd.zone);
+    const code = cmd.density === undefined ? null : DensityCode[cmd.density];
     const affected: TileIndex[] = [];
     forEachInRect(world, area.rect, (i) => {
       if (world.road[i] !== RoadType.None) issues.tile('on_road', i);
-      else if (world.zone[i] === target) issues.tile('same_zone', i);
+      else if (world.zone[i] === ZoneType.Landfill) issues.tile('special_zone', i);
+      else if (world.zone[i] === target && code === null) issues.tile('same_zone', i);
+      else if (world.zone[i] === target && world.density[i] === code) issues.tile('same_density', i);
       else if (world.building[i] !== 0) issues.tile('occupied', i);
       else affected.push(i);
     });
-    return mapResult(affected, affected.length * BALANCE.costs.zone, issues);
+    return mapResult(affected, zoneChangeCost(cmd.density ?? DEFAULT_ZONE_DENSITY, affected.length), issues);
   },
 
   apply(state, cmd, validation, ctx) {
     const { world } = state;
     const target = zoneTypeOf(cmd.zone);
     for (const i of validation.affected) {
-      setZone(world, i, target);
+      setZone(world, i, target, cmd.density ?? DEFAULT_ZONE_DENSITY);
       markTileDirty(ctx.changes.dirty, world, 'ground', i);
     }
   },
 };
 
 /**
- * Removes the zone from tiles without a building; zoned tiles with a building are `occupied`
- * ("bulldoze first"), unzoned tiles are skipped silently.
+ * Removes the zone (and its density) from tiles without a building; zoned tiles with a building are
+ * `occupied` ("bulldoze first"), unzoned tiles are skipped silently.
  */
 export const dezone: CommandHandler<CommandOf<'dezone'>> = {
   validate(state, cmd) {

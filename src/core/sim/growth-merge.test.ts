@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { run } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
-import { ZoneType, type ZoneKey } from '../types.ts';
+import { DensityCode, ZoneType, type ZoneKey } from '../types.ts';
+import { setZone } from '../world/density.ts';
 import { idx } from '../world/world.ts';
 import { computeStats } from './economy.ts';
 import {
@@ -42,6 +43,33 @@ function town(w = 2, h = 2): { state: GameState; houses: ZoneBuilding[] } {
   pinDemand(state, { R: 100 });
   return { state, houses };
 }
+
+describe('merge density (P2-01, GAME_DESIGN proto-2 §1)', () => {
+  it('needs high on all four lots: a mixed square has the one reason density_limit', () => {
+    const { state, houses } = town(3, 2); // x 4..6, y 5..6, all high
+    expect(checkMergeSquare(state, 'R', 4, 5)).toEqual([]);
+    setZone(state.world, idx(state.world, 5, 6), ZoneType.R, 'medium'); // one lot of both squares
+    const limit = [{ code: 'density_limit', value: DensityCode.medium, required: DensityCode.high }];
+    expect(checkMergeSquare(state, 'R', 4, 5)).toEqual(limit);
+    expect(checkMergeSquare(state, 'R', 5, 5)).toEqual(limit);
+    for (const b of houses) expect(findMergeSquare(state, b)).toBeNull();
+    // Other reasons are not added on top of it.
+    pinDemand(state, { R: G.merge.minDemand - 1 });
+    setDesirability(state, 0, 4, 5, 3, 2);
+    expect(checkMergeSquare(state, 'R', 4, 5)).toEqual(limit);
+    // Without four partners there is nothing to merge, whatever the density.
+    expect(checkMergeSquare(state, 'C', 4, 5)).toEqual([{ code: 'no_merge_partners' }]);
+  });
+
+  it('a mixed square never merges in the simulation; once all four are high it does', () => {
+    const { state } = town();
+    setZone(state.world, idx(state.world, 4, 5), ZoneType.R, 'medium');
+    runMonths(state, 24);
+    expect(zoneBuildings(state).every((b) => b.w === 1 && b.level === 3)).toBe(true);
+    setZone(state.world, idx(state.world, 4, 5), ZoneType.R, 'high');
+    expect(monthsUntil(state, () => zoneBuildings(state).some((b) => b.w === 2), 60)).toBeLessThanOrEqual(60);
+  });
+});
 
 describe('merge squares', () => {
   it('tries the four squares around a tile: as top-left, top-right, bottom-left, bottom-right corner', () => {
