@@ -79,6 +79,13 @@ export interface Check {
 }
 
 /**
+ * Save file budget of a dense 64×64 in KB: 200 in the first prototype, provisionally 240 since
+ * proto-2 added the density layer and five building columns (P2-D12, proto-2 PLAN §7) until
+ * P2-07/P2-13 measure real v2 saves. The same number as `format.test.ts`.
+ */
+export const SAVE_BUDGET_KB_64 = 240;
+
+/**
  * PLAN §6 rows a Node run checks. 128×128 has no rows in PLAN; it is held to the 64×64 budgets
  * scaled by the area (×4), the 256 tick row interpolates between them (D-46).
  */
@@ -94,9 +101,12 @@ export function checks(results: readonly ScenarioResult[]): Check[] {
       out.push({ metric: `Month recompute, ${name}`, budget: `≤ ${5 * scale} ms (p95)${note}`, actual: `${f(r.month.p95)} ms (max ${f(r.month.max)})`, pass: r.month.p95 <= 5 * scale });
       out.push({
         metric: `Save / load, ${name}`,
-        budget: `≤ ${200 * scale} ms, ≤ ${200 * scale} KB${note}`,
+        budget: `≤ ${200 * scale} ms, ≤ ${SAVE_BUDGET_KB_64 * scale} KB${note}`,
         actual: `${r.save.serializeMs.toFixed(1)} / ${r.save.loadMs.toFixed(1)} ms, ${Math.round(r.save.bytes / 1024)} KB`,
-        pass: r.save.serializeMs <= 200 * scale && r.save.loadMs <= 200 * scale && r.save.bytes <= 200 * 1024 * scale,
+        pass:
+          r.save.serializeMs <= 200 * scale &&
+          r.save.loadMs <= 200 * scale &&
+          r.save.bytes <= SAVE_BUDGET_KB_64 * 1024 * scale,
       });
     }
     if (r.size === 256) {
