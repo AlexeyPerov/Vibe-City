@@ -5,6 +5,10 @@ import { idx } from '../core/world/world.ts';
 import {
   CATEGORY_COLORS,
   CITY_ALPHA,
+  DENSITY_ALPHA,
+  DENSITY_COLORS,
+  densityTileColor,
+  LANDFILL_COLOR,
   isOverlayMode,
   LAND_ALPHA,
   nextOverlayMode,
@@ -36,9 +40,9 @@ describe('overlay modes', () => {
     expect(overlayLegend('access')).toEqual({
       kind: 'categories',
       items: [
-        { category: 'good', color: '#3ccf6e' },
-        { category: 'partial', color: '#ffb02e' },
-        { category: 'bad', color: '#f0483e' },
+        { key: 'good', color: '#3ccf6e' },
+        { key: 'partial', color: '#ffb02e' },
+        { key: 'bad', color: '#f0483e' },
       ],
     });
     for (const mode of ['pollution', 'desirability'] as const) {
@@ -116,5 +120,38 @@ describe('tile colours', () => {
     state.world.pollution[idx(state.world, 4, 9)] = 60;
     overlayTileColor('pollution', state.world, 4, 9, out, 0);
     expect(out[3]).toBeGreaterThan(0.6);
+  });
+});
+
+describe('density map (P2-08)', () => {
+  it('tints R/C/I in their zone colour, stronger when denser; landfill brown; other land untinted', () => {
+    const state = blankGame();
+    const { world } = state;
+    run(state, { type: 'zone', rect: { x: 10, y: 10, w: 1, h: 1 }, zone: 'R', density: 'low' });
+    run(state, { type: 'zone', rect: { x: 11, y: 10, w: 1, h: 1 }, zone: 'R', density: 'high' });
+    run(state, { type: 'zone', rect: { x: 12, y: 10, w: 1, h: 1 }, zone: 'I', density: 'medium' });
+    run(state, { type: 'zoneLandfill', rect: { x: 13, y: 10, w: 1, h: 1 } });
+    const out = new Float32Array(4);
+    const at = (x: number): number[] => {
+      densityTileColor(world, idx(world, x, 10), out, 0);
+      return [...out];
+    };
+    expect(at(10).slice(0, 3)).toEqual(rgb(DENSITY_COLORS.R[0]).map((c) => Math.fround(c)));
+    expect(at(10)[3]).toBeCloseTo(DENSITY_ALPHA[0], 6);
+    expect(at(11).slice(0, 3)).toEqual(rgb(DENSITY_COLORS.R[2]).map((c) => Math.fround(c)));
+    expect(at(11)[3]!).toBeGreaterThan(at(10)[3]!);
+    expect(at(12).slice(0, 3)).toEqual(rgb(DENSITY_COLORS.I[1]).map((c) => Math.fround(c)));
+    expect(at(13).slice(0, 3)).toEqual(rgb(LANDFILL_COLOR).map((c) => Math.fround(c)));
+    expect(at(14)[3]).toBe(0);
+    // The overlay mode reads the same function, built lots included (density does not care about buildings).
+    place(state, 'power_plant', 20, 20);
+    overlayTileColor('density', world, 11, 10, out, 0);
+    expect(out[3]).toBeCloseTo(DENSITY_ALPHA[2], 6);
+  });
+
+  it('legend: low, medium, high and landfill', () => {
+    const legend = overlayLegend('density');
+    if (legend.kind !== 'categories') throw new Error('categories expected');
+    expect(legend.items.map((i) => i.key)).toEqual(['low', 'medium', 'high', 'landfill']);
   });
 });

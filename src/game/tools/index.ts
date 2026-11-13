@@ -63,6 +63,13 @@ export interface ToolView {
   setHoverFrame(rect: TileRect | null): void;
   /** Green/red tiles and the footprint outline; `null` clears them. */
   showPreview(tiles: PreviewTiles | null): void;
+  /** The zoning view (P2-08: density of every zoned tile, lighter than the density map) while a zone tool is in use. */
+  setZoningView?(on: boolean): void;
+}
+
+/** Tools that show the zoning view: R, C and I zoning (the density brush of P2-09 joins them). */
+export function showsZoningView(id: ToolId): boolean {
+  return id === 'zone-r' || id === 'zone-c' || id === 'zone-i';
 }
 
 export type ToolInput = Pick<GameInput, 'on' | 'bindKey'>;
@@ -161,6 +168,7 @@ export class ToolController implements ToolStateStore {
     this.#drag = null;
     this.#clearNotice();
     this.#view.setGridForced(TOOLS[id].build);
+    this.#view.setZoningView?.(showsZoningView(id));
     this.#recompute();
   }
 
@@ -204,6 +212,7 @@ export class ToolController implements ToolStateStore {
     this.#clearNotice();
     this.#listeners.clear();
     this.#view.setGridForced(false);
+    this.#view.setZoningView?.(false);
     this.#view.showPreview(null);
   }
 

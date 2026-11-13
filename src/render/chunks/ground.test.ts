@@ -8,8 +8,11 @@ import { RoadType, ZoneType } from '../../core/types.ts';
 import { chunkIdOf, markTileDirty } from '../../core/world/chunks.ts';
 import { meshBounds, type MeshData, type Rgb } from '../../procgen/mesh-data.ts';
 import { luma } from '../../procgen/palette.ts';
+import { LANDFILL_GROUND } from '../../procgen/waste/index.ts';
 import {
   buildGroundChunk,
+  DENSITY_FRAMES,
+  densityFrames,
   grassColor,
   groundChunksFor,
   groundTileColor,
@@ -151,6 +154,44 @@ describe('ground', () => {
     expect(colorAt(mesh, 4.055, 2.5)).toBe(hexOf(grassColor(42, 4, 2)));
   });
 
+  it('tells the density of an empty lot by its frame lines: one, two or three (P2-08)', () => {
+    const s = fresh();
+    run(s, { type: 'zone', rect: { x: 2, y: 2, w: 1, h: 1 }, zone: 'R', density: 'low' });
+    run(s, { type: 'zone', rect: { x: 4, y: 2, w: 1, h: 1 }, zone: 'R', density: 'medium' });
+    run(s, { type: 'zone', rect: { x: 6, y: 2, w: 1, h: 1 }, zone: 'C', density: 'high' });
+    expect(densityFrames(1)).toBe(DENSITY_FRAMES[1]);
+    expect(densityFrames(3)).toHaveLength(3);
+    const mesh = buildGroundChunk(s, { x: 0, y: 0, w: 16, h: 16 });
+    // Per lot: 4 tint and 4 frame quads per line, plus the centre.
+    expect(mesh.positions.length / 3).toBe((253 + 9 + 17 + 25) * 4);
+    const [inset, width] = DENSITY_FRAMES[3][2]!;
+    const between = (x: number): string | null => colorAt(mesh, x + inset - 0.01, 2.5);
+    const onLine = (x: number): string | null => colorAt(mesh, x + inset + width / 2, 2.5);
+    // The third line exists only on the high lot; elsewhere that spot is the plain tint.
+    expect(onLine(6)).not.toBe(between(6));
+    expect(onLine(2)).toBe(colorAt(mesh, 2.5, 2.5));
+    expect(onLine(4)).toBe(colorAt(mesh, 4.5, 2.5));
+  });
+
+  it('draws landfill as a dirt pit with a berm, narrow towards the next landfill tile', () => {
+    const s = fresh();
+    run(s, { type: 'zoneLandfill', rect: { x: 2, y: 8, w: 2, h: 1 } });
+    const mesh = buildGroundChunk(s, { x: 0, y: 0, w: 16, h: 16 });
+    const pit = colorAt(mesh, 2.5, 8.5);
+    const berm = colorAt(mesh, 2.03, 8.5);
+    expect(pit).not.toBe(berm);
+    expect(pit).not.toBe(hexOf(grassColor(42, 2, 8)));
+    // Inside the site the berm is narrower: 0.07 from the shared edge is pit already.
+    expect(colorAt(mesh, 2.93, 8.5)).toBe(pit);
+    expect(colorAt(mesh, 2.5, 8.93)).not.toBe(pit);
+    const brown = (c: string | null): boolean => {
+      const [r, g, b] = (c ?? '').split(',').map(Number) as [number, number, number];
+      return r > g && g > b;
+    };
+    expect(brown(pit) && brown(berm)).toBe(true);
+    expect(LANDFILL_GROUND.berm).not.toEqual(LANDFILL_GROUND.pit);
+  });
+
   it('keeps zone tints apart from each other but close to the grass in brightness', () => {
     const grass = grassColor(42, 10, 10);
     const s = fresh();
@@ -190,6 +231,14 @@ describe('groundChunksFor', () => {
     run(s, { type: 'buildRoad', path: [{ x: 30, y: 20 }, { x: 31, y: 20 }, { x: 32, y: 20 }] });
     const change = run(s, { type: 'bulldoze', rect: { x: 32, y: 20, w: 1, h: 1 } });
     expect(sorted(groundChunksFor(change, s.world))).toEqual([5, 6]);
+  });
+
+  it('rebuilds the next chunk when landfill on a chunk edge changes its neighbour’s berm', () => {
+    const s = fresh();
+    run(s, { type: 'zoneLandfill', rect: { x: 16, y: 5, w: 1, h: 1 } });
+    expect(sorted(groundChunksFor(run(s, { type: 'zoneLandfill', rect: { x: 15, y: 5, w: 1, h: 1 } }), s.world))).toEqual([0, 1]);
+    // An ordinary zone on the edge does not reach over.
+    expect(sorted(groundChunksFor(run(s, { type: 'zone', rect: { x: 15, y: 9, w: 1, h: 1 }, zone: 'R' }), s.world))).toEqual([0]);
   });
 
   it('reacts to buildings appearing or vanishing on zoned lots, not to stage changes', () => {

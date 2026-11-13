@@ -29,6 +29,7 @@ function setup(funds?: number) {
   const frames = new Set<(dt: number) => void>();
   const view = {
     grid: false,
+    zoning: false,
     hoverFrame: null as TileRect | null,
     shown: null as PreviewTiles | null,
     onBeforeFrame(cb: (dt: number) => void) {
@@ -37,6 +38,9 @@ function setup(funds?: number) {
     },
     setGridForced(forced: boolean) {
       this.grid = forced;
+    },
+    setZoningView(on: boolean) {
+      this.zoning = on;
     },
     setHoverFrame(rect: TileRect | null) {
       this.hoverFrame = rect;
@@ -78,6 +82,11 @@ describe('ToolController', () => {
     expect(t.tools.tool).toBe('zone-c');
     t.press('Numpad3');
     expect(t.tools.tool).toBe('zone-i');
+    // Zone tools show the zoning view (P2-08); other tools hide it.
+    expect(t.view.zoning).toBe(true);
+    t.press('KeyR');
+    expect(t.view.zoning).toBe(false);
+    t.press('Numpad3');
     for (const [code, id] of [['Digit4', 'dezone'], ['KeyX', 'bulldoze'], ['KeyP', 'place-power'], ['KeyU', 'place-water'], ['Digit1', 'zone-r']] as const) {
       t.press(code);
       expect(t.tools.tool).toBe(id);

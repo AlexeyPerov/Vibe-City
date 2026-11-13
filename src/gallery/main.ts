@@ -1,5 +1,5 @@
 // Building gallery (gallery.html): every procedural building key on one page for visual review,
-// plus the decor section (zone filter "Decor", T10).
+// plus the decor section (zone filter "Decor", T10) and the waste section ("Waste", P2-08).
 
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { Color4 } from '@babylonjs/core/Maths/math.color';
@@ -18,6 +18,8 @@ import { buildDecorScene } from './decor.ts';
 import { decorViewPoints, layoutDecor } from './decor-layout.ts';
 import { LabelLayer } from './labels.ts';
 import { layoutBounds, layoutGallery, type GalleryLayout, type GalleryOptions } from './layout.ts';
+import { buildWasteScene } from './waste.ts';
+import { layoutWaste, partsHeight, wasteViewPoints } from './waste-layout.ts';
 
 /** Read by e2e tests and screenshot scripts. */
 export interface GalleryDebug {
@@ -38,12 +40,21 @@ declare global {
 const GRASS = hex(0x86b85f);
 const SIDEWALK = hex(0xc9c6bf);
 // Zone tints as in the game (GAME_DESIGN §13): R green, C blue, I amber; services neutral.
+const SERVICE = hex(0xb8b6ae);
 const TINT: Record<BuildingKind, Rgb> = {
   R: hex(0x9fd27a),
   C: hex(0x8fc3dc),
   I: hex(0xd9bd78),
-  power_plant: hex(0xb8b6ae),
-  water_pump: hex(0xb8b6ae),
+  power_plant: SERVICE,
+  water_pump: SERVICE,
+  park: SERVICE,
+  plaza: SERVICE,
+  police_station: SERVICE,
+  fire_station: SERVICE,
+  school: SERVICE,
+  hospital: SERVICE,
+  recycling_center: SERVICE,
+  incinerator: SERVICE,
 };
 
 function required<T extends Element>(selector: string): T {
@@ -138,9 +149,38 @@ function rebuildDecor(seed: number, refit: boolean): void {
   publish({ buildings: built.buildings, decor: built.instances, triangles: built.triangles, overBudget: layout.overBudget });
 }
 
+function rebuildWaste(seed: number, refit: boolean): void {
+  clearScene();
+  const started = performance.now();
+  const layout = layoutWaste(seed);
+  const built = buildWasteScene(layout, scene, material, lighting.shadows);
+  meshes = built.meshes;
+  for (const l of layout.labels) {
+    const label = labels.add(new Vector3(l.x, 0, l.z), 'item');
+    label.title = l.title;
+    twoLines(label, l.first, l.second, l.over);
+  }
+  for (const c of layout.captions) {
+    const label = labels.add(new Vector3(c.x, 0, c.z), c.kind);
+    label.textContent = c.detail ? `${c.text} · ${c.detail}` : c.text;
+  }
+  const genMs = performance.now() - started;
+  view = wasteViewPoints(layout, Math.max(built.height, partsHeight(layout)));
+  if (refit) fitView();
+  const over = layout.overBudget ? ` · ${layout.overBudget} over budget` : '';
+  stats.textContent =
+    `${built.buildings} buildings · ${built.clusters} waste clusters · ` +
+    `${built.triangles.toLocaleString('en-US')} triangles${over} · generated in ${genMs.toFixed(0)} ms`;
+  publish({ buildings: built.buildings, decor: built.clusters, triangles: built.triangles, overBudget: layout.overBudget });
+}
+
 function rebuild(options: GalleryOptions, refit: boolean): void {
   if (options.zone === 'decor') {
     rebuildDecor(options.offset, refit);
+    return;
+  }
+  if (options.zone === 'waste') {
+    rebuildWaste(options.offset, refit);
     return;
   }
   clearScene();

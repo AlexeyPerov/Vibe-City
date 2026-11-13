@@ -154,11 +154,45 @@ describe('OverlayLayer', () => {
     const { overlays } = setup(32);
     const seen: OverlayMode[] = [];
     const off = overlays.subscribe((m) => seen.push(m));
-    for (let k = 0; k < 6; k++) overlays.cycle();
+    for (let k = 0; k < 7; k++) overlays.cycle();
     off();
     overlays.cycle();
-    expect(seen).toEqual(['none', 'access', 'power', 'water', 'pollution', 'desirability', 'none']);
+    expect(seen).toEqual(['none', 'access', 'power', 'water', 'pollution', 'desirability', 'density', 'none']);
     expect(overlays.mode).toBe('access');
     overlays.dispose();
+  });
+});
+
+describe('zoning view (P2-08)', () => {
+  it('a second layer with its own meshes, lighter tints and no dimming; follows waste edits; invalidate recolours all', () => {
+    const { scene, session, overlays } = setup(32);
+    const zoning = new OverlayLayer(scene, session, { name: 'zoning', dim: 1, alphaScale: 0.5 });
+    const state = session.state;
+    const i = idx(state.world, 5, 5);
+    state.world.zone[i] = 1;
+    state.world.density[i] = 3;
+    zoning.setMode('density');
+    const mesh = scene.meshes.find((m) => m.name === 'zoning-0') as Mesh;
+    expect(mesh).toBeDefined();
+    expect(scene.meshes.some((m) => m.name === 'overlay-0')).toBe(false);
+    const raw = new Float32Array(4);
+    overlayTileColor('density', state.world, 5, 5, raw, 0);
+    const colors = mesh.getVerticesData(VertexBuffer.ColorKind)!;
+    const o = (5 * 32 + 5) * 16;
+    // dim 1: what is left of the scene is (1 − alpha): rgb · a' = alpha · tint with a' = alpha.
+    expect(colors[o + 3]).toBeCloseTo(raw[3]! * 0.5, 5);
+    expect(colors[o]).toBeCloseTo(raw[0]!, 5);
+
+    const change = createWorldChange();
+    markTileDirty(change.dirty, state.world, 'waste', i);
+    session.emit(change);
+    expect(zoning.update()).toBe(1);
+    expect(zoning.update()).toBe(0);
+    zoning.invalidate();
+    expect(zoning.update()).toBe(1);
+    // The map layer, not shown, ignores invalidate.
+    overlays.invalidate();
+    expect(overlays.update()).toBe(0);
+    zoning.dispose();
   });
 });

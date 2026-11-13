@@ -22,12 +22,16 @@ import type { ChunkLayer } from './chunk-manager.ts';
 import type { QuarterTurns } from './road-pieces.ts';
 
 /**
- * Visual key of a building (D-25): the state is part of it (construction and abandoned look different).
- * `null` for kinds the generator has no meshes for yet (civic buildings until P2-08): not drawn.
+ * Visual key of a building (D-25): the state is part of it (construction and abandoned look different),
+ * and so is a fire (P2-08: abandoned with cause `fire` is burnt out). `null` for a kind the generator
+ * does not know (none since P2-08): not drawn.
  */
-export function buildingKeyOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'variant' | 'state'>): BuildingKey | null {
+export function buildingKeyOf(
+  b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'variant' | 'state'> & Partial<Pick<Building, 'abandonCause'>>,
+): BuildingKey | null {
   if (!isRenderableKind(b.kind)) return null;
-  return { kind: b.kind, level: b.level, w: b.w, h: b.h, variant: b.variant, state: b.state };
+  const key: BuildingKey = { kind: b.kind, level: b.level, w: b.w, h: b.h, variant: b.variant, state: b.state };
+  return b.state === 'abandoned' && b.abandonCause === 'fire' ? { ...key, burnt: true } : key;
 }
 
 /**
@@ -92,6 +96,18 @@ const TURNS: readonly (readonly [number, number, number, number])[] = [
   [-1, 0, 0, -1],
   [0, -1, 1, 0],
 ];
+
+/**
+ * World (x, z) of a point (lx, lz) of a building's local frame, the footprint's (0, 0) corner at
+ * (x, z) and turned like `assembleBuildings` turns it (incinerator smoke, P2-08).
+ */
+export function placedPoint(x: number, z: number, size: number, turns: number, lx: number, lz: number): [number, number] {
+  const [a, b, c, d] = TURNS[((Math.round(turns) % 4) + 4) % 4]!;
+  const half = size / 2;
+  const dx = lx - half;
+  const dz = lz - half;
+  return [x + half + a * dx + b * dz, z + half + c * dx + d * dz];
+}
 
 /**
  * Merges placed buildings into one packed mesh in world coordinates: one allocation per array,
@@ -205,11 +221,27 @@ export class BuildingLayer implements ChunkLayer {
   #state: GameState | null = null;
   readonly #drawn = new Map<number, DrawnBuilding>();
   readonly #byChunk = new Map<ChunkId, DrawnChunk>();
+  readonly #heights = new Map<string, number>();
   #reused = 0;
   #placed = 0;
 
   constructor(cache: BuildingMeshCache = new BuildingMeshCache()) {
     this.cache = cache;
+  }
+
+  /** Height of a building's mesh (its tallest vertex), for markers and fires above it (P2-08). */
+  heightOf(b: Building): number {
+    const visual = buildingKeyOf(b);
+    if (!visual) return 0;
+    const key = buildingCacheKey(visual);
+    let h = this.#heights.get(key);
+    if (h === undefined) {
+      const p = this.cache.get(visual).positions;
+      h = 0;
+      for (let i = 1; i < p.length; i += 3) h = Math.max(h, p[i]!);
+      this.#heights.set(key, h);
+    }
+    return h;
   }
 
   get stats(): BuildingLayerStats {

@@ -77,7 +77,7 @@ test('overlay buttons and the O key switch modes with a legend, without new mesh
   expect(shown.drawCalls).toBeLessThanOrEqual(150);
 
   // O walks through the rest and back to none; switching only recolours (no meshes, < a frame).
-  for (const mode of ['power', 'water', 'pollution', 'desirability'] as const) {
+  for (const mode of ['power', 'water', 'pollution', 'desirability', 'density'] as const) {
     await page.keyboard.press('o');
     await expect(legend).toHaveAttribute('data-mode', mode);
     await expect(page.getByTestId(`overlay-${mode}`)).toHaveAttribute('aria-pressed', 'true');
@@ -85,9 +85,11 @@ test('overlay buttons and the O key switch modes with a legend, without new mesh
     expect(v.overlay.mode).toBe(mode);
     expect(v.overlay.lastMs).toBeLessThan(16);
     expect((await perf(page)).meshes).toBe(meshes);
+    if (mode === 'desirability') await expect(legend.getByTestId('legend-scale')).toBeVisible();
     await page.screenshot({ path: `test-results/shots/overlay-${mode}.png` });
   }
-  await expect(legend.getByTestId('legend-scale')).toBeVisible();
+  // The density map (P2-08): low, medium, high and landfill.
+  await expect(legend.getByTestId('legend-item')).toHaveCount(4);
   await page.keyboard.press('o');
   await expect(legend).toHaveCount(0);
   expect((await view(page)).overlay.mode).toBe('none');

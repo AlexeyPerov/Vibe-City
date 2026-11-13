@@ -22,6 +22,7 @@ export function createToolView(renderer: Renderer): RendererToolView {
     previews,
     onBeforeFrame: (cb) => renderer.onBeforeFrame(cb),
     setGridForced: (forced) => renderer.grid.setForced(forced),
+    setZoningView: (on) => renderer.setZoningView(on),
     setHoverFrame: (rect) => (rect ? renderer.hover.show(rect) : renderer.hover.hide()),
     showPreview: (tiles) => previews.show(tiles),
     dispose() {

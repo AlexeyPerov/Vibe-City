@@ -177,15 +177,38 @@ describe('BuildingLayer', () => {
     expect(max[0]).toBeGreaterThan(rect.x + rect.w); // the 2×2 reaches into the next chunk
   });
 
-  it('leaves out civic buildings until they have meshes (P2-08)', () => {
+  it('draws civic buildings (P2-08) in their footprint like any other building', () => {
     const state = game();
     spawn(state, 6, 6, { kind: 'C' });
-    const school = stampBuilding(state, { kind: 'school', x: 8, y: 6, w: 2, h: 2 });
-    expect(buildingKeyOf(school)).toBeNull();
+    const school = stampBuilding(state, { kind: 'school', x: 8, y: 6, w: 2, h: 2, variant: 5 });
+    const park = stampBuilding(state, { kind: 'park', x: 12, y: 6, w: 1, h: 1, variant: 2, state: 'construction' });
+    expect(buildingKeyOf(school)).toEqual({ kind: 'school', level: 1, w: 2, h: 2, variant: 5, state: 'active' });
+    expect(buildingKeyOf(park)?.state).toBe('construction');
     const layer = new BuildingLayer();
     expect(layer.build(state, 0, chunkRect(state.world, 0))).not.toBeNull();
-    expect(layer.stats.buildings).toBe(1);
-    expect(layer.footprintOf(school.id)).toBeUndefined();
+    expect(layer.stats.buildings).toBe(3);
+    expect(layer.footprintOf(school.id)).toEqual({ x: 8, y: 6, w: 2, h: 2 });
+    expect(layer.heightOf(school)).toBeGreaterThan(0.5);
+    expect(layer.heightOf(park)).toBeLessThan(0.5);
+  });
+
+  it('keys a building abandoned by a fire as burnt out, a declined one as plainly abandoned', () => {
+    const state = game();
+    const burnt = stampBuilding(state, { kind: 'R', x: 6, y: 6, variant: 3, state: 'abandoned', abandonCause: 'fire' });
+    const declined = stampBuilding(state, { kind: 'R', x: 8, y: 6, variant: 3, state: 'abandoned', abandonCause: 'decline' });
+    expect(buildingKeyOf(burnt)).toEqual({ kind: 'R', level: 1, w: 1, h: 1, variant: 3, state: 'abandoned', burnt: true });
+    expect(buildingKeyOf(declined)).toEqual({ kind: 'R', level: 1, w: 1, h: 1, variant: 3, state: 'abandoned' });
+    const cache = new BuildingMeshCache();
+    new BuildingLayer(cache).build(state, 0, chunkRect(state.world, 0));
+    expect(cache.stats.misses).toBe(2);
+  });
+
+  it('a funding change reports no world change: no building chunk is rebuilt (P2-08)', () => {
+    const state = game();
+    stampBuilding(state, { kind: 'school', x: 8, y: 6, w: 2, h: 2 });
+    const ctx = newContext();
+    expect(applyCommand(state, { type: 'setFunding', department: 'education', level: 0 }, ctx).ok).toBe(true);
+    expect([...new BuildingLayer().affectedChunks(ctx.changes, state.world, state)]).toEqual([]);
   });
 
   it('caches meshes by visual key: equal houses share one generated mesh', () => {

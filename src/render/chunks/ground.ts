@@ -1,6 +1,7 @@
 // Ground of one chunk (D-17): grass with a deterministic hue noise, empty zoned lots (tint and frame
-// in the zone colour), road and highway pieces by `roadMask`. Pure geometry (MeshData), no Babylon
-// here. The land around the map is `render/backdrop.ts` (T18).
+// in the zone colour, one frame line per density level — P2-08), landfill dirt, road and highway
+// pieces by `roadMask`. Pure geometry (MeshData), no Babylon here. The land around the map is
+// `render/backdrop.ts` (T18).
 //
 // Road pieces are cached per (road type, piece, rotation) and copied into the chunk with a shift.
 // Lots with a building show plain grass: the building's own lot slab (T09) covers them.
@@ -8,12 +9,13 @@
 import type { WorldChange } from '../../core/events.ts';
 import { RoadMask } from '../../core/rules/roads.ts';
 import type { GameState } from '../../core/state.ts';
-import { RoadType, ZoneType, zoneKeyOf, type TileRect, type ZoneKey } from '../../core/types.ts';
+import { DensityCode, RoadType, ZoneType, zoneKeyOf, type TileRect, type ZoneKey } from '../../core/types.ts';
 import { hash32 } from '../../core/rng.ts';
-import { chunkIdOf, type ChunkId } from '../../core/world/chunks.ts';
+import { CHUNK_SIZE, chunkIdOf, chunksInRect, type ChunkId } from '../../core/world/chunks.ts';
 import type { World } from '../../core/world/world.ts';
 import { MeshBuilder, type MeshData, type Rgb } from '../../procgen/mesh-data.ts';
 import { desaturate, hex, mix, shade } from '../../procgen/palette.ts';
+import { LANDFILL_GROUND } from '../../procgen/waste/index.ts';
 import type { ChunkLayer } from './chunk-manager.ts';
 import { buildHighwayPiece, buildRoadPiece, highwayPieceFor, roadPieceFor, type RoadPiece } from './road-pieces.ts';
 
@@ -104,14 +106,60 @@ function ring(b: MeshBuilder, x: number, y: number, a: number, inner: number, co
   quad(1 - inner, inner, 1 - a, 1 - inner);
 }
 
-/** Empty zoned lot: tinted grass with a thin frame line in the zone colour. */
-function zonedLot(b: MeshBuilder, x: number, y: number, grass: Rgb, zone: ZoneKey): void {
+/**
+ * Frame lines of an empty lot by density (P2-08): low one line, medium two, high three — concentric,
+ * each `[inset, width]` from the tile edge. The zone colour stays the tint; the count tells the density.
+ */
+export const DENSITY_FRAMES: Readonly<Record<1 | 2 | 3, readonly (readonly [number, number])[]>> = {
+  1: [[FRAME_INSET, FRAME_WIDTH]],
+  2: [[FRAME_INSET, FRAME_WIDTH], [0.12, 0.026]],
+  3: [[FRAME_INSET, FRAME_WIDTH], [0.12, 0.026], [0.19, 0.022]],
+};
+
+/** Frame lines drawn on a lot of `density` (DensityCode); `none` on an R/C/I lot counts as low. */
+export function densityFrames(density: number): readonly (readonly [number, number])[] {
+  return DENSITY_FRAMES[density === DensityCode.high ? 3 : density === DensityCode.medium ? 2 : 1];
+}
+
+/** Empty zoned lot: tinted grass with frame lines in the zone colour, one per density level. */
+function zonedLot(b: MeshBuilder, x: number, y: number, grass: Rgb, zone: ZoneKey, density: number): void {
   const tint = lotTint(grass, zone);
   const frame = mix(grass, mix(ZONE_COLORS[zone], WHITE, FRAME_LIGHT), ZONE_FRAME);
-  const inner = FRAME_INSET + FRAME_WIDTH;
-  ring(b, x, y, 0, FRAME_INSET, tint);
-  ring(b, x, y, FRAME_INSET, inner, frame);
-  b.rect({ o: [x + inner, 0, y + inner], u: [1 - 2 * inner, 0, 0], v: [0, 0, 1 - 2 * inner] }, tint);
+  let edge = 0;
+  for (const [inset, width] of densityFrames(density)) {
+    ring(b, x, y, edge, inset, tint);
+    ring(b, x, y, inset, inset + width, frame);
+    edge = inset + width;
+  }
+  b.rect({ o: [x + edge, 0, y + edge], u: [1 - 2 * edge, 0, 0], v: [0, 0, 1 - 2 * edge] }, tint);
+}
+
+/**
+ * Landfill tile (P2-05/P2-08): a light dirt berm around a darker pit; the fence and the heap are the
+ * waste layer's (chunks/waste.ts). The berm is narrow where the neighbour is landfill too, so a
+ * landfill of many tiles reads as one site cut into cells.
+ */
+function landfillTile(b: MeshBuilder, world: World, x: number, y: number, seed: number): void {
+  const h = hash32(seed, x, y, 0x1af);
+  const k = 1 + ((h & 0xff) / 0xff - 0.5) * 0.06;
+  const berm = shade(LANDFILL_GROUND.berm, k);
+  const pit = shade(mix(LANDFILL_GROUND.pit, LANDFILL_GROUND.pitDark, ((h >>> 8) & 0xff) / 0xff), k);
+  const fill = (dx: number, dy: number): boolean => isLandfill(world, x + dx, y + dy);
+  const w = 0.1;
+  const n = 0.05;
+  const x0 = fill(-1, 0) ? n : w;
+  const x1 = 1 - (fill(1, 0) ? n : w);
+  const z0 = fill(0, -1) ? n : w;
+  const z1 = 1 - (fill(0, 1) ? n : w);
+  b.rect({ o: [x, 0, y], u: [1, 0, 0], v: [0, 0, z0] }, berm);
+  b.rect({ o: [x, 0, y + z1], u: [1, 0, 0], v: [0, 0, 1 - z1] }, berm);
+  b.rect({ o: [x, 0, y + z0], u: [x0, 0, 0], v: [0, 0, z1 - z0] }, berm);
+  b.rect({ o: [x + x1, 0, y + z0], u: [1 - x1, 0, 0], v: [0, 0, z1 - z0] }, berm);
+  b.rect({ o: [x + x0, 0, y + z0], u: [x1 - x0, 0, 0], v: [0, 0, z1 - z0] }, pit);
+}
+
+export function isLandfill(world: World, x: number, y: number): boolean {
+  return x >= 0 && y >= 0 && x < world.width && y < world.height && world.zone[y * world.width + x] === ZoneType.Landfill;
 }
 
 /** Lanes of a highway tile run along X when a highway neighbour lies east or west of it. */
@@ -200,9 +248,13 @@ export function buildGroundChunk(state: GameState, rect: TileRect): MeshData {
         pieces.push({ mesh: roadPieceMesh(type, piece), x, z: y });
         continue;
       }
+      if (world.zone[i] === ZoneType.Landfill) {
+        landfillTile(b, world, x, y, state.meta.seed);
+        continue;
+      }
       const grass = grassColor(state.meta.seed, x, y);
       const zone = lotZone(world, i);
-      if (zone) zonedLot(b, x, y, grass, zone);
+      if (zone) zonedLot(b, x, y, grass, zone, world.density[i] ?? DensityCode.low);
       else b.rect({ o: [x, 0, y], u: [1, 0, 0], v: [0, 0, 1] }, grass);
     }
   }
@@ -216,6 +268,16 @@ export function buildGroundChunk(state: GameState, rect: TileRect): MeshData {
  */
 export function groundChunksFor(change: WorldChange, world: World): Set<ChunkId> {
   const out = new Set<ChunkId>([...change.dirty.chunks.ground, ...change.dirty.chunks.roads]);
+  // A landfill tile's berm follows its neighbours: a zone edit on a chunk's edge reaches the next chunk.
+  for (const i of change.dirty.tiles.ground) {
+    const x = i % world.width;
+    const y = (i - x) / world.width;
+    const cx = x % CHUNK_SIZE;
+    const cy = y % CHUNK_SIZE;
+    if (cx !== 0 && cy !== 0 && cx !== CHUNK_SIZE - 1 && cy !== CHUNK_SIZE - 1) continue;
+    const near = isLandfill(world, x, y) || isLandfill(world, x - 1, y) || isLandfill(world, x + 1, y) || isLandfill(world, x, y - 1) || isLandfill(world, x, y + 1);
+    if (near) for (const id of chunksInRect(world, { x: x - 1, y: y - 1, w: 3, h: 3 })) out.add(id);
+  }
   const tiles = change.dirty.tiles.buildings;
   if (tiles.size === 0) return out;
   const added = new Set(change.buildingsAdded);

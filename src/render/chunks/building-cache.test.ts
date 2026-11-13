@@ -49,7 +49,8 @@ describe('BuildingMeshCache', () => {
 
   it('keeps every zone key the simulation can produce, plus utilities with full uint32 variants', () => {
     // 3 zones × 4 tiers × 16 variants × 3 states (D-36).
-    expect(BUILDING_CACHE_LIMIT).toBeGreaterThanOrEqual(3 * 4 * 16 * 3 + 32);
+    // Zone keys in three states plus burnt out, civic kinds finished and under construction (P2-08).
+    expect(BUILDING_CACHE_LIMIT).toBeGreaterThanOrEqual(3 * 4 * 16 * 4 + 8 * 16 * 2 + 32);
     expect(buildingCacheKey(utilityKey('power_plant', 0xfedcba98))).toBe('power_plant:1:2x2:4275878552:active');
   });
 

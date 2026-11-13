@@ -5,6 +5,8 @@ import { LOT_TOP, MARGIN, pick, rand, randInt, type Ctx } from './context.ts';
 import { crates, lot, pipe } from './parts.ts';
 
 const SLAB_TOP = LOT_TOP + 0.03;
+/** A crane goes up only where the height limit leaves room for it above the frame. */
+const CRANE_MIN_HEIGHT = 2.5;
 
 /** Tower crane: mast at (x, z), jib along +X over the site, counter-jib of length `cj` along -X. */
 function crane(ctx: Ctx, x: number, z: number, height: number, jib: number, cj: number, s: number): void {
@@ -37,9 +39,11 @@ export function constructionSite(ctx: Ctx): void {
   const x1 = s - inset + (large ? 0 : 0.02);
   const z1 = s - inset - (large ? 0.1 : 0.06);
   ctx.b.box(x0 - 0.03, LOT_TOP, z0 - 0.03, x1 + 0.03, SLAB_TOP, z1 + 0.03, COMMON.concrete);
-  const crane_ = large || ctx.level === 3;
+  // Low buildings (civic 2×2, P2-08) get a frame that fits their height limit and no crane; zone
+  // buildings are never clamped (their limits are far above the frame).
+  const crane_ = (large || ctx.level === 3) && ctx.maxHeight >= CRANE_MIN_HEIGHT;
   const [fMin, fMax, fh] = large ? [6, 8, 0.21] : ctx.level === 3 ? [4, 5, 0.2] : ctx.level === 2 ? [2, 3, 0.2] : [1, 2, 0.18];
-  const floors = randInt(ctx, fMin, fMax);
+  const floors = Math.max(1, Math.min(randInt(ctx, fMin, fMax), Math.floor((ctx.maxHeight - 0.12 - SLAB_TOP) / fh)));
   const top = SLAB_TOP + floors * fh;
   // Concrete frame: columns on a grid, floor slabs, the top floor only half poured.
   const nx = large ? 4 : 3;

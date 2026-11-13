@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CIVIC_KINDS } from '../procgen/buildings/index.ts';
 import { DEFAULT_OPTIONS, formatOptions, layoutBounds, layoutGallery, parseOptions, type GalleryOptions } from './layout.ts';
 
 function layout(partial: Partial<GalleryOptions>) {
@@ -16,7 +17,7 @@ describe('gallery layout', () => {
   });
 
   it('never overlaps two footprints', () => {
-    for (const options of [{}, { state: 'all' as const }, { tier: 2 as const }, { zone: 'utility' as const }]) {
+    for (const options of [{}, { state: 'all' as const }, { tier: 2 as const }, { zone: 'utility' as const }, { zone: 'civic' as const, state: 'all' as const }]) {
       const items = layout(options).rows.flatMap((r) => r.items);
       for (let i = 0; i < items.length; i++) {
         for (let j = i + 1; j < items.length; j++) {
@@ -72,5 +73,20 @@ describe('gallery layout', () => {
 
   it('leaves buildings out of the decor section (decor-layout.ts draws it)', () => {
     expect(layout({ zone: 'decor' }).rows).toEqual([]);
+  });
+});
+
+describe('civic section (P2-08)', () => {
+  it('one row per civic kind, finished and under construction with "all"', () => {
+    const layout = layoutGallery({ ...DEFAULT_OPTIONS, zone: 'civic', state: 'all', perRow: 3 });
+    expect(layout.rows).toHaveLength(CIVIC_KINDS.length * 2);
+    const kinds = new Set(layout.rows.flatMap((r) => r.items.map((it) => it.key.kind)));
+    expect([...kinds].sort()).toEqual([...CIVIC_KINDS].sort());
+    for (const row of layout.rows) for (const it of row.items) expect(it.key.state).not.toBe('abandoned');
+    expect(parseOptions('?zone=civic').zone).toBe('civic');
+    expect(parseOptions('?zone=waste').zone).toBe('waste');
+    // The overview keeps its old content.
+    const overview = layoutGallery(DEFAULT_OPTIONS);
+    expect(overview.rows.some((r) => r.items.some((it) => (CIVIC_KINDS as readonly string[]).includes(it.key.kind)))).toBe(false);
   });
 });

@@ -4,7 +4,7 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import type { Blocker, BlockerCode, DesirabilityDrag } from '../../core/sim/blockers.ts';
 import { DensityCode, densityOf, type StageKey, type ZoneKey } from '../../core/types.ts';
-import type { OverlayCategory, OverlayKind } from '../../render/overlay-modes.ts';
+import type { DensityLevel, LegendItem, OverlayCategory, OverlayKind } from '../../render/overlay-modes.ts';
 import { formatCount, formatSigned } from '../format.ts';
 
 const RADIUS = BALANCE.roads.accessRadius;
@@ -91,6 +91,7 @@ const overlayNames: Record<OverlayKind, string> = {
   water: 'Water',
   pollution: 'Pollution',
   desirability: 'Desirability',
+  density: 'Density',
 };
 
 const overlayHints: Record<OverlayKind, string> = {
@@ -99,12 +100,20 @@ const overlayHints: Record<OverlayKind, string> = {
   water: `Stage ${BALANCE.growth.requiresFromStage.water} and 2×2 need water; pumps need power`,
   pollution: 'Industry and power plants pollute; homes nearby lose desirability',
   desirability: `Stage 2 / 3 / 2×2 needs ${T.R[2]} / ${T.R[3]} / ${T.R.big} (industry ${T.I[2]} / ${T.I[3]} / ${T.I.big})`,
+  density: 'Low allows stage 1, medium up to 2, high up to 3 and 2×2; the tint is the zone colour, stronger when denser',
 };
 
 const categories: Record<'access' | 'power' | 'water', Record<OverlayCategory, string>> = {
   access: { good: 'Road access', partial: 'Road not connected to the highway', bad: 'No road in reach' },
   power: { good: 'Powered', partial: 'Connected, but no power available', bad: 'No connected road in reach' },
   water: { good: 'Water', partial: 'Connected, but no water available', bad: 'No connected road in reach' },
+};
+
+const densityLabels: Record<DensityLevel, string> = {
+  low: 'Low: stage 1',
+  medium: 'Medium: up to stage 2',
+  high: 'High: up to stage 3 and 2×2',
+  landfill: 'Landfill',
 };
 
 const scales: Record<'pollution' | 'desirability', readonly [string, string]> = {
@@ -132,9 +141,9 @@ export const overlayTexts = {
   group: 'Map overlays (O)',
   names: overlayNames,
   hints: overlayHints,
-  /** Category labels of the categorical modes; `null` for the gradient ones. */
-  categoryLabels: (mode: OverlayKind): Record<OverlayCategory, string> | null =>
-    mode === 'access' || mode === 'power' || mode === 'water' ? categories[mode] : null,
+  /** Labels of the categorical modes' legend items (categories, density levels); `null` for the gradient ones. */
+  categoryLabels: (mode: OverlayKind): Readonly<Partial<Record<LegendItem['key'], string>>> | null =>
+    mode === 'access' || mode === 'power' || mode === 'water' ? categories[mode] : mode === 'density' ? densityLabels : null,
   /** Low and high end labels of the gradient modes; `null` for the categorical ones. */
   scaleLabels: (mode: OverlayKind): readonly [string, string] | null =>
     mode === 'pollution' || mode === 'desirability' ? scales[mode] : null,

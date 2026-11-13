@@ -1,0 +1,276 @@
+// Status markers over civic buildings (P2-08): a pin above every facility that does not work — no
+// road, power or water, its department unfunded — or that works at its limit while people it reaches
+// go short (facility-status.ts). One thin-instance host per marker kind; the pins keep a constant size
+// on screen and draw over the city (like the overlays, D-42), so a marker is never hidden behind a
+// tower. The layer also knows which incinerators work: their stacks smoke (vfx.ts).
+//
+// Statuses follow world changes (buildings, roads, utilities on the `overlays` channel) and funding,
+// which changes no tile: the layer compares the six funding levels every frame (cheap) instead of
+// rebuilding anything. Overload needs a service allocation (~1 ms on 64×64, ~4 ms on 128×128, P2-04):
+// it is recomputed at most every `OVERLOAD_INTERVAL_MS`, at once on a month close, a funding change or
+// a load. Nothing here touches chunks: a funding change never rebuilds the city.
+
+import '@babylonjs/core/Meshes/thinInstanceMesh';
+import { Constants } from '@babylonjs/core/Engines/constants';
+import { Material } from '@babylonjs/core/Materials/material';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { Scene } from '@babylonjs/core/scene';
+import type { WasteMassReport } from '../core/contracts.ts';
+import type { SimEvent, WorldChange } from '../core/events.ts';
+import { allocateServices } from '../core/sim/services.ts';
+import type { GameState } from '../core/state.ts';
+import { DEPARTMENTS, SERVICE_KINDS } from '../core/types.ts';
+import type { Building } from '../core/world/buildings.ts';
+import { serviceBuildingKind } from '../core/config/civic.ts';
+import type { GameSession, Unsubscribe } from '../game/session.ts';
+import { incineratorStackTop } from '../procgen/buildings/index.ts';
+import { billboardMatrix } from './discs.ts';
+import { facilityVisuals, MARKER_KINDS, overloadedServices, overloadedWastePlants, type FacilityVisual, type MarkerKind } from './facility-status.ts';
+import { MARKER_HEIGHT, markerMesh } from './marker-shapes.ts';
+import { toMesh } from './mesh-convert.ts';
+import { buildingFacing, placedPoint } from './chunks/buildings.ts';
+
+/** On-screen height of a marker pin, CSS pixels. */
+export const MARKER_PX = 30;
+/** Gap between a building's top and its marker's tip, world units. */
+const MARKER_GAP = 0.12;
+/** Highest a pin's tip sits above the ground before the gap (the incinerator stack is ~4 high). */
+const MARKER_MAX_BASE = 1.5;
+/** Shortest real time between two overload recomputations while the city grows. */
+export const OVERLOAD_INTERVAL_MS = 500;
+const INITIAL_CAPACITY = 16;
+
+/** Where an incinerator's stack lets smoke out, in world coordinates. */
+export interface SmokeEmitter {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export type MarkerSource = Pick<GameSession, 'state' | 'onChange' | 'onEvents'>;
+
+export interface FacilityMarkersOptions {
+  /** Height of a building's mesh (the building layer's cache); a fixed guess without one. */
+  heightOf?: (b: Building) => number;
+  /** Real-time clock of the overload throttle. */
+  now?: () => number;
+}
+
+interface Host {
+  mesh: Mesh;
+  matrices: Float32Array;
+  count: number;
+}
+
+function fundingSignature(state: GameState): string {
+  return DEPARTMENTS.map((d) => state.economy.funding[d]).join(',');
+}
+
+export class FacilityMarkers {
+  readonly #session: MarkerSource;
+  readonly #heightOf: (b: Building) => number;
+  readonly #now: () => number;
+  readonly #hosts: Record<MarkerKind, Host>;
+  readonly #unsubscribe: Unsubscribe[];
+  #visuals: FacilityVisual[] = [];
+  #emitters: SmokeEmitter[] = [];
+  #overloaded = new Set<number>();
+  #waste: WasteMassReport | null = null;
+  #funding = '';
+  #statusDirty = true;
+  #overloadDirty = true;
+  #overloadForced = true;
+  #overloadAt = -Infinity;
+  #scaleDirty = true;
+  #worldPerPixel = 0.02;
+  #state: GameState | null = null;
+
+  constructor(scene: Scene, session: MarkerSource, options: FacilityMarkersOptions = {}) {
+    this.#session = session;
+    this.#heightOf = options.heightOf ?? (() => 1);
+    this.#now = options.now ?? (() => performance.now());
+    const material = new StandardMaterial('facility-markers', scene);
+    material.disableLighting = true;
+    material.emissiveColor = Color3.White();
+    material.diffuseColor = Color3.Black();
+    material.specularColor = Color3.Black();
+    material.backFaceCulling = false;
+    material.transparencyMode = Material.MATERIAL_ALPHABLEND;
+    material.disableDepthWrite = true;
+    material.depthFunction = Constants.ALWAYS;
+    this.#hosts = Object.fromEntries(
+      MARKER_KINDS.map((kind) => {
+        const mesh = toMesh(`marker-${kind}`, markerMesh(kind), scene);
+        mesh.material = material;
+        mesh.isPickable = false;
+        // Over the overlays (alphaIndex 0), under the tool previews and the hover frame.
+        mesh.alphaIndex = 10;
+        mesh.alwaysSelectAsActiveMesh = true;
+        mesh.doNotSyncBoundingInfo = true;
+        const matrices = new Float32Array(INITIAL_CAPACITY * 16);
+        mesh.thinInstanceSetBuffer('matrix', matrices, 16, false);
+        mesh.thinInstanceCount = 0;
+        mesh.freezeWorldMatrix();
+        mesh.setEnabled(false);
+        return [kind, { mesh, matrices, count: 0 }];
+      }),
+    ) as Record<MarkerKind, Host>;
+    this.#unsubscribe = [session.onChange((c) => this.#onChange(c)), session.onEvents((e) => this.#onEvents(e))];
+  }
+
+  /** Civic buildings with status and marker, as last computed. */
+  get visuals(): readonly FacilityVisual[] {
+    return this.#visuals;
+  }
+
+  /** Working incinerators' stack tops. */
+  get emitters(): readonly SmokeEmitter[] {
+    return this.#emitters;
+  }
+
+  /** Markers shown per kind (debugging, e2e). */
+  counts(): Record<MarkerKind, number> {
+    return Object.fromEntries(MARKER_KINDS.map((k) => [k, this.#hosts[k].count])) as Record<MarkerKind, number>;
+  }
+
+  /** Keeps the pins `MARKER_PX` tall on screen; call when the zoom changes. */
+  setWorldPerPixel(worldPerPixel: number): void {
+    if (Math.abs(worldPerPixel - this.#worldPerPixel) < 1e-6) return;
+    this.#worldPerPixel = worldPerPixel;
+    this.#scaleDirty = true;
+  }
+
+  /** Recomputes what is stale and rewrites the instance buffers. Returns whether anything changed. */
+  update(): boolean {
+    const state = this.#session.state;
+    if (state !== this.#state) {
+      this.#state = state;
+      this.#waste = null;
+      this.#statusDirty = true;
+      this.#overloadDirty = true;
+      this.#overloadForced = true;
+    }
+    const funding = fundingSignature(state);
+    if (funding !== this.#funding) {
+      this.#funding = funding;
+      this.#statusDirty = true;
+      this.#overloadDirty = true;
+      this.#overloadForced = true;
+    }
+    const now = this.#now();
+    let changed = false;
+    if (this.#overloadDirty && (this.#overloadForced || now - this.#overloadAt >= OVERLOAD_INTERVAL_MS)) {
+      this.#overloaded = this.#computeOverloaded(state);
+      this.#overloadDirty = false;
+      this.#overloadForced = false;
+      this.#overloadAt = now;
+      this.#statusDirty = true;
+    }
+    if (this.#statusDirty) {
+      this.#statusDirty = false;
+      this.#visuals = facilityVisuals(state, this.#overloaded);
+      this.#emitters = this.#smokeEmitters(state);
+      changed = true;
+    }
+    if (changed || this.#scaleDirty) {
+      this.#scaleDirty = false;
+      this.#write(state);
+    }
+    return changed;
+  }
+
+  dispose(): void {
+    for (const off of this.#unsubscribe) off();
+    const first = this.#hosts[MARKER_KINDS[0]];
+    first.mesh.material?.dispose();
+    for (const kind of MARKER_KINDS) this.#hosts[kind].mesh.dispose(false, false);
+  }
+
+  #computeOverloaded(state: GameState): Set<number> {
+    const kinds = new Set(SERVICE_KINDS.map(serviceBuildingKind));
+    const out = state.buildings.some((b) => (kinds as Set<string>).has(b.kind)) ? overloadedServices(state, allocateServices(state)) : new Set<number>();
+    for (const id of overloadedWastePlants(state, this.#waste)) out.add(id);
+    return out;
+  }
+
+  #smokeEmitters(state: GameState): SmokeEmitter[] {
+    const out: SmokeEmitter[] = [];
+    for (const v of this.#visuals) {
+      if (!v.smoking) continue;
+      const b = state.buildingIndex.get(v.id);
+      if (!b) continue;
+      const [lx, ly, lz] = incineratorStackTop(b.variant);
+      const [x, z] = placedPoint(b.x, b.y, b.w, buildingFacing(state.world, b), lx, lz);
+      out.push({ id: b.id, x, y: ly, z });
+    }
+    return out;
+  }
+
+  #write(state: GameState): void {
+    const scale = (this.#worldPerPixel * MARKER_PX) / MARKER_HEIGHT;
+    for (const kind of MARKER_KINDS) this.#hosts[kind].count = 0;
+    for (const v of this.#visuals) {
+      if (!v.marker) continue;
+      const b = state.buildingIndex.get(v.id);
+      if (!b) continue;
+      const host = this.#grow(this.#hosts[v.marker]);
+      // Over the building's body, not over an incinerator's stack: the pins draw over everything anyway.
+      const top = Math.min(this.#heightOf(b), MARKER_MAX_BASE) + MARKER_GAP;
+      billboardMatrix(host.matrices, host.count * 16, b.x + b.w / 2, top, b.y + b.h / 2, scale);
+      host.count++;
+    }
+    for (const kind of MARKER_KINDS) {
+      const host = this.#hosts[kind];
+      host.mesh.thinInstanceCount = host.count;
+      if (host.count > 0) host.mesh.thinInstanceBufferUpdated('matrix');
+      host.mesh.setEnabled(host.count > 0);
+    }
+  }
+
+  /** Doubles a host's buffer when it is full. */
+  #grow(host: Host): Host {
+    if ((host.count + 1) * 16 <= host.matrices.length) return host;
+    const grown = new Float32Array(host.matrices.length * 2);
+    grown.set(host.matrices);
+    host.matrices = grown;
+    host.mesh.thinInstanceSetBuffer('matrix', grown, 16, false);
+    return host;
+  }
+
+  #onChange(change: WorldChange): void {
+    if (change.full) {
+      this.#statusDirty = true;
+      this.#overloadDirty = true;
+      this.#overloadForced = true;
+      this.#waste = null;
+      return;
+    }
+    const { tiles } = change.dirty;
+    const touched =
+      change.buildingsAdded.length > 0 ||
+      change.buildingsRemoved.length > 0 ||
+      change.buildingsChanged.length > 0 ||
+      tiles.buildings.size > 0 ||
+      tiles.roads.size > 0 ||
+      tiles.overlays.size > 0;
+    if (!touched) return;
+    this.#statusDirty = true;
+    this.#overloadDirty = true;
+  }
+
+  #onEvents(events: SimEvent[]): void {
+    for (const e of events) {
+      if (e.kind === 'wasteReport') {
+        this.#waste = e.report;
+        this.#overloadDirty = true;
+        this.#overloadForced = true;
+      } else if (e.kind === 'monthStarted') {
+        this.#overloadDirty = true;
+        this.#overloadForced = true;
+      }
+    }
+  }
+}

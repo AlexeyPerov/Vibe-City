@@ -6,9 +6,15 @@ import {
   archetypeOf,
   BUILDING_STATES,
   buildingSeed,
+  CIVIC_KINDS,
+  civicKey,
+  describeBuilding,
   FOOTPRINT_MARGIN,
   generateBuilding,
   heightLimit,
+  incineratorStackTop,
+  isRenderableKind,
+  MAX_BUILDING_HEIGHT,
   triangleBudget,
   utilityKey,
   ZONE_TIERS,
@@ -16,6 +22,7 @@ import {
   type BuildingKey,
   type ZoneKind,
 } from './index.ts';
+import { BUILDING_KINDS as CORE_KINDS } from '../../core/types.ts';
 
 const ZONES: readonly ZoneKind[] = ['R', 'C', 'I'];
 
@@ -28,8 +35,11 @@ function allKeys(): BuildingKey[] {
     for (const v of VARIANTS) {
       for (const zone of ZONES) for (const tier of ZONE_TIERS) keys.push(zoneKey(zone, tier, v, state));
       keys.push(utilityKey('power_plant', v, state), utilityKey('water_pump', v, state));
+      for (const kind of CIVIC_KINDS) keys.push(civicKey(kind, v, state));
     }
   }
+  // Burnt-out zone buildings (P2-08).
+  for (const zone of ZONES) for (const tier of ZONE_TIERS) keys.push({ ...zoneKey(zone, tier, 9, 'abandoned'), burnt: true });
   return keys;
 }
 
@@ -37,7 +47,7 @@ const KEYS = allKeys();
 const MESHES = new Map<BuildingKey, MeshData>(KEYS.map((k) => [k, generateBuilding(k)]));
 
 function name(k: BuildingKey): string {
-  return `${k.kind} L${k.level} ${k.w}x${k.h} v${k.variant} ${k.state}`;
+  return `${k.kind} L${k.level} ${k.w}x${k.h} v${k.variant} ${k.state}${k.burnt ? ' burnt' : ''}`;
 }
 
 function bytes(m: MeshData): Uint8Array[] {
@@ -184,7 +194,65 @@ describe('generateBuilding', () => {
     expect(buildingSeed(k)).not.toBe(buildingSeed({ ...k, kind: 'R' }));
   });
 
+  it('draws every core building kind, civic ones (P2-08) included, below the chunk height bound', () => {
+    for (const kind of CORE_KINDS) expect(isRenderableKind(kind), kind).toBe(true);
+    for (const key of KEYS) expect(heightLimit(key)).toBeLessThanOrEqual(MAX_BUILDING_HEIGHT);
+  });
+
+  it('gives civic kinds their budgets, sizes and distinct looks', () => {
+    expect(triangleBudget(civicKey('park', 0))).toBe(1200);
+    for (const kind of CIVIC_KINDS) {
+      const key = civicKey(kind, 0);
+      expect(key.w, kind).toBe(kind === 'park' ? 1 : 2);
+      if (kind !== 'park') expect(triangleBudget(key), kind).toBe(3500);
+      expect(archetypeOf(key).name.length).toBeGreaterThan(3);
+      // Neighbouring variants differ (mirrored layouts, styles, jitter), and the site differs from the building.
+      const meshes = [0, 1, 2, 3].map((v) => generateBuilding(civicKey(kind, v)));
+      for (let i = 1; i < meshes.length; i++) expect(sameGeometry(meshes[i - 1]!, meshes[i]!), `${kind} v${i}`).toBe(false);
+      expect(sameGeometry(meshes[0]!, generateBuilding(civicKey(kind, 0, 'construction'))), kind).toBe(false);
+    }
+    // Silhouettes tell the kinds apart at game zoom: heights differ between the services.
+    const height = (kind: (typeof CIVIC_KINDS)[number]): number => meshBounds(generateBuilding(civicKey(kind, 0))).max[1];
+    expect(height('incinerator')).toBeGreaterThan(3);
+    expect(height('hospital')).toBeGreaterThan(height('school'));
+    expect(height('fire_station')).toBeGreaterThan(height('police_station'));
+    expect(height('park')).toBeLessThan(0.8);
+    expect(describeBuilding(civicKey('plaza', 1, 'construction'))).toBe('construction site');
+  });
+
+  it('puts the incinerator smoke at the top of its stack', () => {
+    for (const v of [0, 1, 7, 0xffffffff]) {
+      const top = incineratorStackTop(v);
+      const m = generateBuilding(civicKey('incinerator', v));
+      expect(top[1]).toBeCloseTo(meshBounds(m).max[1], 2);
+      let near = false;
+      for (let i = 0; i < m.positions.length; i += 3) {
+        if (Math.abs(m.positions[i + 1]! - top[1]) < 1e-3 && Math.hypot(m.positions[i]! - top[0], m.positions[i + 2]! - top[2]) < 0.12) near = true;
+      }
+      expect(near, `stack top of v${v}`).toBe(true);
+    }
+  });
+
+  it('chars a burnt-out building: same shape, darker than a dusty abandoned one', () => {
+    const meanLuma = (m: MeshData): number => {
+      let sum = 0;
+      for (let i = 0; i < m.colors.length; i += 4) sum += luma([m.colors[i]!, m.colors[i + 1]!, m.colors[i + 2]!]);
+      return sum / (m.colors.length / 4);
+    };
+    for (const tier of ZONE_TIERS) {
+      const abandoned = generateBuilding(zoneKey('C', tier, 9, 'abandoned'));
+      const burnt = generateBuilding({ ...zoneKey('C', tier, 9, 'abandoned'), burnt: true });
+      expect(sameGeometry(abandoned, burnt)).toBe(true);
+      expect(meanLuma(burnt)).toBeLessThan(meanLuma(abandoned) * 0.8);
+    }
+    expect(describeBuilding({ ...zoneKey('R', 2, 1, 'abandoned'), burnt: true })).toMatch(/burnt out/);
+  });
+
   it('rejects impossible keys', () => {
+    expect(() => generateBuilding({ ...civicKey('school', 1), w: 1, h: 1 })).toThrow(RangeError);
+    expect(() => generateBuilding({ ...civicKey('park', 1), w: 2, h: 2 })).toThrow(RangeError);
+    expect(() => generateBuilding({ ...civicKey('hospital', 1), level: 2 })).toThrow(RangeError);
+    expect(() => generateBuilding({ ...zoneKey('R', 1, 1), burnt: true })).toThrow(RangeError);
     expect(() => generateBuilding({ ...utilityKey('power_plant', 1), w: 1, h: 1 })).toThrow(RangeError);
     expect(() => generateBuilding({ ...utilityKey('water_pump', 1), w: 2, h: 2 })).toThrow(RangeError);
     expect(() => generateBuilding({ ...zoneKey('R', 1, 1), h: 2 })).toThrow(RangeError);

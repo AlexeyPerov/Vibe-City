@@ -29,8 +29,8 @@
   </header>
   {#if legend.kind === 'categories' && labels}
     <ul>
-      {#each legend.items as item (item.category)}
-        <li data-testid="legend-item"><span class="swatch" style:background={item.color}></span>{labels[item.category]}</li>
+      {#each legend.items as item (item.key)}
+        <li data-testid="legend-item"><span class="swatch" style:background={item.color}></span>{labels[item.key]}</li>
       {/each}
     </ul>
   {:else if legend.kind === 'scale'}

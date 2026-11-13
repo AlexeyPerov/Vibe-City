@@ -65,8 +65,10 @@ port and prints it.
    sharply. Roads, plants and pumps cost upkeep every month. Running out of money does not end the
    game, but you cannot build until the balance is positive again.
 7. Things go wrong? **Overlays** (bottom left, `O` cycles them) show road access, power, water,
-   pollution and desirability. **Inspect** (`Q`) a tile: the info panel answers *"Why isn't it
-   growing?"* — no road, no demand, no power, low desirability, too young, and so on.
+   pollution, desirability and zone density. **Inspect** (`Q`) a tile: the info panel answers
+   *"Why isn't it growing?"* — no road, no demand, no power, low desirability, too young, and so on.
+   A pin over a public building says it does not work (no road, power, water or funding) or is
+   overloaded; a landfill fills up visibly, uncollected waste piles up by the houses.
 8. **Bulldoze** (`X`) removes roads, trees and buildings (the zone stays; the highway cannot be
    demolished). **Dezone** (`4`) clears zoning from empty lots.
 
@@ -159,7 +161,8 @@ Notes:
   `--size`, `--tax`, `--csv`, `--save <file>` and other options are in `tools/sim-cli.ts`. The fixture
   cities in `fixtures/saves/` are made this way (recipes and hashes in `fixtures/saves/README.md`).
 - `gallery.html` (`http://127.0.0.1:5280/gallery.html` under `npm run dev`) shows every procedural
-  building and decor template.
+  building and decor template; the *Civic* and *Waste* sections show parks, services, waste plants,
+  landfill fill stages, street waste and burnt-out buildings.
 - The simulation is deterministic: the same seed and the same commands give the same city (state
   hashes are checked by tests).
 
@@ -167,8 +170,9 @@ Notes:
 
 ```
 src/core/         simulation and world model — pure TypeScript, no DOM, Babylon or Svelte
-src/procgen/      procedural buildings and decor (mesh data, no Babylon)
-src/render/       Babylon.js scene: camera, chunks of ground/roads/buildings, decor, overlays
+src/procgen/      procedural buildings, decor and waste (mesh data, no Babylon)
+src/render/       Babylon.js scene: camera, chunks of ground/roads/buildings/waste, decor, effects,
+                  facility markers, overlays
 src/game/         game session, loop, input, build tools, HUD bridge, saves, debug API
 src/ui/           Svelte 5 HUD
 src/persistence/  save format, migrations, file and IndexedDB stores

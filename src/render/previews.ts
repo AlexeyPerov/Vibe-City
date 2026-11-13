@@ -1,6 +1,7 @@
 // Tool previews (T04, ARCHITECTURE §7): flat quads just above the ground, drawn as thin instances of
 // one unit quad per colour — green: tiles that change on release; red: tiles the action cannot touch;
-// yellow: the outline of a footprint. All meshes are created once; matrix buffers are reused and only
+// yellow: the outline of a footprint; blue dashes: what a civic building would reach (`area`, P2-08,
+// for the placement tools of P2-09). All meshes are created once; matrix buffers are reused and only
 // grow (doubling), so dragging never creates meshes (the perf overlay's mesh count stays put).
 
 import '@babylonjs/core/Meshes/thinInstanceMesh';
@@ -8,7 +9,8 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
-import type { TileRect } from '../core/types.ts';
+import { placeableSpec } from '../core/config/civic.ts';
+import type { PlaceableKind, TileRect } from '../core/types.ts';
 import type { PreviewTiles } from '../game/tools/preview-model.ts';
 import { overlayMaterial } from './materials.ts';
 
@@ -27,7 +29,24 @@ const COLORS = {
   ok: { color: new Color3(0.72, 1, 0.62), alpha: 0.6 },
   bad: { color: new Color3(0.98, 0.22, 0.18), alpha: 0.58 },
   outline: { color: new Color3(1, 0.84, 0.18), alpha: 0.95 },
+  area: { color: new Color3(0.45, 0.78, 1), alpha: 0.85 },
 } as const;
+/** The reach frame is thinner than the footprint outline and dashed, so the two never read as one. */
+const AREA_WIDTH = 0.6;
+const AREA_DASH = 0.5;
+
+/**
+ * What a placeable building would reach from (x, y) (P2-08 for P2-09): its footprint grown by the
+ * catalog radius (Chebyshev distance from the nearest footprint tile, GAME_DESIGN §2–§3), clipped to
+ * the map; `null` for a kind without a radius (utilities: the whole network). The tool preview draws
+ * it as a dashed frame around the yellow footprint.
+ */
+export function effectArea(kind: PlaceableKind, x: number, y: number, width: number, height: number): TileRect | null {
+  const spec = placeableSpec(kind);
+  if (spec.radius <= 0) return null;
+  const r = spec.radius;
+  return clip({ x: x - r, y: y - r, w: spec.w + 2 * r, h: spec.h + 2 * r }, width, height);
+}
 
 /** One unit quad ([0,1]² in XZ) with a growable thin-instance matrix buffer. */
 class QuadLayer {
@@ -105,6 +124,7 @@ export class ToolPreviews {
   readonly #ok: QuadLayer;
   readonly #bad: QuadLayer;
   readonly #outline: QuadLayer;
+  readonly #area: QuadLayer;
   #tiles: PreviewTiles | null = null;
   #outlineWidth = 0.08;
 
@@ -112,11 +132,12 @@ export class ToolPreviews {
     this.#ok = new QuadLayer(scene, 'ok', COLORS.ok);
     this.#bad = new QuadLayer(scene, 'bad', COLORS.bad);
     this.#outline = new QuadLayer(scene, 'outline', COLORS.outline);
+    this.#area = new QuadLayer(scene, 'area', COLORS.area);
   }
 
   /** Instances drawn per colour (debugging, tests). */
-  get counts(): { ok: number; bad: number; outline: number } {
-    return { ok: this.#ok.count, bad: this.#bad.count, outline: this.#outline.count };
+  get counts(): { ok: number; bad: number; outline: number; area: number } {
+    return { ok: this.#ok.count, bad: this.#bad.count, outline: this.#outline.count, area: this.#area.count };
   }
 
   /** Draws a preview; `null` clears it. */
@@ -139,6 +160,7 @@ export class ToolPreviews {
     this.#ok.dispose();
     this.#bad.dispose();
     this.#outline.dispose();
+    this.#area.dispose();
   }
 
   #fillTiles(layer: QuadLayer, tiles: readonly number[], width: number): void {
@@ -164,6 +186,29 @@ export class ToolPreviews {
       layer.push(x, OUTLINE_Y, y + h - t, w, t); // far edge
       layer.push(x, OUTLINE_Y, y + t, t, h - 2 * t); // left edge
       layer.push(x + w - t, OUTLINE_Y, y + t, t, h - 2 * t); // right edge
+    }
+    layer.commit();
+    this.#fillArea();
+  }
+
+  /** The reach frame: dashes `AREA_DASH` of every tile along the edges of `tiles.area`. */
+  #fillArea(): void {
+    const layer = this.#area;
+    layer.begin();
+    const tiles = this.#tiles;
+    const rect = tiles?.area ? clip(tiles.area, tiles.width, tiles.height) : null;
+    if (rect) {
+      const t = Math.min(this.#outlineWidth * AREA_WIDTH, rect.w / 4, rect.h / 4);
+      const { x, y, w, h } = rect;
+      const gap = (1 - AREA_DASH) / 2;
+      for (let k = 0; k < w; k++) {
+        layer.push(x + k + gap, TILE_Y, y, AREA_DASH, t);
+        layer.push(x + k + gap, TILE_Y, y + h - t, AREA_DASH, t);
+      }
+      for (let k = 0; k < h; k++) {
+        layer.push(x, TILE_Y, y + k + gap, t, AREA_DASH);
+        layer.push(x + w - t, TILE_Y, y + k + gap, t, AREA_DASH);
+      }
     }
     layer.commit();
   }

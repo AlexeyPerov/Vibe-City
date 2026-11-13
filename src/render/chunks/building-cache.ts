@@ -2,19 +2,20 @@
 // (kind, level, w, h, variant, state), generated lazily on first use, packed for chunk meshes
 // (`PackedMeshData`: byte normals and colours) and kept in LRU order.
 //
-// Zone buildings have 16 variants (D-36): 3 zones × 4 tiers × 16 × 3 states = 576 keys at most, plus a
-// handful of utilities (their variant is a full uint32). The default limit holds all of them, so a
-// city never thrashes; the limit only bounds memory if variants ever grow.
+// Zone buildings have 16 variants (D-36): 3 zones × 4 tiers × 16 × 3 states = 576 keys at most, plus
+// burnt-out ones (192 more, only after fires) and a handful of utilities (their variant is a full
+// uint32); civic buildings (P2-08) add 8 kinds × 16 variants × 2 states = 256. The default limit holds
+// all of them, so a city never thrashes; the limit only bounds memory if variants ever grow.
 
 import { generateBuilding, type BuildingKey } from '../../procgen/buildings/index.ts';
 import type { MeshData } from '../../procgen/mesh-data.ts';
 import { packMeshData, type PackedMeshData } from '../mesh-convert.ts';
 
 /** Entries kept before the least recently used ones are dropped (~25 KB each on average). */
-export const BUILDING_CACHE_LIMIT = 768;
+export const BUILDING_CACHE_LIMIT = 1152;
 
 export function buildingCacheKey(key: BuildingKey): string {
-  return `${key.kind}:${key.level}:${key.w}x${key.h}:${key.variant >>> 0}:${key.state}`;
+  return `${key.kind}:${key.level}:${key.w}x${key.h}:${key.variant >>> 0}:${key.state}${key.burnt ? ':burnt' : ''}`;
 }
 
 export interface BuildingCacheStats {

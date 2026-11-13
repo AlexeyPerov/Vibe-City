@@ -14,6 +14,7 @@
     water: 'water',
     pollution: 'smoke',
     desirability: 'heart',
+    density: 'densityHigh',
   };
 
   const mode = $derived(snapshot.current.overlay);

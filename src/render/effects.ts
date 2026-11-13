@@ -7,19 +7,14 @@
 // `buildingsRemoved` (bulldozed or cleared — where the building layer last drew it; a lot that got a
 // new building in the same batch, like a merge, only shows the new one), `buildingUpgraded` events.
 
-import '@babylonjs/core/Meshes/thinInstanceMesh';
-import { Material } from '@babylonjs/core/Materials/material';
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
-import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import type { SimEvent, WorldChange } from '../core/events.ts';
 import { hash32 } from '../core/rng.ts';
 import type { TileRect } from '../core/types.ts';
 import type { GameSession, Unsubscribe } from '../game/session.ts';
-import type { MeshData, Rgb } from '../procgen/mesh-data.ts';
-import { ISO_BETA } from './camera.ts';
-import { toMesh } from './mesh-convert.ts';
+import type { Rgb } from '../procgen/mesh-data.ts';
+import { DiscBatch } from './discs.ts';
 
 export type EffectKind = 'build' | 'demolish' | 'upgrade';
 
@@ -100,33 +95,6 @@ export function puffAt(effect: Effect, j: number, t: number): Puff {
   };
 }
 
-// The camera never turns (D-26): its screen axes on the world are constants, so discs in the plane of
-// screen right / screen up always face it.
-const RIGHT = [Math.SQRT1_2, 0, Math.SQRT1_2] as const;
-const UP = [-Math.cos(ISO_BETA) * Math.SQRT1_2, Math.sin(ISO_BETA), Math.cos(ISO_BETA) * Math.SQRT1_2] as const;
-const TOWARDS = [Math.sin(ISO_BETA) * Math.SQRT1_2, Math.cos(ISO_BETA), -Math.sin(ISO_BETA) * Math.SQRT1_2] as const;
-
-/** A soft hexagonal disc of radius 1 in the XY plane: light centre, darker rim. */
-function discMesh(): MeshData {
-  const sides = 6;
-  const positions = [0, 0, 0];
-  const colors = [1, 1, 1, 1];
-  for (let k = 0; k < sides; k++) {
-    const a = (k / sides) * Math.PI * 2;
-    positions.push(Math.cos(a), Math.sin(a), 0);
-    colors.push(0.78, 0.78, 0.78, 1);
-  }
-  const indices: number[] = [];
-  for (let k = 0; k < sides; k++) indices.push(0, 1 + ((k + 1) % sides), 1 + k);
-  const normals = positions.map((_, i) => (i % 3 === 2 ? -1 : 0));
-  return {
-    positions: new Float32Array(positions),
-    normals: new Float32Array(normals),
-    colors: new Float32Array(colors),
-    indices: new Uint32Array(indices),
-  };
-}
-
 export type EffectSource = Pick<GameSession, 'state' | 'onChange' | 'onEvents'>;
 
 export interface GrowthEffectsOptions {
@@ -137,10 +105,8 @@ export interface GrowthEffectsOptions {
 }
 
 export class GrowthEffects {
-  readonly host: Mesh;
+  readonly #discs: DiscBatch;
   readonly #effects: Effect[] = [];
-  readonly #matrices = new Float32Array(MAX_EFFECTS * MAX_PUFFS * 16);
-  readonly #colors = new Float32Array(MAX_EFFECTS * MAX_PUFFS * 4);
   readonly #session: EffectSource;
   readonly #footprintOf: (id: number) => TileRect | undefined;
   readonly #now: () => number;
@@ -152,30 +118,13 @@ export class GrowthEffects {
     this.#session = session;
     this.#footprintOf = options.footprintOf ?? (() => undefined);
     this.#now = options.now ?? (() => performance.now());
-    const material = new StandardMaterial('growth-fx', scene);
-    material.disableLighting = true;
-    material.emissiveColor = Color3.White();
-    material.diffuseColor = Color3.Black();
-    material.specularColor = Color3.Black();
-    material.backFaceCulling = false;
-    material.disableDepthWrite = true;
-    material.transparencyMode = Material.MATERIAL_ALPHABLEND;
-    const host = toMesh('growth-fx', discMesh(), scene);
-    host.material = material;
-    host.isPickable = false;
-    host.alwaysSelectAsActiveMesh = true;
-    host.doNotSyncBoundingInfo = true;
-    host.thinInstanceSetBuffer('matrix', this.#matrices, 16, false);
-    host.thinInstanceSetBuffer('color', this.#colors, 4, false);
-    // One (degenerate) instance while the host is off, so the shader is compiled now, with the
-    // thin-instance defines it is drawn with, and not in the frame of the first bulldoze or new
-    // building (~4 ms of shader processing there, T19).
-    host.thinInstanceCount = 1;
-    host.freezeWorldMatrix();
-    host.setEnabled(false);
-    material.forceCompilation(host, undefined, { useInstances: true });
-    this.host = host;
+    this.#discs = new DiscBatch(scene, 'growth-fx', MAX_EFFECTS * MAX_PUFFS);
     this.#unsubscribe = [session.onChange((c) => this.#onChange(c)), session.onEvents((e) => this.#onEvents(e))];
+  }
+
+  /** The thin-instance host of the puffs. */
+  get host(): Mesh {
+    return this.#discs.host;
   }
 
   /** Effects alive now. */
@@ -200,10 +149,6 @@ export class GrowthEffects {
     let live = 0;
     for (const e of this.#effects) if (now - e.start < EFFECT_STYLES[e.kind].durationMs) this.#effects[live++] = e;
     this.#effects.length = live;
-    if (live === 0) {
-      if (this.host.isEnabled()) this.host.setEnabled(false);
-      return;
-    }
     let n = 0;
     for (const e of this.#effects) {
       const style = EFFECT_STYLES[e.kind];
@@ -214,10 +159,7 @@ export class GrowthEffects {
         n++;
       }
     }
-    this.host.thinInstanceCount = n;
-    this.host.thinInstanceBufferUpdated('matrix');
-    this.host.thinInstanceBufferUpdated('color');
-    if (!this.host.isEnabled()) this.host.setEnabled(true);
+    this.#discs.commit(n);
   }
 
   clear(): void {
@@ -227,35 +169,11 @@ export class GrowthEffects {
 
   dispose(): void {
     for (const off of this.#unsubscribe) off();
-    this.host.material?.dispose();
-    this.host.dispose(false, false);
+    this.#discs.dispose();
   }
 
   #writePuff(slot: number, p: Puff, color: Rgb): void {
-    const m = this.#matrices;
-    const o = slot * 16;
-    const r = p.radius;
-    m[o] = RIGHT[0] * r;
-    m[o + 1] = RIGHT[1] * r;
-    m[o + 2] = RIGHT[2] * r;
-    m[o + 3] = 0;
-    m[o + 4] = UP[0] * r;
-    m[o + 5] = UP[1] * r;
-    m[o + 6] = UP[2] * r;
-    m[o + 7] = 0;
-    m[o + 8] = TOWARDS[0] * r;
-    m[o + 9] = TOWARDS[1] * r;
-    m[o + 10] = TOWARDS[2] * r;
-    m[o + 11] = 0;
-    m[o + 12] = p.x;
-    m[o + 13] = p.y;
-    m[o + 14] = p.z;
-    m[o + 15] = 1;
-    const c = this.#colors;
-    c[slot * 4] = color[0];
-    c[slot * 4 + 1] = color[1];
-    c[slot * 4 + 2] = color[2];
-    c[slot * 4 + 3] = p.alpha;
+    this.#discs.write(slot, p.x, p.y, p.z, p.radius, color[0], color[1], color[2], p.alpha);
   }
 
   #onChange(change: WorldChange): void {

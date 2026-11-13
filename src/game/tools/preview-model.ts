@@ -48,6 +48,8 @@ export interface PreviewTiles {
   ok: readonly TileIndex[];
   bad: readonly TileIndex[];
   outline: TileRect | null;
+  /** What the building being placed would reach (render `effectArea`, P2-08); P2-09 fills it. */
+  area?: TileRect | null;
 }
 
 export function describePreview(

@@ -7,6 +7,8 @@
 
 import { meshBounds, type MeshData } from '../procgen/mesh-data.ts';
 import {
+  CIVIC_KINDS,
+  civicKey,
   generateBuilding,
   heightLimit,
   triangleBudget,
@@ -14,12 +16,17 @@ import {
   zoneKey,
   type BuildingKey,
   type BuildingState,
+  type CivicKind,
   type ZoneKind,
   type ZoneTier,
 } from '../procgen/buildings/index.ts';
 
-/** `decor` switches to the decor section (decor-layout.ts); stage and state do not apply there. */
-export type ZoneFilter = 'all' | ZoneKind | 'utility' | 'decor';
+/**
+ * `decor` switches to the decor section (decor-layout.ts), `waste` to the waste section
+ * (waste-layout.ts, P2-08); stage and state do not apply there. `civic` shows the public buildings of
+ * proto-2, one row per kind (stage does not apply; they are never abandoned).
+ */
+export type ZoneFilter = 'all' | ZoneKind | 'utility' | 'civic' | 'decor' | 'waste';
 export type TierFilter = 'all' | ZoneTier;
 export type StateFilter = 'all' | BuildingState;
 
@@ -65,6 +72,16 @@ export interface GalleryLayout {
 export const DEFAULT_OPTIONS: GalleryOptions = { zone: 'all', tier: 'all', state: 'active', offset: 0, perRow: 6 };
 
 const ZONE_NAMES: Record<ZoneKind, string> = { R: 'Residential', C: 'Commercial', I: 'Industrial' };
+export const CIVIC_NAMES: Record<CivicKind, string> = {
+  park: 'Park',
+  plaza: 'Plaza',
+  police_station: 'Police station',
+  fire_station: 'Fire station',
+  school: 'School',
+  hospital: 'Hospital',
+  recycling_center: 'Recycling center',
+  incinerator: 'Incinerator',
+};
 const TIER_NAMES: Record<string, string> = { 1: 'Stage 1', 2: 'Stage 2', 3: 'Stage 3', large: '2×2' };
 const STATES: readonly BuildingState[] = ['active', 'construction', 'abandoned'];
 const ITEM_GAP = 0.3;
@@ -88,7 +105,7 @@ function stateSuffix(states: readonly BuildingState[], state: BuildingState): st
 function rowSpecs(o: GalleryOptions): RowSpec[] {
   const states = o.state === 'all' ? STATES : [o.state];
   const specs: RowSpec[] = [];
-  const zones: ZoneKind[] = o.zone === 'all' ? ['R', 'C', 'I'] : o.zone === 'utility' || o.zone === 'decor' ? [] : [o.zone];
+  const zones: ZoneKind[] = o.zone === 'R' || o.zone === 'C' || o.zone === 'I' ? [o.zone] : o.zone === 'all' ? ['R', 'C', 'I'] : [];
   const tiers: ZoneTier[] = o.tier === 'all' ? [1, 2, 3, 'large'] : [o.tier];
   // One stage in one state: zones become rows (R above C above I) for a side-by-side comparison.
   const zonesAsRows = tiers.length === 1 && states.length === 1;
@@ -116,6 +133,21 @@ function rowSpecs(o: GalleryOptions): RowSpec[] {
           band: alone ? `${kind}|${state}` : `${kind === 'water_pump' ? 2 : 'large'}|${state}`,
           bandLabel: `${name}${stateSuffix(states, state)}`,
           make: (v) => utilityKey(kind, v, state),
+        });
+      }
+    }
+  }
+  if (o.zone === 'civic') {
+    // Civic buildings are never abandoned: "all three" shows them finished and under construction.
+    const civicStates = o.state === 'all' ? (['active', 'construction'] as const) : [o.state];
+    for (const kind of CIVIC_KINDS) {
+      for (const state of civicStates) {
+        specs.push({
+          group: 'civic',
+          groupLabel: 'Civic',
+          band: `${kind}|${state}`,
+          bandLabel: `${CIVIC_NAMES[kind]}${stateSuffix(civicStates, state)}`,
+          make: (v) => civicKey(kind, v, state),
         });
       }
     }
@@ -225,7 +257,7 @@ export function parseOptions(search: string): GalleryOptions {
   const p = new URLSearchParams(search);
   const o: GalleryOptions = { ...DEFAULT_OPTIONS };
   const zone = p.get('zone');
-  if (zone === 'all' || zone === 'R' || zone === 'C' || zone === 'I' || zone === 'utility' || zone === 'decor') o.zone = zone;
+  if (zone === 'all' || zone === 'R' || zone === 'C' || zone === 'I' || zone === 'utility' || zone === 'civic' || zone === 'decor' || zone === 'waste') o.zone = zone;
   const tier = p.get('tier');
   if (tier === 'all' || tier === 'large') o.tier = tier;
   else if (tier === '1' || tier === '2' || tier === '3') o.tier = Number(tier) as 1 | 2 | 3;

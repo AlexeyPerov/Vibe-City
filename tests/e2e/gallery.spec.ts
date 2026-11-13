@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { collectConsoleErrors } from './helpers.ts';
 
-// Building gallery (T09) and its decor section (T10): every view renders without console errors
-// and within budget.
+// Building gallery (T09), its decor section (T10), civic buildings and the waste section (P2-08):
+// every view renders without console errors and within budget.
 // Screenshots go to test-results/shots/gallery-*.png for the style review.
 
 const VIEWS = [
@@ -16,6 +16,8 @@ const VIEWS = [
   { name: 'abandoned', query: 'zone=all&tier=2&state=abandoned' },
   { name: 'construction', query: 'zone=R&tier=all&state=construction' },
   { name: 'decor', query: 'zone=decor' },
+  { name: 'civic', query: 'zone=civic&state=all' },
+  { name: 'waste', query: 'zone=waste' },
 ];
 
 test.use({ viewport: { width: 1600, height: 1000 } });
@@ -34,6 +36,7 @@ for (const view of VIEWS) {
     expect(info.buildings).toBeGreaterThan(0);
     expect(info.overBudget).toBe(0);
     if (view.name === 'decor') expect(info.decor).toBeGreaterThan(100);
+    if (view.name === 'waste') expect(info.decor).toBeGreaterThan(20);
     await expect(page.getByTestId('stats')).toContainText(`${info.buildings} buildings`);
 
     await page.screenshot({ path: `test-results/shots/gallery-${view.name}.png` });

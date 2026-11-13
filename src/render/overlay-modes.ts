@@ -7,11 +7,14 @@
 
 import { HIGHWAY_NET } from '../core/rules/roads.ts';
 import { unconnectedRoadNear } from '../core/sim/blockers.ts';
-import { RoadType } from '../core/types.ts';
+import { DensityCode, RoadType, ZoneType, zoneKeyOf, type ZoneKey } from '../core/types.ts';
 import type { World } from '../core/world/world.ts';
 
-/** Overlay modes in the order the `O` key cycles through them (after `none`). */
-export const OVERLAY_KINDS = ['access', 'power', 'water', 'pollution', 'desirability'] as const;
+/**
+ * Overlay modes in the order the `O` key cycles through them (after `none`). `density` (P2-08): the
+ * zone's colour, stronger the denser the zone, landfill brown; the maps of P2-11 join the same list.
+ */
+export const OVERLAY_KINDS = ['access', 'power', 'water', 'pollution', 'desirability', 'density'] as const;
 export type OverlayKind = (typeof OVERLAY_KINDS)[number];
 export type OverlayMode = 'none' | OverlayKind;
 
@@ -72,8 +75,29 @@ export const DESIRABILITY_RAMP: readonly RampStop[] = [
   { at: 100, color: 0x16a37a, alpha: 0.68 },
 ];
 
+/** Levels of the density map: the three densities of R/C/I and the landfill (P2-08). */
+export const DENSITY_LEVELS = ['low', 'medium', 'high', 'landfill'] as const;
+export type DensityLevel = (typeof DENSITY_LEVELS)[number];
+
+/** Density map colours per zone: low is a pale tint, high the zone colour at its deepest (ground ZONE_COLORS). */
+export const DENSITY_COLORS: Readonly<Record<ZoneKey, readonly [number, number, number]>> = {
+  R: [0x9fe8c4, 0x2fd08a, 0x138a57],
+  C: [0xa6cdf8, 0x3a8ef0, 0x1a56a8],
+  I: [0xf8d79c, 0xf2a42a, 0xb86c0a],
+};
+/** Opacity of the density tint by level: denser reads stronger. */
+export const DENSITY_ALPHA: readonly [number, number, number] = [0.42, 0.6, 0.76];
+export const LANDFILL_COLOR = 0x8a6a3a;
+export const LANDFILL_ALPHA = 0.62;
+
+/** A legend entry: `key` is a category or a density level, labelled by i18n. */
+export interface LegendItem {
+  key: OverlayCategory | DensityLevel;
+  color: string;
+}
+
 export type OverlayLegend =
-  | { kind: 'categories'; items: readonly { category: OverlayCategory; color: string }[] }
+  | { kind: 'categories'; items: readonly LegendItem[] }
   | { kind: 'scale'; stops: readonly { at: number; color: string }[]; min: number; max: number };
 
 export function cssColor(color: number): string {
@@ -86,7 +110,31 @@ export function overlayLegend(mode: OverlayKind): OverlayLegend {
     const ramp = mode === 'pollution' ? POLLUTION_RAMP.slice(1) : DESIRABILITY_RAMP;
     return { kind: 'scale', stops: ramp.map((s) => ({ at: s.at, color: cssColor(s.color) })), min: 0, max: 100 };
   }
-  return { kind: 'categories', items: OVERLAY_CATEGORIES.map((category) => ({ category, color: cssColor(CATEGORY_COLORS[category]) })) };
+  if (mode === 'density') {
+    // Swatches in the residential hue; the hint says the hue follows the zone.
+    const items: LegendItem[] = DENSITY_COLORS.R.map((color, k) => ({ key: DENSITY_LEVELS[k]!, color: cssColor(color) }));
+    items.push({ key: 'landfill', color: cssColor(LANDFILL_COLOR) });
+    return { kind: 'categories', items };
+  }
+  return { kind: 'categories', items: OVERLAY_CATEGORIES.map((category) => ({ key: category, color: cssColor(CATEGORY_COLORS[category]) })) };
+}
+
+/**
+ * RGBA of the density map on tile i into out[o..o+3]: an R/C/I tile — empty or built — in its zone's
+ * colour at its density level, landfill brown, anything else untinted.
+ */
+export function densityTileColor(world: World, i: number, out: Float32Array, o: number): void {
+  const zone = world.zone[i] ?? ZoneType.None;
+  const key = zoneKeyOf(zone);
+  if (key) {
+    const code = world.density[i] ?? DensityCode.low;
+    const level = code === DensityCode.high ? 2 : code === DensityCode.medium ? 1 : 0;
+    writeRgb(DENSITY_COLORS[key][level]!, out, o);
+    out[o + 3] = DENSITY_ALPHA[level]!;
+    return;
+  }
+  writeRgb(LANDFILL_COLOR, out, o);
+  out[o + 3] = zone === ZoneType.Landfill ? LANDFILL_ALPHA : 0;
 }
 
 /** Categorical state of tile (x, y) for access, power or water. */
@@ -142,6 +190,7 @@ export function isCityTile(world: World, i: number): boolean {
 /** RGBA (0..1) of tile (x, y) under `mode` into out[o..o+3]. */
 export function overlayTileColor(mode: OverlayKind, world: World, x: number, y: number, out: Float32Array, o: number): void {
   const i = y * world.width + x;
+  if (mode === 'density') return densityTileColor(world, i, out, o);
   if (mode === 'pollution') return rampColor(POLLUTION_RAMP, world.pollution[i] ?? 0, out, o);
   if (mode === 'desirability') {
     rampColor(DESIRABILITY_RAMP, world.desirability[i] ?? 0, out, o);

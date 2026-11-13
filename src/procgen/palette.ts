@@ -35,6 +35,16 @@ export function abandonColor(c: Rgb): Rgb {
   return shade(mix(desaturate(c, 0.62), DUST, 0.22), 0.8);
 }
 
+const SOOT = hex(0x2b2724);
+
+/**
+ * Burnt-out look (abandoned by a local fire, P2-08): charred and almost black, still a little of the
+ * original hue so the building reads as the same one — darker than any dusty abandoned building.
+ */
+export function burntColor(c: Rgb): Rgb {
+  return shade(mix(desaturate(c, 0.75), SOOT, 0.55), 0.62);
+}
+
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
@@ -95,7 +105,7 @@ interface ZonePalette {
   doors: readonly Rgb[];
 }
 
-export const PALETTES: Record<'R' | 'C' | 'I' | 'utility', ZonePalette> = {
+export const PALETTES: Record<'R' | 'C' | 'I' | 'utility' | 'civic', ZonePalette> = {
   R: {
     walls: [0xf2e6c9, 0xf3dc8f, 0xf0a98c, 0xa9c8e0, 0xc4dfc0, 0xf4efe4, 0xf5c49c, 0xd9c6e3].map(hex),
     wallsAlt: [0xb5644a, 0xc98f62, 0xd6d0c4, 0x9c6b5a, 0xe2d5b8].map(hex),
@@ -131,6 +141,17 @@ export const PALETTES: Record<'R' | 'C' | 'I' | 'utility', ZonePalette> = {
     accents: [0xc8402f, 0x2f6db5, 0xe6b422].map(hex),
     glass: COMMON.glassI,
     doors: [0x47607a, 0x5a6068].map(hex),
+  },
+  // Public buildings (proto-2): each archetype keeps its identity colours (police blue, fire red,
+  // hospital white); the scheme only varies brick, trim, glass and doors.
+  civic: {
+    walls: [0xa95b43, 0xb0654a, 0x9c5440, 0xb87257].map(hex),
+    wallsAlt: [0xe9e6de, 0xdcd8ce, 0xd2d6d8].map(hex),
+    roofs: [0xb4573c, 0xa34b36, 0x8e5a3f, 0x6b6f74].map(hex),
+    trims: [0xf2efe7, 0xe0dbcf].map(hex),
+    accents: [0x2f5f9e, 0x3f78b8, 0x2b6a8f].map(hex),
+    glass: [0x5f9fbf, 0x6fa9c6, 0x4f8db0, 0x7bb3cc].map(hex),
+    doors: [0x3d4247, 0x47607a, 0x5a4636].map(hex),
   },
 };
 

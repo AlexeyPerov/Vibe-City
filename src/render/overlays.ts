@@ -75,6 +75,12 @@ export interface OverlayStats {
 export interface OverlayOptions {
   /** Clock for the timings (injectable for tests). */
   now?: () => number;
+  /** Mesh name prefix (default `overlay`); a second layer (the zoning view, P2-08) needs its own. */
+  name?: string;
+  /** Share of the scene left under an untinted tile (default `SCENE_DIM`); 1 leaves the city as it is. */
+  dim?: number;
+  /** Factor on every tint's opacity (default 1): the zoning view is lighter than a map. */
+  alphaScale?: number;
 }
 
 interface Slot {
@@ -84,8 +90,8 @@ interface Slot {
   colors: Float32Array;
 }
 
-function overlayMaterial(scene: Scene): StandardMaterial {
-  const m = new StandardMaterial('overlay-map', scene);
+function overlayMaterial(scene: Scene, name: string): StandardMaterial {
+  const m = new StandardMaterial(`${name}-map`, scene);
   m.disableLighting = true;
   m.emissiveColor = Color3.White(); // × vertex colour
   m.diffuseColor = Color3.Black();
@@ -125,6 +131,9 @@ export class OverlayLayer {
   readonly #scene: Scene;
   readonly #session: ChunkSource;
   readonly #now: () => number;
+  readonly #name: string;
+  readonly #dim: number;
+  readonly #alphaScale: number;
   readonly #listeners = new Set<(mode: OverlayMode) => void>();
   readonly #dirty = new Set<BlockId>();
   readonly #unsubscribe: () => void;
@@ -140,7 +149,18 @@ export class OverlayLayer {
     this.#scene = scene;
     this.#session = session;
     this.#now = options.now ?? (() => performance.now());
+    this.#name = options.name ?? 'overlay';
+    this.#dim = options.dim ?? SCENE_DIM;
+    this.#alphaScale = options.alphaScale ?? 1;
     this.#unsubscribe = session.onChange((change) => this.#onChange(change));
+  }
+
+  /**
+   * Recolours every block on the next `update`: for data that changes without a dirty tile (funding,
+   * a month's service allocation — the maps of P2-11). Free while no mode is shown.
+   */
+  invalidate(): void {
+    if (this.#mode !== 'none') this.#all = true;
   }
 
   get mode(): OverlayMode {
@@ -211,7 +231,7 @@ export class OverlayLayer {
     if (this.#mode === 'none' || this.#all) return; // recoloured in full when shown
     const { world } = this.#session.state;
     const { chunks, tiles } = change.dirty;
-    for (const channel of ['overlays', 'ground', 'buildings'] as const) {
+    for (const channel of ['overlays', 'ground', 'buildings', 'waste'] as const) {
       for (const id of chunks[channel]) this.#dirty.add(blockOfChunk(world, id));
     }
     for (const i of tiles.roads) {
@@ -250,7 +270,8 @@ export class OverlayLayer {
     for (let y = rect.y; y < rect.y + rect.h; y++) {
       for (let x = rect.x; x < rect.x + rect.w; x++, o += 16) {
         overlayTileColor(mode, world, x, y, colors, o);
-        dimmedOver(colors, o, SCENE_DIM);
+        if (this.#alphaScale !== 1) colors[o + 3] = (colors[o + 3] ?? 0) * this.#alphaScale;
+        dimmedOver(colors, o, this.#dim);
         colors.copyWithin(o + 4, o, o + 4);
         colors.copyWithin(o + 8, o, o + 8);
       }
@@ -267,10 +288,10 @@ export class OverlayLayer {
     this.#disposeMeshes();
     this.#columns = columns;
     this.#rows = rows;
-    const material = (this.#material ??= overlayMaterial(this.#scene));
+    const material = (this.#material ??= overlayMaterial(this.#scene, this.#name));
     for (let id = 0; id < columns * rows; id++) {
       const rect = blockRect(world, id);
-      const mesh = new Mesh(`overlay-${id}`, this.#scene);
+      const mesh = new Mesh(`${this.#name}-${id}`, this.#scene);
       const vd = blockGeometry(rect);
       vd.applyToMesh(mesh, true);
       mesh.material = material;

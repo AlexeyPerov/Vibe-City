@@ -1,7 +1,7 @@
-// Renderer facade (ARCHITECTURE §7): engine, camera, light, chunked ground and buildings, decor,
-// growth effects, data overlays, helpers and the frame loop. Each frame: before-frame hooks (input) →
-// session.advance(dt) → chunk rebuilds within the budget → overlay recolouring → decor tile updates →
-// effects → shadow fit → scene.render() → perf sample.
+// Renderer facade (ARCHITECTURE §7): engine, camera, light, chunked ground, buildings and waste, decor,
+// growth effects, fire and smoke, facility markers, data overlays, helpers and the frame loop. Each
+// frame: before-frame hooks (input) → session.advance(dt) → chunk rebuilds within the budget → overlay
+// recolouring → facility markers → decor tile updates → effects → shadow fit → scene.render() → perf.
 //
 // Extension points for later tasks:
 // - `chunks.addLayer(layer)` — chunked geometry: ground (chunks/ground.ts, T11), buildings (chunks/buildings.ts, T12);
@@ -22,9 +22,11 @@ import { IsoCamera } from './camera.ts';
 import { ChunkManager } from './chunks/chunk-manager.ts';
 import { BuildingLayer } from './chunks/buildings.ts';
 import { groundLayer } from './chunks/ground.ts';
+import { WasteLayer } from './chunks/waste.ts';
 import { DecorLayer } from './decor.ts';
 import { GrowthEffects } from './effects.ts';
 import { createEngine } from './engine.ts';
+import { FacilityMarkers } from './facility-markers.ts';
 import { GridOverlay } from './grid.ts';
 import { HoverHighlight } from './hover.ts';
 import { createLighting, MAX_CASTER_HEIGHT, type Lighting } from './lighting.ts';
@@ -34,6 +36,10 @@ import { PerfMonitor } from './perf.ts';
 import { GraphicsControl } from './post.ts';
 import type { GraphicsSettings, SettingsStorage } from './quality.ts';
 import { screenToTile, tileToScreen, type ScreenPoint } from './picking.ts';
+import { CityVfx } from './vfx.ts';
+
+/** Opacity factor of the zoning view against the density map (P2-08): readable, lighter. */
+const ZONING_ALPHA = 0.7;
 
 /** Chunk rebuild budget per frame (ARCHITECTURE §7). */
 export const CHUNK_BUDGET_MS = 4;
@@ -63,8 +69,17 @@ export interface Renderer {
   readonly effects: GrowthEffects;
   readonly hover: HoverHighlight;
   readonly grid: GridOverlay;
-  /** Data overlays: access, power, water, pollution, desirability (T15). */
+  /** Data overlays: access, power, water, pollution, desirability (T15), density (P2-08). */
   readonly overlays: OverlayLayer;
+  /** Landfills and street waste (P2-08). */
+  readonly waste: WasteLayer;
+  /** Status pins over civic buildings that do not work or are overloaded (P2-08). */
+  readonly markers: FacilityMarkers;
+  /** Local fires and incinerator smoke (P2-08). */
+  readonly vfx: CityVfx;
+  /** The zoning view: a light density map while a zone tool is in use and no overlay is shown (P2-08). */
+  readonly zoning: OverlayLayer;
+  setZoningView(on: boolean): void;
   readonly perf: PerfMonitor;
   /** Quality level and tilt-shift (T18). */
   readonly graphics: GraphicsControl;
@@ -92,11 +107,23 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
   chunks.addLayer(groundLayer);
   const buildings = new BuildingLayer();
   chunks.addLayer(buildings);
+  const waste = new WasteLayer();
+  chunks.addLayer(waste);
   const decor = new DecorLayer(scene, session, { material, shadows: lighting.shadows });
   const effects = new GrowthEffects(scene, session, { footprintOf: (id) => buildings.footprintOf(id) });
+  const markers = new FacilityMarkers(scene, session, { heightOf: (b) => buildings.heightOf(b) });
+  const vfx = new CityVfx(scene, session, {
+    emitters: () => markers.emitters,
+    heightOf: (id) => {
+      const b = session.state.buildingIndex.get(id);
+      return b ? buildings.heightOf(b) : 0.6;
+    },
+  });
   const hover = new HoverHighlight(scene);
   const grid = new GridOverlay(scene, world.width, world.height);
   const overlays = new OverlayLayer(scene, session);
+  const zoning = new OverlayLayer(scene, session, { name: 'zoning', dim: 1, alphaScale: ZONING_ALPHA });
+  let zoningOn = false;
   const perf = new PerfMonitor(engine, scene, { visible: options.perfOverlay ?? false });
   const graphics = new GraphicsControl(
     { engine, camera: camera.camera, lighting },
@@ -139,15 +166,23 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     const simMs = performance.now() - simStart;
     const rebuilt = chunks.update(CHUNK_BUDGET_MS);
     overlays.update();
+    // The zoning view gives way to any overlay the player shows (the density map included).
+    const zoningMode = zoningOn && overlays.mode === 'none' ? 'density' : 'none';
+    if (zoning.mode !== zoningMode) zoning.setMode(zoningMode);
+    zoning.update();
+    markers.update();
     // Buildings and decor cast shadows (the ground only receives them, but redrawing on any chunk is simpler).
     if (decor.update() || rebuilt > 0) lighting.invalidateShadows();
-    effects.update(performance.now());
+    const fxNow = performance.now();
+    effects.update(fxNow);
+    vfx.update(fxNow);
     if (camera.version !== fittedVersion) {
       fittedVersion = camera.version;
       const visible = [...camera.getViewCorners(0), ...camera.getViewCorners(MAX_CASTER_HEIGHT)];
       lighting.fitShadowsToView(visible, new Vector3(world.width / 2, 0, world.height / 2));
       backdrop.cull([...camera.getViewCorners(0), ...camera.getViewCorners(FOREST_TOP)]);
       hover.setWorldPerPixel(camera.worldPerPixel);
+      markers.setWorldPerPixel(camera.worldPerPixel);
     }
     scene.render();
     perf.frame({
@@ -180,6 +215,13 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     hover,
     grid,
     overlays,
+    waste,
+    markers,
+    vfx,
+    zoning,
+    setZoningView(on) {
+      zoningOn = on;
+    },
     perf,
     graphics,
     backdrop,
@@ -198,7 +240,10 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
       graphics.dispose();
       backdrop.dispose();
       effects.dispose();
+      vfx.dispose();
+      markers.dispose();
       overlays.dispose();
+      zoning.dispose();
       decor.dispose();
       chunks.dispose();
       perf.dispose();

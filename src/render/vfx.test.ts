@@ -1,0 +1,111 @@
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
+import { Scene } from '@babylonjs/core/scene';
+import { afterEach, describe, expect, it } from 'vitest';
+import { fullWorldChange, type SimEvent, type WorldChange } from '../core/events.ts';
+import { blankGame, stampBuilding } from '../core/rules/test-helpers.ts';
+import type { GameState } from '../core/state.ts';
+import { CityVfx, FIRE_MS, fireDiscs, flameStrength, MAX_FIRES, smokeStrength, stackDiscs, STACK_PUFFS, type Fire } from './vfx.ts';
+
+const fire = (outcome: Fire['outcome']): Fire => ({ rect: { x: 10, y: 10, w: 1, h: 1 }, height: 0.8, outcome, start: 0, seed: 1 });
+
+describe('fire discs', () => {
+  it('burn a few seconds over the building and leave nothing after', () => {
+    const f = fire('damaged');
+    expect(fireDiscs(f, -1)).toEqual([]);
+    expect(fireDiscs(f, FIRE_MS)).toEqual([]);
+    const mid = fireDiscs(f, FIRE_MS * 0.4);
+    expect(mid.length).toBeGreaterThan(10);
+    for (const d of mid) {
+      expect(Math.abs(d.x - 10.5)).toBeLessThan(1);
+      expect(Math.abs(d.z - 10.5)).toBeLessThan(1);
+      expect(d.y).toBeGreaterThan(0.3);
+      expect(d.a).toBeGreaterThanOrEqual(0);
+      expect(d.a).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('end as the simulation decided: put out sooner and lighter than a building that burns out', () => {
+    expect(flameStrength('extinguished', 0.3)).toBe(1);
+    expect(flameStrength('extinguished', 0.75)).toBe(0);
+    expect(flameStrength('damaged', 0.75)).toBeGreaterThan(0);
+    expect(smokeStrength(0)).toBe(0);
+    expect(smokeStrength(0.5)).toBe(1);
+    const late = 0.8 * FIRE_MS;
+    const grey = (o: Fire['outcome']): number => {
+      const smoke = fireDiscs(fire(o), late).filter((d) => d.r === d.g);
+      return smoke.reduce((s, d) => s + d.r, 0) / smoke.length;
+    };
+    expect(grey('extinguished')).toBeGreaterThan(grey('damaged'));
+  });
+
+  it('a stack lets a few puffs of light smoke drift up', () => {
+    const discs = stackDiscs({ id: 3, x: 5, y: 3.5, z: 5 }, 1234);
+    expect(discs).toHaveLength(STACK_PUFFS);
+    for (const d of discs) {
+      expect(d.y).toBeGreaterThanOrEqual(3.5);
+      expect(d.r).toBeGreaterThan(0.6);
+    }
+  });
+});
+
+describe('CityVfx', () => {
+  let engine: NullEngine | null = null;
+  afterEach(() => {
+    engine?.dispose();
+    engine = null;
+  });
+
+  function setup(state: GameState) {
+    engine = new NullEngine();
+    const scene = new Scene(engine);
+    const changes = new Set<(c: WorldChange) => void>();
+    const events = new Set<(e: SimEvent[]) => void>();
+    let clock = 1000;
+    const session = {
+      state,
+      onChange(cb: (c: WorldChange) => void) {
+        changes.add(cb);
+        return () => changes.delete(cb);
+      },
+      onEvents(cb: (e: SimEvent[]) => void) {
+        events.add(cb);
+        return () => events.delete(cb);
+      },
+    };
+    const vfx = new CityVfx(scene, session, { now: () => clock, heightOf: () => 1 });
+    return {
+      vfx,
+      emit(c: WorldChange | null, e: SimEvent[] = []) {
+        if (c) for (const cb of changes) cb(c);
+        for (const cb of events) cb(e);
+      },
+      tick(ms: number) {
+        clock += ms;
+        vfx.update(clock);
+      },
+    };
+  }
+
+  it('shows the month’s fire where it broke out, bounded, and clears on a new game', () => {
+    const state = blankGame();
+    const b = stampBuilding(state, { kind: 'R', x: 8, y: 8, state: 'abandoned', abandonCause: 'fire' });
+    const { vfx, emit, tick } = setup(state);
+    tick(0);
+    expect(vfx.host.isEnabled()).toBe(false);
+    emit(null, [{ kind: 'localFire', fire: { buildingId: b.id, tile: 8 * 32 + 8, outcome: 'damaged', chance: 0.1, damageChance: 0.5 } }]);
+    expect(vfx.started).toBe(1);
+    tick(500);
+    expect(vfx.host.isEnabled()).toBe(true);
+    expect(vfx.fires[0]?.rect).toEqual({ x: 8, y: 8, w: 1, h: 1 });
+    for (let k = 0; k < MAX_FIRES + 2; k++) vfx.ignite({ x: k, y: 1, w: 1, h: 1 }, 1, 'extinguished');
+    expect(vfx.fires).toHaveLength(MAX_FIRES);
+    emit(fullWorldChange());
+    tick(16);
+    expect(vfx.fires).toHaveLength(0);
+    expect(vfx.host.isEnabled()).toBe(false);
+    vfx.ignite({ x: 1, y: 1, w: 1, h: 1 }, 1, 'damaged');
+    tick(FIRE_MS + 10);
+    expect(vfx.fires).toHaveLength(0);
+    vfx.dispose();
+  });
+});
