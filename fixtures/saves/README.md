@@ -18,10 +18,10 @@ growth: they are written in the intermediate format (still version 1, with the p
 
 | File | What | Used by |
 |---|---|---|
-| `demo-64.json` | "Demo City": 64×64, seed 4, nine years of the `reasonable` autoplayer, all zoned `high` (Jan 1, 2009; ~10 200 residents, 777 buildings of every zone and stage, 2×2 of R, C and I, 5 power plants, 4 water pumps) | visual review, screenshots (T18), e2e |
-| `stress-64.json` | "Stress Town": 64×64, seed 4, twelve years of the `stress` autoplayer: every block zoned `high`, 2 990 buildings (60% stage 1, 3 merged 2×2: the 7 plants it could fit run at capacity), ~25 300 residents (~200 KB) — PLAN §6's "built-up 64×64" | performance (T19) |
-| `stress-128.json` | "Stress City": 128×128, seed 3, twelve years of the `stress` autoplayer: every block zoned `high`, ~11 100 buildings (69 merged 2×2), ~127 000 residents (~0.73 MB) | performance (T19) |
-| `e2e-start.json` | "Starter Town": 32×32, seed 2026, eight months of the `starter` autoplayer: street grid by the highway, R/C/I blocks zoned `high`, a power plant and a water pump, ~80 stage-1 buildings and a dozen construction sites (320 residents) | e2e (T17) |
+| `demo-64.json` | "Demo City": 64×64, seed 4, nine years of the `reasonable` autoplayer, all zoned `high` (Jan 1, 2009; ~10 100 residents, 945 buildings: R/C/I of every stage, 2×2 of R and C, 5 power plants, 3 water pumps, one police station, fire station, school and hospital, 30 landfill tiles holding ~26 000 units) | visual review, screenshots (T18), e2e |
+| `stress-64.json` | "Stress Town": 64×64, seed 4, twelve years of the `stress` autoplayer: every block zoned `high`, 2 800 buildings (mostly stage 1–2, no merged 2×2: the 7 plants it could fit run at capacity), ~23 300 residents, 2 police and 2 fire stations, a school, a hospital, 36 landfill tiles (~88 000 units), 12 buildings lost to fire (~320 KB) — PLAN §6's "built-up 64×64" | performance (T19) |
+| `stress-128.json` | "Stress City": 128×128, seed 3, twelve years of the `stress` autoplayer: every block zoned `high`, ~10 700 buildings (16 merged 2×2), ~106 000 residents, 45 service buildings, 252 landfill tiles (~0.87 MB) | performance (T19) |
+| `e2e-start.json` | "Starter Town": 32×32, seed 2026, eight months of the `starter` autoplayer: street grid by the highway, R/C/I blocks zoned `high`, a power plant, a water pump and one landfill row, ~80 stage-1 buildings and a dozen construction sites (320 residents) | e2e (T17) |
 | `e2e-town-32.json` | "Fixture Falls": 32×32, seed 2026, a street grid west of the highway, R/C/I zones, a power plant and a water pump, 400 days of growth (Feb 11, 2001; 120 buildings, ~580 residents) | `tests/e2e/saves.spec.ts` |
 
 ## Recreating the autoplayer cities
@@ -37,11 +37,14 @@ npm run sim -- --strategy stress --seed 3 --size 128 --years 12 --name "Stress C
 npm run sim -- --strategy starter --seed 2026 --size 32 --years 0 --months 8 --name "Starter Town" --save fixtures/saves/e2e-start.json
 ```
 
-v1-projection hashes when the fixtures were made (P2-01): `demo-64` `241b9e849421f8d1`, `stress-64` `4e003adfa4974977`,
-`stress-128` `1aa371f84b4ac56a`, `e2e-start` `36137ca456420415` (T20: `7c3ff984b4fbfa60`, `bb16a3720d62d80e`,
-`ceaa10b2c5971997`, `1dbd808c184458d6`). The buildings of `demo-64` and `e2e-start` are the T20 ones; only the
-money spent on zoning differs (`high` costs 20 per tile instead of 5). The `stress` strategy builds its first
-power plant at once since P2-01 (it could not save up for one after zoning at `high` prices).
+v1-projection hashes when the fixtures were made (P2-06): `demo-64` `8a463370c423f0ed`, `stress-64` `88e5ea580e96f123`,
+`stress-128` `70cf4dfad2ea33cb`, `e2e-start` `92add168c08a0936` (P2-01: `241b9e849421f8d1`, `4e003adfa4974977`,
+`1aa371f84b4ac56a`, `36137ca456420415`; T20: `7c3ff984b4fbfa60`, `bb16a3720d62d80e`,
+`ceaa10b2c5971997`, `1dbd808c184458d6`). Under P2-01 the buildings of `demo-64` and `e2e-start` were the T20 ones; only the
+money spent on zoning differed (`high` costs 20 per tile instead of 5). The `stress` strategy builds its first
+power plant at once since P2-01 (it could not save up for one after zoning at `high` prices). Since P2-06
+the month close runs services, waste and local fires: the planner zones landfill rows when collection falls
+short and builds police, fire stations, schools and hospitals from 4 000 residents, so every city above differs.
 A balance change (`src/core/config/balance.ts`) grows different cities:
 rerun the commands, check the numbers in the table above and update them (`tools/fixtures.test.ts`).
 

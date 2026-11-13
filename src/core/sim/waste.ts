@@ -11,7 +11,7 @@
 // new waste; plants in id order; landfill tiles in tile order. Recycling takes only new waste; burning
 // and landfills may take old backlog, which is how a city recovers after an overload.
 //
-// The month step (`wasteMonthly`, ARCHITECTURE §4 step 4) is ready for P2-06 to insert into the close;
+// The month step (`wasteMonthly`, ARCHITECTURE §4 step 4) runs in the close as `wasteSystem` (P2-06);
 // `wasteCapacities` and the effects of waste-effects.ts are pure and may run at any time.
 
 import { BALANCE } from '../config/balance.ts';
@@ -23,6 +23,7 @@ import { isCivicKind, isZoneKey, ZoneType, type CivicKind, type TileIndex } from
 import { footprintTiles, stageKeyOf, type Building } from '../world/buildings.ts';
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import { addMass, addStreetWaste, totalStoredMass, type LandfillCell, type StreetWaste } from '../world/waste-store.ts';
+import { adaptationScale } from './adaptation.ts';
 import { effectiveCapacity } from './finance.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { facilityStatus } from './services.ts';
@@ -344,5 +345,15 @@ function buryInLandfills(state: GameState, intakes: readonly LandfillIntake[], a
   state.waste.landfill = [...cells.values()].sort((a, b) => a.tile - b.tile);
 }
 
-/** The month step as a system; P2-06 inserts it into `SYSTEMS` after the services (ARCHITECTURE §4). */
-export const wasteSystem: SimSystem = { name: 'waste', monthly: (state, ctx) => void wasteMonthly(state, ctx) };
+/**
+ * Step 4 of the month close (ARCHITECTURE §4), after the services: generation follows the v1
+ * adaptation ramp; the report goes to the close (`month.waste`) and out as a `wasteReport` event.
+ */
+export const wasteSystem: SimSystem = {
+  name: 'waste',
+  monthly: (state, ctx, month) => {
+    const report = wasteMonthly(state, ctx, { generationScale: adaptationScale(state) });
+    if (month) month.waste = report;
+    ctx.events.push({ kind: 'wasteReport', report: { ...report } });
+  },
+};

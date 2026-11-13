@@ -15,7 +15,7 @@ import type { ApplyContext } from '../rules/registry.ts';
 import { monthIndexOf } from './clock.ts';
 import { avgDesirability } from './fields.ts';
 import { cashflowOf, loanAfterPayment, loanPaymentDue, operatingExpenses, sumExpenses, taxIncome } from './finance.ts';
-import type { SimSystem } from './tick.ts';
+import type { MonthClose, SimSystem } from './tick.ts';
 
 const { demand: D, economy: E } = BALANCE;
 
@@ -181,10 +181,11 @@ export interface MonthBudget {
 /**
  * Tax income at the set (not effective) tax rates and operating expenses of the month by line: the
  * upkeep of roads, utilities and civic buildings at the current funding and the interest the loan
- * charges at this close (finance.ts). Every line is whole dollars, so funds stay integer.
+ * charges at this close (finance.ts). Every line is whole dollars, so funds stay integer. `taxStats`
+ * is the city the month taxes: the snapshot of the close's first step (ARCHITECTURE §4), before a fire.
  */
-export function computeBudget(state: GameState, stats: CityStats): MonthBudget {
-  const income = taxIncome(stats, state.economy.taxRates);
+export function computeBudget(state: GameState, taxStats: CityStats): MonthBudget {
+  const income = taxIncome(taxStats, state.economy.taxRates);
   const expenses = operatingExpenses(state, loanPaymentDue(state.economy.loan).interest);
   return { income, expenses };
 }
@@ -223,11 +224,11 @@ function copyReport(report: MonthReport): MonthReport {
  * are negative — then the report takes the month's cash flow from the ledger, joins the history and a
  * new ledger opens with the closing funds.
  */
-function closeBudget(state: GameState, stats: CityStats, ctx: ApplyContext): void {
+function closeBudget(state: GameState, stats: CityStats, taxStats: CityStats, ctx: ApplyContext): void {
   const { economy } = state;
   const { ledger } = economy;
   const payment = loanPaymentDue(economy.loan);
-  const { income, expenses } = computeBudget(state, stats);
+  const { income, expenses } = computeBudget(state, taxStats);
   for (const z of ZONE_KEYS) ledger.taxes[z] += income[z];
   for (const line of Object.keys(expenses) as ExpenseItem[]) ledger.operating[line] += expenses[line];
   ledger.principalPaid += payment.principal;
@@ -243,8 +244,8 @@ function closeBudget(state: GameState, stats: CityStats, ctx: ApplyContext): voi
     expenses,
     population: stats.population,
     demand: { ...economy.demand },
-    // One snapshot until local fires (P2-06) can change buildings between taxing and the end.
-    populationForTaxes: stats.population,
+    // A local fire at the end of the month (P2-06) lowers the end figure, not the taxed one.
+    populationForTaxes: taxStats.population,
     populationEnd: stats.population,
     operatingNet,
     cashflow: cashflowOf(ledger),
@@ -259,16 +260,18 @@ function closeBudget(state: GameState, stats: CityStats, ctx: ApplyContext): voi
 }
 
 /**
- * The monthly step (ARCHITECTURE §5, 3.3), on the last day of a month:
- * stats → effective taxes → demand (smoothed) → the budget close (taxes, upkeep, loan, ledger, history).
+ * The monthly step (ARCHITECTURE proto-2 §4, step 8), on the last day of a month:
+ * stats after the close → effective taxes → demand (smoothed) → the budget close (taxes of the
+ * month's snapshot, upkeep of the current objects and funding, loan, ledger, history). Without a
+ * `month` (a direct call) the month taxes the city as it is now.
  */
-export function economyMonthly(state: GameState, ctx: ApplyContext): void {
+export function economyMonthly(state: GameState, ctx: ApplyContext, month?: MonthClose): void {
   const { economy } = state;
   const stats = computeStats(state);
   state.stats = stats;
   economy.effectiveTaxRates = nextEffectiveRates(economy);
   economy.demand = computeDemand(state, stats, avgDesirability(state, 'R')).demand;
-  closeBudget(state, stats, ctx);
+  closeBudget(state, stats, month?.snapshot ?? stats, ctx);
 }
 
 export const economySystem: SimSystem = { name: 'economy', monthly: economyMonthly };

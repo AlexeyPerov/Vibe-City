@@ -18,6 +18,7 @@ import {
   mergedIndicators,
   servicesSystem,
   socialMonthly,
+  socialSystem,
   stepIndicator,
 } from './social.ts';
 import { stepTick, type SimSystem } from './tick.ts';
@@ -27,8 +28,8 @@ const S = BALANCE.social;
 const ROW = HIGHWAY_ROW + 1;
 const DAYS = BALANCE.time.daysPerMonth;
 
-/** The month close as P2-06 will order these two: utilities, then services (no growth, no economy). */
-const MONTH: SimSystem[] = [utilitiesSystem, servicesSystem];
+/** The month close of these systems (P2-06): utilities, services and education, health (no growth, no economy). */
+const MONTH: SimSystem[] = [utilitiesSystem, servicesSystem, socialSystem];
 
 function closeMonth(state: GameState, commands: Command[] = []): void {
   for (let d = 0; d < DAYS; d++) stepTick(state, d === 0 ? commands : [], MONTH);

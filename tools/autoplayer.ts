@@ -48,6 +48,8 @@ export interface MonthRecord {
   net: number;
   buildingsByLevel: PerZone<StageCounts>;
   abandoned: PerZone<number>;
+  /** Of `abandoned`: buildings a local fire damaged (proto-2, P2-06). */
+  burned: PerZone<number>;
   powerSupply: number;
   powerDemand: number;
   waterSupply: number;
@@ -62,10 +64,11 @@ export interface AutoplayerOptions {
   createdAt?: string;
 }
 
-function abandonedByZone(state: GameState): PerZone<number> {
+function abandonedByZone(state: GameState, cause?: 'fire'): PerZone<number> {
   const out: PerZone<number> = { R: 0, C: 0, I: 0 };
   for (const b of state.buildings) {
-    if (b.state === 'abandoned' && (b.kind === 'R' || b.kind === 'C' || b.kind === 'I')) out[b.kind] += 1;
+    if (b.state !== 'abandoned' || (cause && b.abandonCause !== cause)) continue;
+    if (b.kind === 'R' || b.kind === 'C' || b.kind === 'I') out[b.kind] += 1;
   }
   return out;
 }
@@ -91,6 +94,7 @@ export function monthRecord(state: GameState, month: number): MonthRecord {
     net: report ? monthNet(report) : 0,
     buildingsByLevel: copyLevels(stats.buildingsByLevel),
     abandoned: abandonedByZone(state),
+    burned: abandonedByZone(state, 'fire'),
     powerSupply: stats.powerSupply,
     powerDemand: stats.powerDemand,
     waterSupply: stats.waterSupply,

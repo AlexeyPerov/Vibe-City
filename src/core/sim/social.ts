@@ -1,8 +1,9 @@
 // Social indicators (GAME_DESIGN proto-2 §3.3, P2-04): education and health of R buildings — saved
 // whole points that move a little each month — and crime and fire risk of R/C/I — derived 0..100
-// values recomputed from coverage, unemployment and (later) street waste. Pure formulas plus the
-// monthly step `socialMonthly`; wiring it into the month close, the penalties on desirability and
-// demand, waste and fires is P2-06 (ARCHITECTURE §4). Nothing here touches the RNG.
+// values recomputed from coverage, unemployment and street waste. Pure formulas plus the monthly
+// steps: education right after the services are allocated (`servicesSystem`, ARCHITECTURE §4 step 3),
+// health and the risks after the waste of the month (`socialSystem`, step 5, P2-06). Their effect on
+// desirability is social-field.ts. Nothing here touches the RNG.
 //
 // Effect coverage (P2-D19): served / demand for a building with demand of the service, 1 for a building
 // without demand that a working facility reaches (C/I for police), 0 otherwise.
@@ -22,6 +23,7 @@ import { capacityOf } from './economy.ts';
 import { coverageMap } from './service-allocation.ts';
 import { allocateServices, type CityServices } from './services.ts';
 import type { SimSystem } from './tick.ts';
+import { streetWastePressure } from './waste-effects.ts';
 
 const S = BALANCE.social;
 
@@ -118,20 +120,23 @@ export interface BuildingRisk {
 
 /**
  * Crime and fire risk of every active R/C/I building, in id order, from the given allocations and the
- * last closed stats. Derived (P2-D14): maps and the inspector read it; P2-06 adds street waste and the
- * desirability terms.
+ * last stats. Derived (P2-D14). With `waste` (the default: maps, inspector, local fires) the street
+ * backlog of the building adds its fire risk (`streetWastePressure`); desirability reads the risks
+ * without it, because street waste already has its own term there (P2-D21).
  */
-export function cityRisks(state: GameState, services: CityServices): BuildingRisk[] {
+export function cityRisks(state: GameState, services: CityServices, options: { waste?: boolean } = {}): BuildingRisk[] {
+  const withWaste = options.waste ?? true;
   const police = coverageMap(services.police);
   const fire = coverageMap(services.fire);
   const { unemployment } = state.stats;
   const out: BuildingRisk[] = [];
   for (const b of state.buildings) {
     if (b.state !== 'active' || !isZoneKey(b.kind)) continue;
+    const extra = withWaste ? streetWastePressure(b.waste).fireRisk : 0;
     out.push({
       id: b.id,
       crime: crimeOf(b.kind, police.get(b.id) ?? 0, unemployment),
-      fireRisk: fireRiskOf(b.kind, stageKeyOf(b), fire.get(b.id) ?? 0),
+      fireRisk: fireRiskOf(b.kind, stageKeyOf(b), fire.get(b.id) ?? 0, extra),
     });
   }
   return out;
@@ -151,11 +156,16 @@ export function updateEducation(state: GameState, services: CityServices): void 
   }
 }
 
+/** Health penalty (≤ 0) of a building's street backlog (GAME_DESIGN §5.1). */
+export function wasteHealthExtra(b: Building): number {
+  return streetWastePressure(b.waste).health;
+}
+
 /**
- * One monthly step of health of every active R building towards its target: health coverage and the
- * pollution of its anchor tile, plus `extra(b)` (≤ 0) — street waste once P2-05/P2-06 compute it.
+ * One monthly step of health of every active R building towards its target: health coverage, the
+ * pollution of its anchor tile and `extra(b)` (≤ 0) — by default the penalty of its street backlog.
  */
-export function updateHealth(state: GameState, services: CityServices, extra: (b: Building) => number = () => 0): void {
+export function updateHealth(state: GameState, services: CityServices, extra: (b: Building) => number = wasteHealthExtra): void {
   const coverage = coverageMap(services.health);
   const { world } = state;
   for (const b of state.buildings) {
@@ -166,9 +176,9 @@ export function updateHealth(state: GameState, services: CityServices, extra: (b
 }
 
 /**
- * The services step of the month close (ARCHITECTURE §4, step 3): allocate the four services, then one
- * step of education and health. P2-06 inserts `servicesSystem` after the utilities and moves the health
- * step after waste; until then nothing in the game calls it.
+ * Services and indicators of one month in one call (tests and tools): allocate the four services, one
+ * step of education and one of health. The game splits it around the waste step (`servicesSystem`,
+ * `socialSystem`), so health sees the backlog after this month's collection.
  */
 export function socialMonthly(state: GameState): CityServices {
   const services = allocateServices(state);
@@ -177,7 +187,31 @@ export function socialMonthly(state: GameState): CityServices {
   return services;
 }
 
-export const servicesSystem: SimSystem = { name: 'services', monthly: (state) => void socialMonthly(state) };
+/**
+ * Step 3 of the month close (ARCHITECTURE §4): allocate the services after the utilities and move
+ * education. The allocation is kept for the rest of the close (health, risks, fires, desirability).
+ */
+export const servicesSystem: SimSystem = {
+  name: 'services',
+  monthly: (state, _ctx, month) => {
+    const services = allocateServices(state);
+    if (month) month.services = services;
+    updateEducation(state, services);
+  },
+};
+
+/**
+ * Step 5: health towards its target with this month's street waste, then crime and fire risk of every
+ * active R/C/I for the local fire of step 6.
+ */
+export const socialSystem: SimSystem = {
+  name: 'social',
+  monthly: (state, _ctx, month) => {
+    const services = month?.services ?? allocateServices(state);
+    updateHealth(state, services);
+    if (month) month.risks = cityRisks(state, services);
+  },
+};
 
 /** Education and health of a record. */
 export type Indicators = Pick<Building, 'education' | 'health'>;

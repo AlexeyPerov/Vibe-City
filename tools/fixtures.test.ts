@@ -7,27 +7,27 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { BALANCE } from '../src/core/config/balance.ts';
 import { EXPENSE_LINES } from '../src/core/config/civic.ts';
 import { hashState } from '../src/core/hash.ts';
-import { cloneRng } from '../src/core/rng.ts';
 import { proto2StateIssue } from '../src/core/state-check.ts';
 import { defaultFunding } from '../src/core/state.ts';
 import { v1Projection } from '../src/core/v1-projection.ts';
-import { neutralBuildingFields } from '../src/core/world/buildings.ts';
 import { deserialize, parseSaveText } from '../src/persistence/format.ts';
 import { Autoplayer } from './autoplayer.ts';
 import { createStrategy, type StrategyName } from './strategies/index.ts';
 
 /**
  * Hashes of the v1 projection (`v1Projection`) of each loaded fixture. The autoplayer cities were
- * regrown when P2-01 limited growth by density (the strategies zone `high`); e2e-town-32 is still the
- * v1 file of the first prototype.
+ * regrown when P2-01 limited growth by density (the strategies zone `high`) and again when P2-06 wired
+ * services, waste and fires into the month (the planner zones landfill and builds services);
+ * e2e-town-32 is still the v1 file of the first prototype.
  */
 const HASHES: Record<string, string> = {
-  'demo-64': '241b9e849421f8d1',
-  'stress-64': '4e003adfa4974977',
-  'stress-128': '1aa371f84b4ac56a',
-  'e2e-start': '36137ca456420415',
+  'demo-64': '8a463370c423f0ed',
+  'stress-64': '88e5ea580e96f123',
+  'stress-128': '70cf4dfad2ea33cb',
+  'e2e-start': '92add168c08a0936',
   'e2e-town-32': '75d24eb8f8d3727e',
 };
 
@@ -83,28 +83,25 @@ describe('golden v1 saves', () => {
   }
 });
 
-describe('proto-2 storage is neutral (P2-00)', () => {
-  it('two years of a growing city create no service, waste, expense line or incident draw by themselves', () => {
+describe('proto-2 in a growing city (P2-06)', () => {
+  it('two years: waste is made and collected, indicators move, the records stay consistent', () => {
     const player = new Autoplayer({ seed: 5, size: 32, strategy: createStrategy('reasonable') });
-    const incidents = cloneRng(player.state.incidents.rng);
     player.runMonths(24);
     const { state } = player;
     expect(state.buildings.length).toBeGreaterThan(20);
     expect(state.economy.funding).toEqual(defaultFunding());
-    expect(state.incidents.rng).toEqual(incidents);
-    expect(state.waste).toEqual({ street: [], landfill: [] });
-    for (const b of state.buildings) {
-      expect({ ...b, ...neutralBuildingFields(b.state) }).toEqual(b);
-      expect(b.kind === 'R' || b.kind === 'C' || b.kind === 'I' || b.kind === 'power_plant' || b.kind === 'water_pump').toBe(true);
-    }
-    // Every expense line is reported (P2-03); without civic buildings or a loan only the first three cost.
+    // The planner zoned landfill rows; collected waste lies there, little stays on the street.
+    expect(state.waste.landfill.length).toBeGreaterThan(0);
+    const homes = state.buildings.filter((b) => b.kind === 'R' && b.state === 'active');
+    expect(homes.some((b) => b.education !== BALANCE.social.neutral.education)).toBe(true);
+    for (const b of state.buildings) expect(b.waste).toBeLessThanOrEqual(BALANCE.waste.street.freePerBuilding);
     for (const report of state.economy.history) {
       expect(Object.keys(report.expenses).sort()).toEqual([...EXPENSE_LINES].sort());
-      for (const line of EXPENSE_LINES) if (!['roads', 'power', 'water'].includes(line)) expect(report.expenses[line]).toBe(0);
-      expect(report).toMatchObject({ legacy: false, populationForTaxes: report.population, populationEnd: report.population });
+      expect(report.legacy).toBe(false);
+      expect(report.population).toBe(report.populationEnd);
+      expect(report.populationForTaxes).toBeGreaterThanOrEqual(report.populationEnd);
     }
-    expect(state.economy.loan).toBeNull();
-    // Commands and growth kept zone, density and the records consistent all the way.
+    expect(state.economy.history.some((r) => r.expenses.waste > 0)).toBe(true);
     expect(proto2StateIssue(state)).toBeNull();
     expect(hashState(state)).toMatch(/^[0-9a-f]{16}$/);
   });

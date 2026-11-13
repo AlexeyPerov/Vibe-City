@@ -112,7 +112,8 @@ describe('desirability', () => {
     const terms = desirabilityTermsAt(state, 16, 20);
     expect(terms).toEqual({
       weights: 'R', base: D.base, road: 0, trees: 0, pollution: 0, shops: 0, customers: 0, highwayNoise: 0,
-      logistics: 0, abandoned: 0, parks: 0, total: D.base,
+      logistics: 0, abandoned: 0, parks: 0, health: 0, education: 0, crime: 0, fireRisk: 0, waste: 0, socialCap: 0,
+      landfill: 0, total: D.base,
     });
     zoneAt(state, 'I', 16, 20);
     expect(desirabilityTermsAt(state, 16, 20).weights).toBe('I');
@@ -323,8 +324,10 @@ function closeMonth(state: GameState): ReturnType<typeof stepTick> {
 }
 
 describe('fields system', () => {
-  it('runs monthly after utilities and before economy', () => {
-    expect(SYSTEMS.map((s) => s.name)).toEqual(['growth', 'utilities', 'fields', 'economy', 'notifications']);
+  it('runs monthly after the fire of the close and before economy (ARCHITECTURE proto-2 §4)', () => {
+    expect(SYSTEMS.map((s) => s.name)).toEqual([
+      'growth', 'utilities', 'services', 'waste', 'social', 'incidents', 'fields', 'economy', 'notifications',
+    ]);
   });
 
   it('a new game starts with both fields computed', () => {

@@ -43,6 +43,14 @@ describe('hashState', () => {
       (s) => (s.economy.deficitStreak = 2),
       (s) => (s.stats.population = 1),
       (s) => (s.stats.buildingsByLevel.C[2] = 1),
+      // Proto-2 authoritative state the month close reads and writes (P2-06).
+      (s) => void nextU32(s.incidents.rng),
+      (s) => (s.options.localFires = false),
+      (s) => (s.adaptation = { startTick: 0, endTick: 720 }),
+      (s) => (s.economy.funding.fire = 50),
+      (s) => s.waste.street.push({ tile: 7, amount: 3 }),
+      (s) => s.waste.landfill.push({ tile: 9, stored: 3, remainder: 1 }),
+      (s) => (s.world.density[100] = 1),
       (s) =>
         void addBuilding(s, {
           kind: 'C',

@@ -1,6 +1,10 @@
 // State transitions of zone buildings (GAME_DESIGN §6.3–6.4). Each one changes the building table,
 // marks the footprint on the `buildings` channel, lists the id in `WorldChange` and emits one growth
 // event; the caller has already decided (rules and chance). Only `drawVariant` touches the RNG.
+// Proto-2 carries the social indicators and the waste backlog over (P2-D19, P2-D20): an upgrade brings
+// neutral newcomers (`grownIndicators`), a downgrade or abandonment keeps the values, a merge takes the
+// residents-weighted mean and sums the backlogs, clearing leaves the backlog on the street. Nothing is
+// created: no mass, no indicator above what the parts had or neutral newcomers bring.
 
 import { BALANCE } from '../config/balance.ts';
 import type { BuildingRef, GrowthEvent } from '../events.ts';
@@ -10,7 +14,9 @@ import type { GameState } from '../state.ts';
 import type { BuildingLevel, TileIndex, ZoneKey } from '../types.ts';
 import { addBuilding, footprintTiles, removeBuilding, type Building } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
+import { capacityOf } from './economy.ts';
 import { emitNotification } from './notifications.ts';
+import { grownIndicators, mergedIndicators } from './social.ts';
 import { mergedWaste, releaseBacklog } from './waste.ts';
 import type { ZoneBuilding } from './growth-rules.ts';
 import { consumptionOf, reserveCapacity } from './utilities.ts';
@@ -92,6 +98,9 @@ export function upgradeBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuil
     const extra = consumptionOf({ ...b, level: next }, r) - consumptionOf(b, r);
     if (extra > 0) reserveCapacity(state, r, extra);
   }
+  if (b.kind === 'R') {
+    Object.assign(b, grownIndicators(b, capacityOf('R', from), capacityOf('R', next)));
+  }
   b.level = next;
   b.variant = drawVariant(state);
   touch(state, ctx, b, { kind: 'buildingUpgraded', building: buildingRef(b), from });
@@ -115,6 +124,19 @@ export function abandonBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuil
 }
 
 /**
+ * A local fire damaged the building (P2-06): abandoned with cause `fire`, its street backlog left on
+ * the ground as a pile on its anchor tile (`releaseBacklog`, mass unchanged). Not counted in the
+ * monthly `buildings_abandoned` summary, which closed before the fire; growth clears the lot later.
+ */
+export function burnBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
+  b.state = 'abandoned';
+  b.abandonCause = 'fire';
+  b.troubleMonths = 0;
+  releaseBacklog(state, b, ctx.changes.dirty);
+  touch(state, ctx, b, { kind: 'buildingAbandoned', building: buildingRef(b) });
+}
+
+/**
  * The city tears an abandoned building down; the zone stays and the lot can grow again. Its waste
  * backlog stays on the street (P2-05).
  */
@@ -129,7 +151,8 @@ export function clearBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuildi
 /**
  * Replaces four stage-3 buildings (the square with top-left `x`, `y`) with one 2×2 construction site
  * of `mergeConstructionDays`. The extra consumption of the finished 2×2 is reserved for this month.
- * The parts' waste backlogs move to the 2×2 (`mergedWaste`, P2-05): no mass created or lost.
+ * The parts' waste backlogs move to the 2×2 (`mergedWaste`, P2-05): no mass created or lost; its
+ * education and health are the residents-weighted mean of the parts (`mergedIndicators`).
  */
 export function mergeBuildings(
   state: GameState,
@@ -159,6 +182,7 @@ export function mergeBuildings(
     bornAt: state.tick,
     troubleMonths: 0,
     ...mergedWaste(parts),
+    ...mergedIndicators(parts),
   }) as ZoneBuilding;
   markFootprint(state, ctx, b);
   ctx.changes.buildingsAdded.push(b.id);

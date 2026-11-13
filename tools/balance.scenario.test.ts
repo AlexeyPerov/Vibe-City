@@ -134,8 +134,8 @@ describe.each(SEEDS)('GAME_DESIGN §10, 64×64, seed %i', (seed) => {
     const firstYears = town.months.slice(0, 36);
     expect(firstYears.filter((m) => m.demand.C < 0).length).toBeGreaterThanOrEqual(33);
     expect(Math.max(...firstYears.map((m) => m.abandoned.C))).toBeGreaterThanOrEqual(3);
-    // The same player with the usual mix loses no shops.
-    expect(play('reasonable', seed, 3).months.slice(0, 36).every((m) => m.abandoned.C === 0)).toBe(true);
+    // The same player with the usual mix loses no shops to demand (local fires, P2-06, are another cause).
+    expect(play('reasonable', seed, 3).months.slice(0, 36).every((m) => m.abandoned.C === m.burned.C)).toBe(true);
   });
 
   it('homes within 3 tiles of industry have a lower average stage than homes away from it', () => {

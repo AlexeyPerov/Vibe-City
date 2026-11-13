@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { hashState } from '../src/core/hash.ts';
 import type { Command } from '../src/core/rules/commands.ts';
-import { stepTick, SYSTEMS, type SimSystem, type SystemStep } from '../src/core/sim/tick.ts';
+import { stepTick, SYSTEMS, type MonthlyStep, type SimSystem } from '../src/core/sim/tick.ts';
 import { isSimMapSize, SIM_MAP_SIZES, type GameState, type SimMapSize } from '../src/core/state.ts';
 import { GameSession } from '../src/game/session.ts';
 import { deserialize, parseSaveText, saveFileText, serialize } from '../src/persistence/format.ts';
@@ -48,9 +48,10 @@ interface Timings {
 
 /** The game's systems in the game's order, each wrapped in a timer (same functions, same results). */
 function timedSystems(t: Timings): SimSystem[] {
-  const timed = (step: SystemStep, into: number[]): SystemStep => (state, ctx) => {
+  // The month close hands its steps' results on (`MonthClose`, P2-06): the wrapper passes it through.
+  const timed = (step: MonthlyStep, into: number[]): MonthlyStep => (state, ctx, month) => {
     const t0 = performance.now();
-    step(state, ctx);
+    step(state, ctx, month);
     into.push(performance.now() - t0);
   };
   return SYSTEMS.map((s) => {

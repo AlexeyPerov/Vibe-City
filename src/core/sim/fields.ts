@@ -1,7 +1,10 @@
 // Pollution and desirability (GAME_DESIGN §8, D-35): two 0..100 layers recomputed in full once a
-// month (after utilities, before economy) and once for a new game; desirability also as soon as the
-// park effect changes (`refreshParkEffect`, proto-2 §2). Growth (T08) reads desirability, the R demand
-// modifier reads its average over R tiles, overlays (T15) show both.
+// month (step 7 of the close, after the fire, before economy) and once for a new game; desirability
+// also as soon as the park effect changes (`refreshParkEffect`, proto-2 §2). Growth (T08) reads
+// desirability, the R demand modifier reads its average over R tiles, overlays (T15) show both.
+// Proto-2 (P2-06): working incinerators and filled landfill tiles pollute; desirability adds the
+// social terms of social-field.ts — health, education, crime, fire risk, street waste under common
+// caps, and the landfill nuisance.
 // "Things within radius r" are counted with summed-area tables, so the cost does not depend on radii.
 
 import { BALANCE } from '../config/balance.ts';
@@ -13,7 +16,12 @@ import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import { areaSum, squareSum, summedArea, type SummedArea } from '../world/summed-area.ts';
 import type { World } from '../world/world.ts';
 import { parkField, parkShare } from './parks.ts';
-import type { SimSystem } from './tick.ts';
+import { allocateServices, type CityServices } from './services.ts';
+import { emptySocialTerms, socialInputs, socialTermsAt, type SocialInputs, type SocialTerms } from './social-field.ts';
+import type { MonthClose, SimSystem } from './tick.ts';
+import { recomputeUtilities } from './utilities.ts';
+import { wastePollutionSources } from './waste-effects.ts';
+import { computeStats } from './economy.ts';
 
 const P = BALANCE.pollution;
 const D = BALANCE.desirability;
@@ -40,8 +48,15 @@ export function pollutionSourceOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h'
   return { strength: P.industrial.strength[stage], radius: P.industrial.radius[stage] };
 }
 
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 /** Adds `strength · max(0, 1 − dist/radius)` of one source to every tile it reaches. */
-function stampSource(world: World, acc: Float64Array, b: Building, { strength, radius }: PollutionSource): void {
+function stampSource(world: World, acc: Float64Array, b: Rect, { strength, radius }: PollutionSource): void {
   const { width, height } = world;
   const cx = b.x + b.w / 2;
   const cy = b.y + b.h / 2;
@@ -68,7 +83,10 @@ function commitLayer(world: World, layer: Uint8Array, next: Uint8Array, dirty: D
   }
 }
 
-/** Recomputes the `pollution` layer: the sum of all sources (in id order), rounded and capped at 100. */
+/**
+ * Recomputes the `pollution` layer: the sum of all sources — buildings in id order, then the waste
+ * handling of `wastePollutionSources` (incinerators, landfill tiles by fill) — rounded and capped at 100.
+ */
 export function recomputePollution(state: GameState, dirty?: DirtySet): void {
   const { world } = state;
   const acc = new Float64Array(world.pollution.length);
@@ -76,6 +94,7 @@ export function recomputePollution(state: GameState, dirty?: DirtySet): void {
     const source = pollutionSourceOf(b);
     if (source) stampSource(world, acc, b, source);
   }
+  for (const source of wastePollutionSources(state)) stampSource(world, acc, source, source);
   const next = new Uint8Array(acc.length);
   for (let i = 0; i < acc.length; i++) next[i] = Math.round(Math.min(P.max, acc[i] ?? 0));
   commitLayer(world, world.pollution, next, dirty);
@@ -110,9 +129,12 @@ interface FieldInputs {
   abandoned: BuildingSums;
   /** Park effect at a zone share of 1 (`parkField`); `null` while no park works. */
   parks: Float64Array | null;
+  /** Services, indicators, waste and landfills (proto-2). */
+  social: SocialInputs;
 }
 
-function fieldInputs(state: GameState): FieldInputs {
+/** `services`: the allocation of this moment when the caller has it (the month close), else computed. */
+function fieldInputs(state: GameState, services?: CityServices): FieldInputs {
   const { world } = state;
   const { width, height, tree, road } = world;
   const size = width * height;
@@ -149,11 +171,12 @@ function fieldInputs(state: GameState): FieldInputs {
     residents: sums(1),
     abandoned: sums(2),
     parks: parkField(state),
+    social: socialInputs(state, services ?? allocateServices(state)),
   };
 }
 
 /** Every term of a tile's desirability (GAME_DESIGN §8), kept apart so tests and the inspector can explain it. */
-export interface DesirabilityTerms {
+export interface DesirabilityTerms extends SocialTerms {
   /** Whose weights apply: the tile's zone, R for tiles without one. */
   weights: ZoneKey;
   base: number;
@@ -212,6 +235,7 @@ function termsAt(inp: FieldInputs, x: number, y: number, out: DesirabilityTerms)
   out.parks = park === 0 || share === 0 ? 0 : park * share;
   let sum = out.base + out.road + out.trees + out.pollution + out.shops;
   sum += out.customers + out.highwayNoise + out.logistics + out.abandoned + out.parks;
+  sum += socialTermsAt(inp.social, x, y, out.weights, out);
   out.total = Math.round(Math.min(D.max, Math.max(0, sum)));
   return out.total;
 }
@@ -219,14 +243,17 @@ function termsAt(inp: FieldInputs, x: number, y: number, out: DesirabilityTerms)
 function emptyTerms(): DesirabilityTerms {
   return {
     weights: 'R', base: 0, road: 0, trees: 0, pollution: 0, shops: 0, customers: 0, highwayNoise: 0, logistics: 0,
-    abandoned: 0, parks: 0, total: 0,
+    abandoned: 0, parks: 0, ...emptySocialTerms(), total: 0,
   };
 }
 
-/** Recomputes the `desirability` layer from the current world and `pollution` layer. */
-export function recomputeDesirability(state: GameState, dirty?: DirtySet): void {
+/**
+ * Recomputes the `desirability` layer from the current world and `pollution` layer; `services` is the
+ * allocation of the moment when the caller already has it.
+ */
+export function recomputeDesirability(state: GameState, dirty?: DirtySet, services?: CityServices): void {
   const { world } = state;
-  const inp = fieldInputs(state);
+  const inp = fieldInputs(state, services);
   const next = new Uint8Array(world.desirability.length);
   const terms = emptyTerms();
   for (let y = 0; y < world.height; y++) {
@@ -258,9 +285,9 @@ export function refreshParkEffect(state: GameState, ctx: ApplyContext): void {
 }
 
 /** Both layers: pollution first (desirability reads it). Changed tiles go to `overlays` of `dirty`. */
-export function recomputeFields(state: GameState, dirty?: DirtySet): void {
+export function recomputeFields(state: GameState, dirty?: DirtySet, services?: CityServices): void {
   recomputePollution(state, dirty);
-  recomputeDesirability(state, dirty);
+  recomputeDesirability(state, dirty, services);
 }
 
 /**
@@ -280,8 +307,21 @@ export function avgDesirability(state: GameState, zone: ZoneKey): number {
   return count === 0 ? D.base : sum / count;
 }
 
-export function fieldsMonthly(state: GameState, ctx: ApplyContext): void {
-  recomputeFields(state, ctx.changes.dirty);
+/**
+ * Step 7 of the month close (ARCHITECTURE proto-2 §4): when the month's fire damaged a building, power
+ * and water and the service allocation follow the change; then the stats of the city after the close
+ * (the population ramp reads them) and both layers for the next month.
+ */
+export function fieldsMonthly(state: GameState, ctx: ApplyContext, month?: MonthClose): void {
+  const dirty = ctx.changes.dirty;
+  let services = month?.services ?? undefined;
+  if (month?.fire?.outcome === 'damaged') {
+    recomputeUtilities(state, dirty);
+    services = allocateServices(state);
+    month.services = services;
+  }
+  state.stats = computeStats(state);
+  recomputeFields(state, dirty, services);
 }
 
 export const fieldsSystem: SimSystem = { name: 'fields', monthly: fieldsMonthly };

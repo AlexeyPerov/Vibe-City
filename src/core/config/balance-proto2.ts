@@ -103,12 +103,19 @@ export const PROTO2_BALANCE = {
     crime: { base: { R: 25, C: 30, I: 35 }, unemploymentPer: 0.6, policeReduction: 0.75 },
     /** Fire risk 0..100 of R/C/I: base by zone and stage, − share removed at full fire coverage. */
     fireRisk: { base: { R: 15, C: 20, I: 35 }, stageExtra: { 1: 0, 2: 5, 3: 10, big: 15 }, fireReduction: 0.5 },
-    /** Desirability terms at the extremes of each indicator (P2-06), capped together. */
+    /**
+     * Desirability terms at the extremes of each indicator (P2-06), capped together. Education and
+     * health give the bonus at 100 and the penalty at 0 (linear on each side of `neutral`); crime and
+     * fire risk give `value / 100` of the penalty. The tile reads the neighbourhood: the mean of the
+     * active buildings with a footprint tile within Chebyshev `radius` (P2-D21). Industry gets none.
+     */
     effects: {
+      radius: 3,
       health: { R: 6, C: 0 },
       education: { R: 5, C: 4 },
       crime: { R: -10, C: -6 },
       fireRisk: { R: -6, C: -4 },
+      /** Positive terms together; penalties (services after the ramp, plus street waste) together. */
       maxBonus: 12,
       maxPenalty: -20,
       /** Shortage penalties scale from 0 at `from` residents to full at `to`; bonuses always apply. */

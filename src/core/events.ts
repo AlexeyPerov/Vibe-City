@@ -1,7 +1,7 @@
 // What a tick (or an immediately applied command) reports outward: world changes for the renderer
 // and simulation events for UI and notifications. Both are plain data (D-12).
 
-import type { LocalFireReport } from './contracts.ts';
+import type { LocalFireReport, WasteMassReport } from './contracts.ts';
 import type { Command, Issue } from './rules/commands.ts';
 import type { NotificationKey } from './sim/notifications.ts';
 import type { MonthReport } from './state.ts';
@@ -73,6 +73,8 @@ export type SimEvent =
   | { kind: 'commandRejected'; cmd: Command; issues: Issue[] }
   /** P2-06: the month's local fire (at most one), emitted at the month close; P2-08 shows the effect. */
   | { kind: 'localFire'; fire: LocalFireReport }
+  /** P2-06: the waste mass report of the month that is ending (step 4 of the close); P2-11 shows it. */
+  | { kind: 'wasteReport'; report: WasteMassReport }
   | GrowthEvent;
 
 export function createWorldChange(): WorldChange {

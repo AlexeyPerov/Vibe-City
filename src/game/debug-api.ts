@@ -2,7 +2,14 @@
 // Everything it returns is plain JSON-friendly data (copies), never live objects.
 
 import { hashState } from '../core/hash.ts';
+import type { AdaptationState, CityOptions, FundingLevels } from '../core/state.ts';
+import type { RngState } from '../core/rng.ts';
+import { adaptationMonthsLeft, adaptationScale } from '../core/sim/adaptation.ts';
 import { getDevelopmentBlockers, type Blocker } from '../core/sim/blockers.ts';
+import { desirabilityTermsAt, type DesirabilityTerms } from '../core/sim/fields.ts';
+import { firesAllowed } from '../core/sim/incidents.ts';
+import { shortageFactor } from '../core/sim/social-field.ts';
+import { totalStoredMass, type WasteStore } from '../core/world/waste-store.ts';
 import type { Command, CommandOf, ValidationResult } from '../core/rules/commands.ts';
 import type { Building } from '../core/world/buildings.ts';
 import { getBuildingAt } from '../core/world/buildings.ts';
@@ -56,12 +63,33 @@ export interface CameraSpec {
 
 export type TileInfo = { x: number; y: number } & Record<LayerName, number> & { buildingInfo: Building | null };
 
+/** `__city.getSim()`: the proto-2 state of the simulation that the HUD snapshot does not show (P2-06). */
+export interface SimInfo {
+  tick: number;
+  options: CityOptions;
+  /** Fires may break out at the next close (option on, no adaptation running). */
+  firesAllowed: boolean;
+  /** The incident RNG stream (four uint32): moves only when a fire is drawn. */
+  incidentRng: RngState;
+  adaptation: AdaptationState | null;
+  adaptationScale: number;
+  adaptationMonthsLeft: number;
+  /** Share of service shortage penalties now: population ramp × adaptation. */
+  shortageFactor: number;
+  funding: FundingLevels;
+  waste: WasteStore & { stored: number; backlog: number };
+}
+
 export interface CityDebugApi {
   getSnapshot(): DebugSnapshot;
   /** All layers of a tile plus its building; `null` outside the map. */
   getTile(x: number, y: number): TileInfo | null;
   /** Why tile (x, y) does not develop — the inspector's reasons (T15); empty: it does. */
   getBlockers(x: number, y: number): Blocker[];
+  /** Proto-2 simulation state: options, incident RNG, adaptation, funding, waste (P2-06). */
+  getSim(): SimInfo;
+  /** Every term of the tile's desirability for the current world (the layer keeps the last recompute); `null` outside. */
+  getDesirability(x: number, y: number): DesirabilityTerms | null;
   dispatch(cmd: Command): ValidationResult;
   /**
    * Debug-only `debugSpawnBuilding` (T12): any building on free tiles, e.g.
@@ -172,6 +200,27 @@ export function createDebugApi(
       return { x, y, ...(layers as Record<LayerName, number>), buildingInfo: building ? { ...building } : null };
     },
     getBlockers: (x, y) => copyJson(getDevelopmentBlockers(session.state, x, y)),
+    getSim() {
+      const { state } = session;
+      let backlog = 0;
+      for (const b of state.buildings) backlog += b.waste;
+      return copyJson({
+        tick: state.tick,
+        options: state.options,
+        firesAllowed: firesAllowed(state),
+        incidentRng: state.incidents.rng,
+        adaptation: state.adaptation,
+        adaptationScale: adaptationScale(state),
+        adaptationMonthsLeft: adaptationMonthsLeft(state),
+        shortageFactor: shortageFactor(state),
+        funding: state.economy.funding,
+        waste: { ...state.waste, stored: totalStoredMass(state.buildings, state.waste), backlog },
+      });
+    },
+    getDesirability(x, y) {
+      if (!inBounds(session.state.world, x, y)) return null;
+      return copyJson(desirabilityTermsAt(session.state, x, y));
+    },
     dispatch: (cmd) => session.dispatch(cmd),
     debugSpawn: (spec) => session.dispatch({ ...spec, type: 'debugSpawnBuilding' }),
     step(ticks = 1) {

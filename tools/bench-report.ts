@@ -81,14 +81,19 @@ export interface Check {
 /**
  * Save file budget of a dense 64×64 in KB: 200 in the first prototype, 240 once proto-2 added the
  * density layer and five building columns (P2-D12), provisionally 320 with the full 120-month budget
- * history of P2-03 (P2-D18, proto-2 PLAN §7) until P2-07/P2-13 measure real v2 saves. The same number
- * as `format.test.ts`.
+ * history of P2-03 (P2-D18, proto-2 PLAN §7), provisionally 340 once the month close of P2-06 fills
+ * the waste and indicator columns and the stress planner builds services and landfills (P2-D21), until
+ * P2-07/P2-13 measure real v2 saves. `format.test.ts` checks a synthetic city against the same number.
  */
-export const SAVE_BUDGET_KB_64 = 320;
+export const SAVE_BUDGET_KB_64 = 340;
+
+/** p95 of a month end on 64×64 (proto-2 PLAN §7: the close now allocates services, waste and fires). */
+export const MONTH_BUDGET_MS_64 = 10;
 
 /**
- * PLAN §6 rows a Node run checks. 128×128 has no rows in PLAN; it is held to the 64×64 budgets
- * scaled by the area (×4), the 256 tick row interpolates between them (D-46).
+ * PLAN rows a Node run checks (proto-2 PLAN §7: tick ≤ 1 ms on 64 and ≤ 4 ms on 128, month end p95
+ * ≤ 10 ms on 64 and ≤ 40 ms on 128). 128×128 is held to the 64×64 budgets scaled by the area (×4), the
+ * 256 tick row interpolates between them (D-46).
  */
 export function checks(results: readonly ScenarioResult[]): Check[] {
   const out: Check[] = [];
@@ -99,7 +104,8 @@ export function checks(results: readonly ScenarioResult[]): Check[] {
     if (r.size === 64 || r.size === 128) {
       const note = scale > 1 ? ' (×4 area)' : '';
       out.push({ metric: `Tick, ${name}`, budget: `≤ ${1 * scale} ms mean${note}`, actual: `${f(r.tick.mean)} ms`, pass: r.tick.mean <= 1 * scale });
-      out.push({ metric: `Month recompute, ${name}`, budget: `≤ ${5 * scale} ms (p95)${note}`, actual: `${f(r.month.p95)} ms (max ${f(r.month.max)})`, pass: r.month.p95 <= 5 * scale });
+      const month = MONTH_BUDGET_MS_64 * scale;
+      out.push({ metric: `Month recompute, ${name}`, budget: `≤ ${month} ms (p95)${note}`, actual: `${f(r.month.p95)} ms (max ${f(r.month.max)})`, pass: r.month.p95 <= month });
       out.push({
         metric: `Save / load, ${name}`,
         budget: `≤ ${200 * scale} ms, ≤ ${SAVE_BUDGET_KB_64 * scale} KB${note}`,

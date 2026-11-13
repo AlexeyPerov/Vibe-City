@@ -1,16 +1,21 @@
 // A rule-based city planner on top of the street-grid layout: the "player" behind every autoplayer
 // strategy. It zones whole blocks, keeps the zoned area near target R:C:I shares, expands when a
 // zone is wanted (demand above a bound) and short of free lots, builds power plants and water pumps
-// from a given month and adds more when the network runs low. It only issues ordinary commands.
+// from a given month and adds more when the network runs low, and zones a landfill block when the
+// landfills cannot take the month's waste (proto-2, P2-06). It only issues ordinary commands.
 
 import { BALANCE } from '../../src/core/config/balance.ts';
+import { placeableSpec, serviceBuildingKind } from '../../src/core/config/civic.ts';
+import { allocateService, cityCoverage } from '../../src/core/sim/services.ts';
+import { generationMilliOf, wasteCapacities } from '../../src/core/sim/waste.ts';
+import { SERVICE_KINDS } from '../../src/core/types.ts';
 import type { Command } from '../../src/core/rules/commands.ts';
 import type { PerZone } from '../../src/core/state.ts';
-import { RoadType, ZONE_KEYS, ZoneType, type TileCoord, type UtilityKind, type ZoneDensity, type ZoneKey } from '../../src/core/types.ts';
+import { RoadType, ZONE_KEYS, ZoneType, type TileCoord, type TileRect, type UtilityKind, type ZoneDensity, type ZoneKey } from '../../src/core/types.ts';
 import type { Strategy, StrategyContext } from '../autoplayer.ts';
 import { blockStreets, createLayout, neighbours, rectTiles, type Block, type Layout } from './layout.ts';
 
-type BlockUse = ZoneKey | 'utility';
+type BlockUse = ZoneKey | 'utility' | 'landfill' | 'civic';
 
 /** Where a zone prefers its blocks: lower score first (ties: block id). */
 export type Placement = 'reasonable' | 'industry-next-to-homes';
@@ -20,6 +25,29 @@ export interface UtilityPlan {
   fromMonth: number;
   /** Another one is built when spare capacity falls below this share of the supply. */
   spareShare: number;
+}
+
+/**
+ * When the planner zones landfill (proto-2 §5): from `fromMonth`, whenever the landfills' monthly
+ * intake is below `intakeShare` × the month's generation, or their free room below `roomMonths` months
+ * of it, one more row of a landfill block. Blocks are placed like utility blocks, away from homes.
+ */
+export interface LandfillPlan {
+  fromMonth: number;
+  intakeShare: number;
+  roomMonths: number;
+}
+
+/**
+ * When the planner builds police, fire stations, schools and hospitals (proto-2 §3): once the city has
+ * `fromPopulation` residents and water, one facility a decision for the service whose demand is
+ * covered least, while its coverage is below `minCoverage`. Facilities go to civic blocks among homes.
+ */
+export interface ServicePlan {
+  fromPopulation: number;
+  minCoverage: number;
+  /** At most this many facilities of each kind per `perResidents` residents (at least one). */
+  perResidents: number;
 }
 
 export interface PlannerOptions {
@@ -37,6 +65,8 @@ export interface PlannerOptions {
   placement: Placement;
   power: UtilityPlan | null;
   water: UtilityPlan | null;
+  landfill: LandfillPlan | null;
+  services: ServicePlan | null;
   /** Streets reach the highway; `false` builds an isolated district (never touching it). */
   connected: boolean;
   /** Innermost ring zoned (2+ keeps an isolated district out of the highway's access radius). */
@@ -65,6 +95,8 @@ export const REASONABLE: PlannerOptions = {
   placement: 'reasonable',
   power: { fromMonth: 12, spareShare: 0.2 },
   water: { fromMonth: 24, spareShare: 0.2 },
+  landfill: { fromMonth: 6, intakeShare: 1.5, roomMonths: 24 },
+  services: { fromPopulation: 4000, minCoverage: 0.8, perResidents: 8000 },
   connected: true,
   minRing: 1,
   startBlocks: ['R', 'R', 'C', 'I'],
@@ -91,8 +123,9 @@ function blockScore(layout: Layout, placement: Placement, use: BlockUse, block: 
     case 'C':
       // Downtown at the highway entrance and shops among the homes (desirability of R), away from plants.
       return along * 2 + (ring - 1) * 2 - 6 * count('R') + 4 * count('I') + 15 * countAround('utility');
+    case 'civic':
     case 'R':
-      if (placement === 'industry-next-to-homes') {
+      if (placement === 'industry-next-to-homes' && use === 'R') {
         return Math.abs(ring - 2) * 4 + along * 3 - (count('I') > 0 ? 20 : 0);
       }
       // Quiet streets: not next to the highway, away from industry and plants (pollution reaches ~8 tiles).
@@ -101,6 +134,7 @@ function blockScore(layout: Layout, placement: Placement, use: BlockUse, block: 
         8 * countAround('I') + 40 * countAround('utility') - 2 * count('C')
       );
     case 'utility':
+    case 'landfill':
       // Behind the industry, away from homes and shops.
       return ring * 10 + along + 30 * countAround('R') + 15 * countAround('C') - 6 * count('I');
   }
@@ -145,6 +179,8 @@ export class PlannerStrategy implements Strategy {
   decide(ctx: StrategyContext): void {
     this.#utility(ctx, 'power_plant');
     this.#utility(ctx, 'water_pump');
+    this.#landfill(ctx);
+    this.#service(ctx);
     for (let n = 0; n < this.options.maxExpansionsPerDecision; n++) {
       const zone = this.#zoneToExpand(ctx);
       if (!zone || !this.#expand(ctx, zone)) break;
@@ -156,7 +192,7 @@ export class PlannerStrategy implements Strategy {
     const { world } = ctx.state;
     const out: PerZone<number> = { R: 0, C: 0, I: 0 };
     for (const [id, use] of this.#uses) {
-      if (use === 'utility') continue;
+      if (use === 'utility' || use === 'landfill' || use === 'civic') continue;
       const zone = ZoneType[use];
       for (const t of rectTiles(this.layout.blocks[id]!.rect)) {
         const i = t.y * world.width + t.x;
@@ -202,15 +238,15 @@ export class PlannerStrategy implements Strategy {
   }
 
   /** Streets and zoning of a new block for `use`, all or nothing on funds. Returns whether it was built. */
-  #claimBlock(ctx: StrategyContext, use: BlockUse): Block | null {
+  #claimBlock(ctx: StrategyContext, use: BlockUse, zone = true): Block | null {
     const block = this.#pickBlock(use);
     if (!block) return null;
     const commands: Command[] = blockStreets(this.layout, block, this.options.connected);
-    if (use !== 'utility') commands.push({ type: 'zone', rect: block.rect, zone: use, density: this.options.density });
+    if (zone && use !== 'utility' && use !== 'landfill' && use !== 'civic') commands.push({ type: 'zone', rect: block.rect, zone: use, density: this.options.density });
     if (!this.#afford(ctx, commands)) return null;
     for (const cmd of commands) {
       const result = ctx.dispatch(cmd);
-      if (cmd.type === 'zone' && use !== 'utility' && result.ok) this.#zonedLots[use] += result.affected.length;
+      if (cmd.type === 'zone' && (use === 'R' || use === 'C' || use === 'I') && result.ok) this.#zonedLots[use] += result.affected.length;
     }
     this.#uses.set(block.id, use);
     return block;
@@ -246,6 +282,77 @@ export class PlannerStrategy implements Strategy {
     if (!this.#canPay(ctx, BALANCE.utilities[kind].cost)) return;
     const spot = this.#utilitySpot(ctx, kind) ?? this.#newUtilitySpot(ctx, kind);
     if (spot) ctx.dispatch({ type: 'placeBuilding', kind, x: spot.x, y: spot.y });
+  }
+
+  /**
+   * Landfill rows when intake or room falls short of the city's waste: one row of a landfill block a
+   * decision (a small town pays for a few tiles, not a whole block), a new block once the last is full.
+   */
+  #landfill(ctx: StrategyContext): void {
+    const plan = this.options.landfill;
+    if (!plan || ctx.month < plan.fromMonth) return;
+    let milli = 0;
+    for (const b of ctx.state.buildings) milli += generationMilliOf(b);
+    const generation = milli / BALANCE.waste.fixedPoint;
+    if (generation === 0) return;
+    const caps = wasteCapacities(ctx.state);
+    if (caps.intake >= plan.intakeShare * generation && caps.landfillFree >= plan.roomMonths * generation) return;
+    const row = this.#landfillRow(ctx) ?? (this.#claimBlock(ctx, 'landfill', false) ? this.#landfillRow(ctx) : null);
+    if (!row) return;
+    const cmd: Command = { type: 'zoneLandfill', rect: row };
+    const r = ctx.preview(cmd);
+    if (r.ok && this.#canPay(ctx, r.cost)) ctx.dispatch(cmd);
+  }
+
+  /** One service facility where coverage is lowest (see `ServicePlan`). */
+  #service(ctx: StrategyContext): void {
+    const plan = this.options.services;
+    const { state } = ctx;
+    if (!plan || state.stats.population < plan.fromPopulation || state.stats.waterSupply === 0) return;
+    let worst: (typeof SERVICE_KINDS)[number] | null = null;
+    let worstCoverage = plan.minCoverage;
+    for (const service of SERVICE_KINDS) {
+      const kind = serviceBuildingKind(service);
+      // A facility still being built counts as coming coverage: wait for it.
+      const built = state.buildings.filter((b) => b.kind === kind);
+      if (built.some((b) => b.state === 'construction')) continue;
+      if (built.length >= Math.max(1, Math.floor(state.stats.population / plan.perResidents))) continue;
+      const coverage = cityCoverage(allocateService(state, service));
+      if (coverage < worstCoverage) {
+        worst = service;
+        worstCoverage = coverage;
+      }
+    }
+    if (!worst) return;
+    const kind = serviceBuildingKind(worst);
+    if (!this.#canPay(ctx, placeableSpec(kind).cost)) return;
+    const spot = this.#civicSpot(ctx) ?? (this.#claimBlock(ctx, 'civic', false) ? this.#civicSpot(ctx) : null);
+    if (spot) ctx.dispatch({ type: 'placeBuilding', kind, x: spot.x, y: spot.y });
+  }
+
+  /** A free 2×2 slot of a civic block. */
+  #civicSpot(ctx: StrategyContext): TileCoord | null {
+    for (const [id, use] of this.#uses) {
+      if (use !== 'civic') continue;
+      const r = this.layout.blocks[id]!.rect;
+      for (let y = r.y; y + 1 < r.y + r.h; y += 2) {
+        for (let x = r.x; x + 1 < r.x + r.w; x += 2) if (this.#free(ctx, x, y, 2)) return { x, y };
+      }
+    }
+    return null;
+  }
+
+  /** The first row of a landfill block that is not landfill yet. */
+  #landfillRow(ctx: StrategyContext): TileRect | null {
+    const { world } = ctx.state;
+    for (const [id, use] of this.#uses) {
+      if (use !== 'landfill') continue;
+      const r = this.layout.blocks[id]!.rect;
+      for (let y = r.y; y < r.y + r.h; y++) {
+        if (world.zone[y * world.width + r.x] !== ZoneType.Landfill) return { x: r.x, y, w: r.w, h: 1 };
+      }
+    }
+    return null;
   }
 
   #free(ctx: StrategyContext, x: number, y: number, side: number): boolean {

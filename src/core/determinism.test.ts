@@ -32,6 +32,7 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   [15, { type: 'setTaxRate', zone: 'C', rate: 5 }],
   [20, { type: 'setFunding', department: 'parks', level: 50 }], // P2-03: the park effect halves at once
   [25, { type: 'takeLoan' }], // P2-03: repaid at every close from this month on
+  [35, { type: 'zoneLandfill', rect: { x: 11, y: 25, w: 3, h: 2 } }], // P2-05/P2-06: collection from the first close
   [40, { type: 'zone', rect: { x: 6, y: 30, w: 4, h: 6 }, zone: 'I', density: 'medium' }],
   [100, { type: 'dezone', rect: { x: 11, y: 10, w: 2, h: 2 } }],
   [200, { type: 'setTaxRate', zone: 'I', rate: 14 }],
@@ -41,9 +42,11 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   [500, { type: 'setZoneDensity', rect: { x: 13, y: 17, w: 2, h: 2 }, density: 'high' }],
   [600, { type: 'bulldoze', rect: { x: 9, y: 9, w: 1, h: 1 } }], // the park: its effect goes at once
   [650, { type: 'setFunding', department: 'police', level: 0 }],
+  [1200, { type: 'setFunding', department: 'fire', level: 50 }],
   [700, { type: 'setTaxRate', zone: 'R', rate: 6 }],
   // Water again: stage 3 (P2-01: high zoning costs more, the town can afford it by 700, not by 1000).
   [700, { type: 'placeBuilding', kind: 'water_pump', x: 8, y: 15 }],
+  [710, { type: 'placeBuilding', kind: 'fire_station', x: 6, y: 24 }], // P2-04/P2-06: lowers the fire risk nearby
   [1500, { type: 'setTaxRate', zone: 'C', rate: 20 }], // C demand collapses: abandonment
   [2400, { type: 'setTaxRate', zone: 'C', rate: 7 }], // and recovers: abandoned shops are cleared
 ];
