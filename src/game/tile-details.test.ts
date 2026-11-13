@@ -3,6 +3,7 @@ import { BALANCE } from '../core/config/balance.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../core/rules/test-helpers.ts';
 import { lot, pinDemand, place, roadColumn, setDesirability, zoneRect } from '../core/sim/growth-fixtures.ts';
 import { recomputeFields } from '../core/sim/fields.ts';
+import { recomputeUtilities } from '../core/sim/utilities.ts';
 import { describeTile } from './tile-details.ts';
 
 describe('describeTile', () => {
@@ -122,5 +123,21 @@ describe('describeTile', () => {
     expect(describeTile(state, 12, HIGHWAY_ROW + 2)?.building?.status).toBe('unfunded');
     stampBuilding(state, { x: 20, y: HIGHWAY_ROW + 1, kind: 'water_pump' });
     expect(describeTile(state, 20, HIGHWAY_ROW + 1)?.building).toMatchObject({ class: 'utility', status: null });
+  });
+
+  it('a service facility says whether it works and why not: power, water, funding (P2-04)', () => {
+    const state = blankGame();
+    stampBuilding(state, { x: 2, y: HIGHWAY_ROW + 1, kind: 'police_station', w: 2, h: 2 });
+    recomputeUtilities(state);
+    const status = (): unknown => describeTile(state, 3, HIGHWAY_ROW + 2)?.building?.status;
+    expect(status()).toBe('no_power');
+    stampBuilding(state, { x: 28, y: HIGHWAY_ROW - 2, kind: 'power_plant', w: 2, h: 2 });
+    recomputeUtilities(state);
+    expect(status()).toBe('no_water');
+    stampBuilding(state, { x: 30, y: HIGHWAY_ROW - 1, kind: 'water_pump' });
+    recomputeUtilities(state);
+    expect(describeTile(state, 3, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'working', upkeep: BALANCE.civic.police_station.upkeep });
+    state.economy.funding.police = 0;
+    expect(status()).toBe('unfunded');
   });
 });

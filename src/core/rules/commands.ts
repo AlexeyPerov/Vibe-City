@@ -28,9 +28,10 @@ export type Command =
   /** Roads, buildings, trees; the highway is protected. */
   | { type: 'bulldoze'; rect: TileRect }
   /**
-   * Utilities; civic kinds with their owner tasks — parks and plazas (P2-02, `cmd-civic.ts`), services
-   * P2-04, waste processing P2-05 (`not_implemented` until then). Footprint, price and needs come from
-   * `config/civic.ts`; a civic building refuses zoned land and starts as a construction site.
+   * Utilities; civic kinds with their owner tasks — parks and plazas (P2-02), police, fire station,
+   * school and hospital (P2-04), both through `cmd-civic.ts`; waste processing P2-05 (`not_implemented`
+   * until then). Footprint, price and needs come from `config/civic.ts`; a civic building refuses zoned
+   * land and starts as a construction site.
    */
   | { type: 'placeBuilding'; kind: PlaceableKind; x: number; y: number }
   /** Integer percent, clamped to the balance range. */
@@ -95,10 +96,6 @@ export const PLANNED_COMMANDS: Readonly<Partial<Record<CommandType, string>>> = 
 
 /** Civic kinds `placeBuilding` refuses with `not_implemented` until the task named here places them. */
 export const PLANNED_PLACEMENTS: Readonly<Partial<Record<CivicKind, string>>> = {
-  police_station: 'P2-04',
-  fire_station: 'P2-04',
-  school: 'P2-04',
-  hospital: 'P2-04',
   recycling_center: 'P2-05',
   incinerator: 'P2-05',
 };

@@ -1,12 +1,16 @@
-// Placing civic buildings (GAME_DESIGN proto-2 §2): parks and plazas now, services (P2-04) and waste
-// plants (P2-05) through the same rules. `placeBuilding` (cmd-place.ts) checks the kind and the map
-// bounds, then asks here per footprint tile and hands the apply over.
+// Placing civic buildings (GAME_DESIGN proto-2 §2, §3.1): parks and plazas (P2-02), the police station,
+// fire station, school and hospital (P2-04); waste plants (P2-05) will follow the same rules.
+// `placeBuilding` (cmd-place.ts) checks the kind and the map bounds, then asks here per footprint tile
+// and hands the apply over.
 //
 // All or nothing on free land: a road or a building under the footprint is `occupied`, R/C/I zoning
 // `zoned` and a landfill `special_zone` — placing never clears a zone silently (dezone first). Trees
 // go for free, as under utilities; their tiles are in `affected` like the rest of the footprint. The
 // building starts as a construction site for the catalog's `buildDays` and pays upkeep from then on
-// (P2-03), working or not. Missing road, power or water does not block placing (ARCHITECTURE §3).
+// (P2-03), working or not. Missing road, power or water does not block placing (ARCHITECTURE §3): a
+// service facility stands idle with its reason (`facilityStatus`, sim/services.ts) until it has them.
+// Once finished it draws its catalog power and water (`completeCivicConstruction`); services are
+// allocated monthly from the state, so placing or bulldozing one needs no extra refresh here.
 
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';

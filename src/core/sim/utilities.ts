@@ -74,6 +74,15 @@ export function reserveCapacity(state: GameState, resource: Resource, amount: nu
   else state.stats.waterDemand += amount;
 }
 
+/**
+ * Whether a building gets `resource` as of the last recompute: its anchor tile in the layer. A
+ * consumer's footprint shows whether it is served (D-34), so an active service facility without power
+ * or water reads 0 here (P2-04); a building that draws nothing reads whether the network reaches it.
+ */
+export function hasResource(world: World, b: Pick<Building, 'x' | 'y'>, resource: Resource): boolean {
+  return world[resource][b.y * world.width + b.x] === 1;
+}
+
 /** Whether a footprint tile touches the network (a road connected to the highway within the access radius). */
 export function inNetwork(world: World, b: Pick<Building, 'x' | 'y' | 'w' | 'h'>): boolean {
   for (let y = b.y; y < b.y + b.h; y++) {

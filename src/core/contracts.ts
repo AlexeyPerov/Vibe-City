@@ -187,7 +187,10 @@ export interface Forecast {
 
 // ---------------------------------------------------------------- services (P2-04)
 
-/** Why a facility serves nobody, or `working` (GAME_DESIGN §3.1); upkeep is paid in every status. */
+/**
+ * Why a facility serves nobody, or `working` (GAME_DESIGN §3.1); the first reason wins in this order:
+ * construction, no road, no power, no water, unfunded. Upkeep is paid in every status.
+ */
 export type FacilityStatus = 'working' | 'construction' | 'no_road' | 'no_power' | 'no_water' | 'unfunded';
 
 export interface FacilityLoad {
@@ -200,17 +203,25 @@ export interface FacilityLoad {
   served: number;
 }
 
-/** Why a consumer is not fully covered (the inspector and the city summary tell them apart). */
-export type CoverageGap = 'none' | 'out_of_range' | 'over_capacity';
+/**
+ * Why a consumer is not fully covered, so the inspector and the city summary can tell the causes apart
+ * (GAME_DESIGN §3.2, P2-D19): `no_road` — the building itself has no road access; `out_of_range` — no
+ * facility of the service within its radius; `not_working` — only facilities that do not work (their
+ * `FacilityStatus` says why: construction, road, power, water, funding) reach it; `over_capacity` — a
+ * working facility reaches it, but its capacity went to nearer consumers. `none` once fully served.
+ */
+export type CoverageGap = 'none' | 'no_road' | 'out_of_range' | 'not_working' | 'over_capacity';
+export const COVERAGE_GAPS: readonly CoverageGap[] = ['none', 'no_road', 'out_of_range', 'not_working', 'over_capacity'];
 
 export interface ConsumerCoverage {
   /** R/C/I building id. */
   id: number;
-  /** Whole demand units (`services.demand`). */
+  /** Whole demand units (`services.demand`), ≥ 1: buildings without demand are not consumers. */
   demand: number;
   served: number;
-  /** served / demand, 0..1; 1 with no demand (counted as 0 served). */
+  /** served / demand, 0..1. */
   coverage: number;
+  /** `none` exactly when served = demand. */
   gap: CoverageGap;
 }
 
@@ -223,26 +234,47 @@ export interface ServiceAllocation {
   service: ServiceKind;
   demand: number;
   served: number;
+  /** Every facility of the service, ascending id. */
   facilities: FacilityLoad[];
   /** Consumers with demand, ascending id. */
   consumers: ConsumerCoverage[];
+  /**
+   * Active R/C/I without demand of this service (C/I for police) that a working facility reaches,
+   * both with road access, ascending id. Their effect coverage is 1; any other building without demand
+   * has 0 — no facility, no effect (P2-D19). They take no capacity.
+   */
+  reached: number[];
 }
 
-/** Invariants of an allocation (P2-04 tests and the debug snapshot): totals add up, nothing over 100%. */
+function ascendingIds(ids: readonly number[]): boolean {
+  return ids.every((id, k) => isWhole(id, 1) && (k === 0 || id > (ids[k - 1] ?? 0)));
+}
+
+/**
+ * Invariants of an allocation (P2-04 tests and the debug snapshot): totals add up, nothing over 100%,
+ * coverage and gap agree with what was served, ids ascending, a stopped facility has no capacity.
+ */
 export function allocationIssue(a: ServiceAllocation): string | null {
   let demand = 0;
   let served = 0;
   for (const c of a.consumers) {
-    if (!isWhole(c.demand) || !isWhole(c.served, 0, c.demand)) return `consumer ${c.id}: served outside 0..demand`;
+    if (!isWhole(c.demand, 1) || !isWhole(c.served, 0, c.demand)) return `consumer ${c.id}: served outside 0..demand`;
+    if (c.coverage !== c.served / c.demand) return `consumer ${c.id}: coverage is not served / demand`;
+    if (!COVERAGE_GAPS.includes(c.gap) || (c.gap === 'none') !== (c.served === c.demand)) return `consumer ${c.id}: gap ${c.gap} with ${c.served} of ${c.demand}`;
     demand += c.demand;
     served += c.served;
   }
   let given = 0;
   for (const f of a.facilities) {
-    if (!isWhole(f.effective, 0, f.nominal) || !isWhole(f.served, 0, f.effective)) return `facility ${f.id}: served outside 0..effective`;
+    if (!isWhole(f.nominal) || !isWhole(f.effective, 0, f.nominal) || !isWhole(f.served, 0, f.effective)) return `facility ${f.id}: served outside 0..effective`;
     if (f.status !== 'working' && f.effective !== 0) return `facility ${f.id}: ${f.status} but has capacity`;
     given += f.served;
   }
+  if (!ascendingIds(a.consumers.map((c) => c.id)) || !ascendingIds(a.facilities.map((f) => f.id)) || !ascendingIds(a.reached)) {
+    return 'ids are not ascending';
+  }
+  const consumerIds = new Set(a.consumers.map((c) => c.id));
+  if (a.reached.some((id) => consumerIds.has(id))) return 'a reached building is also a consumer';
   if (demand !== a.demand || served !== a.served) return 'totals do not match the consumers';
   return given === served ? null : `facilities served ${given}, consumers got ${served}`;
 }

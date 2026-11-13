@@ -60,12 +60,23 @@ describe('proto-2 contracts (P2-00)', () => {
         { id: 1, demand: 20, served: 20, coverage: 1, gap: 'none' },
         { id: 2, demand: 10, served: 5, coverage: 0.5, gap: 'out_of_range' },
       ],
+      reached: [3, 4],
     };
     expect(allocationIssue(a)).toBeNull();
     expect(allocationIssue({ ...a, consumers: [{ ...a.consumers[0]!, served: 21 }, a.consumers[1]!] })).toMatch(/consumer 1/);
     expect(allocationIssue({ ...a, facilities: [{ ...a.facilities[2]!, effective: 5 }] })).toMatch(/no_power but has capacity/);
     expect(allocationIssue({ ...a, served: 26 })).toMatch(/totals/);
     expect(allocationIssue({ ...a, facilities: a.facilities.slice(1) })).toMatch(/facilities served 5/);
+    // Coverage and gap follow what was served.
+    expect(allocationIssue({ ...a, consumers: [{ ...a.consumers[0]!, coverage: 0.9 }, a.consumers[1]!] })).toMatch(/coverage/);
+    expect(allocationIssue({ ...a, consumers: [a.consumers[0]!, { ...a.consumers[1]!, gap: 'none' }] })).toMatch(/gap none/);
+    expect(allocationIssue({ ...a, consumers: [{ ...a.consumers[0]!, gap: 'over_capacity' }, a.consumers[1]!] })).toMatch(/gap over_capacity/);
+    // A building without demand is not a consumer; ids ascend; reached buildings are not consumers.
+    const zero = { id: 5, demand: 0, served: 0, coverage: 1, gap: 'none' as const };
+    expect(allocationIssue({ ...a, consumers: [...a.consumers, zero] })).toMatch(/consumer 5/);
+    expect(allocationIssue({ ...a, consumers: [a.consumers[1]!, a.consumers[0]!] })).toMatch(/ascending/);
+    expect(allocationIssue({ ...a, reached: [4, 3] })).toMatch(/ascending/);
+    expect(allocationIssue({ ...a, reached: [2] })).toMatch(/also a consumer/);
   });
 
   it('waste mass report: the city balance and its parts', () => {
