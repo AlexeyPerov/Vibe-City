@@ -1,6 +1,8 @@
 // GameState: everything the simulation owns. Created here, advanced only by stepTick (sim/tick.ts).
 
 import { BALANCE } from './config/balance.ts';
+import type { ExpenseLine } from './config/civic.ts';
+import { openLedger, type CashLedger, type LoanState, type MonthReportProto2 } from './contracts.ts';
 import { fork, seedRng, type RngState } from './rng.ts';
 import { recomputeRoadNetwork } from './rules/roads.ts';
 import { recomputeFields } from './sim/fields.ts';
@@ -12,19 +14,27 @@ import { createWorld, type World } from './world/world.ts';
 
 export type PerZone<T> = Record<ZoneKey, T>;
 
-/** Budget lines of the monthly expenses (GAME_DESIGN §9.4). */
-export type ExpenseItem = 'roads' | 'power' | 'water';
+/** Budget lines of the monthly expenses: roads, power, water, six departments, loan interest (proto-2 §4.2). */
+export type ExpenseItem = ExpenseLine;
 
-/** One closed month of the budget (GAME_DESIGN §9.4). Written by the economy system (sim/economy.ts). */
-export interface MonthReport {
+/** The lines a first-prototype report had (v1 rows and the v1 projection keep only these). */
+export const V1_EXPENSE_LINES = ['roads', 'power', 'water'] as const satisfies readonly ExpenseLine[];
+
+/**
+ * One closed month of the budget (GAME_DESIGN §9.4, proto-2 §4.2). Written by the economy system
+ * (sim/economy.ts). The proto-2 part (P2-03): taxed and final population, the operating result and the
+ * cash flow of the month from its ledger; rows of older saves are `legacy` without an invented cash flow.
+ */
+export interface MonthReport extends MonthReportProto2 {
   /** Tick of the first day of the month this report covers. */
   monthStartTick: number;
   /** Funds after the month was closed. */
   funds: number;
-  /** Whole dollars per zone. */
+  /** Tax income, whole dollars per zone. */
   income: PerZone<number>;
-  /** Whole dollars per budget line. */
+  /** Operating expenses, whole dollars per line (`EXPENSE_LINES`; interest included, principal not). */
   expenses: Record<ExpenseItem, number>;
+  /** Population after the close (`populationEnd`); kept for the first-prototype readers. */
   population: number;
   /** Demand after this month's update. */
   demand: PerZone<number>;
@@ -59,10 +69,14 @@ export interface EconomyState {
   demand: PerZone<number>;
   /** The last closed month; `null` until the first month ends. Same record as the last `history` entry. */
   lastMonth: MonthReport | null;
-  /** Up to `BALANCE.economy.historyMonths` reports, oldest first. */
+  /** Up to `BALANCE.finance.historyMonths` reports, oldest first; the open month is in `ledger`. */
   history: MonthReport[];
-  /** Consecutive closed months with income < expenses; reset by a month that is not in deficit. */
+  /** Consecutive closed months whose operating result (taxes − operating expenses) is negative. */
   deficitStreak: number;
+  /** P2-03: the one loan while it is outstanding (`takeLoan`), `null` otherwise. */
+  loan: LoanState | null;
+  /** P2-03: every movement of funds in the open month; `ledgerClosing(ledger) === funds` at all times. */
+  ledger: CashLedger;
 }
 
 /** Growth bookkeeping that spans the days of a month (sim/growth.ts). */
@@ -142,13 +156,26 @@ export interface AdaptationState {
  * loader fills in (P2-00; P2-07 turns it into the v1 → v2 migration). Neutral values create no
  * service, waste or expense by themselves. Tasks that add a saved field add it here too.
  */
-export const PROTO2_STATE_PATHS = [['economy', 'funding'], ['options'], ['incidents'], ['adaptation'], ['waste']] as const;
+export const PROTO2_STATE_PATHS = [
+  ['economy', 'funding'],
+  ['economy', 'loan'],
+  ['economy', 'ledger'],
+  ['options'],
+  ['incidents'],
+  ['adaptation'],
+  ['waste'],
+] as const;
 export type Proto2StatePath = (typeof PROTO2_STATE_PATHS)[number];
 
-/** The neutral value of `path` for a city with `seed` (fresh objects). */
-export function proto2StateDefault(path: Proto2StatePath, seed: number): unknown {
+/**
+ * The neutral value of `path` for a city with `seed` and `funds` (fresh objects). A ledger opens with
+ * the funds of the moment it starts (for an older save: the funds at loading, GAME_DESIGN §6).
+ */
+export function proto2StateDefault(path: Proto2StatePath, seed: number, funds = 0): unknown {
   switch (path[0]) {
     case 'economy':
+      if (path[1] === 'loan') return null;
+      if (path[1] === 'ledger') return openLedger(funds);
       return defaultFunding();
     case 'options':
       return defaultCityOptions();
@@ -274,6 +301,8 @@ export function createNewGame(options: NewGameOptions): GameState {
       lastMonth: null,
       history: [],
       deficitStreak: 0,
+      loan: null,
+      ledger: openLedger(BALANCE.economy.startingFunds),
     },
     growth: emptyGrowthState(),
     stats: emptyStats(),

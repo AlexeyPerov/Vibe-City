@@ -109,6 +109,32 @@ describe('save format: round trip', () => {
     ]);
   });
 
+  it('finance (P2-03): a loan, funding and the open ledger survive a mid-month save; the future is the same', () => {
+    const N = 360 + 15;
+    const M = 75; // across three month closes
+    const script: [number, Command][] = [
+      ...TOWN_SCRIPT,
+      [N - 10, { type: 'placeBuilding', kind: 'park', x: 9, y: 9 }],
+      [N - 5, { type: 'takeLoan' }],
+      [N - 3, { type: 'setFunding', department: 'parks', level: 40 }],
+      [N + 10, { type: 'setFunding', department: 'parks', level: 80 }],
+      [N + 40, { type: 'takeLoan' }], // refused: one loan at a time
+    ];
+    const run = (state: ReturnType<typeof grownTown>, until: number): typeof state => runScript(state, until, script);
+    const straight = run(grownTown(0), N + M);
+    const first = run(grownTown(0), N);
+    expect(first.economy.loan).not.toBeNull();
+    expect(first.economy.ledger.loanDraws).toBe(10_000);
+    const loaded = deserialize(viaText(serialize(first, SAVED_AT)));
+    expect(loaded.economy.ledger).toEqual(first.economy.ledger);
+    expect(loaded.economy.loan).toEqual(first.economy.loan);
+    expect(loaded.economy.history).toEqual(first.economy.history);
+    const resumed = run(loaded, N + M);
+    expect(hashState(resumed)).toBe(hashState(straight));
+    expect(resumed.economy.loan?.monthsPaid).toBe(3);
+    expect(resumed.economy.history.slice(-3).map((r) => r.cashflow!.principalPaid)).toEqual([166, 166, 166]);
+  });
+
   it('the file does not alias the state, and two loads of one file are independent', () => {
     const state = grownTown(100);
     const file = serialize(state, SAVED_AT);
@@ -135,8 +161,9 @@ describe('save format: round trip', () => {
   });
 
   // First prototype: ≤ 200 KB. Proto-2 adds the density layer and five building columns (P2-00:
-  // 175.7 → 201.7 KB); 240 KB is the provisional budget until P2-07/P2-13 measure real v2 saves (P2-D12).
-  it('a dense 64×64 with ~3 000 buildings: ≤ 240 KB and serialize + deserialize ≤ 200 ms', () => {
+  // 175.7 → 201.7 KB); 240 KB was provisional (P2-D12). A full 120-month budget history with cash flows
+  // (P2-03) adds ~95 KB: 320 KB until P2-07/P2-13 settle the v2 budget and the history encoding (P2-D18).
+  it('a dense 64×64 with ~3 000 buildings and a full history: ≤ 320 KB and serialize + deserialize ≤ 200 ms', () => {
     const state = denseCity();
     expect(state.buildings.length).toBe(3000);
     deserialize(serialize(state, SAVED_AT)); // warm-up (template state, JIT)
@@ -147,7 +174,7 @@ describe('save format: round trip', () => {
     const bytes = new TextEncoder().encode(text).length;
     console.info(`dense 64×64, ${state.buildings.length} buildings: ${(bytes / 1024).toFixed(1)} KB, ${ms.toFixed(1)} ms`);
     expect(hashState(loaded)).toBe(hashState(state));
-    expect(bytes).toBeLessThanOrEqual(240 * 1024);
+    expect(bytes).toBeLessThanOrEqual(320 * 1024);
     expect(ms).toBeLessThanOrEqual(200);
   });
 });

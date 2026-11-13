@@ -60,7 +60,7 @@ export const PROTO2_BALANCE = {
     monthlyRateBp: 50,
   },
 
-  /** Budget history and forecast (GAME_DESIGN §4.2). Owner: P2-03 (it moves `economy.historyMonths` here). */
+  /** Budget history (closed months kept) and forecast length (GAME_DESIGN §4.2). Owner: P2-03. */
   finance: { historyMonths: 120, forecastMonths: 12 },
 
   /** Park effect on R/C desirability (GAME_DESIGN §2). Radii are in `civic`. Owner: P2-02. */

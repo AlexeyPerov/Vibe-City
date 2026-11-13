@@ -1,0 +1,224 @@
+import { describe, expect, it } from 'vitest';
+import { BALANCE } from '../config/balance.ts';
+import { placeableSpec } from '../config/civic.ts';
+import { ledgerClosing, ledgerIssue, monthReportIssue, openLedger } from '../contracts.ts';
+import { isMonthStart } from '../sim/clock.ts';
+import { desirabilityTermsAt } from '../sim/fields.ts';
+import { stepTick } from '../sim/tick.ts';
+import { financeIssue } from '../state-check.ts';
+import type { GameState, MonthReport } from '../state.ts';
+import { DEPARTMENTS } from '../types.ts';
+import type { Command } from './commands.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding } from './test-helpers.ts';
+import { validateCommand } from './validate.ts';
+
+const LOAN = BALANCE.loan;
+
+/** Steps to the next month close with the real systems; returns the closed report. */
+function closeMonth(state: GameState, commands: Command[] = []): MonthReport {
+  stepTick(state, commands);
+  while (!isMonthStart(state.tick)) stepTick(state);
+  return state.economy.lastMonth!;
+}
+
+/** A blank city in debt the honest way: its ledger opened with the negative funds. */
+function inDebt(funds: number): GameState {
+  const state = blankGame();
+  state.economy.funds = funds;
+  state.economy.ledger = openLedger(funds);
+  return state;
+}
+
+/** A town that earns taxes: four active R houses next to the highway. */
+function taxedTown(): GameState {
+  const state = blankGame();
+  for (let x = 2; x < 6; x++) stampBuilding(state, { x, y: HIGHWAY_ROW + 1, kind: 'R', level: 1 });
+  return state;
+}
+
+describe('setFunding (P2-03)', () => {
+  it('sets a department to a whole percent in steps of 5; anything else is invalid_value, nothing changes', () => {
+    const state = blankGame();
+    for (const level of [0, 5, 50, 95, 100]) {
+      const { result, spent } = run(state, { type: 'setFunding', department: 'police', level });
+      expect(result).toEqual({ ok: true, cost: 0, affected: [], issues: [] });
+      expect(spent).toBe(0);
+      expect(state.economy.funding.police).toBe(level);
+    }
+    const bad = [
+      { type: 'setFunding', department: 'police', level: 7 },
+      { type: 'setFunding', department: 'police', level: 105 },
+      { type: 'setFunding', department: 'police', level: -5 },
+      { type: 'setFunding', department: 'police', level: 2.5 },
+      { type: 'setFunding', department: 'police', level: '50' },
+      { type: 'setFunding', department: 'roads', level: 50 },
+      { type: 'setFunding', level: 50 },
+    ] as unknown as Command[];
+    const before = { ...state.economy.funding };
+    for (const cmd of bad) {
+      expect(run(state, cmd).result, JSON.stringify(cmd)).toMatchObject({ ok: false, cost: 0, issues: [{ code: 'invalid_value' }] });
+    }
+    expect(state.economy.funding).toEqual(before);
+  });
+
+  it('is free: works with negative funds, like setTaxRate (paid commands do not)', () => {
+    const state = inDebt(-500);
+    for (const d of DEPARTMENTS) expect(run(state, { type: 'setFunding', department: d, level: 25 }).result.ok).toBe(true);
+    expect(run(state, { type: 'setTaxRate', zone: 'R', rate: 12 }).result.ok).toBe(true);
+    expect(run(state, { type: 'buildRoad', path: [{ x: 9, y: 9 }] }).result.issues.map((i) => i.code)).toContain('insufficient_funds');
+    expect(state.economy.funds).toBe(-500);
+    expect(Object.values(state.economy.funding)).toEqual(DEPARTMENTS.map(() => 25));
+  });
+
+  it('a preview changes nothing; the month is charged at the funding of its close, history is not rewritten', () => {
+    const state = blankGame();
+    stampBuilding(state, { kind: 'school', x: 10, y: 20, w: 2, h: 2 });
+    const full = placeableSpec('school').upkeep;
+    const first = closeMonth(state);
+    expect(first.expenses.education).toBe(full);
+    validateCommand(state, { type: 'setFunding', department: 'education', level: 0 });
+    expect(state.economy.funding.education).toBe(100);
+    run(state, { type: 'setFunding', department: 'education', level: 0 });
+    run(state, { type: 'setFunding', department: 'education', level: 50 }); // the level at the close counts
+    const second = closeMonth(state);
+    expect(second.expenses.education).toBe(Math.round(full * 0.6));
+    expect(state.economy.history[0]).toBe(first);
+    expect(first.expenses.education).toBe(full);
+  });
+
+  it('parks funding moves the park effect at once (refreshParkEffect)', () => {
+    const state = blankGame();
+    stampBuilding(state, { kind: 'park', x: 10, y: HIGHWAY_ROW + 2 });
+    const { ctx } = run(state, { type: 'setFunding', department: 'parks', level: 50 });
+    expect(desirabilityTermsAt(state, 11, HIGHWAY_ROW + 2).parks).toBe(4);
+    expect(state.world.desirability[(HIGHWAY_ROW + 2) * state.world.width + 11]).toBe(54);
+    expect(ctx.changes.dirty.tiles.overlays.size).toBeGreaterThan(0);
+    run(state, { type: 'setFunding', department: 'parks', level: 0 });
+    expect(state.world.desirability[(HIGHWAY_ROW + 2) * state.world.width + 11]).toBe(50);
+    // Without parks nothing to refresh: other departments never touch the layer.
+    const layer = state.world.desirability.slice();
+    expect(run(state, { type: 'setFunding', department: 'police', level: 0 }).ctx.changes.dirty.tiles.overlays.size).toBe(0);
+    expect(state.world.desirability).toEqual(layer);
+  });
+});
+
+describe('takeLoan (P2-03)', () => {
+  it('pays the principal out at once as a loan draw; a second loan is refused and changes nothing', () => {
+    const state = blankGame();
+    const funds = state.economy.funds;
+    const { result } = run(state, { type: 'takeLoan' });
+    expect(result).toEqual({ ok: true, cost: 0, affected: [], issues: [] });
+    expect(state.economy.funds).toBe(funds + LOAN.principal);
+    expect(state.economy.ledger.loanDraws).toBe(LOAN.principal);
+    expect(state.economy.ledger.capitalOutflows).toBe(0);
+    expect(state.economy.loan).toMatchObject({ principal: LOAN.principal, outstanding: LOAN.principal, monthsPaid: 0, takenTick: 0 });
+    const snapshot = structuredClone(state.economy);
+    expect(run(state, { type: 'takeLoan' }).result).toMatchObject({ ok: false, cost: 0, issues: [{ code: 'loan_outstanding' }] });
+    expect(state.economy).toEqual(snapshot);
+  });
+
+  it('negative funds do not block the first loan', () => {
+    const state = inDebt(-3_000);
+    expect(run(state, { type: 'takeLoan' }).result.ok).toBe(true);
+    expect(state.economy.funds).toBe(-3_000 + LOAN.principal);
+    expect(financeIssue(state)).toBeNull();
+  });
+
+  it('the draw is not income: the month shows it in the cash flow, the operating result does not', () => {
+    const state = taxedTown();
+    const report = closeMonth(state, [{ type: 'takeLoan' }]);
+    expect(report.cashflow).toMatchObject({ loanDraws: LOAN.principal, principalPaid: 166 });
+    expect(report.population).toBeGreaterThan(0);
+    expect(report.income.R).toBe(Math.round((report.population * BALANCE.economy.incomePerUnit.R * 7) / 100));
+    expect(report.cashflow!.taxes).toBe(report.income.R);
+    expect(report.expenses.loanInterest).toBe(50); // the month of the draw pays interest already
+    expect(report.operatingNet).toBe(report.income.R - 50);
+    expect(report.cashflow!.closingFunds - report.cashflow!.openingFunds).toBe(LOAN.principal + report.operatingNet - 166);
+  });
+
+  it('60 closes repay it to 0: principal adds up to the loan, the last payment takes the rest, payments go through in debt', () => {
+    const state = inDebt(-2_000);
+    run(state, { type: 'takeLoan' });
+    state.economy.funds = -20_000; // deep in debt from now on (the ledger follows)
+    state.economy.ledger = openLedger(-20_000);
+    const reports: MonthReport[] = [];
+    for (let m = 0; m < 60; m++) reports.push(closeMonth(state));
+    expect(state.economy.loan).toBeNull();
+    const principal = reports.map((r) => r.cashflow!.principalPaid);
+    expect(principal.reduce((a, b) => a + b, 0)).toBe(LOAN.principal);
+    expect(principal.slice(0, 59).every((p) => p === 166)).toBe(true);
+    expect(principal[59]).toBe(206);
+    expect(reports.every((r) => r.funds < 0)).toBe(true);
+    for (const r of reports) expect(monthReportIssue(r)).toBeNull();
+    // Then a new loan is possible again.
+    expect(run(state, { type: 'takeLoan' }).result.ok).toBe(true);
+    expect(closeMonth(state).cashflow!.principalPaid).toBe(166);
+  });
+});
+
+describe('the ledger of the open month (P2-03)', () => {
+  it('a mixed sequence of building, demolition, taxes and a loan closes at the funds every step', () => {
+    const state = taxedTown();
+    const opening = state.economy.funds;
+    const check = (): void => {
+      expect(ledgerIssue(state.economy.ledger, state.economy.funds)).toBeNull();
+      expect(ledgerClosing(state.economy.ledger)).toBe(state.economy.funds);
+    };
+    const steps: Command[] = [
+      { type: 'buildRoad', path: [5, 6, 7, 8].map((y) => ({ x: 9, y })) },
+      { type: 'zone', rect: { x: 10, y: 6, w: 2, h: 2 }, zone: 'R', density: 'medium' },
+      { type: 'placeBuilding', kind: 'park', x: 12, y: HIGHWAY_ROW + 2 },
+      { type: 'placeBuilding', kind: 'power_plant', x: 14, y: HIGHWAY_ROW + 2 },
+      { type: 'setTaxRate', zone: 'R', rate: 10 },
+      { type: 'takeLoan' },
+      { type: 'bulldoze', rect: { x: 14, y: HIGHWAY_ROW + 2, w: 1, h: 1 } },
+    ];
+    let capital = 0;
+    for (const cmd of steps) {
+      const { result, spent } = run(state, cmd);
+      expect(result.ok, cmd.type).toBe(true);
+      capital += spent > 0 ? spent : 0;
+      check();
+    }
+    expect(state.economy.ledger.capitalOutflows).toBe(capital);
+    expect(capital).toBe(opening + LOAN.principal - state.economy.funds);
+    // A rejected command and previews post nothing.
+    const ledger = structuredClone(state.economy.ledger);
+    expect(run(state, { type: 'takeLoan' }).result.ok).toBe(false);
+    expect(run(state, { type: 'placeBuilding', kind: 'park', x: 12, y: HIGHWAY_ROW + 2 }).result.ok).toBe(false);
+    validateCommand(state, { type: 'buildRoad', path: [{ x: 20, y: 20 }] });
+    expect(state.economy.ledger).toEqual(ledger);
+
+    const report = closeMonth(state);
+    expect(monthReportIssue(report)).toBeNull();
+    expect(report.cashflow).toMatchObject({ openingFunds: opening, loanDraws: LOAN.principal, capitalOutflows: capital });
+    expect(report.cashflow!.closingFunds).toBe(state.economy.funds);
+    expect(report.cashflow!.operatingExpenses).toBe(report.cashflow!.taxes - report.operatingNet);
+    // A new month opens at the closing funds, with no movement yet.
+    expect(state.economy.ledger).toEqual(openLedger(state.economy.funds));
+    check();
+  });
+
+  it('keeps 120 closed months; the open month stays in the ledger, apart from the history', () => {
+    const state = blankGame();
+    run(state, { type: 'buildRoad', path: [{ x: 9, y: HIGHWAY_ROW + 1 }] });
+    const keep = BALANCE.finance.historyMonths;
+    expect(keep).toBe(120);
+    for (let m = 0; m < keep + 3; m++) closeMonth(state);
+    expect(state.economy.history).toHaveLength(keep);
+    expect(state.economy.history[0]!.monthStartTick).toBe(3 * BALANCE.time.daysPerMonth);
+    run(state, { type: 'buildRoad', path: [{ x: 10, y: HIGHWAY_ROW + 1 }] });
+    expect(state.economy.ledger.capitalOutflows).toBe(BALANCE.costs.road);
+    expect(state.economy.history.every((r) => r.cashflow!.capitalOutflows === 0)).toBe(true);
+    expect(financeIssue(state)).toBeNull();
+  });
+
+  it('a deficit is an operating one: a loan draw does not hide it', () => {
+    const state = blankGame();
+    stampBuilding(state, { kind: 'school', x: 10, y: 20, w: 2, h: 2 }); // upkeep, no taxes
+    const report = closeMonth(state, [{ type: 'takeLoan' }]);
+    expect(report.operatingNet).toBeLessThan(0);
+    expect(report.cashflow!.closingFunds).toBeGreaterThan(report.cashflow!.openingFunds);
+    expect(state.economy.deficitStreak).toBe(1);
+  });
+});

@@ -3,6 +3,7 @@
 // The v1 fields keep their own checks (persistence/format.ts, buildings-check.ts).
 
 import { placeableSpec } from './config/civic.ts';
+import { ledgerIssue, loanIssue, monthReportIssue } from './contracts.ts';
 import type { GameState } from './state.ts';
 import { isFundingLevel } from './state.ts';
 import { DEPARTMENTS, isZoneKey } from './types.ts';
@@ -43,8 +44,30 @@ export function fundingIssue(funding: unknown): string | null {
 }
 
 /**
- * Everything proto-2 added to a state: zone/density layers, building fields, funding, options, the
- * incident RNG, the adaptation window and the waste store. `null` when it all holds.
+ * The money of P2-03: a loan whose outstanding amount its schedule explains, a ledger of the open month
+ * that closes at the current funds, and closed months whose cash flow adds up.
+ */
+export function financeIssue(state: GameState): string | null {
+  const { economy } = state;
+  if (economy.loan !== null) {
+    if (typeof economy.loan !== 'object') return 'state.economy.loan: expected an object or null';
+    const loan = loanIssue(economy.loan);
+    if (loan) return `state.economy.loan.${loan}`;
+  }
+  if (typeof economy.ledger !== 'object' || economy.ledger === null) return 'state.economy.ledger: expected an object';
+  const ledger = ledgerIssue(economy.ledger, economy.funds);
+  if (ledger) return `state.economy.ledger: ${ledger}`;
+  for (let k = 0; k < economy.history.length; k++) {
+    const report = monthReportIssue(economy.history[k]!);
+    if (report) return `state.economy.history[${k}].${report}`;
+  }
+  const last = economy.lastMonth ? monthReportIssue(economy.lastMonth) : null;
+  return last ? `state.economy.lastMonth.${last}` : null;
+}
+
+/**
+ * Everything proto-2 added to a state: zone/density layers, building fields, funding, loan, ledger and
+ * report rows, options, the incident RNG, the adaptation window and the waste store. `null` when it all holds.
  */
 export function proto2StateIssue(state: GameState): string | null {
   const world = zoneLayersIssue(state.world);
@@ -55,6 +78,8 @@ export function proto2StateIssue(state: GameState): string | null {
   }
   const funding = fundingIssue(state.economy.funding);
   if (funding) return `state.economy.funding: ${funding}`;
+  const finance = financeIssue(state);
+  if (finance) return finance;
   if (typeof state.options?.localFires !== 'boolean') return 'state.options.localFires: expected a boolean';
   const rng: unknown = state.incidents?.rng;
   if (!Array.isArray(rng) || rng.length !== 4 || !rng.every(isUint32)) return 'state.incidents.rng: expected four uint32 words';

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
+import { emptyExpenses } from '../contracts.ts';
 import type { SimEvent } from '../events.ts';
 import type { Command } from '../rules/commands.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../rules/test-helpers.ts';
@@ -12,7 +13,8 @@ import { isMonthStart } from './clock.ts';
 import { computeBudget, computeDemand, computeStats, monthNet, noPowerCap, taxMod } from './economy.ts';
 import { stepTick, SYSTEMS } from './tick.ts';
 
-const { incomePerUnit, roadUpkeep, historyMonths } = BALANCE.economy;
+const { incomePerUnit, roadUpkeep } = BALANCE.economy;
+const { historyMonths } = BALANCE.finance;
 const { utilities } = BALANCE;
 
 /**
@@ -294,6 +296,7 @@ describe('monthly budget', () => {
       I: Math.round((52 * fill * incomePerUnit.I * 13) / 100),
     });
     expect(report?.expenses).toEqual({
+      ...emptyExpenses(),
       roads: 6 * roadUpkeep,
       power: utilities.power_plant.upkeep,
       water: 2 * utilities.water_pump.upkeep,
@@ -309,7 +312,7 @@ describe('monthly budget', () => {
   it('a city with only the highway pays nothing', () => {
     const state = blankGame();
     closeMonth(state);
-    expect(state.economy.lastMonth?.expenses).toEqual({ roads: 0, power: 0, water: 0 });
+    expect(state.economy.lastMonth?.expenses).toEqual(emptyExpenses());
     expect(state.economy.funds).toBe(BALANCE.economy.startingFunds);
     expect(computeBudget(state, state.stats).expenses.roads).toBe(0);
   });

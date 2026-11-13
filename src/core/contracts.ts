@@ -5,8 +5,8 @@
 // adaptation, waste store) is in state.ts and world/. Owner of each part: see its comment and
 // specs/proto-2/ARCHITECTURE.md §2–§3.
 
-import type { ExpenseLine } from './config/civic.ts';
-import type { PerZone } from './state.ts';
+import { EXPENSE_LINES, type ExpenseLine } from './config/civic.ts';
+import type { MonthReport, PerZone } from './state.ts';
 import type { Department, ServiceKind, TileIndex } from './types.ts';
 
 // ---------------------------------------------------------------- finance (P2-03)
@@ -65,6 +65,16 @@ export interface CashLedger {
   principalPaid: number;
 }
 
+/** Every expense line at 0 (a new month, a report without spending). */
+export function emptyExpenses(): Record<ExpenseLine, number> {
+  return Object.fromEntries(EXPENSE_LINES.map((line) => [line, 0])) as Record<ExpenseLine, number>;
+}
+
+/** The ledger of a month that opens with `openingFunds` and has no movement yet. */
+export function openLedger(openingFunds: number): CashLedger {
+  return { openingFunds, taxes: { R: 0, C: 0, I: 0 }, loanDraws: 0, capitalOutflows: 0, operating: emptyExpenses(), principalPaid: 0 };
+}
+
 export function ledgerClosing(l: CashLedger): number {
   let operating = 0;
   for (const value of Object.values(l.operating)) operating += value;
@@ -74,6 +84,10 @@ export function ledgerClosing(l: CashLedger): number {
 /** What is wrong with a ledger against the funds it must explain, or `null`. */
 export function ledgerIssue(l: CashLedger, funds: number): string | null {
   if (!Number.isSafeInteger(l.openingFunds)) return 'openingFunds: expected a whole number';
+  const lines = Object.keys(l.operating ?? {});
+  if (lines.length !== EXPENSE_LINES.length || !EXPENSE_LINES.every((line) => lines.includes(line))) {
+    return `operating: expected the lines ${EXPENSE_LINES.join(', ')}`;
+  }
   const flows: [string, number][] = [
     ['taxes.R', l.taxes.R],
     ['taxes.C', l.taxes.C],
@@ -112,6 +126,43 @@ export interface MonthReportProto2 {
   /** `null` on legacy rows. */
   cashflow: MonthCashflow | null;
   legacy: boolean;
+}
+
+function sumValues(record: Readonly<Record<string, number>>): number {
+  let total = 0;
+  for (const value of Object.values(record)) total += value;
+  return total;
+}
+
+/**
+ * What is wrong with a closed month, or `null` (loaders, tests): every expense line whole and ≥ 0, the
+ * operating result equal to taxes minus expenses, and — unless the row is `legacy` (then `cashflow` is
+ * `null`) — a cash flow that adds up, agrees with the taxes and expenses and closes at the report's funds.
+ */
+export function monthReportIssue(r: MonthReport): string | null {
+  const lines = Object.keys(r.expenses ?? {});
+  if (lines.length !== EXPENSE_LINES.length || !EXPENSE_LINES.every((line) => lines.includes(line))) {
+    return `expenses: expected the lines ${EXPENSE_LINES.join(', ')}`;
+  }
+  for (const line of EXPENSE_LINES) if (!isWhole(r.expenses[line])) return `expenses.${line}: expected a whole number ≥ 0`;
+  for (const z of ['R', 'C', 'I'] as const) if (!isWhole(r.income[z])) return `income.${z}: expected a whole number ≥ 0`;
+  if (!Number.isSafeInteger(r.funds)) return 'funds: expected a whole number';
+  if (!isWhole(r.populationForTaxes) || !isWhole(r.populationEnd)) return 'population: expected whole numbers ≥ 0';
+  const taxes = r.income.R + r.income.C + r.income.I;
+  const operating = sumValues(r.expenses);
+  if (r.operatingNet !== taxes - operating) return `operatingNet: ${r.operatingNet}, taxes − expenses is ${taxes - operating}`;
+  if (typeof r.legacy !== 'boolean') return 'legacy: expected a boolean';
+  if (r.legacy !== (r.cashflow === null)) return 'cashflow: null exactly on legacy rows';
+  const c = r.cashflow;
+  if (!c) return null;
+  if (!Number.isSafeInteger(c.openingFunds) || !Number.isSafeInteger(c.closingFunds)) return 'cashflow: expected whole funds';
+  for (const key of ['taxes', 'loanDraws', 'capitalOutflows', 'operatingExpenses', 'principalPaid'] as const) {
+    if (!isWhole(c[key])) return `cashflow.${key}: expected a whole number ≥ 0`;
+  }
+  if (c.taxes !== taxes || c.operatingExpenses !== operating) return 'cashflow: taxes or expenses differ from the report';
+  const closing = c.openingFunds + c.taxes + c.loanDraws - c.capitalOutflows - c.operatingExpenses - c.principalPaid;
+  if (c.closingFunds !== closing) return `cashflow: closes at ${c.closingFunds}, the flows say ${closing}`;
+  return c.closingFunds === r.funds ? null : `cashflow: closes at ${c.closingFunds}, funds are ${r.funds}`;
 }
 
 /** One month of the conditional 12-month forecast (GAME_DESIGN §4.2): unchanged city, exact debt schedule. */

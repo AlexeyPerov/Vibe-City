@@ -1,6 +1,8 @@
 // Cities for save tests (not used by the game): a grown town from a command script, and a dense
 // 64×64 with ~3 000 buildings at the size limits of PLAN §6.
 
+import { BALANCE } from '../core/config/balance.ts';
+import { emptyExpenses, openLedger } from '../core/contracts.ts';
 import { fork, nextInt, nextU32 } from '../core/rng.ts';
 import type { Command } from '../core/rules/commands.ts';
 import { recomputeFields } from '../core/sim/fields.ts';
@@ -54,7 +56,7 @@ export function grownTown(ticks: number, seed = 42): GameState {
 
 /**
  * 64×64 with ~3 000 buildings of every kind, stage and state, twenty years in: ids with gaps, ticks in
- * the thousands, 24 months of history, flags and cooldowns — a save as big as PLAN §6 expects.
+ * the thousands, a full budget history (120 months), flags and cooldowns — a save as big as PLAN §6 expects.
  */
 export function denseCity(target = 3000): GameState {
   const state = createNewGame({ seed: 7, size: 64, createdAt: '2026-11-09T10:00:00.000Z' });
@@ -92,18 +94,36 @@ export function denseCity(target = 3000): GameState {
     }
   }
   recomputeFields(state);
-  for (let m = 0; m < 24; m++) {
+  // A full history (P2-03: `finance.historyMonths`), each month with its cash flow.
+  const months = BALANCE.finance.historyMonths;
+  let funds = 120_000;
+  for (let m = 0; m < months; m++) {
+    const income = { R: 4_100 + m, C: 2_200 + m, I: 1_900 + m };
+    const expenses = { ...emptyExpenses(), roads: 900, power: 1_000, water: 640, parks: 75 + (m % 4) * 15 };
+    const taxes = income.R + income.C + income.I;
+    let operating = 0;
+    for (const v of Object.values(expenses)) operating += v;
+    const capital = (m % 5) * 350;
+    const openingFunds = funds;
+    funds += taxes - operating - capital;
     const report: MonthReport = {
-      monthStartTick: state.tick - 15 - (24 - m) * 30,
-      funds: 120_000 + m * 1_234,
-      income: { R: 4_100 + m, C: 2_200 + m, I: 1_900 + m },
-      expenses: { roads: 900, power: 1_000, water: 640 },
+      monthStartTick: state.tick - 15 - (months - m) * 30,
+      funds,
+      income,
+      expenses,
       population: 31_000 + m * 120,
-      demand: { R: 12.5 - m, C: -3.25, I: 8 },
+      demand: { R: 12.5 - m / 10, C: -3.25, I: 8 },
+      populationForTaxes: 31_000 + m * 120,
+      populationEnd: 31_000 + m * 120,
+      operatingNet: taxes - operating,
+      cashflow: { openingFunds, taxes, loanDraws: 0, capitalOutflows: capital, operatingExpenses: operating, principalPaid: 0, closingFunds: funds },
+      legacy: false,
     };
     state.economy.history.push(report);
     state.economy.lastMonth = report;
   }
+  state.economy.funds = funds;
+  state.economy.ledger = openLedger(funds);
   state.flags = { 'milestone_population:1000': true, 'first_building:R': true };
   state.cooldowns = { power_shortage: 230, high_unemployment: 236 };
   return state;

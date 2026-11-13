@@ -141,7 +141,14 @@ function stateTemplate(): Template {
     game.flags = {};
     game.cooldowns = {};
     const { world: _w, buildings: _b, buildingIndex: _i, ...rest } = game;
-    template = { state: copyJson(rest, '') as JsonObject, report: copyJson(report, '') as JsonObject };
+    const state = copyJson(rest, '') as JsonObject;
+    const reportShape = copyJson(report, '') as JsonObject;
+    // A row's cash flow is an object, or `null` on legacy rows: `null` in the template accepts both;
+    // `monthReportIssue` (proto2StateIssue) checks the numbers.
+    reportShape.cashflow = null;
+    const history = (state.economy as JsonObject).history as JsonObject[];
+    history[0] = reportShape;
+    template = { state, report: reportShape };
   }
   return template;
 }

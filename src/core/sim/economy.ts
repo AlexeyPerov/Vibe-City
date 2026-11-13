@@ -1,27 +1,23 @@
-// Economy (GAME_DESIGN §9): city stats, effective taxes, R/C/I demand and the monthly budget.
-// Runs once a month, after utilities and fields (they write power/water stats and desirability).
-// Every number comes from BALANCE; the functions are pure except `economyMonthly`.
+// Economy (GAME_DESIGN §9, proto-2 §4): city stats, effective taxes, R/C/I demand and the month close
+// of the budget. Runs once a month, after utilities and fields (they write power/water stats and
+// desirability). Every number comes from BALANCE; the money formulas are in finance.ts; the functions
+// are pure except `economyMonthly`.
 
 import { BALANCE } from '../config/balance.ts';
+import { openLedger } from '../contracts.ts';
 import type { MonthReport, CityStats, EconomyState, ExpenseItem, GameState, PerZone } from '../state.ts';
 import { emptyStageCounts, perZone } from '../state.ts';
-import { isZoneKey, RoadType, ZONE_KEYS, type StageKey, type UtilityKind, type ZoneKey } from '../types.ts';
+import { isZoneKey, RoadType, ZONE_KEYS, type StageKey, type ZoneKey } from '../types.ts';
 import { stageKeyOf } from '../world/buildings.ts';
 import type { World } from '../world/world.ts';
 import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import { monthIndexOf } from './clock.ts';
 import { avgDesirability } from './fields.ts';
+import { cashflowOf, loanAfterPayment, loanPaymentDue, operatingExpenses, sumExpenses, taxIncome } from './finance.ts';
 import type { SimSystem } from './tick.ts';
 
 const { demand: D, economy: E } = BALANCE;
-
-/** Budget line that pays the upkeep of each utility kind. */
-const UPKEEP_LINE: Record<UtilityKind, ExpenseItem> = { power_plant: 'power', water_pump: 'water' };
-
-function isUtility(kind: string): kind is UtilityKind {
-  return Object.hasOwn(UPKEEP_LINE, kind);
-}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -183,26 +179,13 @@ export interface MonthBudget {
 }
 
 /**
- * Income at the set (not effective) tax rates, expenses for ordinary roads and utility upkeep by
- * kind. Every line is rounded to whole dollars, so funds stay integer.
+ * Tax income at the set (not effective) tax rates and operating expenses of the month by line: the
+ * upkeep of roads, utilities and civic buildings at the current funding and the interest the loan
+ * charges at this close (finance.ts). Every line is whole dollars, so funds stay integer.
  */
 export function computeBudget(state: GameState, stats: CityStats): MonthBudget {
-  const { taxRates } = state.economy;
-  const { incomePerUnit } = E;
-  const income: PerZone<number> = {
-    R: Math.round((stats.population * incomePerUnit.R * taxRates.R) / 100),
-    C: Math.round((stats.jobsC * stats.jobFill * incomePerUnit.C * taxRates.C) / 100),
-    I: Math.round((stats.jobsI * stats.jobFill * incomePerUnit.I * taxRates.I) / 100),
-  };
-  const expenses: Record<ExpenseItem, number> = {
-    roads: summarizeRoads(state.world).roadTiles * E.roadUpkeep,
-    power: 0,
-    water: 0,
-  };
-  // Utilities are paid for while they stand, whether or not they currently supply anything.
-  for (const b of state.buildings) {
-    if (isUtility(b.kind)) expenses[UPKEEP_LINE[b.kind]] += BALANCE.utilities[b.kind].upkeep;
-  }
+  const income = taxIncome(stats, state.economy.taxRates);
+  const expenses = operatingExpenses(state, loanPaymentDue(state.economy.loan).interest);
   return { income, expenses };
 }
 
@@ -210,34 +193,48 @@ export function totalIncome(report: Pick<MonthReport, 'income'>): number {
   return report.income.R + report.income.C + report.income.I;
 }
 
+/** Operating expenses of a month: every line, interest included (principal is not an expense). */
 export function totalExpenses(report: Pick<MonthReport, 'expenses'>): number {
-  return report.expenses.roads + report.expenses.power + report.expenses.water;
+  return sumExpenses(report.expenses);
 }
 
-/** Income minus expenses of a month: the change of funds the month made. */
+/**
+ * The operating result of a month: tax income minus operating expenses (GAME_DESIGN proto-2 §4.2).
+ * Loan draws, principal and one-off construction are not in it; the full change of funds is the
+ * report's cash flow.
+ */
 export function monthNet(report: Pick<MonthReport, 'income' | 'expenses'>): number {
   return totalIncome(report) - totalExpenses(report);
 }
 
 function copyReport(report: MonthReport): MonthReport {
-  return { ...report, income: { ...report.income }, expenses: { ...report.expenses }, demand: { ...report.demand } };
+  return {
+    ...report,
+    income: { ...report.income },
+    expenses: { ...report.expenses },
+    demand: { ...report.demand },
+    cashflow: report.cashflow ? { ...report.cashflow } : null,
+  };
 }
 
 /**
- * The monthly step (ARCHITECTURE §5, 3.3), on the last day of a month:
- * stats → effective taxes → demand (smoothed) → income and expenses → funds, history, deficit streak.
+ * Closes the budget of the month (ARCHITECTURE proto-2 §4, step 8): taxes, operating expenses and the
+ * loan payment are posted to the open ledger and move funds — a payment goes through even when funds
+ * are negative — then the report takes the month's cash flow from the ledger, joins the history and a
+ * new ledger opens with the closing funds.
  */
-export function economyMonthly(state: GameState, ctx: ApplyContext): void {
+function closeBudget(state: GameState, stats: CityStats, ctx: ApplyContext): void {
   const { economy } = state;
-  const stats = computeStats(state);
-  state.stats = stats;
-  economy.effectiveTaxRates = nextEffectiveRates(economy);
-  economy.demand = computeDemand(state, stats, avgDesirability(state, 'R')).demand;
-
+  const { ledger } = economy;
+  const payment = loanPaymentDue(economy.loan);
   const { income, expenses } = computeBudget(state, stats);
-  const net = monthNet({ income, expenses });
-  economy.funds += net;
-  economy.deficitStreak = net < 0 ? economy.deficitStreak + 1 : 0;
+  for (const z of ZONE_KEYS) ledger.taxes[z] += income[z];
+  for (const line of Object.keys(expenses) as ExpenseItem[]) ledger.operating[line] += expenses[line];
+  ledger.principalPaid += payment.principal;
+  const operatingNet = monthNet({ income, expenses });
+  economy.funds += operatingNet - payment.principal;
+  economy.loan = economy.loan ? loanAfterPayment(economy.loan) : null;
+  economy.deficitStreak = operatingNet < 0 ? economy.deficitStreak + 1 : 0;
 
   const report: MonthReport = {
     monthStartTick: monthIndexOf(state.tick) * BALANCE.time.daysPerMonth,
@@ -246,11 +243,32 @@ export function economyMonthly(state: GameState, ctx: ApplyContext): void {
     expenses,
     population: stats.population,
     demand: { ...economy.demand },
+    // One snapshot until local fires (P2-06) can change buildings between taxing and the end.
+    populationForTaxes: stats.population,
+    populationEnd: stats.population,
+    operatingNet,
+    cashflow: cashflowOf(ledger),
+    legacy: false,
   };
   economy.lastMonth = report;
   economy.history.push(report);
-  if (economy.history.length > E.historyMonths) economy.history.splice(0, economy.history.length - E.historyMonths);
+  const keep = BALANCE.finance.historyMonths;
+  if (economy.history.length > keep) economy.history.splice(0, economy.history.length - keep);
+  economy.ledger = openLedger(economy.funds);
   ctx.events.push({ kind: 'monthlyBudget', report: copyReport(report) });
+}
+
+/**
+ * The monthly step (ARCHITECTURE §5, 3.3), on the last day of a month:
+ * stats → effective taxes → demand (smoothed) → the budget close (taxes, upkeep, loan, ledger, history).
+ */
+export function economyMonthly(state: GameState, ctx: ApplyContext): void {
+  const { economy } = state;
+  const stats = computeStats(state);
+  state.stats = stats;
+  economy.effectiveTaxRates = nextEffectiveRates(economy);
+  economy.demand = computeDemand(state, stats, avgDesirability(state, 'R')).demand;
+  closeBudget(state, stats, ctx);
 }
 
 export const economySystem: SimSystem = { name: 'economy', monthly: economyMonthly };

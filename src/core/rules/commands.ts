@@ -44,11 +44,12 @@ export type Command =
   /** P2-05: empty land becomes landfill (special zone, not R/C/I). Removing it is `dezone`. */
   | { type: 'zoneLandfill'; rect: TileRect }
   /**
-   * P2-03: funding of a department, integer percent in `funding.min..max`, multiple of `funding.step`.
-   * Free, allowed with negative funds; changes previews at once, the month's expense at its close.
+   * Funding of a department (`cmd-finance.ts`, P2-03): integer percent in `funding.min..max`, a multiple
+   * of `funding.step` (anything else is `invalid_value`, not clamped). Free, allowed with negative
+   * funds; changes capacity and previews at once, the month's expense at its close.
    */
   | { type: 'setFunding'; department: Department; level: number }
-  /** P2-03: the one loan of `BALANCE.loan`, paid out at once; refused while one is outstanding. */
+  /** The one loan of `BALANCE.loan` (P2-03): paid out at once as a loan draw; `loan_outstanding` while one runs. */
   | { type: 'takeLoan' }
   /**
    * Debug only (T12, `cmd-debug.ts`): any building on free tiles. Defaults: 1×1, stage 1 (a 2×2 zone
@@ -90,8 +91,6 @@ const COMMAND_TYPES: Record<CommandType, true> = {
  */
 export const PLANNED_COMMANDS: Readonly<Partial<Record<CommandType, string>>> = {
   zoneLandfill: 'P2-05',
-  setFunding: 'P2-03',
-  takeLoan: 'P2-03',
 };
 
 /** Civic kinds `placeBuilding` refuses with `not_implemented` until the task named here places them. */

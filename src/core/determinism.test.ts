@@ -30,6 +30,8 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   [2, { type: 'placeBuilding', kind: 'park', x: 9, y: 9 }], // P2-02: next to road x = 10, by the R zone
   [15, { type: 'setTaxRate', zone: 'R', rate: 9 }],
   [15, { type: 'setTaxRate', zone: 'C', rate: 5 }],
+  [20, { type: 'setFunding', department: 'parks', level: 50 }], // P2-03: the park effect halves at once
+  [25, { type: 'takeLoan' }], // P2-03: repaid at every close from this month on
   [40, { type: 'zone', rect: { x: 6, y: 30, w: 4, h: 6 }, zone: 'I', density: 'medium' }],
   [100, { type: 'dezone', rect: { x: 11, y: 10, w: 2, h: 2 } }],
   [200, { type: 'setTaxRate', zone: 'I', rate: 14 }],
@@ -38,6 +40,7 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   [400, { type: 'bulldoze', rect: { x: 8, y: 15, w: 1, h: 1 } }], // the pump
   [500, { type: 'setZoneDensity', rect: { x: 13, y: 17, w: 2, h: 2 }, density: 'high' }],
   [600, { type: 'bulldoze', rect: { x: 9, y: 9, w: 1, h: 1 } }], // the park: its effect goes at once
+  [650, { type: 'setFunding', department: 'police', level: 0 }],
   [700, { type: 'setTaxRate', zone: 'R', rate: 6 }],
   // Water again: stage 3 (P2-01: high zoning costs more, the town can afford it by 700, not by 1000).
   [700, { type: 'placeBuilding', kind: 'water_pump', x: 8, y: 15 }],

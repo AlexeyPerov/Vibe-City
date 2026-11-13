@@ -1,0 +1,52 @@
+// The conditional 12-month forecast (GAME_DESIGN proto-2 §4.2, P2-03): the city as it is now, run
+// forward through the same money functions as the month close (taxIncome, operatingExpenses,
+// loanPaymentDue). It assumes no growth, no demolition and no new loan, the current taxes and funding;
+// buildings under construction already cost upkeep, unfinished housing pays no tax. Read-only: the
+// state and the RNG are left exactly as they were.
+
+import { BALANCE } from '../config/balance.ts';
+import type { Forecast, ForecastAssumption, ForecastMonth } from '../contracts.ts';
+import type { GameState } from '../state.ts';
+import { monthIndexOf } from './clock.ts';
+import { computeStats } from './economy.ts';
+import { loanAfterPayment, loanPaymentDue, operatingExpenses, sumExpenses, taxIncome } from './finance.ts';
+
+export const FORECAST_ASSUMPTIONS: readonly ForecastAssumption[] = [
+  'no_growth',
+  'no_demolition',
+  'no_new_loans',
+  'current_taxes_and_funding',
+  'construction_upkeep_included',
+];
+
+/**
+ * The next `months` month closes, starting with the open month: its closing funds continue from the
+ * funds of now (what the month already spent or borrowed is in them). `firstNegative` is the first
+ * month that would close below zero.
+ */
+export function forecast(state: GameState, months: number = BALANCE.finance.forecastMonths): Forecast {
+  const { economy } = state;
+  const income = taxIncome(computeStats(state), economy.taxRates);
+  const taxes = income.R + income.C + income.I;
+  const upkeep = sumExpenses(operatingExpenses(state));
+  const start = monthIndexOf(state.tick) * BALANCE.time.daysPerMonth;
+  const rows: ForecastMonth[] = [];
+  let funds = economy.funds;
+  let loan = economy.loan;
+  for (let k = 0; k < months; k++) {
+    const { interest, principal } = loanPaymentDue(loan);
+    const operatingExpensesTotal = upkeep + interest;
+    funds += taxes - operatingExpensesTotal - principal;
+    rows.push({
+      monthStartTick: start + k * BALANCE.time.daysPerMonth,
+      taxes,
+      operatingExpenses: operatingExpensesTotal,
+      interest,
+      principal,
+      closingFunds: funds,
+    });
+    loan = loan ? loanAfterPayment(loan) : null;
+  }
+  const negative = rows.findIndex((m) => m.closingFunds < 0);
+  return { months: rows, firstNegative: negative < 0 ? null : negative, assumptions: [...FORECAST_ASSUMPTIONS] };
+}

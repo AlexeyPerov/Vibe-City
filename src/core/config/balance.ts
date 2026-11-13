@@ -202,7 +202,7 @@ export const BALANCE = {
     /** Monthly income per resident / filled job at 100% tax. */
     incomePerUnit: { R: 8, C: 10, I: 8 },
     roadUpkeep: 2,
-    historyMonths: 24,
+    // History length moved to `finance.historyMonths` (proto-2, P2-03).
   },
 
   notifications: {

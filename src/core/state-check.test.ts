@@ -65,11 +65,13 @@ describe('a 2×2 civic building is not a zone building (P2-00)', () => {
     expect(Array.from(state.world.desirability)).toEqual(Array.from(plain.world.desirability));
   });
 
-  it('is demolished at the catalog price and adds no first-prototype expense line', () => {
+  it('is demolished at the catalog price and adds no first-prototype expense line, only its own (P2-03)', () => {
     const { state, school } = block(true);
     expect(demolitionCost(school!)).toBe(placeableSpec('school').demolishCost);
     const plain = block(false).state;
-    expect(computeBudget(state, computeStats(state)).expenses).toEqual(computeBudget(plain, computeStats(plain)).expenses);
+    const withSchool = computeBudget(state, computeStats(state)).expenses;
+    const without = computeBudget(plain, computeStats(plain)).expenses;
+    expect(withSchool).toEqual({ ...without, education: without.education + placeableSpec('school').upkeep });
   });
 });
 
@@ -89,7 +91,7 @@ describe('neutral proto-2 defaults (P2-00)', () => {
     for (const path of PROTO2_STATE_PATHS) {
       let value: unknown = state;
       for (const key of path) value = (value as Record<string, unknown>)[key];
-      expect(proto2StateDefault(path, 77), path.join('.')).toEqual(value);
+      expect(proto2StateDefault(path, 77, state.economy.funds), path.join('.')).toEqual(value);
     }
   });
 });

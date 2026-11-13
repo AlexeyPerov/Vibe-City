@@ -60,11 +60,7 @@ describe('command validation and application', () => {
 
   it('planned commands have a fixed contract and answer not_implemented with their owner task (P2-00)', () => {
     const state = createNewGame({ seed: 1 });
-    const planned: Command[] = [
-      { type: 'zoneLandfill', rect: { x: 0, y: 0, w: 1, h: 1 } },
-      { type: 'setFunding', department: 'police', level: 50 },
-      { type: 'takeLoan' },
-    ];
+    const planned: Command[] = [{ type: 'zoneLandfill', rect: { x: 0, y: 0, w: 1, h: 1 } }];
     expect(planned.map((c) => c.type).sort()).toEqual(Object.keys(PLANNED_COMMANDS).sort());
     const funds = state.economy.funds;
     for (const cmd of planned) {

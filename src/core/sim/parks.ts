@@ -53,6 +53,14 @@ export function workingParks(state: GameState): ParkBuilding[] {
   return parks;
 }
 
+/**
+ * Whether parks funding changes the park effect now: a finished park with road access exists (working,
+ * or unfunded at 0%). `setFunding` for parks refreshes desirability only then.
+ */
+export function fundingMovesParks(state: GameState): boolean {
+  return state.buildings.some((b) => isParkBuilding(b) && b.state === 'active' && hasRoadAccess(state, b));
+}
+
 /** Ids of the working parks, ascending: equal lists mean an equal park effect at the same funding. */
 export function workingParkIds(state: GameState): number[] {
   return workingParks(state).map((b) => b.id);

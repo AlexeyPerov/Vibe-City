@@ -216,7 +216,7 @@ export const en = {
     total: 'Total',
     net: 'Balance',
     funds: 'Funds',
-    history: 'Last 24 months',
+    history: `Last ${BALANCE.finance.historyMonths} months`,
     fundsChart: 'Funds',
     populationChart: 'Population',
     noHistory: 'Charts appear after the first month.',

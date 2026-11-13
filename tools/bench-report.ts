@@ -79,11 +79,12 @@ export interface Check {
 }
 
 /**
- * Save file budget of a dense 64×64 in KB: 200 in the first prototype, provisionally 240 since
- * proto-2 added the density layer and five building columns (P2-D12, proto-2 PLAN §7) until
- * P2-07/P2-13 measure real v2 saves. The same number as `format.test.ts`.
+ * Save file budget of a dense 64×64 in KB: 200 in the first prototype, 240 once proto-2 added the
+ * density layer and five building columns (P2-D12), provisionally 320 with the full 120-month budget
+ * history of P2-03 (P2-D18, proto-2 PLAN §7) until P2-07/P2-13 measure real v2 saves. The same number
+ * as `format.test.ts`.
  */
-export const SAVE_BUDGET_KB_64 = 240;
+export const SAVE_BUDGET_KB_64 = 320;
 
 /**
  * PLAN §6 rows a Node run checks. 128×128 has no rows in PLAN; it is held to the 64×64 budgets

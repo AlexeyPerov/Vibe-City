@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { EXPENSE_LINES } from '../src/core/config/civic.ts';
 import { hashState } from '../src/core/hash.ts';
 import { cloneRng } from '../src/core/rng.ts';
 import { proto2StateIssue } from '../src/core/state-check.ts';
@@ -96,7 +97,13 @@ describe('proto-2 storage is neutral (P2-00)', () => {
       expect({ ...b, ...neutralBuildingFields(b.state) }).toEqual(b);
       expect(b.kind === 'R' || b.kind === 'C' || b.kind === 'I' || b.kind === 'power_plant' || b.kind === 'water_pump').toBe(true);
     }
-    for (const report of state.economy.history) expect(Object.keys(report.expenses).sort()).toEqual(['power', 'roads', 'water']);
+    // Every expense line is reported (P2-03); without civic buildings or a loan only the first three cost.
+    for (const report of state.economy.history) {
+      expect(Object.keys(report.expenses).sort()).toEqual([...EXPENSE_LINES].sort());
+      for (const line of EXPENSE_LINES) if (!['roads', 'power', 'water'].includes(line)) expect(report.expenses[line]).toBe(0);
+      expect(report).toMatchObject({ legacy: false, populationForTaxes: report.population, populationEnd: report.population });
+    }
+    expect(state.economy.loan).toBeNull();
     // Commands and growth kept zone, density and the records consistent all the way.
     expect(proto2StateIssue(state)).toBeNull();
     expect(hashState(state)).toMatch(/^[0-9a-f]{16}$/);

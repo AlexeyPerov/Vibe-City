@@ -298,7 +298,7 @@ describe('park construction and effect (P2-02)', () => {
 });
 
 describe('parks are neutral to the R/C/I economy (P2-02)', () => {
-  it('no residents, jobs, power or water demand, tax base or upkeep charge of their own (P2-03 adds upkeep)', () => {
+  it('no residents, jobs, power or water demand or tax base; only the parks upkeep line (P2-03)', () => {
     const state = blankGame();
     const plain = blankGame();
     for (const s of [state, plain]) {
@@ -318,6 +318,10 @@ describe('parks are neutral to the R/C/I economy (P2-02)', () => {
     expect(stats.jobsI).toBe(plainStats.jobsI);
     expect(stats.buildingsByLevel).toEqual(plainStats.buildingsByLevel);
     expect([state.stats.powerDemand, state.stats.waterDemand]).toEqual([plain.stats.powerDemand, plain.stats.waterDemand]);
-    expect(computeBudget(state, stats)).toEqual(computeBudget(plain, plainStats));
+    const budget = computeBudget(state, stats);
+    const plainBudget = computeBudget(plain, plainStats);
+    expect(budget.income).toEqual(plainBudget.income);
+    // A park, a plaza and a park site at 100% funding: upkeep while they stand, built or not.
+    expect(budget.expenses).toEqual({ ...plainBudget.expenses, parks: 2 * PARK.upkeep + PLAZA.upkeep });
   });
 });
