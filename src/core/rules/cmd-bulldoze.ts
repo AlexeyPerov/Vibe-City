@@ -1,10 +1,13 @@
 // bulldoze over a rectangle (GAME_DESIGN §3, §9.5): roads (not the highway), trees and buildings of
 // any kind. A building touched by one tile goes as a whole; zones under it stay. Removing a working
-// park takes its effect away at once (proto-2 §2); the build cost is never refunded.
+// park takes its effect away at once (proto-2 §2); the build cost is never refunded. A removed source
+// leaves its waste backlog as a street pile on its anchor tile (proto-2 §5.1); a landfill tile that
+// holds waste is not touched and is reported (`landfill_not_empty`, P2-05).
 
 import { BALANCE } from '../config/balance.ts';
 import { catalogSpec } from '../config/civic.ts';
 import { isParkBuilding, parkStatus } from '../sim/parks.ts';
+import { releaseBacklog } from '../sim/waste.ts';
 import { RoadType, type TileIndex } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { footprintTiles, removeBuilding } from '../world/buildings.ts';
@@ -13,6 +16,7 @@ import { forEachInRect } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { checkRect, IssueList, mapResult } from './area.ts';
 import type { CommandOf } from './commands.ts';
+import { isHeldLandfill } from './cmd-landfill.ts';
 import type { CommandHandler } from './registry.ts';
 
 /**
@@ -55,6 +59,8 @@ export const bulldoze: CommandHandler<CommandOf<'bulldoze'>> = {
       } else if (world.tree[i] !== 0) {
         affected.push(i);
         cost += costs.bulldozeTree;
+      } else if (isHeldLandfill(state, i)) {
+        issues.tile('landfill_not_empty', i);
       }
     });
     // Footprints may stick out of the rect above or to the left: keep a plain index order.
@@ -88,6 +94,7 @@ export const bulldoze: CommandHandler<CommandOf<'bulldoze'>> = {
       const removed = removeBuilding(state, id);
       if (!removed) continue;
       ctx.changes.buildingsRemoved.push(id);
+      releaseBacklog(state, removed, dirty);
       for (const i of footprintTiles(world, removed)) markTileDirty(dirty, world, 'buildings', i);
     }
     afterMapEdit(state, ctx, { tiles: validation.affected, roads, buildings: buildingIds.size > 0, parks });

@@ -1,10 +1,11 @@
 // Placing civic buildings (GAME_DESIGN proto-2 §2, §3.1): parks and plazas (P2-02), the police station,
-// fire station, school and hospital (P2-04); waste plants (P2-05) will follow the same rules.
+// fire station, school and hospital (P2-04), the recycling center and the incinerator (P2-05).
 // `placeBuilding` (cmd-place.ts) checks the kind and the map bounds, then asks here per footprint tile
 // and hands the apply over.
 //
 // All or nothing on free land: a road or a building under the footprint is `occupied`, R/C/I zoning
-// `zoned` and a landfill `special_zone` — placing never clears a zone silently (dezone first). Trees
+// `zoned` and a landfill `special_zone` (`landfill_not_empty` while it holds waste) — placing never
+// clears a zone silently (dezone first). Trees
 // go for free, as under utilities; their tiles are in `affected` like the rest of the footprint. The
 // building starts as a construction site for the catalog's `buildDays` and pays upkeep from then on
 // (P2-03), working or not. Missing road, power or water does not block placing (ARCHITECTURE §3): a
@@ -20,16 +21,17 @@ import type { GameState } from '../state.ts';
 import { RoadType, ZoneType, type CivicKind, type TileIndex } from '../types.ts';
 import { addBuilding, type Building } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
-import type { World } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
+import { heldLandfillIssue } from './cmd-landfill.ts';
 import type { IssueCode } from './commands.ts';
 import type { ApplyContext } from './registry.ts';
 
 /** Why footprint tile `i` cannot take a civic building, or `null` when it can. */
-export function civicTileIssue(world: World, i: TileIndex): IssueCode | null {
+export function civicTileIssue(state: GameState, i: TileIndex): IssueCode | null {
+  const { world } = state;
   if (world.road[i] !== RoadType.None || world.building[i] !== 0) return 'occupied';
   const zone = world.zone[i] ?? ZoneType.None;
-  if (zone === ZoneType.Landfill) return 'special_zone';
+  if (zone === ZoneType.Landfill) return heldLandfillIssue(state, i) ?? 'special_zone';
   return zone === ZoneType.None ? null : 'zoned';
 }
 

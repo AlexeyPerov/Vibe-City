@@ -25,6 +25,7 @@ import { setZone } from '../world/density.ts';
 import { inBounds } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { IssueList } from './area.ts';
+import { isHeldLandfill } from './cmd-landfill.ts';
 import { accepted, rejected, type CommandOf } from './commands.ts';
 import type { CommandHandler } from './registry.ts';
 
@@ -85,6 +86,7 @@ export const debugSpawnBuilding: CommandHandler<CommandOf<'debugSpawnBuilding'>>
     const issues = new IssueList();
     for (const i of tiles) {
       if (world.road[i] !== RoadType.None || world.building[i] !== 0) issues.tile('occupied', i);
+      else if (isHeldLandfill(state, i)) issues.tile('landfill_not_empty', i);
     }
     const found = issues.toArray();
     if (found.length > 0) return { ok: false, cost: 0, affected: [], issues: found };

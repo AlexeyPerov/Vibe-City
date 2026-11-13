@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
-import { RoadType, ZoneType, type CivicKind } from '../types.ts';
+import { CIVIC_KINDS, RoadType, ZoneType } from '../types.ts';
 import { idx } from '../world/world.ts';
 import { PLANNED_PLACEMENTS, type Command } from './commands.ts';
 import { blankGame, changedTiles, HIGHWAY_ROW, run, snapshotBase, stampBuilding } from './test-helpers.ts';
@@ -119,14 +119,12 @@ describe('placeBuilding', () => {
     }
   });
 
-  it('civic kinds have a contract but no handler yet: not_implemented names the owner task (P2-00)', () => {
+  it('every civic kind is placeable: no planned placement is left (P2-02, P2-04, P2-05)', () => {
     const state = blankGame();
-    // P2-02 places parks and plazas, P2-04 the four services; waste plants wait for P2-05.
-    expect(Object.keys(PLANNED_PLACEMENTS)).toEqual(['recycling_center', 'incinerator']);
-    for (const [kind, task] of Object.entries(PLANNED_PLACEMENTS)) {
-      const result = validateCommand(state, { type: 'placeBuilding', kind: kind as CivicKind, x: 10, y: 10 });
-      expect(result).toMatchObject({ ok: false, cost: 0, issues: [{ code: 'not_implemented' }] });
-      expect(result.issues[0]?.detail).toContain(task);
+    expect(Object.keys(PLANNED_PLACEMENTS)).toEqual([]);
+    for (const kind of CIVIC_KINDS) {
+      const result = validateCommand(state, { type: 'placeBuilding', kind, x: 10, y: 10 });
+      expect(result.ok, kind).toBe(true);
     }
   });
 

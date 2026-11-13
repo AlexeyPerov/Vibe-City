@@ -295,23 +295,38 @@ export interface WasteMassReport {
   /** Of `storedEnd`: on the street (backlogs and piles) and in landfills. */
   street: number;
   landfill: number;
-  /** Free landfill room and the month's limits that were available. */
+  /** Moved from the street into landfills this month (transport: not in the balance). */
+  landfilled: number;
+  /** Free landfill room after the month (every landfill tile) and the month's limits that were available. */
   landfillFree: number;
   intakeCapacity: number;
   recyclingCapacity: number;
   incinerationCapacity: number;
-  /** Generated or old waste nobody could take this month (stays on the street). */
+  /**
+   * Of `street`: waste of sources with road access that no capacity took this month (P2-05, P2-D20) —
+   * the city lacks recycling, burning or landfill room.
+   */
   unprocessed: number;
+  /** Of `street`: waste of sources without road access to the highway network — nobody can collect it. */
+  unreachable: number;
 }
 
-/** `storedEnd = storedStart + generated − recycled − burned − decomposed`, and the parts add up. */
+/**
+ * `storedEnd = storedStart + generated − recycled − burned − decomposed`, the parts add up
+ * (`street + landfill = storedEnd`, `unprocessed + unreachable = street`), recycling at most the month's
+ * capacity, burning at most the incinerators' capacity, landfills taking at most their intake limit.
+ */
 export function massReportIssue(r: WasteMassReport): string | null {
   const fields = Object.entries(r) as [keyof WasteMassReport, number][];
   const bad = fields.find(([, v]) => !isWhole(v));
   if (bad) return `${bad[0]}: expected a whole number ≥ 0`;
   const expected = r.storedStart + r.generated - r.recycled - r.burned - r.decomposed;
   if (r.storedEnd !== expected) return `storedEnd ${r.storedEnd}, the balance says ${expected}`;
-  return r.street + r.landfill === r.storedEnd ? null : 'street + landfill differs from storedEnd';
+  if (r.street + r.landfill !== r.storedEnd) return 'street + landfill differs from storedEnd';
+  if (r.unprocessed + r.unreachable !== r.street) return 'unprocessed + unreachable differs from street';
+  if (r.recycled > r.recyclingCapacity) return `recycled ${r.recycled} over the capacity ${r.recyclingCapacity}`;
+  if (r.burned > r.incinerationCapacity) return `burned ${r.burned} over the capacity ${r.incinerationCapacity}`;
+  return r.landfilled <= r.intakeCapacity ? null : `landfilled ${r.landfilled} over the intake ${r.intakeCapacity}`;
 }
 
 // ---------------------------------------------------------------- incidents (P2-06)

@@ -1,0 +1,348 @@
+// Waste (GAME_DESIGN proto-2 §5, P2-05): generation by active R/C/I, recycling of the new flow,
+// incineration, landfill intake and decomposition, with the city's mass kept exactly:
+//   storedEnd = storedStart + generated − recycled − burned − decomposed
+// where `stored` is every building backlog, street pile and landfill tile (`totalStoredMass`). Moving
+// waste between those places (collection into a landfill, a demolished source leaving its backlog on
+// the street, a merge) never changes the mass; nothing is lost to rounding (fixed-point remainders).
+//
+// No trucks or routes (P2-D06): a source is collected when it has road access to the network connected
+// to the highway, any working plant or reachable landfill takes from any such source. Queues are fixed
+// (§5.2): sources in building id order, then street piles in tile order; old backlog before the month's
+// new waste; plants in id order; landfill tiles in tile order. Recycling takes only new waste; burning
+// and landfills may take old backlog, which is how a city recovers after an overload.
+//
+// The month step (`wasteMonthly`, ARCHITECTURE §4 step 4) is ready for P2-06 to insert into the close;
+// `wasteCapacities` and the effects of waste-effects.ts are pure and may run at any time.
+
+import { BALANCE } from '../config/balance.ts';
+import { kindsOfDepartment, placeableSpec } from '../config/civic.ts';
+import type { WasteMassReport } from '../contracts.ts';
+import type { ApplyContext } from '../rules/registry.ts';
+import type { GameState } from '../state.ts';
+import { isCivicKind, isZoneKey, ZoneType, type CivicKind, type TileIndex } from '../types.ts';
+import { footprintTiles, stageKeyOf, type Building } from '../world/buildings.ts';
+import { markTileDirty, type DirtySet } from '../world/chunks.ts';
+import { addMass, addStreetWaste, totalStoredMass, type LandfillCell, type StreetWaste } from '../world/waste-store.ts';
+import { effectiveCapacity } from './finance.ts';
+import { hasRoadAccess } from './growth-rules.ts';
+import { facilityStatus } from './services.ts';
+import type { SimSystem } from './tick.ts';
+
+const W = BALANCE.waste;
+const FIXED = W.fixedPoint;
+
+// ---------------------------------------------------------------- generation
+
+/**
+ * Milli-units an active R/C/I building generates a month: its capacity (residents or jobs) times
+ * `generationMilli` of its zone. 0 for construction sites, abandoned buildings and other classes.
+ */
+export function generationMilliOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>): number {
+  if (b.state !== 'active' || !isZoneKey(b.kind)) return 0;
+  return BALANCE.buildings.capacity[b.kind][stageKeyOf(b)] * W.generationMilli[b.kind];
+}
+
+/**
+ * One month of generation into the building's own backlog: milli-units plus the carried remainder,
+ * whole units to `waste`, the rest stays in `wasteRemainder` (< 1 unit), so a small house still makes
+ * a unit every few months. `scale` 0..1 is the v1 adaptation ramp (GAME_DESIGN §6, hooked by P2-06).
+ * Returns the whole units added.
+ */
+export function generateWaste(b: Building, scale = 1): number {
+  const base = generationMilliOf(b);
+  if (base === 0) return 0;
+  const milli = (scale === 1 ? base : Math.round(base * scale)) + b.wasteRemainder;
+  const units = Math.floor(milli / FIXED);
+  b.wasteRemainder = milli - units * FIXED;
+  b.waste = addMass(b.waste, units);
+  return units;
+}
+
+// ---------------------------------------------------------------- sources leaving
+
+/**
+ * A source building goes (bulldozer, the city clearing an abandoned lot, P2-06 fire damage that is
+ * cleared later): its backlog stays as a street pile on its anchor tile, collected like any old backlog.
+ * The remainder below one unit was never mass and is dropped. Call before or after `removeBuilding`
+ * with the record; returns the units moved.
+ */
+export function releaseBacklog(state: GameState, b: Building, dirty?: DirtySet): number {
+  const units = b.waste;
+  b.waste = 0;
+  b.wasteRemainder = 0;
+  if (units === 0) return 0;
+  const tile = b.y * state.world.width + b.x;
+  addStreetWaste(state.waste, tile, units);
+  if (dirty) markTileDirty(dirty, state.world, 'waste', tile);
+  return units;
+}
+
+/**
+ * Waste fields of a 2×2 that replaces `parts` (a merge): the backlogs add up — no mass created or
+ * lost — and the generation remainders add up while below one unit (the excess, never yet mass, goes).
+ */
+export function mergedWaste(parts: readonly Pick<Building, 'waste' | 'wasteRemainder'>[]): Pick<Building, 'waste' | 'wasteRemainder'> {
+  let waste = 0;
+  let remainder = 0;
+  for (const p of parts) {
+    waste = addMass(waste, p.waste);
+    remainder += p.wasteRemainder;
+  }
+  return { waste, wasteRemainder: Math.min(remainder, FIXED - 1) };
+}
+
+// ---------------------------------------------------------------- capacities
+
+const WASTE_PLANTS: readonly CivicKind[] = kindsOfDepartment('waste');
+
+/** A landfill tile's free room and the most it may take this month (0 without road access or funding). */
+export interface LandfillIntake {
+  tile: TileIndex;
+  stored: number;
+  free: number;
+  /** min(free, intakePerTile × waste funding), 0 when the tile has no access to the network. */
+  limit: number;
+}
+
+/** What the city can handle now (inspector, city summary, P2-06): pure, changes nothing. */
+export interface WasteCapacities {
+  /** Effective capacity of working recycling centers (the 40% share of the new flow is applied monthly). */
+  recycling: number;
+  /** Effective capacity of working incinerators. */
+  incineration: number;
+  /** Sum of the landfill tiles' month limits. */
+  intake: number;
+  landfillTiles: number;
+  /** Units every landfill tile together may hold, hold now, and still could. */
+  landfillCapacity: number;
+  landfillStored: number;
+  landfillFree: number;
+}
+
+/** Recycling centers and incinerators with their status and effective capacity, in id order. */
+export function wastePlants(state: GameState): { b: Building; working: boolean; effective: number }[] {
+  const funding = state.economy.funding.waste;
+  const out: { b: Building; working: boolean; effective: number }[] = [];
+  for (const b of state.buildings) {
+    if (!isCivicKind(b.kind) || !WASTE_PLANTS.includes(b.kind)) continue;
+    const working = facilityStatus(state, b) === 'working';
+    out.push({ b, working, effective: working ? effectiveCapacity(placeableSpec(b.kind).capacity, funding) : 0 });
+  }
+  return out;
+}
+
+/**
+ * Every landfill tile in tile order with its contents, free room and month limit. A landfill needs
+ * road access (the `access` layer: a road connected to the highway within reach), no power or water;
+ * waste funding 0 stops intake (decomposition goes on).
+ */
+export function landfillIntakes(state: GameState): LandfillIntake[] {
+  const { world, waste } = state;
+  const { capacityPerTile, intakePerTile } = W.landfill;
+  const perTile = effectiveCapacity(intakePerTile, state.economy.funding.waste);
+  const out: LandfillIntake[] = [];
+  let k = 0;
+  for (let i = 0; i < world.zone.length; i++) {
+    if (world.zone[i] !== ZoneType.Landfill) continue;
+    while (k < waste.landfill.length && waste.landfill[k]!.tile < i) k++;
+    const cell = waste.landfill[k];
+    const stored = cell && cell.tile === i ? cell.stored : 0;
+    const free = Math.max(0, capacityPerTile - stored);
+    out.push({ tile: i, stored, free, limit: world.access[i] === 1 ? Math.min(free, perTile) : 0 });
+  }
+  return out;
+}
+
+export function wasteCapacities(state: GameState): WasteCapacities {
+  let recycling = 0;
+  let incineration = 0;
+  for (const p of wastePlants(state)) {
+    if (p.b.kind === 'recycling_center') recycling += p.effective;
+    else incineration += p.effective;
+  }
+  const tiles = landfillIntakes(state);
+  let intake = 0;
+  let stored = 0;
+  let free = 0;
+  for (const t of tiles) {
+    intake += t.limit;
+    stored += t.stored;
+    free += t.free;
+  }
+  return {
+    recycling,
+    incineration,
+    intake,
+    landfillTiles: tiles.length,
+    landfillCapacity: tiles.length * W.landfill.capacityPerTile,
+    landfillStored: stored,
+    landfillFree: free,
+  };
+}
+
+// ---------------------------------------------------------------- decomposition
+
+/**
+ * One month of decomposition of what the landfills already hold (before this month's intake, §5.2):
+ * `decayPermille` of the contents in milli-units plus the carried remainder, whole units leave. A tile
+ * with no access or funding decomposes all the same. Emptied tiles leave the list. Returns the units.
+ */
+export function decomposeLandfills(state: GameState, dirty?: DirtySet): number {
+  const { landfill } = state.waste;
+  let total = 0;
+  const kept: LandfillCell[] = [];
+  for (const cell of landfill) {
+    const milli = cell.stored * W.landfill.decayPermille + cell.remainder;
+    const units = Math.min(cell.stored, Math.floor(milli / FIXED));
+    cell.remainder = milli - Math.floor(milli / FIXED) * FIXED;
+    cell.stored -= units;
+    total += units;
+    if (units > 0 && dirty) markTileDirty(dirty, state.world, 'waste', cell.tile);
+    if (cell.stored > 0) kept.push(cell);
+  }
+  state.waste.landfill = kept;
+  return total;
+}
+
+// ---------------------------------------------------------------- the month
+
+/** One place waste is collected from: a building's backlog or a street pile. */
+interface Source {
+  building: Building | null;
+  pile: StreetWaste | null;
+  /** Units at the start of the step (to mark what changed). */
+  start: number;
+  /** Backlog from before this month, and this month's generation still uncollected. */
+  old: number;
+  fresh: number;
+  reachable: boolean;
+}
+
+/** Takes up to `limit` from the `part` of reachable sources in queue order; returns what it took. */
+function takeFrom(sources: readonly Source[], part: 'old' | 'fresh', limit: number): number {
+  let taken = 0;
+  for (const s of sources) {
+    if (taken >= limit) break;
+    if (!s.reachable || s[part] === 0) continue;
+    const t = Math.min(s[part], limit - taken);
+    s[part] -= t;
+    taken += t;
+  }
+  return taken;
+}
+
+/** Old backlog first, then new waste (§5.2). */
+function takeQueue(sources: readonly Source[], limit: number): number {
+  const old = takeFrom(sources, 'old', limit);
+  return old + takeFrom(sources, 'fresh', limit - old);
+}
+
+export interface WasteMonthOptions {
+  /** v1 adaptation ramp of generation, 0..1 (GAME_DESIGN §6); 1 for cities started under proto-2. */
+  generationScale?: number;
+}
+
+function markFootprint(state: GameState, dirty: DirtySet | undefined, b: Building): void {
+  if (dirty) for (const i of footprintTiles(state.world, b)) markTileDirty(dirty, state.world, 'waste', i);
+}
+
+/**
+ * The waste step of the month close (ARCHITECTURE §4, step 4; GAME_DESIGN §5.2):
+ * 1. landfills decompose what they held before;
+ * 2. active R/C/I generate into their backlogs;
+ * 3. working recycling centers take new waste of reachable sources, at most `recycling.maxShare` of it
+ *    and their effective capacity;
+ * 4. working incinerators burn up to their effective capacity, old backlog first;
+ * 5. reachable, funded landfill tiles take the rest up to their free room and intake, tile by tile.
+ * Whatever is left stays on the street. Mutates backlogs, piles and landfill tiles; marks the `waste`
+ * channel; returns the month's mass report. P2-06 calls it after the services step.
+ */
+export function wasteMonthly(state: GameState, ctx?: ApplyContext, options: WasteMonthOptions = {}): WasteMassReport {
+  const dirty = ctx?.changes.dirty;
+  const scale = options.generationScale ?? 1;
+  const storedStart = totalStoredMass(state.buildings, state.waste);
+  const decomposed = decomposeLandfills(state, dirty);
+
+  const sources: Source[] = [];
+  let generated = 0;
+  for (const b of state.buildings) {
+    const old = b.waste;
+    const fresh = generateWaste(b, scale);
+    generated += fresh;
+    if (old + fresh > 0) sources.push({ building: b, pile: null, start: old, old, fresh, reachable: hasRoadAccess(state, b) });
+  }
+  const { access } = state.world;
+  for (const pile of state.waste.street) sources.push({ building: null, pile, start: pile.amount, old: pile.amount, fresh: 0, reachable: access[pile.tile] === 1 });
+
+  const caps = wasteCapacities(state);
+  let newReachable = 0;
+  for (const s of sources) if (s.reachable) newReachable += s.fresh;
+  const recycled = takeFrom(sources, 'fresh', Math.min(caps.recycling, Math.floor(newReachable * W.recycling.maxShare)));
+  const burned = takeQueue(sources, caps.incineration);
+
+  const intakes = landfillIntakes(state);
+  let intakeCapacity = 0;
+  for (const t of intakes) intakeCapacity += t.limit;
+  const landfilled = takeQueue(sources, intakeCapacity);
+  buryInLandfills(state, intakes, landfilled, dirty);
+
+  let unprocessed = 0;
+  let unreachable = 0;
+  for (const s of sources) {
+    const left = s.old + s.fresh;
+    if (s.reachable) unprocessed += left;
+    else unreachable += left;
+    if (s.building) {
+      if (s.start !== left) markFootprint(state, dirty, s.building);
+      s.building.waste = left;
+    } else if (s.pile) {
+      if (s.start !== left && dirty) markTileDirty(dirty, state.world, 'waste', s.pile.tile);
+      s.pile.amount = left;
+    }
+  }
+  state.waste.street = state.waste.street.filter((p) => p.amount > 0);
+
+  let landfill = 0;
+  for (const c of state.waste.landfill) landfill += c.stored;
+  let landfillFree = 0;
+  for (const t of intakes) landfillFree += t.free;
+  return {
+    storedStart,
+    generated,
+    recycled,
+    burned,
+    decomposed,
+    storedEnd: totalStoredMass(state.buildings, state.waste),
+    street: unprocessed + unreachable,
+    landfill,
+    landfilled,
+    landfillFree: landfillFree - landfilled,
+    intakeCapacity,
+    recyclingCapacity: caps.recycling,
+    incinerationCapacity: caps.incineration,
+    unprocessed,
+    unreachable,
+  };
+}
+
+/** Puts `amount` (≤ the sum of limits) into the landfill tiles in tile order, each up to its limit. */
+function buryInLandfills(state: GameState, intakes: readonly LandfillIntake[], amount: number, dirty: DirtySet | undefined): void {
+  if (amount === 0) return;
+  const cells = new Map(state.waste.landfill.map((c) => [c.tile, c]));
+  let left = amount;
+  for (const t of intakes) {
+    if (left === 0) break;
+    const put = Math.min(t.limit, left);
+    if (put === 0) continue;
+    left -= put;
+    const cell = cells.get(t.tile);
+    if (cell) cell.stored = addMass(cell.stored, put);
+    else cells.set(t.tile, { tile: t.tile, stored: put, remainder: 0 });
+    if (dirty) markTileDirty(dirty, state.world, 'waste', t.tile);
+  }
+  if (left !== 0) throw new Error(`buryInLandfills: ${left} units over the intake limits`);
+  state.waste.landfill = [...cells.values()].sort((a, b) => a.tile - b.tile);
+}
+
+/** The month step as a system; P2-06 inserts it into `SYSTEMS` after the services (ARCHITECTURE §4). */
+export const wasteSystem: SimSystem = { name: 'waste', monthly: (state, ctx) => void wasteMonthly(state, ctx) };

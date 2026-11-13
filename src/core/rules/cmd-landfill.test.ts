@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import { BALANCE } from '../config/balance.ts';
+import { operatingExpenses, upkeepAtFunding } from '../sim/finance.ts';
+import { forecast } from '../sim/forecast.ts';
+import { decomposeLandfills } from '../sim/waste.ts';
+import type { GameState } from '../state.ts';
+import { DensityCode, RoadType, ZoneType } from '../types.ts';
+import { landfillStoredAt } from '../world/waste-store.ts';
+import { idx } from '../world/world.ts';
+import type { Command, IssueCode } from './commands.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding } from './test-helpers.ts';
+import { validateCommand } from './validate.ts';
+
+const L = BALANCE.waste.landfill;
+const ROW = HIGHWAY_ROW + 2;
+
+function codes(state: GameState, cmd: Command): IssueCode[] {
+  return validateCommand(state, cmd).issues.map((i) => i.code);
+}
+
+/** Landfill on x 10..13 of `ROW`; the first two tiles hold waste, the last two are empty. */
+function landfillTown(): { state: GameState; held: number; empty: number } {
+  const state = blankGame({ funds: 100_000 });
+  expect(run(state, { type: 'zoneLandfill', rect: { x: 10, y: ROW, w: 4, h: 1 } }).result.ok).toBe(true);
+  const held = idx(state.world, 10, ROW);
+  state.waste.landfill = [
+    { tile: held, stored: 300, remainder: 0 },
+    { tile: held + 1, stored: 1, remainder: 999 },
+  ];
+  return { state, held, empty: held + 2 };
+}
+
+describe('zoneLandfill (GAME_DESIGN §5.3)', () => {
+  it('zones empty land at the landfill price per tile: no density, trees cleared, not R/C/I', () => {
+    const state = blankGame({ funds: 10_000 });
+    const tree = idx(state.world, 3, ROW);
+    state.world.tree[tree] = 2;
+    const { result, spent, ctx } = run(state, { type: 'zoneLandfill', rect: { x: 2, y: ROW, w: 3, h: 2 } });
+    expect(result).toMatchObject({ ok: true, cost: 6 * L.zoneCost });
+    expect(spent).toBe(6 * L.zoneCost);
+    for (const i of result.affected) {
+      expect(state.world.zone[i]).toBe(ZoneType.Landfill);
+      expect(state.world.density[i]).toBe(DensityCode.none);
+    }
+    expect(state.world.tree[tree]).toBe(0);
+    expect([...ctx.changes.dirty.tiles.waste].sort((a, b) => a - b)).toEqual(result.affected);
+    expect(state.economy.ledger.capitalOutflows).toBe(6 * L.zoneCost);
+  });
+
+  it('skips roads, buildings and landfill; rezones empty R/C/I; nothing to do is refused', () => {
+    const state = blankGame({ funds: 10_000 });
+    run(state, { type: 'zone', rect: { x: 2, y: ROW, w: 1, h: 1 }, zone: 'R' });
+    stampBuilding(state, { x: 3, y: ROW });
+    run(state, { type: 'zoneLandfill', rect: { x: 4, y: ROW, w: 1, h: 1 } });
+    const { result } = run(state, { type: 'zoneLandfill', rect: { x: 2, y: HIGHWAY_ROW, w: 3, h: 3 } });
+    expect(result.ok).toBe(true);
+    expect(result.issues.map((i) => i.code).sort()).toEqual(['occupied', 'on_road', 'same_zone']);
+    expect(state.world.zone[idx(state.world, 2, ROW)]).toBe(ZoneType.Landfill);
+    expect(state.world.density[idx(state.world, 2, ROW)]).toBe(DensityCode.none);
+    expect(codes(state, { type: 'zoneLandfill', rect: { x: 4, y: ROW, w: 1, h: 1 } })).toEqual(['same_zone']);
+    expect(validateCommand(state, { type: 'zoneLandfill', rect: { x: 40, y: 0, w: 1, h: 1 } }).issues[0]?.code).toBe('out_of_bounds');
+    const poor = blankGame({ funds: 10 });
+    expect(codes(poor, { type: 'zoneLandfill', rect: { x: 2, y: ROW, w: 1, h: 1 } })).toEqual(['insufficient_funds']);
+  });
+
+  it('upkeep per landfill tile on the waste line, scaled by waste funding, in the forecast too', () => {
+    const state = blankGame({ funds: 100_000 });
+    run(state, { type: 'zoneLandfill', rect: { x: 2, y: ROW, w: 5, h: 2 } });
+    expect(operatingExpenses(state).waste).toBe(10 * L.upkeepPerTile);
+    run(state, { type: 'setFunding', department: 'waste', level: 0 });
+    expect(operatingExpenses(state).waste).toBe(upkeepAtFunding(10 * L.upkeepPerTile, 0));
+    expect(forecast(state).months[0]!.operatingExpenses).toBe(operatingExpenses(state).waste);
+  });
+});
+
+describe('a landfill holding waste is untouchable (A15)', () => {
+  it('no dezone, rezone, road, building or bulldozing on a held tile; empty tiles of the same rect still go', () => {
+    const { state, held, empty } = landfillTown();
+    const at = { x: 10, y: ROW, w: 1, h: 1 };
+    const all = { x: 10, y: ROW, w: 4, h: 1 };
+    expect(codes(state, { type: 'dezone', rect: at })).toEqual(['landfill_not_empty']);
+    expect(codes(state, { type: 'zone', rect: at, zone: 'R' })).toEqual(['landfill_not_empty']);
+    expect(codes(state, { type: 'setZoneDensity', rect: at, density: 'high' })).toEqual(['special_zone']);
+    expect(codes(state, { type: 'buildRoad', path: [{ x: 10, y: ROW }] })).toEqual(['landfill_not_empty']);
+    expect(codes(state, { type: 'placeBuilding', kind: 'water_pump', x: 10, y: ROW })).toEqual(['landfill_not_empty']);
+    expect(codes(state, { type: 'placeBuilding', kind: 'park', x: 10, y: ROW })).toEqual(['landfill_not_empty']);
+    expect(codes(state, { type: 'placeBuilding', kind: 'power_plant', x: 11, y: ROW - 1 })).toEqual(['landfill_not_empty']);
+    expect(codes(state, { type: 'bulldoze', rect: at })).toEqual(['landfill_not_empty']);
+    expect(codes(state, { type: 'debugSpawnBuilding', kind: 'R', x: 10, y: ROW })).toEqual(['landfill_not_empty']);
+    // The almost decomposed tile still holds a unit.
+    expect(codes(state, { type: 'dezone', rect: { ...at, x: 11 } })).toEqual(['landfill_not_empty']);
+
+    const { result } = run(state, { type: 'dezone', rect: all });
+    expect(result.ok).toBe(true);
+    expect(result.affected).toEqual([empty, empty + 1]);
+    expect(state.world.zone[held]).toBe(ZoneType.Landfill);
+    expect(state.world.zone[empty]).toBe(ZoneType.None);
+    expect(landfillStoredAt(state.waste, held)).toBe(300);
+  });
+
+  it('an empty landfill tile is freed like any zone: dezone, road and utilities take it, civic needs a dezone', () => {
+    const { state, empty } = landfillTown();
+    expect(codes(state, { type: 'placeBuilding', kind: 'school', x: 12, y: ROW })).toEqual(['special_zone']);
+    expect(codes(state, { type: 'zone', rect: { x: 12, y: ROW, w: 1, h: 1 }, zone: 'C' })).toEqual(['special_zone']);
+    expect(run(state, { type: 'buildRoad', path: [{ x: 12, y: ROW }] }).result.ok).toBe(true);
+    expect(state.world.zone[empty]).toBe(ZoneType.None);
+    expect(state.world.road[empty]).toBe(RoadType.Road);
+    expect(run(state, { type: 'placeBuilding', kind: 'water_pump', x: 13, y: ROW }).result.ok).toBe(true);
+    expect(state.world.zone[empty + 1]).toBe(ZoneType.None);
+  });
+
+  it('once intake stops and the contents decompose, dezoning is allowed and the upkeep goes', () => {
+    const { state, held } = landfillTown();
+    run(state, { type: 'setFunding', department: 'waste', level: 0 });
+    let months = 0;
+    while (state.waste.landfill.length > 0) {
+      expect(codes(state, { type: 'dezone', rect: { x: 10, y: ROW, w: 2, h: 1 } })).toContain('landfill_not_empty');
+      decomposeLandfills(state);
+      months += 1;
+    }
+    expect(months).toBeGreaterThan(100);
+    const { result } = run(state, { type: 'dezone', rect: { x: 10, y: ROW, w: 4, h: 1 } });
+    expect(result.affected).toEqual([held, held + 1, held + 2, held + 3]);
+    expect(operatingExpenses(state).waste).toBe(0);
+  });
+});

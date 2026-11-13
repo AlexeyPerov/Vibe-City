@@ -28,10 +28,10 @@ export type Command =
   /** Roads, buildings, trees; the highway is protected. */
   | { type: 'bulldoze'; rect: TileRect }
   /**
-   * Utilities; civic kinds with their owner tasks — parks and plazas (P2-02), police, fire station,
-   * school and hospital (P2-04), both through `cmd-civic.ts`; waste processing P2-05 (`not_implemented`
-   * until then). Footprint, price and needs come from `config/civic.ts`; a civic building refuses zoned
-   * land and starts as a construction site.
+   * Utilities and every civic kind — parks and plazas (P2-02), police, fire station, school and
+   * hospital (P2-04), recycling center and incinerator (P2-05), all through `cmd-civic.ts`. Footprint,
+   * price and needs come from `config/civic.ts`; a civic building refuses zoned land and starts as a
+   * construction site; nothing goes over a landfill that holds waste.
    */
   | { type: 'placeBuilding'; kind: PlaceableKind; x: number; y: number }
   /** Integer percent, clamped to the balance range. */
@@ -42,7 +42,10 @@ export type Command =
    * stays, it just cannot grow further); a 2×2 changes only as a whole (`partial_footprint` otherwise).
    */
   | { type: 'setZoneDensity'; rect: TileRect; density: ZoneDensity }
-  /** P2-05: empty land becomes landfill (special zone, not R/C/I). Removing it is `dezone`. */
+  /**
+   * Empty land becomes landfill (special zone, not R/C/I; `cmd-landfill.ts`, P2-05) at
+   * `waste.landfill.zoneCost` a tile. Removing it is `dezone`, allowed once the tile holds no waste.
+   */
   | { type: 'zoneLandfill'; rect: TileRect }
   /**
    * Funding of a department (`cmd-finance.ts`, P2-03): integer percent in `funding.min..max`, a multiple
@@ -90,15 +93,10 @@ const COMMAND_TYPES: Record<CommandType, true> = {
  * Commands whose contract is fixed (P2-00) but whose handler is not registered yet, with the task
  * that registers it: until then they answer `not_implemented`. The owner removes its entry.
  */
-export const PLANNED_COMMANDS: Readonly<Partial<Record<CommandType, string>>> = {
-  zoneLandfill: 'P2-05',
-};
+export const PLANNED_COMMANDS: Readonly<Partial<Record<CommandType, string>>> = {};
 
 /** Civic kinds `placeBuilding` refuses with `not_implemented` until the task named here places them. */
-export const PLANNED_PLACEMENTS: Readonly<Partial<Record<CivicKind, string>>> = {
-  recycling_center: 'P2-05',
-  incinerator: 'P2-05',
-};
+export const PLANNED_PLACEMENTS: Readonly<Partial<Record<CivicKind, string>>> = {};
 
 export function isCommandType(type: unknown): type is CommandType {
   return typeof type === 'string' && Object.hasOwn(COMMAND_TYPES, type);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createWorldChange } from '../events.ts';
 import { createNewGame } from '../state.ts';
 import { applyCommand } from './apply.ts';
-import { isCommandType, PLANNED_COMMANDS, type Command, type CommandType } from './commands.ts';
+import { isCommandType, PLANNED_COMMANDS, type Command } from './commands.ts';
 import type { ApplyContext } from './registry.ts';
 import { validateCommand } from './validate.ts';
 
@@ -42,7 +42,7 @@ describe('command validation and application', () => {
     expect(validateCommand(state, { type: 'setCityName', name: 'x'.repeat(41) }).ok).toBe(false);
   });
 
-  it('every command type has a handler, except the planned proto-2 ones (P2-00)', () => {
+  it('every command type has a handler (P2-05 registered the last planned one)', () => {
     const state = createNewGame({ seed: 1 });
     const commands: Command[] = [
       { type: 'buildRoad', path: [{ x: 0, y: 0 }] },
@@ -52,24 +52,17 @@ describe('command validation and application', () => {
       { type: 'placeBuilding', kind: 'water_pump', x: 0, y: 0 },
       { type: 'setTaxRate', zone: 'R', rate: 7 },
       { type: 'setCityName', name: 'X' },
+      { type: 'zoneLandfill', rect: { x: 0, y: 0, w: 1, h: 1 } },
     ];
     for (const cmd of commands) {
       expect(validateCommand(state, cmd).issues.map((i) => i.code), cmd.type).not.toContain('not_implemented');
     }
   });
 
-  it('planned commands have a fixed contract and answer not_implemented with their owner task (P2-00)', () => {
+  it('no planned command is left: every proto-2 contract has its handler (P2-00 → P2-05)', () => {
     const state = createNewGame({ seed: 1 });
-    const planned: Command[] = [{ type: 'zoneLandfill', rect: { x: 0, y: 0, w: 1, h: 1 } }];
-    expect(planned.map((c) => c.type).sort()).toEqual(Object.keys(PLANNED_COMMANDS).sort());
-    const funds = state.economy.funds;
-    for (const cmd of planned) {
-      expect(isCommandType(cmd.type)).toBe(true);
-      const result = applyCommand(state, cmd, ctx());
-      expect(result, cmd.type).toMatchObject({ ok: false, cost: 0, issues: [{ code: 'not_implemented' }] });
-      expect(PLANNED_COMMANDS[cmd.type as CommandType]).toMatch(/^P2-\d\d$/);
-    }
-    expect(state.economy.funds).toBe(funds);
+    expect(Object.keys(PLANNED_COMMANDS)).toEqual([]);
+    expect(isCommandType('zoneLandfill')).toBe(true);
     // P2-01 registered its handlers: zoning with a density and setZoneDensity are real commands.
     const dense: Command[] = [
       { type: 'zone', rect: { x: 0, y: 0, w: 1, h: 1 }, zone: 'R', density: 'high' },

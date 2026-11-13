@@ -89,15 +89,21 @@ describe('proto-2 contracts (P2-00)', () => {
       storedEnd: 1125,
       street: 125,
       landfill: 1000,
+      landfilled: 100,
       landfillFree: 1500,
       intakeCapacity: 100,
       recyclingCapacity: 250,
       incinerationCapacity: 100,
-      unprocessed: 20,
+      unprocessed: 100,
+      unreachable: 25,
     };
     expect(massReportIssue(r)).toBeNull();
     expect(massReportIssue({ ...r, storedEnd: 1126, landfill: 1001 })).toMatch(/balance says 1125/);
     expect(massReportIssue({ ...r, street: 124 })).toMatch(/street \+ landfill/);
     expect(massReportIssue({ ...r, burned: -1 })).toMatch(/burned/);
+    expect(massReportIssue({ ...r, unreachable: 24 })).toMatch(/unprocessed \+ unreachable/);
+    expect(massReportIssue({ ...r, recyclingCapacity: 59 })).toMatch(/recycled 60 over/);
+    expect(massReportIssue({ ...r, incinerationCapacity: 99 })).toMatch(/burned 100 over/);
+    expect(massReportIssue({ ...r, intakeCapacity: 99 })).toMatch(/landfilled 100 over/);
   });
 });

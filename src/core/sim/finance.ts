@@ -7,7 +7,7 @@ import { BALANCE } from '../config/balance.ts';
 import { catalogSpec, EXPENSE_LINES, type ExpenseLine } from '../config/civic.ts';
 import { emptyExpenses, ledgerClosing, loanPrincipalPart, type CashLedger, type LoanState, type MonthCashflow } from '../contracts.ts';
 import type { CityStats, EconomyState, FundingLevels, GameState, PerZone } from '../state.ts';
-import { RoadType, type Department } from '../types.ts';
+import { RoadType, ZoneType, type Department } from '../types.ts';
 
 const F = BALANCE.funding;
 
@@ -66,11 +66,28 @@ export const buildingUpkeep: UpkeepSource = (state, add) => {
   }
 };
 
+/** Landfill tiles of the city (any contents). */
+export function countLandfillTiles(state: GameState): number {
+  const { zone } = state.world;
+  let tiles = 0;
+  for (let i = 0; i < zone.length; i++) if (zone[i] === ZoneType.Landfill) tiles += 1;
+  return tiles;
+}
+
 /**
- * Everything the monthly expenses consist of. A system with standing costs of its own (P2-05: landfill
- * tiles) adds one source here; the close, the inspector and the forecast all read this list.
+ * Landfills (P2-05, GAME_DESIGN §5.3): `upkeepPerTile` for every landfill tile, scaled by waste funding
+ * like a department object; one item for the whole zone (rounded once, as the road network).
  */
-export const UPKEEP_SOURCES: readonly UpkeepSource[] = [roadUpkeep, buildingUpkeep];
+export const landfillUpkeep: UpkeepSource = (state, add) => {
+  const tiles = countLandfillTiles(state);
+  if (tiles > 0) add({ line: 'waste', full: tiles * BALANCE.waste.landfill.upkeepPerTile, department: 'waste' });
+};
+
+/**
+ * Everything the monthly expenses consist of. A system with standing costs of its own adds one source
+ * here; the close, the inspector and the forecast all read this list.
+ */
+export const UPKEEP_SOURCES: readonly UpkeepSource[] = [roadUpkeep, buildingUpkeep, landfillUpkeep];
 
 /** What one item costs this month at the city's current funding. */
 export function upkeepOf(item: UpkeepItem, funding: FundingLevels): number {

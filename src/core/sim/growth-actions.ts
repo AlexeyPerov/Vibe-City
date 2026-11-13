@@ -11,6 +11,7 @@ import type { BuildingLevel, TileIndex, ZoneKey } from '../types.ts';
 import { addBuilding, footprintTiles, removeBuilding, type Building } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
 import { emitNotification } from './notifications.ts';
+import { mergedWaste, releaseBacklog } from './waste.ts';
 import type { ZoneBuilding } from './growth-rules.ts';
 import { consumptionOf, reserveCapacity } from './utilities.ts';
 
@@ -113,9 +114,13 @@ export function abandonBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuil
   touch(state, ctx, b, { kind: 'buildingAbandoned', building: buildingRef(b) });
 }
 
-/** The city tears an abandoned building down; the zone stays and the lot can grow again. */
+/**
+ * The city tears an abandoned building down; the zone stays and the lot can grow again. Its waste
+ * backlog stays on the street (P2-05).
+ */
 export function clearBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
   removeBuilding(state, b.id);
+  releaseBacklog(state, b, ctx.changes.dirty);
   markFootprint(state, ctx, b);
   ctx.changes.buildingsRemoved.push(b.id);
   ctx.events.push({ kind: 'buildingCleared', building: buildingRef(b) });
@@ -124,6 +129,7 @@ export function clearBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuildi
 /**
  * Replaces four stage-3 buildings (the square with top-left `x`, `y`) with one 2×2 construction site
  * of `mergeConstructionDays`. The extra consumption of the finished 2×2 is reserved for this month.
+ * The parts' waste backlogs move to the 2×2 (`mergedWaste`, P2-05): no mass created or lost.
  */
 export function mergeBuildings(
   state: GameState,
@@ -152,6 +158,7 @@ export function mergeBuildings(
     readyAt: state.tick + B.mergeConstructionDays,
     bornAt: state.tick,
     troubleMonths: 0,
+    ...mergedWaste(parts),
   }) as ZoneBuilding;
   markFootprint(state, ctx, b);
   ctx.changes.buildingsAdded.push(b.id);

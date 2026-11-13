@@ -42,6 +42,48 @@ export function emptyWasteStore(): WasteStore {
   return { street: [], landfill: [] };
 }
 
+/**
+ * Position of `tile` in a list ascending by tile: its index, or `-(insertion point) - 1` when absent
+ * (binary search; both lists of the store keep this order).
+ */
+function searchTile(list: readonly { tile: TileIndex }[], tile: TileIndex): number {
+  let lo = 0;
+  let hi = list.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const at = list[mid]!.tile;
+    if (at === tile) return mid;
+    if (at < tile) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return -lo - 1;
+}
+
+/** The landfill record of `tile`, or `undefined` when that tile holds nothing (or is no landfill). */
+export function landfillCellAt(store: WasteStore, tile: TileIndex): LandfillCell | undefined {
+  const k = searchTile(store.landfill, tile);
+  return k >= 0 ? store.landfill[k] : undefined;
+}
+
+/** Whole units buried on `tile` (0 for an empty or non-landfill tile). */
+export function landfillStoredAt(store: WasteStore, tile: TileIndex): number {
+  return landfillCellAt(store, tile)?.stored ?? 0;
+}
+
+/** Whole units lying on the street of `tile` without a source building (0 when there is no pile). */
+export function streetWasteAt(store: WasteStore, tile: TileIndex): number {
+  const k = searchTile(store.street, tile);
+  return k >= 0 ? store.street[k]!.amount : 0;
+}
+
+/** Puts `amount` whole units on the street pile of `tile`, creating it in tile order (`addMass` bounds). */
+export function addStreetWaste(store: WasteStore, tile: TileIndex, amount: number): void {
+  if (amount === 0) return;
+  const k = searchTile(store.street, tile);
+  if (k >= 0) store.street[k]!.amount = addMass(store.street[k]!.amount, amount);
+  else store.street.splice(-k - 1, 0, { tile, amount: addMass(0, amount) });
+}
+
 /** Mass of the city outside the processing flow: every backlog, street pile and landfill tile (§5.2 `stored`). */
 export function totalStoredMass(buildings: readonly { waste: number }[], store: WasteStore): number {
   let total = 0;

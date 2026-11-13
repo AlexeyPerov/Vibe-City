@@ -7,6 +7,7 @@ import { markTileDirty } from '../world/chunks.ts';
 import { DEFAULT_ZONE_DENSITY, setZone } from '../world/density.ts';
 import { forEachInRect } from '../world/world.ts';
 import { checkRect, IssueList, mapResult } from './area.ts';
+import { heldLandfillIssue } from './cmd-landfill.ts';
 import { DENSITY_DETAIL, zoneChangeCost } from './cmd-density.ts';
 import { rejected, type CommandOf } from './commands.ts';
 import type { CommandHandler } from './registry.ts';
@@ -14,7 +15,7 @@ import type { CommandHandler } from './registry.ts';
 /**
  * Zones (or rezones) empty grass, trees and zoned tiles without a building at `cmd.density` (default
  * `low`), priced by that density per changed tile. Skipped: roads and the highway (`on_road`),
- * landfill (`special_zone`), tiles already in this zone (`same_zone`, free; they keep their density
+ * landfill (`special_zone` when empty — dezone it first; `landfill_not_empty` while it holds waste), tiles already in this zone (`same_zone`, free; they keep their density
  * when the command names none) or in this zone and density (`same_density`, free), buildings
  * (`occupied`: a zone under a building changes only after it is bulldozed; its density changes with
  * `setZoneDensity`).
@@ -32,7 +33,7 @@ export const zone: CommandHandler<CommandOf<'zone'>> = {
     const affected: TileIndex[] = [];
     forEachInRect(world, area.rect, (i) => {
       if (world.road[i] !== RoadType.None) issues.tile('on_road', i);
-      else if (world.zone[i] === ZoneType.Landfill) issues.tile('special_zone', i);
+      else if (world.zone[i] === ZoneType.Landfill) issues.tile(heldLandfillIssue(state, i) ?? 'special_zone', i);
       else if (world.zone[i] === target && code === null) issues.tile('same_zone', i);
       else if (world.zone[i] === target && world.density[i] === code) issues.tile('same_density', i);
       else if (world.building[i] !== 0) issues.tile('occupied', i);
@@ -53,7 +54,9 @@ export const zone: CommandHandler<CommandOf<'zone'>> = {
 
 /**
  * Removes the zone (and its density) from tiles without a building; zoned tiles with a building are
- * `occupied` ("bulldoze first"), unzoned tiles are skipped silently.
+ * `occupied` ("bulldoze first"), landfill tiles that still hold waste `landfill_not_empty` (they free
+ * themselves by decomposing, P2-05), unzoned tiles are skipped silently. An empty landfill goes like
+ * any zone, and its nuisance with it.
  */
 export const dezone: CommandHandler<CommandOf<'dezone'>> = {
   validate(state, cmd) {
@@ -64,7 +67,9 @@ export const dezone: CommandHandler<CommandOf<'dezone'>> = {
     const affected: TileIndex[] = [];
     forEachInRect(world, area.rect, (i) => {
       if (world.zone[i] === ZoneType.None) return;
-      if (world.building[i] !== 0) issues.tile('occupied', i);
+      const held = heldLandfillIssue(state, i);
+      if (held) issues.tile(held, i);
+      else if (world.building[i] !== 0) issues.tile('occupied', i);
       else affected.push(i);
     });
     return mapResult(affected, affected.length * BALANCE.costs.dezone, issues);
@@ -73,6 +78,7 @@ export const dezone: CommandHandler<CommandOf<'dezone'>> = {
   apply(state, _cmd, validation, ctx) {
     const { world } = state;
     for (const i of validation.affected) {
+      if (world.zone[i] === ZoneType.Landfill) markTileDirty(ctx.changes.dirty, world, 'waste', i);
       setZone(world, i, ZoneType.None);
       markTileDirty(ctx.changes.dirty, world, 'ground', i);
     }
