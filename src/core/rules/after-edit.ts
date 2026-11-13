@@ -1,6 +1,9 @@
 // Derived layers that follow the base-layer edits of map commands (ARCHITECTURE §5, step 1).
-// One place for every command: road layers, then power and water (they depend on road access).
+// One place for every command: road layers, then power and water (they depend on road access), then
+// desirability when the park effect changed (proto-2 §2).
 
+import { refreshParkEffect } from '../sim/fields.ts';
+import { workingParkIds } from '../sim/parks.ts';
 import { recomputeUtilities } from '../sim/utilities.ts';
 import type { GameState } from '../state.ts';
 import type { TileIndex } from '../types.ts';
@@ -15,11 +18,21 @@ export interface MapEdit {
   roads: boolean;
   /** Buildings were added or removed. */
   buildings: boolean;
+  /** A working park appeared or went (the command knows; road access is compared here). */
+  parks?: boolean;
+}
+
+function sameIds(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((id, k) => id === b[k]);
 }
 
 export function afterMapEdit(state: GameState, ctx: ApplyContext, edit: MapEdit): void {
   if (edit.tiles.length === 0) return;
+  // Parks work only with road access: the access layer still shows the old roads until the refresh.
+  // Both lists are computed from the state, nothing is cached, so a loaded game decides the same way.
+  const parksBefore = edit.roads && !edit.parks ? workingParkIds(state) : null;
   if (edit.roads) refreshRoadNetwork(state.world, tileBounds(state.world, edit.tiles), ctx.changes.dirty);
   // Power and water react at once (overlays, info panel), not only at the end of the month.
   if (edit.roads || edit.buildings) recomputeUtilities(state, ctx.changes.dirty);
+  if (edit.parks || (parksBefore && !sameIds(parksBefore, workingParkIds(state)))) refreshParkEffect(state, ctx);
 }

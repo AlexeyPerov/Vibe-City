@@ -66,6 +66,7 @@ const issues: Record<IssueCode, string> = {
   same_density: 'Already zoned at this density',
   partial_footprint: 'A 2×2 building changes density only as a whole: select all of it',
   special_zone: 'Landfill: free it and remove the zone first',
+  zoned: 'Zoned land: remove the zone first',
   landfill_not_empty: 'The landfill still holds waste',
   loan_outstanding: 'A loan is still being repaid',
   nothing_to_do: 'Nothing to change',

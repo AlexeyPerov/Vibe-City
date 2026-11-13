@@ -1,8 +1,8 @@
-// placeBuilding (GAME_DESIGN §5): the player puts a power plant (2×2) or a water pump (1×1) with its
+// placeBuilding (GAME_DESIGN §5, proto-2 §2): the player puts a utility or a civic building with its
 // top-left tile at (x, y). All or nothing: the footprint must fit the map and have no roads or
-// buildings; zones and trees under it go for free. Utilities are built at once (`active`).
-// Footprint and price come from the catalog (config/civic.ts); civic kinds are refused with
-// `not_implemented` until their tasks (`PLANNED_PLACEMENTS`) add them.
+// buildings. Utilities go over zones and trees for free and work at once (`active`); civic buildings
+// refuse zoned land and start as construction sites (cmd-civic.ts). Footprint and price come from the
+// catalog (config/civic.ts); civic kinds still in `PLANNED_PLACEMENTS` answer `not_implemented`.
 
 import { placeableSpec } from '../config/civic.ts';
 import { nextU32 } from '../rng.ts';
@@ -13,15 +13,20 @@ import { setZone } from '../world/density.ts';
 import { inBounds } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { IssueList } from './area.ts';
+import { civicTileIssue, placeCivic } from './cmd-civic.ts';
 import { accepted, PLANNED_PLACEMENTS, rejected, type CommandOf } from './commands.ts';
 import type { CommandHandler } from './registry.ts';
 
 export const placeBuilding: CommandHandler<CommandOf<'placeBuilding'>> = {
   validate(state, cmd) {
-    if (isCivicKind(cmd.kind)) {
-      return rejected('not_implemented', `placing ${cmd.kind} arrives with ${PLANNED_PLACEMENTS[cmd.kind]}`);
+    const { kind } = cmd;
+    const civic = isCivicKind(kind);
+    if (civic) {
+      const owner = PLANNED_PLACEMENTS[kind];
+      if (owner) return rejected('not_implemented', `placing ${kind} arrives with ${owner}`);
+    } else if (!isUtilityKind(kind)) {
+      return rejected('invalid_value', 'kind must be a utility or a civic building');
     }
-    if (!isUtilityKind(cmd.kind)) return rejected('invalid_value', 'kind must be power_plant or water_pump');
     if (!Number.isInteger(cmd.x) || !Number.isInteger(cmd.y)) return rejected('invalid_value', 'x and y must be integers');
     const { world } = state;
     const { w, h, cost } = placeableSpec(cmd.kind);
@@ -31,7 +36,12 @@ export const placeBuilding: CommandHandler<CommandOf<'placeBuilding'>> = {
     const tiles = footprintTiles(world, { x: cmd.x, y: cmd.y, w, h });
     const issues = new IssueList();
     for (const i of tiles) {
-      if (world.road[i] !== RoadType.None || world.building[i] !== 0) issues.tile('occupied', i);
+      const issue = civic
+        ? civicTileIssue(world, i)
+        : world.road[i] !== RoadType.None || world.building[i] !== 0
+          ? 'occupied'
+          : null;
+      if (issue) issues.tile(issue, i);
     }
     const found = issues.toArray();
     if (found.length > 0) return { ok: false, cost: 0, affected: [], issues: found };
@@ -39,10 +49,14 @@ export const placeBuilding: CommandHandler<CommandOf<'placeBuilding'>> = {
   },
 
   apply(state, cmd, validation, ctx) {
+    const tiles: TileIndex[] = validation.affected;
+    if (isCivicKind(cmd.kind)) {
+      placeCivic(state, ctx, cmd.kind, cmd.x, cmd.y, tiles);
+      return;
+    }
     const { world } = state;
     const { dirty } = ctx.changes;
     const { w, h } = placeableSpec(cmd.kind);
-    const tiles: TileIndex[] = validation.affected;
     for (const i of tiles) {
       if (world.zone[i] !== ZoneType.None) {
         setZone(world, i, ZoneType.None);

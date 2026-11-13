@@ -28,8 +28,9 @@ export type Command =
   /** Roads, buildings, trees; the highway is protected. */
   | { type: 'bulldoze'; rect: TileRect }
   /**
-   * Utilities; civic kinds with their owner tasks — parks P2-02, services P2-04, waste processing
-   * P2-05 (`not_implemented` until then). Footprint, price and needs come from `config/civic.ts`.
+   * Utilities; civic kinds with their owner tasks — parks and plazas (P2-02, `cmd-civic.ts`), services
+   * P2-04, waste processing P2-05 (`not_implemented` until then). Footprint, price and needs come from
+   * `config/civic.ts`; a civic building refuses zoned land and starts as a construction site.
    */
   | { type: 'placeBuilding'; kind: PlaceableKind; x: number; y: number }
   /** Integer percent, clamped to the balance range. */
@@ -94,9 +95,7 @@ export const PLANNED_COMMANDS: Readonly<Partial<Record<CommandType, string>>> = 
 };
 
 /** Civic kinds `placeBuilding` refuses with `not_implemented` until the task named here places them. */
-export const PLANNED_PLACEMENTS: Readonly<Record<CivicKind, string>> = {
-  park: 'P2-02',
-  plaza: 'P2-02',
+export const PLANNED_PLACEMENTS: Readonly<Partial<Record<CivicKind, string>>> = {
   police_station: 'P2-04',
   fire_station: 'P2-04',
   school: 'P2-04',
@@ -128,6 +127,8 @@ export type IssueCode =
   | 'partial_footprint'
   /** A landfill tile is skipped by R/C/I zoning and density (P2-05: free it and dezone first). */
   | 'special_zone'
+  /** A civic building does not go over R/C/I zoning: placing never clears a zone silently (proto-2 §2). */
+  | 'zoned'
   /** P2-05: a landfill tile still holds waste: it cannot be dezoned, bulldozed or built over. */
   | 'landfill_not_empty'
   /** P2-03: a loan is outstanding; a second one is refused. */

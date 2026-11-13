@@ -11,6 +11,8 @@ import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
 import { zoneKeyOf, type TileIndex } from '../types.ts';
 import { growthOrder, growthSlice } from '../world/mapgen.ts';
+import { completeCivicConstruction } from './civic-sites.ts';
+import { refreshParkEffect } from './fields.ts';
 import {
   abandonBuilding,
   clearBuilding,
@@ -33,20 +35,30 @@ import {
   type ZoneBuilding,
 } from './growth-rules.ts';
 import { emitNotification } from './notifications.ts';
+import { isParkBuilding, parkStatus } from './parks.ts';
 import type { SimSystem } from './tick.ts';
 
 const G = BALANCE.growth;
 const N = BALANCE.notifications;
 
 /**
- * Finishes every construction site whose `readyAt` has come. A pass over the building table: a
- * cheap check per building (~5 µs for 5 000 buildings), and nothing to keep in sync on load (D-36).
+ * Finishes every construction site whose `readyAt` has come: zone buildings and civic ones (proto-2).
+ * A pass over the building table: a cheap check per building (~5 µs for 5 000 buildings), and nothing
+ * to keep in sync on load (D-36). A park that starts working refreshes desirability the same day.
  */
 export function completeConstructions(state: GameState, ctx: ApplyContext): void {
   const { tick } = state;
+  let parks = false;
   for (const b of state.buildings) {
-    if (b.state === 'construction' && b.readyAt <= tick && isZoneBuilding(b)) completeConstruction(state, ctx, b);
+    if (b.state !== 'construction' || b.readyAt > tick) continue;
+    if (isZoneBuilding(b)) {
+      completeConstruction(state, ctx, b);
+      continue;
+    }
+    completeCivicConstruction(state, ctx, b);
+    if (isParkBuilding(b) && parkStatus(state, b) === 'working') parks = true;
   }
+  if (parks) refreshParkEffect(state, ctx);
 }
 
 /** Empty lot: a stage-1 construction site with `spawnChance` once `canSpawn` has no objections. */

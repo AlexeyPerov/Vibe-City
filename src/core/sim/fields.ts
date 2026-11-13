@@ -1,6 +1,7 @@
 // Pollution and desirability (GAME_DESIGN §8, D-35): two 0..100 layers recomputed in full once a
-// month (after utilities, before economy) and once for a new game. Growth (T08) reads desirability,
-// the R demand modifier reads its average over R tiles, overlays (T15) show both.
+// month (after utilities, before economy) and once for a new game; desirability also as soon as the
+// park effect changes (`refreshParkEffect`, proto-2 §2). Growth (T08) reads desirability, the R demand
+// modifier reads its average over R tiles, overlays (T15) show both.
 // "Things within radius r" are counted with summed-area tables, so the cost does not depend on radii.
 
 import { BALANCE } from '../config/balance.ts';
@@ -11,6 +12,7 @@ import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import { areaSum, squareSum, summedArea, type SummedArea } from '../world/summed-area.ts';
 import type { World } from '../world/world.ts';
+import { parkField, parkShare } from './parks.ts';
 import type { SimSystem } from './tick.ts';
 
 const P = BALANCE.pollution;
@@ -20,6 +22,8 @@ type ZoneWeights = { readonly [K in keyof (typeof D.weights)['R']]: number };
 /** Weights by value of the `zone` layer: tiles without a zone use R. */
 const WEIGHTS: readonly ZoneWeights[] = [D.weights.R, D.weights.R, D.weights.C, D.weights.I];
 const WEIGHT_KEYS: readonly ZoneKey[] = ['R', 'R', 'C', 'I'];
+/** Share of the park effect by value of the `zone` layer, following the weights (industry: none). */
+const PARK_SHARES: readonly number[] = WEIGHT_KEYS.map(parkShare);
 
 export interface PollutionSource {
   strength: number;
@@ -104,6 +108,8 @@ interface FieldInputs {
   residents: BuildingSums;
   /** Abandoned buildings. */
   abandoned: BuildingSums;
+  /** Park effect at a zone share of 1 (`parkField`); `null` while no park works. */
+  parks: Float64Array | null;
 }
 
 function fieldInputs(state: GameState): FieldInputs {
@@ -142,6 +148,7 @@ function fieldInputs(state: GameState): FieldInputs {
     shops: sums(0),
     residents: sums(1),
     abandoned: sums(2),
+    parks: parkField(state),
   };
 }
 
@@ -158,6 +165,8 @@ export interface DesirabilityTerms {
   highwayNoise: number;
   logistics: number;
   abandoned: number;
+  /** Working parks and plazas nearby (proto-2 §2): capped, funded, times the zone's share (0 for I). */
+  parks: number;
   /** The sum clamped to 0..100 and rounded: the layer value. */
   total: number;
 }
@@ -198,8 +207,11 @@ function termsAt(inp: FieldInputs, x: number, y: number, out: DesirabilityTerms)
   out.logistics = w.logistics !== 0 && squareSum(inp.highway, x, y, r.logistics) > 0 ? w.logistics : 0;
   out.abandoned =
     w.abandonedPer === 0 ? 0 : capped(w.abandonedPer, sumWithin(inp.abandoned, x, y, r.abandoned), w.abandonedMax);
+  const park = inp.parks ? (inp.parks[i] ?? 0) : 0;
+  const share = PARK_SHARES[code] ?? PARK_SHARES[0] ?? 0;
+  out.parks = park === 0 || share === 0 ? 0 : park * share;
   let sum = out.base + out.road + out.trees + out.pollution + out.shops;
-  sum += out.customers + out.highwayNoise + out.logistics + out.abandoned;
+  sum += out.customers + out.highwayNoise + out.logistics + out.abandoned + out.parks;
   out.total = Math.round(Math.min(D.max, Math.max(0, sum)));
   return out.total;
 }
@@ -207,7 +219,7 @@ function termsAt(inp: FieldInputs, x: number, y: number, out: DesirabilityTerms)
 function emptyTerms(): DesirabilityTerms {
   return {
     weights: 'R', base: 0, road: 0, trees: 0, pollution: 0, shops: 0, customers: 0, highwayNoise: 0, logistics: 0,
-    abandoned: 0, total: 0,
+    abandoned: 0, parks: 0, total: 0,
   };
 }
 
@@ -232,6 +244,17 @@ export function desirabilityTermsAt(state: GameState, x: number, y: number): Des
   const terms = emptyTerms();
   termsAt(fieldInputs(state), x, y, terms);
   return terms;
+}
+
+/**
+ * The park effect changed — a park finished, was bulldozed, lost or regained road access, or parks
+ * funding changed (P2-03 calls this after `setFunding` for parks): desirability follows at once, the
+ * rest of the month close (pollution, budget, demand) does not. Growth reads the layer, so this is part
+ * of the simulation: it runs from commands and the daily step, never from the UI. Pollution stays as of
+ * the month close; the other terms are those of the current world, as in any recompute.
+ */
+export function refreshParkEffect(state: GameState, ctx: ApplyContext): void {
+  recomputeDesirability(state, ctx.changes.dirty);
 }
 
 /** Both layers: pollution first (desirability reads it). Changed tiles go to `overlays` of `dirty`. */

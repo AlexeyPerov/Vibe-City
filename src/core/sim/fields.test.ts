@@ -112,7 +112,7 @@ describe('desirability', () => {
     const terms = desirabilityTermsAt(state, 16, 20);
     expect(terms).toEqual({
       weights: 'R', base: D.base, road: 0, trees: 0, pollution: 0, shops: 0, customers: 0, highwayNoise: 0,
-      logistics: 0, abandoned: 0, total: D.base,
+      logistics: 0, abandoned: 0, parks: 0, total: D.base,
     });
     zoneAt(state, 'I', 16, 20);
     expect(desirabilityTermsAt(state, 16, 20).weights).toBe('I');
@@ -254,6 +254,47 @@ describe('desirability', () => {
     expect(desirabilityTermsAt(state, 16, 20).abandoned).toBe(-15);
     zoneAt(state, 'R', 16, 20);
     expect(desirabilityTermsAt(state, 16, 20).abandoned).toBe(D.weights.R.abandonedMax);
+  });
+});
+
+describe('desirability: parks term (P2-02)', () => {
+  /** A finished park or plaza with road access (next to the highway), stamped directly. */
+  function parkAt(state: GameState, kind: 'park' | 'plaza', x: number, y: number): void {
+    const size = kind === 'park' ? 1 : 2;
+    stampBuilding(state, { kind, x, y, w: size, h: size });
+  }
+
+  it('R gets the full effect, C its share, industry none; the term is part of the total', () => {
+    const state = blankGame();
+    const y = HIGHWAY_ROW + 2;
+    parkAt(state, 'park', 10, y);
+    const expected = { R: 6, C: 6 * BALANCE.parks.zoneShare.C, I: 0 } as const;
+    for (const zone of ['R', 'C', 'I'] as const) {
+      zoneAt(state, zone, 12, y);
+      const terms = desirabilityTermsAt(state, 12, y);
+      expect(terms.parks, zone).toBe(expected[zone]);
+      const { total, weights, parks, ...rest } = terms;
+      const sum = Object.values(rest).reduce((a, b) => a + b, 0) + parks;
+      expect(total, zone).toBe(Math.round(Math.min(D.max, Math.max(0, sum))));
+      expect(weights).toBe(zone);
+      expect(scoreAt(state, zone, 12, y), zone).toBe(total);
+    }
+    // Unzoned land shows the R value, like every other term.
+    state.world.zone[idx(state.world, 12, y)] = ZoneType.None;
+    expect(desirabilityTermsAt(state, 12, y).parks).toBe(6);
+  });
+
+  it('a park without road access adds nothing; the cap holds over a crowd of parks', () => {
+    const state = blankGame();
+    parkAt(state, 'plaza', 10, 20); // 16 rows from the highway
+    recomputeFields(state);
+    expect(desirabilityTermsAt(state, 12, 20).parks).toBe(0);
+    for (let x = 2; x < 30; x += 2) parkAt(state, 'park', x, HIGHWAY_ROW + 1);
+    parkAt(state, 'plaza', 14, HIGHWAY_ROW + 2);
+    recomputeFields(state);
+    let top = 0;
+    for (let x = 0; x < 32; x++) for (let y = 0; y < 32; y++) top = Math.max(top, desirabilityTermsAt(state, x, y).parks);
+    expect(top).toBe(BALANCE.parks.cap);
   });
 });
 

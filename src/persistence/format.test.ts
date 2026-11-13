@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { hashState } from '../core/hash.ts';
+import type { Command } from '../core/rules/commands.ts';
+import { stepTick } from '../core/sim/tick.ts';
 import { createNewGame } from '../core/state.ts';
 import { isSaveError, type SaveErrorCode } from './errors.ts';
 import { deserialize, parseSaveText, SAVE_VERSION, saveFileText, serialize, type SaveFile } from './format.ts';
-import { denseCity, grownTown, runScript } from './test-cities.ts';
+import { denseCity, grownTown, runScript, TOWN_SCRIPT } from './test-cities.ts';
 import { bytesToBase64 } from './typed.ts';
 
 const SAVED_AT = '2026-11-09T12:00:00.000Z';
@@ -70,6 +72,41 @@ describe('save format: round trip', () => {
     expect(hashState(resumed)).toBe(hashState(straight));
     // And the save itself did not disturb the original run.
     expect(hashState(runScript(first, N + M))).toBe(hashState(straight));
+  });
+
+  it('parks (P2-02): save → load mid-month keeps the same future — sites finish, a park goes after loading', () => {
+    const N = 360 + 15;
+    const M = 60; // across two month closes
+    const script: [number, Command][] = [
+      ...TOWN_SCRIPT,
+      [2, { type: 'placeBuilding', kind: 'park', x: 9, y: 9 }], // working before the save: in the saved layer
+      [N - 5, { type: 'placeBuilding', kind: 'plaza', x: 15, y: 23 }], // finishes after the save
+      [N - 3, { type: 'placeBuilding', kind: 'park', x: 9, y: 7 }],
+      [N + 25, { type: 'bulldoze', rect: { x: 9, y: 9, w: 1, h: 1 } }], // its effect goes at once
+    ];
+    const run = (state: ReturnType<typeof grownTown>, until: number): typeof state => {
+      while (state.tick < until) {
+        const tick = state.tick;
+        const { commands } = stepTick(state, script.filter(([t]) => t === tick).map(([, cmd]) => cmd));
+        for (const { cmd, result } of commands) expect(result.ok, `${cmd.type} at ${tick}`).toBe(true);
+      }
+      return state;
+    };
+    const straight = run(grownTown(0), N + M);
+    const first = run(grownTown(0), N);
+    expect(first.buildings.filter((b) => b.kind === 'park' || b.kind === 'plaza').map((b) => b.state)).toEqual([
+      'active',
+      'construction',
+      'construction',
+    ]);
+    const loaded = deserialize(viaText(serialize(first, SAVED_AT)));
+    expect(loaded.world.desirability).toEqual(first.world.desirability);
+    const resumed = run(loaded, N + M);
+    expect(hashState(resumed)).toBe(hashState(straight));
+    expect(resumed.buildings.filter((b) => b.kind === 'park' || b.kind === 'plaza').map((b) => [b.kind, b.state])).toEqual([
+      ['plaza', 'active'],
+      ['park', 'active'],
+    ]);
   });
 
   it('the file does not alias the state, and two loads of one file are independent', () => {

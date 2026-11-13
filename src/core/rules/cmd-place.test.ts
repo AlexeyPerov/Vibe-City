@@ -121,6 +121,8 @@ describe('placeBuilding', () => {
 
   it('civic kinds have a contract but no handler yet: not_implemented names the owner task (P2-00)', () => {
     const state = blankGame();
+    expect(Object.keys(PLANNED_PLACEMENTS)).not.toContain('park'); // P2-02 places parks and plazas
+    expect(Object.keys(PLANNED_PLACEMENTS)).not.toContain('plaza');
     for (const [kind, task] of Object.entries(PLANNED_PLACEMENTS)) {
       const result = validateCommand(state, { type: 'placeBuilding', kind: kind as CivicKind, x: 10, y: 10 });
       expect(result).toMatchObject({ ok: false, cost: 0, issues: [{ code: 'not_implemented' }] });

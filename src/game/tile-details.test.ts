@@ -105,6 +105,22 @@ describe('describeTile', () => {
     });
     expect(tile?.growth).toBeNull();
     stampBuilding(state, { x: 2, y: 12, kind: 'R', w: 2, h: 2, level: 3 });
-    expect(describeTile(state, 3, 13)?.building).toMatchObject({ class: 'zone', stage: 'big' });
+    expect(describeTile(state, 3, 13)?.building).toMatchObject({ class: 'zone', stage: 'big', status: null });
+  });
+
+  it('a park says whether it works and why not; upkeep is shown either way (P2-02)', () => {
+    const state = blankGame();
+    stampBuilding(state, { x: 10, y: HIGHWAY_ROW + 2, kind: 'park', state: 'construction', readyAt: 10 });
+    stampBuilding(state, { x: 12, y: HIGHWAY_ROW + 2, kind: 'park' });
+    stampBuilding(state, { x: 12, y: 20, kind: 'plaza', w: 2, h: 2 });
+    const upkeep = BALANCE.civic.park.upkeep;
+    expect(describeTile(state, 10, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'construction', upkeep, readyInDays: 10 });
+    expect(describeTile(state, 12, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'working', upkeep, class: 'civic' });
+    expect(describeTile(state, 13, 21)?.building).toMatchObject({ status: 'no_road', upkeep: BALANCE.civic.plaza.upkeep });
+    expect(describeTile(state, 13, 21)?.growth).toBeNull();
+    state.economy.funding.parks = 0;
+    expect(describeTile(state, 12, HIGHWAY_ROW + 2)?.building?.status).toBe('unfunded');
+    stampBuilding(state, { x: 20, y: HIGHWAY_ROW + 1, kind: 'water_pump' });
+    expect(describeTile(state, 20, HIGHWAY_ROW + 1)?.building).toMatchObject({ class: 'utility', status: null });
   });
 });

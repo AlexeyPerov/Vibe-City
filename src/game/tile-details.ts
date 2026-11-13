@@ -3,6 +3,7 @@
 // the GameState, DOM-free.
 
 import { placeableSpec } from '../core/config/civic.ts';
+import type { FacilityStatus } from '../core/contracts.ts';
 import { HIGHWAY_NET } from '../core/rules/roads.ts';
 import {
   desirabilityDrags,
@@ -13,6 +14,7 @@ import {
 } from '../core/sim/blockers.ts';
 import { monthIndexOf } from '../core/sim/clock.ts';
 import { capacityOf } from '../core/sim/economy.ts';
+import { isParkBuilding, parkStatus } from '../core/sim/parks.ts';
 import { consumptionOf } from '../core/sim/utilities.ts';
 import type { GameState } from '../core/state.ts';
 import {
@@ -56,6 +58,11 @@ export interface BuildingDetails {
   output: UtilityOutput | null;
   /** Monthly upkeep from the catalog (utilities; civic buildings at 100% funding until P2-03 scales it). */
   upkeep: number;
+  /**
+   * Whether a civic building works and the first reason if not (parks: construction, no road, no
+   * funding); upkeep is due either way. `null` for R/C/I, utilities and kinds whose task adds it later.
+   */
+  status: FacilityStatus | null;
   /** Consumption on the current stage while active. */
   powerUse: number;
   waterUse: number;
@@ -142,6 +149,7 @@ function describeBuilding(state: GameState, b: Building): BuildingDetails {
     capacityUnit,
     output,
     upkeep,
+    status: isParkBuilding(b) ? parkStatus(state, b) : null,
     powerUse: consumptionOf(b, 'power'),
     waterUse: consumptionOf(b, 'water'),
     ageMonths: Math.max(0, monthIndexOf(state.tick) - monthIndexOf(b.bornAt)),

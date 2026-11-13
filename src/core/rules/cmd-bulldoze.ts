@@ -1,8 +1,10 @@
 // bulldoze over a rectangle (GAME_DESIGN §3, §9.5): roads (not the highway), trees and buildings of
-// any kind. A building touched by one tile goes as a whole; zones under it stay.
+// any kind. A building touched by one tile goes as a whole; zones under it stay. Removing a working
+// park takes its effect away at once (proto-2 §2); the build cost is never refunded.
 
 import { BALANCE } from '../config/balance.ts';
 import { catalogSpec } from '../config/civic.ts';
+import { isParkBuilding, parkStatus } from '../sim/parks.ts';
 import { RoadType, type TileIndex } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { footprintTiles, removeBuilding } from '../world/buildings.ts';
@@ -78,12 +80,16 @@ export const bulldoze: CommandHandler<CommandOf<'bulldoze'>> = {
         markTileDirty(dirty, world, 'decor', i);
       }
     }
+    let parks = false;
     for (const id of buildingIds) {
+      // Status before the removal and before the road refresh: was its effect on the map?
+      const park = state.buildingIndex.get(id);
+      if (park && isParkBuilding(park) && parkStatus(state, park) === 'working') parks = true;
       const removed = removeBuilding(state, id);
       if (!removed) continue;
       ctx.changes.buildingsRemoved.push(id);
       for (const i of footprintTiles(world, removed)) markTileDirty(dirty, world, 'buildings', i);
     }
-    afterMapEdit(state, ctx, { tiles: validation.affected, roads, buildings: buildingIds.size > 0 });
+    afterMapEdit(state, ctx, { tiles: validation.affected, roads, buildings: buildingIds.size > 0, parks });
   },
 };
