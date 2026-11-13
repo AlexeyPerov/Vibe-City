@@ -1,8 +1,9 @@
 // Save fixtures keep their hashes (fixtures/saves/README.md), and the quick recipes still grow the
 // same cities: optimisations of the simulation must not change what it computes (T19). A balance
 // change legitimately breaks this — rerun the recipes from the README and update the hashes.
-// The fixtures are v1 files. Proto-2 state (P2-00) is filled with neutral values on load and is not
-// part of these hashes: they are of the v1 projection, equal to what the T20 code computed.
+// Since P2-07 the autoplayer cities are v2 files: their full state hash is pinned, and the v1
+// projection hash with it (the buildings, money and RNG the first prototype would see). e2e-town-32
+// and the golden files stay first-prototype v1 files that load through the v1 → v2 migration.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -18,20 +19,22 @@ import { Autoplayer } from './autoplayer.ts';
 import { createStrategy, type StrategyName } from './strategies/index.ts';
 
 /**
- * Hashes of the v1 projection (`v1Projection`) of each loaded fixture. The autoplayer cities were
- * regrown when P2-01 limited growth by density (the strategies zone `high`) and again when P2-06 wired
- * services, waste and fires into the month (the planner zones landfill and builds services);
- * e2e-town-32 is still the v1 file of the first prototype.
+ * Each fixture: the save version of the file, `hashState` of the loaded city (what `__city.hash()` and
+ * the console run print) and of its v1 projection (`v1Projection`). The autoplayer cities were regrown
+ * when P2-01 limited growth by density (the strategies zone `high`) and again when P2-06 wired services,
+ * waste and fires into the month (the planner zones landfill and builds services); P2-07 re-saved them
+ * as v2 (the same cities). e2e-town-32 is still the v1 file of the first prototype: migrated on load,
+ * with the 24-month adaptation.
  */
-const HASHES: Record<string, string> = {
-  'demo-64': '8a463370c423f0ed',
-  'stress-64': '88e5ea580e96f123',
-  'stress-128': '70cf4dfad2ea33cb',
-  'e2e-start': '92add168c08a0936',
-  'e2e-town-32': '75d24eb8f8d3727e',
+const FIXTURES: Record<string, { version: 1 | 2; hash: string; v1: string; adaptation: boolean }> = {
+  'demo-64': { version: 2, hash: '7e2465925f987cd8', v1: '8a463370c423f0ed', adaptation: false },
+  'stress-64': { version: 2, hash: 'ca3d4a76cb8bd66c', v1: '88e5ea580e96f123', adaptation: false },
+  'stress-128': { version: 2, hash: 'a5d40d56350b08b0', v1: '70cf4dfad2ea33cb', adaptation: false },
+  'e2e-start': { version: 2, hash: 'b7328b75f0a2e96b', v1: '92add168c08a0936', adaptation: false },
+  'e2e-town-32': { version: 1, hash: '3884ef2266a1d866', v1: '75d24eb8f8d3727e', adaptation: true },
 };
 
-/** The README recipes that take well under a second (stress-128 takes ~2 s and is left to the CLI). */
+/** The README recipes that take well under a second (stress-128 takes ~3 s and is left to the CLI). */
 const RECIPES: { fixture: string; strategy: StrategyName; seed: number; size: 32 | 64; months: number; name: string }[] = [
   { fixture: 'demo-64', strategy: 'reasonable', seed: 4, size: 64, months: 9 * 12, name: 'Demo City' },
   { fixture: 'stress-64', strategy: 'stress', seed: 4, size: 64, months: 12 * 12, name: 'Stress Town' },
@@ -43,9 +46,15 @@ const load = (name: string) => deserialize(parseSaveText(read(`${name}.json`)));
 const v1Hash = (state: ReturnType<typeof load>) => hashState(v1Projection(state));
 
 describe('save fixtures', () => {
-  for (const [name, hash] of Object.entries(HASHES)) {
-    it(`${name} loads with v1 hash ${hash}`, () => {
-      expect(v1Hash(load(name))).toBe(hash);
+  for (const [name, f] of Object.entries(FIXTURES)) {
+    it(`${name} is a v${f.version} file and loads with hash ${f.hash} (v1 projection ${f.v1})`, () => {
+      const data = parseSaveText(read(`${name}.json`)) as { version: number; state: { version: number } };
+      expect([data.version, data.state.version]).toEqual([f.version, f.version]);
+      const state = deserialize(data);
+      expect(hashState(state)).toBe(f.hash);
+      expect(v1Hash(state)).toBe(f.v1);
+      expect(state.adaptation !== null).toBe(f.adaptation);
+      expect(proto2StateIssue(state)).toBeNull();
     });
   }
 
@@ -53,18 +62,21 @@ describe('save fixtures', () => {
     it(`the ${r.fixture} recipe grows the same city`, () => {
       const player = new Autoplayer({ seed: r.seed, size: r.size, strategy: createStrategy(r.strategy), name: r.name });
       player.runMonths(r.months);
-      expect(v1Hash(player.state)).toBe(HASHES[r.fixture]);
+      expect(v1Hash(player.state)).toBe(FIXTURES[r.fixture]!.v1);
+      // The full state too, but for `meta.createdAt` (the hash leaves it out) the same as the saved file.
+      expect(hashState(player.state)).toBe(FIXTURES[r.fixture]!.hash);
     });
   }
 });
 
 /**
  * The immutable v1 cities (fixtures/saves/legacy/README.md): byte copies of demo-64 and e2e-town-32
- * taken at commit 3f1d656, before proto-2 changed the writer. Never re-saved: P2-07 migrates them.
+ * taken at commit 3f1d656, before proto-2 changed the writer. Never re-saved: they load through the
+ * v1 → v2 migration (P2-07) and get the 24-month adaptation from the start of their month.
  */
-const GOLDEN: { file: string; sha256: string; hash: string; tick: number; buildings: number; funds: number }[] = [
-  { file: 'golden-v1.json', sha256: '6de37498a73360cd96157e0c45aad6b6082623ce050d95b6d4733761b19147fa', hash: '7c3ff984b4fbfa60', tick: 3240, buildings: 777, funds: 226407 },
-  { file: 'golden-v1-midmonth.json', sha256: 'a9a06fe22d6216c578942f77909e2b24733ba1fa37208e0f92c91e7d74ffcf5f', hash: '75d24eb8f8d3727e', tick: 400, buildings: 120, funds: 8512 },
+const GOLDEN: { file: string; sha256: string; hash: string; tick: number; buildings: number; funds: number; adaptation: [number, number] }[] = [
+  { file: 'golden-v1.json', sha256: '6de37498a73360cd96157e0c45aad6b6082623ce050d95b6d4733761b19147fa', hash: '7c3ff984b4fbfa60', tick: 3240, buildings: 777, funds: 226407, adaptation: [3240, 3960] },
+  { file: 'golden-v1-midmonth.json', sha256: 'a9a06fe22d6216c578942f77909e2b24733ba1fa37208e0f92c91e7d74ffcf5f', hash: '75d24eb8f8d3727e', tick: 400, buildings: 120, funds: 8512, adaptation: [390, 1110] },
 ];
 
 describe('golden v1 saves', () => {
@@ -79,6 +91,8 @@ describe('golden v1 saves', () => {
       const state = deserialize(data);
       expect(v1Hash(state)).toBe(g.hash);
       expect([state.tick, state.buildings.length, state.economy.funds]).toEqual([g.tick, g.buildings, g.funds]);
+      expect(state.version).toBe(2);
+      expect(state.adaptation).toEqual({ startTick: g.adaptation[0], endTick: g.adaptation[1] });
     });
   }
 });

@@ -8,6 +8,8 @@ import { collectConsoleErrors, gotoGame, hash, snapshot, waitForGame } from './h
 // (playwright.config.ts), never in the developer's ./saves/.
 
 const SAVES_DIR = resolve('test-results/e2e-saves');
+/** An immutable first-prototype save (fixtures/saves/legacy/README.md), imported as a file. */
+const GOLDEN_V1_MIDMONTH = resolve('fixtures/saves/legacy/golden-v1-midmonth.json');
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -61,7 +63,7 @@ test('Save as writes a dev file, ?load= restores it bit for bit, Delete removes 
   await expect(page.getByTestId(`save-row-${slot}`)).toContainText(`${before.population.toLocaleString('en-US')} residents`);
   const file = resolve(SAVES_DIR, `${slot}.json`);
   expect(existsSync(file)).toBe(true);
-  expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ format: 'city-builder-save', version: 1, name: 'E2E Saveton' });
+  expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ format: 'city-builder-save', version: 2, name: 'E2E Saveton' });
 
   // Same name again: the button asks before overwriting.
   await page.getByTestId('save-submit').click();
@@ -120,10 +122,28 @@ test('export downloads a .citysave.json, import brings the city back, a wrong fi
   await page.getByTestId('import-file').setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from('{"a":1}') });
   await expect(page.getByTestId('save-status')).toHaveText('This is not a City Builder save');
   const future = JSON.parse(readFileSync(path, 'utf8')) as { version: number };
-  future.version = 2;
+  future.version = 3;
   await page.getByTestId('import-file').setInputFiles({ name: 'future.citysave.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(future)) });
   await expect(page.getByTestId('save-status')).toContainText('newer version');
   expect(await hash(page)).toBe(expected);
+  expect(errors).toEqual([]);
+});
+
+test('a first-prototype (v1) file imports as a v2 city with the 24-month adaptation; its export is v2 and keeps it (P2-07)', async ({ page }) => {
+  const errors = await boot(page, '?seed=34&speed=0');
+  await page.getByTestId('open-save-load').click();
+  await page.getByTestId('import-file').setInputFiles(GOLDEN_V1_MIDMONTH);
+  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('city-name')).toHaveText('Fixture Falls');
+  expect(await snapshot(page)).toMatchObject({ mapSize: 32, tick: 400 });
+  const sim = await page.evaluate(() => window.__city!.getSim());
+  expect(sim).toMatchObject({ adaptation: { startTick: 390, endTick: 1110 }, adaptationMonthsLeft: 24, firesAllowed: false });
+
+  await page.getByTestId('open-save-load').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-save').click()]);
+  const path = test.info().outputPath(download.suggestedFilename());
+  await download.saveAs(path);
+  expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ version: 2, state: { version: 2, tick: 400, adaptation: { startTick: 390, endTick: 1110 } } });
   expect(errors).toEqual([]);
 });
 

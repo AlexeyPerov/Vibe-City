@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { hashState } from '../core/hash.ts';
 import { createNewGame } from '../core/state.ts';
@@ -99,6 +100,48 @@ describe('SaveManager', () => {
     expect(saves.importData(JSON.parse(JSON.stringify(file)))).toBe('Savefield');
     expect(hashState(session.state)).toBe(hash);
     expect(() => saves.importData({ hello: 'world' })).toThrow(/Not a City Builder save/);
+  });
+
+  it('a refused file leaves the current city in the session: corrupted, unknown or newer saves (P2-07)', async () => {
+    const { saves, session, store } = setup(grownTown(375));
+    const current = session.state;
+    const hash = hashState(current);
+    const good = JSON.parse(JSON.stringify(serialize(grownTown(400), NOW))) as Record<string, any>;
+    const broken = structuredClone(good);
+    broken.state.economy.ledger.capitalOutflows += 7; // the ledger no longer explains the funds
+    const future = { ...structuredClone(good), version: 3 };
+    for (const [data, code] of [
+      [broken, 'corrupted'],
+      [{ format: 'city-builder-save', version: 0, state: {} }, 'unknown_format'],
+      [future, 'future_version'],
+      [{ hello: 'world' }, 'unknown_format'],
+    ] as const) {
+      let error: unknown = null;
+      try {
+        saves.importData(data);
+      } catch (caught) {
+        error = caught;
+      }
+      expect(isSaveError(error, code), String(error)).toBe(true);
+      expect(session.state).toBe(current);
+      expect(hashState(session.state)).toBe(hash);
+    }
+    await store.save('broken', broken as SaveFile);
+    await expect(saves.load('broken')).rejects.toThrow(/ledger/);
+    expect(session.state).toBe(current);
+  });
+
+  it('imports a first-prototype (v1) file as a v2 city with the adaptation; its v2 save keeps it (P2-07)', async () => {
+    const { saves, session } = setup();
+    const v1 = JSON.parse(readFileSync(new URL('../../fixtures/saves/legacy/golden-v1-midmonth.json', import.meta.url), 'utf8')) as unknown;
+    expect(saves.importData(v1)).toBe('Fixture Falls');
+    expect(session.state).toMatchObject({ version: 2, tick: 400, adaptation: { startTick: 390, endTick: 1110 } });
+    const { file } = saves.exportFile();
+    expect(file).toMatchObject({ version: 2, state: { version: 2, adaptation: { startTick: 390, endTick: 1110 } } });
+    session.step(45);
+    await saves.save('migrated');
+    await saves.load('migrated');
+    expect(session.state).toMatchObject({ tick: 445, adaptation: { startTick: 390, endTick: 1110 } });
   });
 
   it('autosaves every 12 months and on hide, only after the game was played, at most every 30 s', async () => {

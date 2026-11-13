@@ -1,36 +1,32 @@
-// Save format v1 (ARCHITECTURE §9, D-13): the whole GameState as JSON. World layers are typed arrays
-// in base64 with their type, the building list is a column table (table.ts), everything else is plain
-// JSON copied field by field — so state fields added later are saved without changes here, and one
-// that JSON cannot hold fails `serialize` at once (the round-trip test catches it).
-// Proto-2 (P2-00): the state grew fields that v1 files written before it lack; reading fills them
-// with neutral values (legacy-v1.ts) and checks the present ones (core/state-check.ts). The version
-// stays 1 until P2-07 releases v2 with its migration.
+// Save format (ARCHITECTURE §9, D-13; proto-2 ARCHITECTURE §6): the whole GameState as JSON. World
+// layers are typed arrays in base64 with their type, the building list and the budget history are
+// column tables (table.ts, history-table.ts), everything else is plain JSON copied field by field — so
+// state fields added later are saved without changes here, and one that JSON cannot hold fails
+// `serialize` at once (the round-trip test catches it).
+// Version 2 (P2-07) holds the proto-2 state and is strict: every layer, building column and state part
+// must be there and pass its check (core/state-check.ts). Version 1 files — the first prototype's and
+// the interim ones of proto-2 builds before v2 — go through the one migration (v1-to-v2.ts) first.
+// Only the building index is derived and rebuilt here; whatever else the game needs from a state
+// (allocations, risks, forecast, maps) is computed from it on demand — loading closes no month, charges
+// nothing and draws no random number.
 
 import { computeStats } from '../core/sim/economy.ts';
 import { stepTick } from '../core/sim/tick.ts';
 import { proto2StateIssue } from '../core/state-check.ts';
-import { createNewGame, type GameState } from '../core/state.ts';
+import { createNewGame, STATE_VERSION, type EconomyState, type GameState } from '../core/state.ts';
 import { rebuildBuildingIndex } from '../core/world/buildings.ts';
-import {
-  createWorld,
-  LAYER_NAMES,
-  LAYER_TYPES,
-  MAX_WORLD_SIDE,
-  PROTO2_LAYERS,
-  type LayerName,
-  type World,
-} from '../core/world/world.ts';
+import { createWorld, LAYER_NAMES, LAYER_TYPES, MAX_WORLD_SIDE, type LayerName, type World } from '../core/world/world.ts';
 import { checkBuildings } from './buildings-check.ts';
 import { corrupted, SaveError } from './errors.ts';
-import { checkShape, copyJson, isPlainObject, type JsonObject } from './json.ts';
-import { fillLegacyBuildingFields, fillLegacyLayers, fillLegacyState } from './legacy-v1.ts';
+import { decodeHistory, encodeHistory } from './history-table.ts';
+import { checkShape, copyJson, isPlainObject, sameJson, type JsonObject } from './json.ts';
 import { migrate, type MigrationTable, type VersionedFile } from './migrations.ts';
 import { decodeTable, encodeTable, type RecordTable } from './table.ts';
 import { decodeTyped, encodeTyped, typedArrayName, type TypedBlob } from './typed.ts';
 
 export const SAVE_FORMAT = 'city-builder-save';
-/** The version this build writes; older files are migrated up to it (migrations.ts). */
-export const SAVE_VERSION = 1;
+/** The version this build writes (the state version); older files are migrated up to it (migrations.ts). */
+export const SAVE_VERSION: typeof STATE_VERSION = STATE_VERSION;
 
 /** What a list of saves shows without decoding the state (live figures as of the save). */
 export interface SaveSummary {
@@ -48,15 +44,19 @@ export interface SerializedWorld {
   layers: Record<LayerName, TypedBlob>;
 }
 
-/** GameState with the world and buildings encoded; `buildingIndex` is derived and not saved. */
-export type SerializedState = Omit<GameState, 'world' | 'buildings' | 'buildingIndex'> & {
+/**
+ * GameState with the world, the buildings and the budget history encoded; `buildingIndex` is derived
+ * and not saved. `economy.lastMonth` stays a plain report (the newest history row again).
+ */
+export type SerializedState = Omit<GameState, 'world' | 'buildings' | 'buildingIndex' | 'economy'> & {
+  economy: Omit<EconomyState, 'history'> & { history: RecordTable };
   buildings: RecordTable;
   world: SerializedWorld;
 };
 
-export interface SaveFileV1 {
+export interface SaveFileV2 {
   format: typeof SAVE_FORMAT;
-  version: 1;
+  version: typeof SAVE_VERSION;
   /** ISO time of saving, set outside the core. */
   savedAt: string;
   /** City name. */
@@ -67,7 +67,7 @@ export interface SaveFileV1 {
 }
 
 /** The current format. */
-export type SaveFile = SaveFileV1;
+export type SaveFile = SaveFileV2;
 
 export function summarize(state: GameState): SaveSummary {
   return {
@@ -91,9 +91,10 @@ function serializeWorld(world: World): SerializedWorld {
 }
 
 /** A save of `state` (not aliased: later changes of the state do not reach the file). */
-export function serialize(state: GameState, savedAt: string): SaveFileV1 {
+export function serialize(state: GameState, savedAt: string): SaveFileV2 {
   const { world, buildings, buildingIndex: _derived, ...rest } = state;
-  const json = copyJson(rest, '') as Omit<GameState, 'world' | 'buildings' | 'buildingIndex'>;
+  const json = copyJson(rest, '') as unknown as Omit<SerializedState, 'world' | 'buildings'>;
+  json.economy.history = encodeHistory(state.economy.history, 'state.economy.history');
   return {
     format: SAVE_FORMAT,
     version: SAVE_VERSION,
@@ -186,24 +187,15 @@ function deserializeWorld(data: unknown): World {
   const world = createWorld(width as number, height as number);
   const unknown = Object.keys(layers).find((name) => !(LAYER_NAMES as string[]).includes(name));
   if (unknown !== undefined) throw corrupted(`state.world.layers.${unknown}: unknown layer`);
-  const absent: LayerName[] = [];
   for (const name of LAYER_NAMES) {
     const path = `state.world.layers.${name}`;
-    if (!Object.hasOwn(layers, name)) {
-      // A v1 file from before proto-2: derived from its other layers below.
-      if (PROTO2_LAYERS.includes(name)) {
-        absent.push(name);
-        continue;
-      }
-      throw corrupted(`${path}: missing`);
-    }
+    if (!Object.hasOwn(layers, name)) throw corrupted(`${path}: missing`);
     const values = decodeTyped(layers[name], path, {
       type: typedArrayName(LAYER_TYPES[name]),
       length: world.width * world.height,
     });
     (world[name] as { set(values: ArrayLike<number>): void }).set(values);
   }
-  fillLegacyLayers(world, absent);
   return world;
 }
 
@@ -214,8 +206,9 @@ export interface DeserializeOptions {
 
 /**
  * A GameState from save data (parsed JSON, IndexedDB record, …): checks the format and version,
- * migrates old versions, checks the shape and consistency of everything, restores derived indexes.
- * Errors are `SaveError` with `unknown_format`, `future_version` or `corrupted`.
+ * migrates old versions (on a copy: `data` is never changed), checks the shape and consistency of
+ * everything, restores derived indexes. Errors are `SaveError` with `unknown_format`, `future_version`
+ * or `corrupted`; nothing is returned then, so a caller's current game stays as it was.
  */
 export function deserialize(data: unknown, options: DeserializeOptions = {}): GameState {
   if (!isPlainObject(data) || data.format !== SAVE_FORMAT) {
@@ -232,12 +225,14 @@ export function deserialize(data: unknown, options: DeserializeOptions = {}): Ga
   const source = file.state;
   if (!isPlainObject(source)) throw corrupted('state: expected an object');
 
-  const { world: worldData, buildings: table, ...restData } = source;
+  const { world: worldData, buildings: table, ...encoded } = source;
   const world = deserializeWorld(worldData);
-  const records = decodeTable(table, 'state.buildings');
-  fillLegacyBuildingFields(records);
-  const buildings = checkBuildings(records, world);
-  fillLegacyState(restData);
+  const buildings = checkBuildings(decodeTable(table, 'state.buildings'), world);
+  // New objects on the way down: `data` itself is never changed.
+  const { economy } = encoded;
+  const restData = isPlainObject(economy)
+    ? { ...encoded, economy: { ...economy, history: decodeHistory(economy.history, 'state.economy.history') } }
+    : encoded;
   checkState(restData);
   const rest = structuredClone(restData) as unknown as Omit<GameState, 'world' | 'buildings' | 'buildingIndex'>;
   const maxId = buildings.at(-1)?.id ?? 0;
@@ -250,10 +245,7 @@ export function deserialize(data: unknown, options: DeserializeOptions = {}): Ga
   if (issue) throw corrupted(issue);
   rebuildBuildingIndex(state);
   // `lastMonth` is the same record as the newest history entry (economy.ts): keep it one object.
-  const { economy } = state;
-  const newest = economy.history.at(-1);
-  if (economy.lastMonth && newest && JSON.stringify(newest) === JSON.stringify(economy.lastMonth)) {
-    economy.lastMonth = newest;
-  }
+  const newest = state.economy.history.at(-1);
+  if (state.economy.lastMonth && newest && sameJson(newest, state.economy.lastMonth)) state.economy.lastMonth = newest;
   return state;
 }

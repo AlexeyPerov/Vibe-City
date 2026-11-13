@@ -14,6 +14,8 @@ describe('v1Projection (P2-00)', () => {
     expect(Object.keys(view).sort()).toEqual(
       ['version', 'meta', 'tick', 'rng', 'world', 'buildings', 'buildingIndex', 'nextBuildingId', 'economy', 'growth', 'stats', 'flags', 'cooldowns'].sort(),
     );
+    expect(state.version).toBe(2);
+    expect(view.version).toBe(1); // the first prototype's state version (v2 since P2-07)
     expect(Object.keys(view.economy!)).not.toContain('funding');
     expect(Object.keys(view.economy!)).not.toContain('loan');
     expect(Object.keys(view.economy!)).not.toContain('ledger');

@@ -113,8 +113,10 @@ tile count; red tiles are where the action is impossible, and the tooltip says w
   build.
 - **Autosave**: once every 12 game months and when you leave or hide the tab (at most every 30 s, only
   if you played since). Opening the game without URL parameters continues the autosave.
-- The format is versioned (`city-builder-save` v1) with a migration chain for later versions; a 64×64
-  city is about 120–180 KB.
+- The format is versioned (`city-builder-save` v2) with a migration chain. Saves of the first prototype
+  (v1) still load: lots keep their buildings at `high` density, money, date and history are kept, and the
+  city gets a 24-month adaptation to the new services and waste rules (no local fires meanwhile). A
+  built-up 64×64 city is about 150–210 KB.
 
 ## URL parameters
 

@@ -1,7 +1,8 @@
-// The first-prototype view of a state: everything proto-2 added removed (P2-00). `hashState` of it is
-// the hash the T20 code gave the same city, which is how tests show that the proto-2 storage is
-// neutral (old kinds keep their behaviour, defaults create nothing) and that a migrated v1 city kept
-// its buildings, money, date and RNG (P2-07). The result is a view for hashing, not a playable state.
+// The first-prototype view of a state: everything proto-2 added removed (P2-00) and the state version
+// back at 1 (v2 since P2-07). `hashState` of it is the hash the T20 code gave the same city, which is
+// how tests show that the proto-2 storage is neutral (old kinds keep their behaviour, defaults create
+// nothing) and that a migrated v1 city kept its buildings, money, date and RNG (P2-07). The result is a
+// view for hashing, not a playable state.
 // It follows the lists of proto-2 parts (`PROTO2_STATE_PATHS`, `PROTO2_BUILDING_FIELDS`,
 // `PROTO2_LAYERS`): a task that adds a saved field there needs no change here. Budget rows (P2-03) are
 // cut back to the first-prototype report — its fields, its three expense lines, its 24 months.
@@ -21,8 +22,11 @@ function v1Report(r: MonthReport): Obj {
   return { monthStartTick: r.monthStartTick, funds: r.funds, income: r.income, expenses, population: r.population, demand: r.demand };
 }
 
+/** The state version of the first prototype. */
+const V1_STATE_VERSION = 1;
+
 export function v1Projection(state: GameState): GameState {
-  const view: Obj = { ...state };
+  const view: Obj = { ...state, version: V1_STATE_VERSION };
   for (const path of PROTO2_STATE_PATHS) {
     // Copy the parents on the way down, so the state itself is never changed.
     let parent = view;

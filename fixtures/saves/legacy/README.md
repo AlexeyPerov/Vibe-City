@@ -1,7 +1,7 @@
 # Golden v1 saves
 
 Immutable cities in the first-prototype save format (`format: city-builder-save`, `version: 1`), kept to
-test reading old saves while proto-2 changes the state and, from P2-07, the v1 → v2 migration.
+test the one v1 → v2 migration (P2-07, `src/persistence/v1-to-v2.ts`). The game writes version 2 since P2-07.
 
 **Never re-save, regenerate or reformat these files.** They are byte copies made at commit `3f1d656`
 (T20 balance, before proto-2 changed the writer, P2-00). New fixtures go to `fixtures/saves/`; P2-12
@@ -22,7 +22,11 @@ npm run sim -- --strategy reasonable --seed 4 --years 9 --name "Demo City" --sav
 `golden-v1-midmonth.json` is the scripted town of `fixtures/saves/README.md` ("Recreating
 `e2e-town-32.json`"), 400 days of growth.
 
-The state hash is `hashState` of the loaded city as the T20 code computed it. Since P2-00 the loader
-fills the proto-2 parts these files lack with neutral values, so the full hash of a loaded golden city
-differs; `hashState(v1Projection(state))` (`src/core/v1-projection.ts`) still equals the value above.
-`tools/fixtures.test.ts` checks the file hash, the version and the v1 projection hash.
+The state hash is `hashState` of the loaded city as the T20 code computed it. Loading migrates the file
+to v2: the density layer (`high` on R/C/I), neutral proto-2 building fields and state parts, legacy budget
+rows without a cash flow, a ledger that opens with the file's funds, and the 24-month adaptation from the
+start of the month (`golden-v1`: ticks 3240–3960, `golden-v1-midmonth`: 390–1110). The full hash of a
+loaded golden city therefore differs (`2a917ab75f346609`, `3884ef2266a1d866`);
+`hashState(v1Projection(state))` (`src/core/v1-projection.ts`) still equals the value above — the
+migration kept the buildings, money, date and RNG. `tools/fixtures.test.ts` checks the file hash, the
+version, the v1 projection hash and the adaptation; `src/persistence/v1-to-v2.test.ts` checks the rest.

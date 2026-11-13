@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
-  "version": 1,
-  "savedAt": "2026-11-13T15:24:17.219Z",
+  "version": 2,
+  "savedAt": "2026-11-13T19:09:00.420Z",
   "name": "Starter Town",
   "summary": {
     "tick": 240,
@@ -12,11 +12,11 @@
     "buildings": 97
   },
   "state": {
-    "version": 1,
+    "version": 2,
     "meta": {
       "name": "Starter Town",
       "seed": 2026,
-      "createdAt": "2026-11-13T15:24:17.190Z"
+      "createdAt": "2026-11-13T19:09:00.387Z"
     },
     "tick": 240,
     "rng": [
@@ -91,328 +91,131 @@
         },
         "legacy": false
       },
-      "history": [
-        {
-          "monthStartTick": 0,
-          "funds": 10292,
-          "income": {
-            "R": 0,
-            "C": 0,
-            "I": 0
+      "history": {
+        "count": 8,
+        "columns": {
+          "monthStartTick": {
+            "type": "Uint8Array",
+            "base64": "AB48WniWtNI="
           },
-          "expenses": {
-            "roads": 148,
-            "power": 300,
-            "water": 100,
-            "police": 0,
-            "fire": 0,
-            "education": 0,
-            "health": 0,
-            "parks": 0,
-            "waste": 0,
-            "loanInterest": 0
+          "funds": {
+            "type": "Uint16Array",
+            "base64": "NCgjJuMiGSFvH9oaxReiEw=="
           },
-          "population": 0,
-          "demand": {
-            "R": 30.720833333333335,
-            "C": 24,
-            "I": 40
+          "income.R": {
+            "type": "Uint8Array",
+            "base64": "AA0tTGOClLM="
           },
-          "populationForTaxes": 0,
-          "populationEnd": 0,
-          "operatingNet": -548,
-          "cashflow": {
-            "openingFunds": 20000,
-            "taxes": 0,
-            "loanDraws": 0,
-            "capitalOutflows": 9160,
-            "operatingExpenses": 548,
-            "principalPaid": 0,
-            "closingFunds": 10292
+          "income.C": {
+            "type": "Uint8Array",
+            "base64": "AAYLERUbGho="
           },
-          "legacy": false
-        },
-        {
-          "monthStartTick": 30,
-          "funds": 9763,
-          "income": {
-            "R": 13,
-            "C": 6,
-            "I": 0
+          "income.I": {
+            "type": "Uint8Array",
+            "base64": "AAAIDxQcIzA="
           },
-          "expenses": {
-            "roads": 148,
-            "power": 300,
-            "water": 100,
-            "police": 0,
-            "fire": 0,
-            "education": 0,
-            "health": 0,
-            "parks": 0,
-            "waste": 0,
-            "loanInterest": 0
+          "expenses.roads": {
+            "type": "Uint8Array",
+            "base64": "lJSmpqayzO4="
           },
-          "population": 24,
-          "demand": {
-            "R": 49.26875,
-            "C": 21.6,
-            "I": 60
+          "expenses.power": {
+            "type": "Uint16Array",
+            "base64": "LAEsASwBLAEsASwBLAEsAQ=="
           },
-          "populationForTaxes": 24,
-          "populationEnd": 24,
-          "operatingNet": -529,
-          "cashflow": {
-            "openingFunds": 10292,
-            "taxes": 19,
-            "loanDraws": 0,
-            "capitalOutflows": 0,
-            "operatingExpenses": 548,
-            "principalPaid": 0,
-            "closingFunds": 9763
+          "expenses.water": {
+            "type": "Uint8Array",
+            "base64": "ZGRkZGRkZGQ="
           },
-          "legacy": false
-        },
-        {
-          "monthStartTick": 60,
-          "funds": 8931,
-          "income": {
-            "R": 45,
-            "C": 11,
-            "I": 8
+          "expenses.police": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAA="
           },
-          "expenses": {
-            "roads": 166,
-            "power": 300,
-            "water": 100,
-            "police": 0,
-            "fire": 0,
-            "education": 0,
-            "health": 0,
-            "parks": 0,
-            "waste": 0,
-            "loanInterest": 0
+          "expenses.fire": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAA="
           },
-          "population": 80,
-          "demand": {
-            "R": 65.74270833333333,
-            "C": 5.800000000000001,
-            "I": 70
+          "expenses.education": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAA="
           },
-          "populationForTaxes": 80,
-          "populationEnd": 80,
-          "operatingNet": -502,
-          "cashflow": {
-            "openingFunds": 9763,
-            "taxes": 64,
-            "loanDraws": 0,
-            "capitalOutflows": 330,
-            "operatingExpenses": 566,
-            "principalPaid": 0,
-            "closingFunds": 8931
+          "expenses.health": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAA="
           },
-          "legacy": false
-        },
-        {
-          "monthStartTick": 90,
-          "funds": 8473,
-          "income": {
-            "R": 76,
-            "C": 17,
-            "I": 15
+          "expenses.parks": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAA="
           },
-          "expenses": {
-            "roads": 166,
-            "power": 300,
-            "water": 100,
-            "police": 0,
-            "fire": 0,
-            "education": 0,
-            "health": 0,
-            "parks": 0,
-            "waste": 0,
-            "loanInterest": 0
+          "expenses.waste": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAGBg="
           },
-          "population": 136,
-          "demand": {
-            "R": 74.05885416666666,
-            "C": -4.433333333333332,
-            "I": 64.27407407407408
+          "expenses.loanInterest": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAA="
           },
-          "populationForTaxes": 136,
-          "populationEnd": 136,
-          "operatingNet": -458,
-          "cashflow": {
-            "openingFunds": 8931,
-            "taxes": 108,
-            "loanDraws": 0,
-            "capitalOutflows": 0,
-            "operatingExpenses": 566,
-            "principalPaid": 0,
-            "closingFunds": 8473
+          "population": {
+            "type": "Uint16Array",
+            "base64": "AAAYAFAAiACwAOgACAFAAQ=="
           },
-          "legacy": false
-        },
-        {
-          "monthStartTick": 120,
-          "funds": 8047,
-          "income": {
-            "R": 99,
-            "C": 21,
-            "I": 20
+          "demand.R": {
+            "type": "Float64Array",
+            "base64": "iYiIiIi4PkBmZmZmZqJIQIiIiIiIb1BARERERMSDUkCqqqqqapJTQI7U60idKlNASOp1pE4RU0DOn+X8UcNTQA=="
           },
-          "expenses": {
-            "roads": 166,
-            "power": 300,
-            "water": 100,
-            "police": 0,
-            "fire": 0,
-            "education": 0,
-            "health": 0,
-            "parks": 0,
-            "waste": 0,
-            "loanInterest": 0
+          "demand.C": {
+            "type": "Float64Array",
+            "base64": "AAAAAAAAOECamZmZmZk1QDQzMzMzMxdAuru7u7u7EcD+/////38lwD5ERERExBnAAElVVVVVlb9cVVVVVfUdQA=="
           },
-          "population": 176,
-          "demand": {
-            "R": 78.28776041666666,
-            "C": -10.749999999999996,
-            "I": 51.2037037037037
+          "demand.I": {
+            "type": "Float64Array",
+            "base64": "AAAAAAAAREAAAAAAAABOQAAAAAAAgFFAGTX8bYoRUEChvYT2EppJQIScHS9HqEhAoizt9YGyQkBGnSoAWVYzQA=="
           },
-          "populationForTaxes": 176,
-          "populationEnd": 176,
-          "operatingNet": -426,
-          "cashflow": {
-            "openingFunds": 8473,
-            "taxes": 140,
-            "loanDraws": 0,
-            "capitalOutflows": 0,
-            "operatingExpenses": 566,
-            "principalPaid": 0,
-            "closingFunds": 8047
+          "populationForTaxes": {
+            "type": "Uint16Array",
+            "base64": "AAAYAFAAiACwAOgACAFAAQ=="
           },
-          "legacy": false
-        },
-        {
-          "monthStartTick": 150,
-          "funds": 6874,
-          "income": {
-            "R": 130,
-            "C": 27,
-            "I": 28
+          "populationEnd": {
+            "type": "Uint16Array",
+            "base64": "AAAYAFAAiACwAOgACAFAAQ=="
           },
-          "expenses": {
-            "roads": 178,
-            "power": 300,
-            "water": 100,
-            "police": 0,
-            "fire": 0,
-            "education": 0,
-            "health": 0,
-            "parks": 0,
-            "waste": 0,
-            "loanInterest": 0
+          "operatingNet": {
+            "type": "Int16Array",
+            "base64": "3P3v/Qr+Nv5W/nf+Xf5n/g=="
           },
-          "population": 232,
-          "demand": {
-            "R": 76.66584990530302,
-            "C": -6.441666666666661,
-            "I": 49.31467236467236
+          "cashflow.openingFunds": {
+            "type": "Uint16Array",
+            "base64": "IE40KCMm4yIZIW8f2hrFFw=="
           },
-          "populationForTaxes": 232,
-          "populationEnd": 232,
-          "operatingNet": -393,
-          "cashflow": {
-            "openingFunds": 8047,
-            "taxes": 185,
-            "loanDraws": 0,
-            "capitalOutflows": 780,
-            "operatingExpenses": 578,
-            "principalPaid": 0,
-            "closingFunds": 6874
+          "cashflow.taxes": {
+            "type": "Uint8Array",
+            "base64": "ABNAbIy50f0="
           },
-          "legacy": false
-        },
-        {
-          "monthStartTick": 180,
-          "funds": 6085,
-          "income": {
-            "R": 148,
-            "C": 26,
-            "I": 35
+          "cashflow.loanDraws": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAA="
           },
-          "expenses": {
-            "roads": 204,
-            "power": 300,
-            "water": 100,
-            "police": 0,
-            "fire": 0,
-            "education": 0,
-            "health": 0,
-            "parks": 0,
-            "waste": 24,
-            "loanInterest": 0
+          "cashflow.capitalOutflows": {
+            "type": "Uint16Array",
+            "base64": "yCMAAEoBAAAAAAwDcgGKAg=="
           },
-          "population": 264,
-          "demand": {
-            "R": 76.27042495265152,
-            "C": -0.02083333333332238,
-            "I": 37.39459108429698
+          "cashflow.operatingExpenses": {
+            "type": "Uint16Array",
+            "base64": "JAIkAjYCNgI2AkICdAKWAg=="
           },
-          "populationForTaxes": 264,
-          "populationEnd": 264,
-          "operatingNet": -419,
-          "cashflow": {
-            "openingFunds": 6874,
-            "taxes": 209,
-            "loanDraws": 0,
-            "capitalOutflows": 370,
-            "operatingExpenses": 628,
-            "principalPaid": 0,
-            "closingFunds": 6085
+          "cashflow.principalPaid": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAA="
           },
-          "legacy": false
-        },
-        {
-          "monthStartTick": 210,
-          "funds": 5026,
-          "income": {
-            "R": 179,
-            "C": 26,
-            "I": 48
+          "cashflow.closingFunds": {
+            "type": "Uint16Array",
+            "base64": "NCgjJuMiGSFvH9oaxReiEw=="
           },
-          "expenses": {
-            "roads": 238,
-            "power": 300,
-            "water": 100,
-            "police": 0,
-            "fire": 0,
-            "education": 0,
-            "health": 0,
-            "parks": 0,
-            "waste": 24,
-            "loanInterest": 0
-          },
-          "population": 320,
-          "demand": {
-            "R": 79.05187914299242,
-            "C": 7.489583333333339,
-            "I": 19.33729554214849
-          },
-          "populationForTaxes": 320,
-          "populationEnd": 320,
-          "operatingNet": -409,
-          "cashflow": {
-            "openingFunds": 6085,
-            "taxes": 253,
-            "loanDraws": 0,
-            "capitalOutflows": 650,
-            "operatingExpenses": 662,
-            "principalPaid": 0,
-            "closingFunds": 5026
-          },
-          "legacy": false
+          "legacy": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAA="
+          }
         }
-      ],
+      },
       "deficitStreak": 8,
       "loan": null,
       "ledger": {

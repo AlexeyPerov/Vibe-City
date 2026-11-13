@@ -79,13 +79,13 @@ export interface Check {
 }
 
 /**
- * Save file budget of a dense 64×64 in KB: 200 in the first prototype, 240 once proto-2 added the
- * density layer and five building columns (P2-D12), provisionally 320 with the full 120-month budget
- * history of P2-03 (P2-D18, proto-2 PLAN §7), provisionally 340 once the month close of P2-06 fills
- * the waste and indicator columns and the stress planner builds services and landfills (P2-D21), until
- * P2-07/P2-13 measure real v2 saves. `format.test.ts` checks a synthetic city against the same number.
+ * Save file budget of a dense 64×64 in KB: 200 in the first prototype; proto-2 grew it with the density
+ * layer and building columns (P2-D12) and a 120-month budget history (P2-D18, provisionally 320–340 KB).
+ * The v2 format writes the history as a column table (P2-07): the stress 64×64 save is ~210 KB, the
+ * synthetic dense city of `format.test.ts` ~206 KB; 240 KB is the final v2 budget (DECISIONS P2-D22,
+ * proto-2 PLAN §7). `format.test.ts` checks the synthetic city against the same number.
  */
-export const SAVE_BUDGET_KB_64 = 340;
+export const SAVE_BUDGET_KB_64 = 240;
 
 /** p95 of a month end on 64×64 (proto-2 PLAN §7: the close now allocates services, waste and fires). */
 export const MONTH_BUDGET_MS_64 = 10;

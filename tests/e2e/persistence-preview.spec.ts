@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   advance,
@@ -78,5 +79,32 @@ test('static build: leaving the tab autosaves to IndexedDB, a plain reload conti
   await gotoGame(page, { speed: 0 }); // no ?seed / ?size / ?load: the autosave (paused, so it stays put)
   expect(await hash(page)).toBe(expected);
   expect((await snapshot(page)).name).toBe('Tab Town');
+  expect(errors).toEqual([]);
+});
+
+test('static build: a first-prototype (v1) file imports as a v2 city with the adaptation, saved to IndexedDB it keeps it (P2-07)', async ({ page }) => {
+  const errors = collectConsoleErrors(page);
+  await gotoGame(page, { seed: 12, size: 32, speed: 0, autosave: 0 });
+  await page.getByTestId('open-save-load').click();
+  await page.getByTestId('import-file').setInputFiles(resolve('fixtures/saves/legacy/golden-v1-midmonth.json'));
+  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('city-name')).toHaveText('Fixture Falls');
+  expect(await snapshot(page)).toMatchObject({ mapSize: 32, tick: 400 });
+  const adaptation = { startTick: 390, endTick: 1110 };
+  expect((await page.evaluate(() => window.__city!.getSim())).adaptation).toEqual(adaptation);
+  const expected = await hash(page);
+
+  await page.getByTestId('open-save-load').click();
+  await page.getByTestId('save-name').fill('migrated');
+  await page.getByTestId('save-submit').click();
+  await expect(page.getByTestId('save-status')).toHaveText('Saved as “migrated”');
+  await page.keyboard.press('Escape');
+  await page.reload(); // ?seed=12: a fresh city; the v2 save waits in IndexedDB
+  await waitForGame(page);
+  await page.getByTestId('open-save-load').click();
+  await page.getByTestId('save-load-migrated').click();
+  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
+  expect(await hash(page)).toBe(expected);
+  expect((await page.evaluate(() => window.__city!.getSim())).adaptation).toEqual(adaptation);
   expect(errors).toEqual([]);
 });

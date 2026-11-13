@@ -1,9 +1,10 @@
 // Save migrations: `migrations[v]` turns a file of version `v` into version `v + 1`. A file runs the
 // chain step by step up to the version this build writes, so every old format needs only one step
-// written when the format changes. v1 is the first format: the chain is empty (a test runs an
-// artificial v0 → v1 step to keep the mechanism honest).
+// written when the format changes. v1 was the first format (T14); v2 is proto-2's (P2-07), reached by
+// the one step `migrateV1ToV2` (v1-to-v2.ts). Tests also run artificial chains to keep the mechanism honest.
 
 import { SaveError } from './errors.ts';
+import { migrateV1ToV2 } from './v1-to-v2.ts';
 
 /** A save file of any version: only `format` and `version` are known before migrating. */
 export interface VersionedFile {
@@ -16,8 +17,11 @@ export type SaveMigration = (file: VersionedFile) => VersionedFile;
 
 export type MigrationTable = Readonly<Record<number, SaveMigration>>;
 
-/** The real chain. Add `[n]: (file) => …` when version n + 1 appears (and bump SAVE_VERSION). */
-export const MIGRATIONS: MigrationTable = {};
+/**
+ * The real chain. Add `[n]: (file) => …` when version n + 1 appears (and bump SAVE_VERSION). A step
+ * may change the file it gets: `migrate` hands it a copy.
+ */
+export const MIGRATIONS: MigrationTable = { 1: migrateV1ToV2 };
 
 /**
  * Runs the chain from `file.version` up to `target`. Works on a copy: the caller's object is never

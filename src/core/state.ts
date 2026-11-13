@@ -143,8 +143,8 @@ export interface IncidentState {
 /**
  * The transition of a city loaded from a v1 save (GAME_DESIGN §6): new penalties and waste
  * generation ramp from 0 at `startTick` to full at `endTick` (24 months later), no fires before it.
- * Set once by the v1 migration (P2-07), saved, never restarted; cities started under proto-2 rules
- * have `null`. Hooks: P2-06.
+ * Set once by the v1 → v2 migration (P2-07, `persistence/v1-to-v2.ts`), saved, never restarted;
+ * cities started under proto-2 rules have `null`. Hooks: P2-06 (`sim/adaptation.ts`).
  */
 export interface AdaptationState {
   startTick: number;
@@ -153,8 +153,9 @@ export interface AdaptationState {
 
 /**
  * Parts of the state proto-2 added, by path, with their neutral values: what a v1 save lacks and the
- * loader fills in (P2-00; P2-07 turns it into the v1 → v2 migration). Neutral values create no
- * service, waste or expense by themselves. Tasks that add a saved field add it here too.
+ * v1 → v2 migration fills in (P2-07, `persistence/v1-to-v2.ts`), and what the v1 projection removes.
+ * Neutral values create no service, waste or expense by themselves. A field added after v2 needs a
+ * v2 → v3 migration instead.
  */
 export const PROTO2_STATE_PATHS = [
   ['economy', 'funding'],
@@ -188,8 +189,11 @@ export function proto2StateDefault(path: Proto2StatePath, seed: number, funds = 
   }
 }
 
+/** Version of the state (and of the save format that holds it): 2 since proto-2 (P2-07). */
+export const STATE_VERSION = 2;
+
 export interface GameState {
-  version: 1;
+  version: typeof STATE_VERSION;
   /** `createdAt` is set outside the core (no clock here) and is excluded from the state hash. */
   meta: { name: string; seed: number; createdAt: string };
   /** Days since Jan 1, 2000. */
@@ -212,7 +216,7 @@ export interface GameState {
   // Proto-2 (P2-00 storage, neutral until the owner tasks; table in specs/proto-2/ARCHITECTURE.md §2).
   options: CityOptions;
   incidents: IncidentState;
-  /** `null` unless the city came from a v1 save (P2-07). */
+  /** `null` unless the city came from a v1 save (the v1 → v2 migration, P2-07). */
   adaptation: AdaptationState | null;
   /** Street waste of demolished sources and landfill contents (P2-05); building backlogs are on the records. */
   waste: WasteStore;
@@ -284,7 +288,7 @@ export function createNewGame(options: NewGameOptions): GameState {
   generateMap(world, fork(seed, MAPGEN_SALT));
   recomputeRoadNetwork(world);
   const state: GameState = {
-    version: 1,
+    version: STATE_VERSION,
     meta: { name: options.name ?? BALANCE.city.defaultName, seed, createdAt: options.createdAt ?? '' },
     tick: 0,
     rng: seedRng(seed),

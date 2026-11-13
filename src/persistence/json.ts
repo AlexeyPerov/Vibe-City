@@ -68,3 +68,12 @@ export function checkShape(template: unknown, value: unknown, path: string): voi
     }
   }
 }
+
+/** Equal JSON data, whatever the order of object keys (a decoded table row and a plain JSON report). */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((item, i) => sameJson(item, b[i]));
+  if (!isPlainObject(a) || !isPlainObject(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameJson(a[key], b[key]));
+}

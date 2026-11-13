@@ -25,7 +25,7 @@ export const LAYER_TYPES = {
 
 export type LayerName = keyof typeof LAYER_TYPES;
 export const LAYER_NAMES = Object.keys(LAYER_TYPES) as LayerName[];
-/** Layers proto-2 added: a v1 save has none of them (the loader derives them, density.ts). */
+/** Layers proto-2 added: a v1 save has none of them (the v1 → v2 migration derives them, persistence/v1-to-v2.ts). */
 export const PROTO2_LAYERS: readonly LayerName[] = ['density'];
 
 export type World = { readonly width: number; readonly height: number } & {
