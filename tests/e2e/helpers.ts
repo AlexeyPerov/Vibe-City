@@ -137,6 +137,16 @@ export async function selectTool(page: Page, id: ToolId): Promise<void> {
   expect((await snapshot(page)).tool).toBe(id);
 }
 
+/**
+ * Picks the zone density with its button above the toolbar (P2-09); the picker is there only while a
+ * zone tool is active.
+ */
+export async function selectZoneDensity(page: Page, density: 'low' | 'medium' | 'high'): Promise<void> {
+  const button = page.getByTestId(`zone-density-${density}`);
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+}
+
 /** `$1,234` (HUD and tooltip money) → 1234. */
 export function parseMoney(text: string | null): number {
   const match = /^(-?)\$([\d,]+)$/.exec((text ?? '').trim().replace('−', '-'));

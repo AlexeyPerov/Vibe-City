@@ -1,6 +1,6 @@
 // How HUD components reach the game (ARCHITECTURE §8): App.svelte sets the context once, children
 // read the snapshot and act only through the bridge (commands, speed, selection, new city) and the
-// tool controller (`tools.select`).
+// tool controller (`tools.select`, `tools.setZoneDensity`).
 
 import { createContext } from 'svelte';
 import type { ToolController } from '../game/tools/index.ts';
@@ -10,7 +10,7 @@ import type { SnapshotState } from './snapshot.svelte.ts';
 export interface HudContext {
   bridge: UiBridge;
   snapshot: SnapshotState;
-  tools: Pick<ToolController, 'select' | 'subscribe'>;
+  tools: Pick<ToolController, 'select' | 'subscribe' | 'setZoneDensity'>;
 }
 
 export const [getHud, setHud] = createContext<HudContext>();

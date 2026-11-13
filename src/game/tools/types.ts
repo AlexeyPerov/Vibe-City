@@ -2,7 +2,8 @@
 
 import type { Command } from '../../core/rules/commands.ts';
 import type { GameState } from '../../core/state.ts';
-import type { TileCoord, TileRect } from '../../core/types.ts';
+import type { TileCoord, TileRect, ZoneDensity } from '../../core/types.ts';
+import { DEFAULT_ZONE_DENSITY } from '../../core/world/density.ts';
 
 export const TOOL_IDS = [
   'inspect',
@@ -53,11 +54,21 @@ export interface ToolTarget {
  */
 export type ToolWarning = 'off_network';
 
+/** What the player chose in the HUD beside the tool itself (P2-09). */
+export interface ToolOptions {
+  /** Density the zone tools zone at (GAME_DESIGN proto-2 §1); one choice for R, C and I. */
+  zoneDensity: ZoneDensity;
+}
+
+/** A new page starts zoning at the default density of a new zone (`low`). */
+export const DEFAULT_TOOL_OPTIONS: Readonly<ToolOptions> = { zoneDensity: DEFAULT_ZONE_DENSITY };
+
 export interface Tool {
   readonly id: ToolId;
   /** Build tools force the grid on and preview their command; `inspect` selects tiles instead. */
   readonly build: boolean;
   /** Hover frame: the hovered tile, the whole area while dragging, or none (the outline replaces it). */
   readonly frame: 'tile' | 'area' | 'none';
-  target(state: GameState, gesture: ToolGesture): ToolTarget;
+  /** `options` default to `DEFAULT_TOOL_OPTIONS`; the controller always passes the player's. */
+  target(state: GameState, gesture: ToolGesture, options?: Readonly<ToolOptions>): ToolTarget;
 }

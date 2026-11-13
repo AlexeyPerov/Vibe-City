@@ -2,6 +2,7 @@
   import { TOOL_DEFS, type ToolDef, type ToolId } from '../../game/tools/index.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
+  import DensityPicker from './DensityPicker.svelte';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons.ts';
 
@@ -35,45 +36,72 @@
   for (const def of TOOL_DEFS) (groups[GROUP[def.tool.id]] ??= []).push(def);
 
   const active = $derived(snapshot.current.tool);
+  /** The density picker belongs to the zone tools (P2-09); the choice is the tool controller's. */
+  const zoning = $derived(active !== null && ZONE_LETTER[active] !== undefined);
+  const zoneDensity = $derived($tools.zoneDensity);
 </script>
 
-<div class="toolbar hud-panel" role="toolbar" aria-label={en.tools.toolbar} data-testid="toolbar">
-  {#each groups as group, g (g)}
-    {#if g > 0}<span class="separator" aria-hidden="true"></span>{/if}
-    {#each group as def (def.tool.id)}
-      {@const id = def.tool.id}
-      {@const icon = ICON[id]}
-      {@const letter = ZONE_LETTER[id]}
-      <div class="slot">
-        <button
-          type="button"
-          class={['hud-button', 'tool', { active: active === id }]}
-          aria-label={`${en.tools.names[id]} (${def.hotkey})`}
-          aria-describedby={`tool-tip-${id}`}
-          aria-pressed={active === id}
-          data-testid={`tool-${id}`}
-          onclick={() => tools.select(id)}
-        >
-          {#if icon}
-            <Icon name={icon} size={20} />
-          {:else if letter}
-            <span class="zone" style:--zone={`var(--zone-${letter.toLowerCase()})`}>{letter}</span>
-          {/if}
-        </button>
-        <div class="tip" id={`tool-tip-${id}`} role="tooltip">
-          <div class="tip-head">
-            <strong>{en.tools.names[id]}</strong>
-            <kbd>{def.hotkey}</kbd>
+<div class={['bar', { zoning }]}>
+  {#if zoning}
+    <div class="picker">
+      <DensityPicker value={zoneDensity} onselect={(density) => tools.setZoneDensity(density)} />
+    </div>
+  {/if}
+  <div class="toolbar hud-panel" role="toolbar" aria-label={en.tools.toolbar} data-testid="toolbar">
+    {#each groups as group, g (g)}
+      {#if g > 0}<span class="separator" aria-hidden="true"></span>{/if}
+      {#each group as def (def.tool.id)}
+        {@const id = def.tool.id}
+        {@const icon = ICON[id]}
+        {@const letter = ZONE_LETTER[id]}
+        <div class="slot">
+          <button
+            type="button"
+            class={['hud-button', 'tool', { active: active === id }]}
+            aria-label={`${en.tools.names[id]} (${def.hotkey})`}
+            aria-describedby={`tool-tip-${id}`}
+            aria-pressed={active === id}
+            data-testid={`tool-${id}`}
+            onclick={() => tools.select(id)}
+          >
+            {#if icon}
+              <Icon name={icon} size={20} />
+            {:else if letter}
+              <span class="zone" style:--zone={`var(--zone-${letter.toLowerCase()})`}>{letter}</span>
+            {/if}
+          </button>
+          <div class="tip" id={`tool-tip-${id}`} role="tooltip">
+            <div class="tip-head">
+              <strong>{en.tools.names[id]}</strong>
+              <kbd>{def.hotkey}</kbd>
+            </div>
+            <div class="tip-cost">{en.tools.costs[id]}</div>
+            <div class="tip-hint">{en.tools.hints[id]}</div>
           </div>
-          <div class="tip-cost">{en.tools.costs[id]}</div>
-          <div class="tip-hint">{en.tools.hints[id]}</div>
         </div>
-      </div>
+      {/each}
     {/each}
-  {/each}
+  </div>
 </div>
 
 <style>
+  .bar {
+    position: relative;
+    /* Tool tips rise above the density picker while it is shown. */
+    --tip-lift: 12px;
+  }
+
+  .bar.zoning {
+    --tip-lift: 66px;
+  }
+
+  .picker {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%);
+  }
+
   .toolbar {
     display: flex;
     align-items: center;
@@ -126,7 +154,7 @@
   .tip {
     position: absolute;
     left: 50%;
-    bottom: calc(100% + 12px);
+    bottom: calc(100% + var(--tip-lift));
     z-index: 2;
     width: max-content;
     max-width: 240px;

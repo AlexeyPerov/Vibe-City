@@ -19,7 +19,7 @@ function setup(speed: Speed = 1) {
 /** A tool store whose active tool the test switches. */
 function fakeTools() {
   let listener: ((s: ToolUiState) => void) | null = null;
-  const state = (tool: ToolId): ToolUiState => ({ tool, dragging: false, preview: null, cursor: null, notice: null });
+  const state = (tool: ToolId): ToolUiState => ({ tool, zoneDensity: 'low', dragging: false, preview: null, cursor: null, notice: null });
   return {
     store: {
       subscribe(run: (s: ToolUiState) => void) {

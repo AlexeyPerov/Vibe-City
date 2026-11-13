@@ -60,11 +60,21 @@ describe('tool commands', () => {
 
   it('zones, dezone and bulldoze take the normalised drag rectangle', () => {
     const rect = { x: 3, y: 6, w: 4, h: 3 };
-    expect(TOOLS['zone-r'].target(state, drag(6, 8, 3, 6)).cmd).toEqual({ type: 'zone', rect, zone: 'R' });
-    expect(TOOLS['zone-c'].target(state, drag(3, 8, 6, 6)).cmd).toEqual({ type: 'zone', rect, zone: 'C' });
-    expect(TOOLS['zone-i'].target(state, drag(6, 6, 3, 8)).cmd).toEqual({ type: 'zone', rect, zone: 'I' });
+    // Without options the zone tools zone at the default density of a new zone, low (proto-2 §1).
+    expect(TOOLS['zone-r'].target(state, drag(6, 8, 3, 6)).cmd).toEqual({ type: 'zone', rect, zone: 'R', density: 'low' });
+    expect(TOOLS['zone-c'].target(state, drag(3, 8, 6, 6)).cmd).toEqual({ type: 'zone', rect, zone: 'C', density: 'low' });
+    expect(TOOLS['zone-i'].target(state, drag(6, 6, 3, 8)).cmd).toEqual({ type: 'zone', rect, zone: 'I', density: 'low' });
     expect(TOOLS.dezone.target(state, drag(3, 6, 6, 8)).cmd).toEqual({ type: 'dezone', rect });
     expect(TOOLS.bulldoze.target(state, drag(6, 8, 3, 6)).cmd).toEqual({ type: 'bulldoze', rect });
+  });
+
+  it('the zone tools name the density the player chose; other tools ignore it', () => {
+    const rect = { x: 3, y: 6, w: 4, h: 3 };
+    for (const zoneDensity of ['low', 'medium', 'high'] as const) {
+      const options = { zoneDensity };
+      expect(TOOLS['zone-c'].target(state, drag(6, 8, 3, 6), options).cmd).toEqual({ type: 'zone', rect, zone: 'C', density: zoneDensity });
+      expect(TOOLS.dezone.target(state, drag(6, 8, 3, 6), options).cmd).toEqual({ type: 'dezone', rect });
+    }
   });
 
   it('place: footprint anchored at the cursor tile; free footprint green, a road under it red', () => {

@@ -7,18 +7,18 @@
 // Babylon code: the renderer side comes in through `ToolView` (render-view.ts builds it).
 
 import type { Command, IssueCode, ValidationResult } from '../../core/rules/commands.ts';
-import type { TileCoord, TileRect } from '../../core/types.ts';
+import { isZoneDensity, type TileCoord, type TileRect, type ZoneDensity } from '../../core/types.ts';
 import type { GameInput, TilePointerEvent } from '../input-events.ts';
 import type { GameSession, Unsubscribe } from '../session.ts';
 import { tileRect } from './geometry.ts';
 import { selectionOutline } from './inspect.ts';
 import { describePreview, type PreviewTiles, type ToolPreview } from './preview-model.ts';
 import { ESCAPE_CODE, TOOL_DEFS, TOOLS } from './registry.ts';
-import { isToolId, type ToolGesture, type ToolId } from './types.ts';
+import { DEFAULT_TOOL_OPTIONS, isToolId, type ToolGesture, type ToolId, type ToolOptions } from './types.ts';
 
 export type { PreviewSeverity, PreviewTiles, ToolPreview } from './preview-model.ts';
 export { TOOL_DEFS, TOOLS, type ToolDef } from './registry.ts';
-export { isToolId, TOOL_IDS, type Tool, type ToolId } from './types.ts';
+export { DEFAULT_TOOL_OPTIONS, isToolId, TOOL_IDS, type Tool, type ToolId, type ToolOptions } from './types.ts';
 
 /** How long the reason of a failed action stays next to the cursor. */
 export const NOTICE_MS = 1500;
@@ -39,6 +39,8 @@ export interface ToolNotice {
 
 export interface ToolUiState {
   tool: ToolId;
+  /** Density the zone tools zone at (P2-09); kept while other tools are in use. */
+  zoneDensity: ZoneDensity;
   /** An LMB gesture is in progress. */
   dragging: boolean;
   /** Validation of what a click here (hover) or a release now (drag) would do; `null` for inspect. */
@@ -77,7 +79,15 @@ export class ToolController implements ToolStateStore {
   readonly #listeners = new Set<(state: ToolUiState) => void>();
   readonly #offs: Unsubscribe[] = [];
   #tool: ToolId = 'inspect';
-  #ui: ToolUiState = { tool: 'inspect', dragging: false, preview: null, cursor: null, notice: null };
+  #options: Readonly<ToolOptions> = DEFAULT_TOOL_OPTIONS;
+  #ui: ToolUiState = {
+    tool: 'inspect',
+    zoneDensity: DEFAULT_TOOL_OPTIONS.zoneDensity,
+    dragging: false,
+    preview: null,
+    cursor: null,
+    notice: null,
+  };
   #hover: TilePointerEvent | null = null;
   #drag: Drag | null = null;
   #cursor: ScreenPoint | null = null;
@@ -128,6 +138,10 @@ export class ToolController implements ToolStateStore {
     return this.#ui;
   }
 
+  get zoneDensity(): ZoneDensity {
+    return this.#options.zoneDensity;
+  }
+
   /** The last command dispatched on release and its result (debugging, tests). */
   get lastAction(): { cmd: Command; result: ValidationResult } | null {
     return this.#lastAction;
@@ -147,6 +161,18 @@ export class ToolController implements ToolStateStore {
     this.#drag = null;
     this.#clearNotice();
     this.#view.setGridForced(TOOLS[id].build);
+    this.#recompute();
+  }
+
+  /**
+   * Density of what the zone tools zone from now on (the HUD density picker). The tool stays; the
+   * preview of a zone tool is recomputed with the new price at once.
+   */
+  setZoneDensity(density: ZoneDensity): void {
+    if (!isZoneDensity(density)) throw new RangeError(`Unknown zone density: ${String(density)}`);
+    if (density === this.#options.zoneDensity) return;
+    this.#options = { ...this.#options, zoneDensity: density };
+    this.#clearNotice();
     this.#recompute();
   }
 
@@ -209,7 +235,7 @@ export class ToolController implements ToolStateStore {
     this.#dirty = true;
     const tool = TOOLS[this.#tool];
     const gesture: ToolGesture = { start: drag.start, end: { x: e.x, y: e.y }, shift: e.shift, dragging: true };
-    const target = tool.target(this.#session.state, gesture);
+    const target = tool.target(this.#session.state, gesture, this.#options);
     if (!target.cmd) return;
     const cmd = target.cmd;
     const result = this.#session.dispatch(cmd);
@@ -249,7 +275,7 @@ export class ToolController implements ToolStateStore {
       const outline = selectionOutline(state, this.#session.selectedTile);
       if (outline) tiles = { width, height, ok: [], bad: [], outline };
     } else if (gesture) {
-      const target = tool.target(state, gesture);
+      const target = tool.target(state, gesture, this.#options);
       if (tool.frame === 'none') frame = null;
       else if (tool.frame === 'area' && gesture.dragging) frame = target.area;
       else frame = tileRect(gesture.end);
@@ -270,6 +296,7 @@ export class ToolController implements ToolStateStore {
   #publish(preview: ToolPreview | null): void {
     this.#ui = {
       tool: this.#tool,
+      zoneDensity: this.#options.zoneDensity,
       dragging: this.#drag !== null,
       preview,
       cursor: this.#cursor,

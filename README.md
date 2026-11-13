@@ -48,7 +48,9 @@ port and prints it.
 1. Drag a **road** (`R`) off the highway that crosses the map: the highway is the city's link to the
    outside world. Only roads connected to it count.
 2. Drag **zones** next to the roads: residential (`1`), commercial (`2`), industrial (`3`). A lot
-   develops only within **3 tiles** of a connected road.
+   develops only within **3 tiles** of a connected road. While a zone tool is active, pick the
+   **density** above the toolbar: low lets buildings reach stage 1, medium stage 2, high stage 3 and
+   2×2 merges; denser zoning costs more per tile.
 3. Start the clock (`Space`, or 1x / 2x / 3x in the top bar). Builders arrive when there is demand
    (bars in the bottom-left corner): homes want jobs, jobs want workers, shops want customers.
 4. Build a **power plant** (`P`) and a **water pump** (`U`) by a connected road. Power and water

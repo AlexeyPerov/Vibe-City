@@ -14,6 +14,7 @@ import {
   preview,
   screenOf,
   selectTool,
+  selectZoneDensity,
   settleChunks,
   snapshot,
   startDrag,
@@ -45,6 +46,7 @@ test.use({ viewport: { width: 1280, height: 800 } });
 const ROAD_LENGTH = 10;
 const GROWTH_TICKS = 2 * 360; // two game years
 const TAX_TICKS = 3 * 30; // three months
+const HIGH_ZONE_COST = 20; // BALANCE.density.zoneCost.high, per tile
 
 /** Tiles of a rectangle between two corners. */
 function tilesOf(a: Tile, b: Tile): Tile[] {
@@ -169,16 +171,23 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
     expect((await tileInfo(page, at(14, ROAD_LENGTH + 1))).road).toBe(0);
   });
 
-  await test.step('5. R, C and I zones dragged as rectangles along the road; a power plant and a water pump by click', async () => {
+  await test.step('5. R, C and I zones at high density dragged as rectangles along the road; a power plant and a water pump by click', async () => {
+    // Density (proto-2): a new zone is low and stays at stage 1; high lets the town grow to stage 3.
+    await expect(page.getByTestId('zone-density')).toHaveCount(0);
+    await selectTool(page, 'zone-r');
+    await expect(page.getByTestId('zone-density-low')).toHaveAttribute('aria-pressed', 'true');
+    await selectZoneDensity(page, 'high');
     for (const [tool, tiles, code] of [['zone-r', zoneR, 1], ['zone-c', zoneC, 2], ['zone-i', zoneI, 3]] as const) {
       await selectTool(page, tool);
+      await expect(page.getByTestId('zone-density-high')).toHaveAttribute('aria-pressed', 'true'); // one choice for R, C and I
       const before = await funds(page);
       await startDrag(page, tiles[0]!, tiles.at(-1)!);
       await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(tiles.length);
       const cost = await tooltipCost(page);
+      expect(cost).toBe(tiles.length * HIGH_ZONE_COST);
       await page.mouse.up();
       expect(before - (await funds(page))).toBe(cost);
-      for (const t of tiles) expect((await tileInfo(page, t)).zone).toBe(code);
+      for (const t of tiles) expect(await tileInfo(page, t)).toMatchObject({ zone: code, density: 3 });
     }
     for (const [tool, site, kind] of [['place-power', plantSite, 'power_plant'], ['place-water', pumpSite, 'water_pump']] as const) {
       await selectTool(page, tool);

@@ -3,7 +3,7 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import type { NotificationSeverity } from '../../core/events.ts';
 import type { IssueCode } from '../../core/rules/commands.ts';
-import type { BuildingKind, BuildingState, StageKey, ZoneKey } from '../../core/types.ts';
+import type { BuildingKind, BuildingState, StageKey, ZoneDensity, ZoneKey } from '../../core/types.ts';
 import type { ToolId, ToolWarning } from '../../game/tools/types.ts';
 import type { SaveErrorCode } from '../../persistence/errors.ts';
 import { formatCount, formatMoney } from '../format.ts';
@@ -23,8 +23,10 @@ const toolNames: Record<ToolId, string> = {
 };
 
 const { costs, utilities } = BALANCE;
-const zoneCost = BALANCE.density.zoneCost[BALANCE.density.zoneDefault];
+const { zoneCost, maxStage } = BALANCE.density;
 const perTile = (n: number): string => `${formatMoney(n)} per tile`;
+/** The zone tools are priced by the density chosen in the HUD (P2-09). */
+const zoneToolCost = `Low ${formatMoney(zoneCost.low)}, medium ${formatMoney(zoneCost.medium)}, high ${formatMoney(zoneCost.high)} per tile`;
 const utilityCost = (u: { cost: number; upkeep: number }): string =>
   `${formatMoney(u.cost)} + ${formatMoney(u.upkeep)}/month`;
 
@@ -33,10 +35,9 @@ const toolCosts: Record<ToolId, string> = {
   inspect: 'Free',
   road: perTile(costs.road),
   bulldoze: `Road ${formatMoney(costs.bulldozeRoad)}, tree ${formatMoney(costs.bulldozeTree)}, building ${formatMoney(costs.bulldozeBuildingPerLevelTile)} × stage per tile`,
-  // The zone tools zone at the default density (the density choice is P2-09).
-  'zone-r': perTile(zoneCost),
-  'zone-c': perTile(zoneCost),
-  'zone-i': perTile(zoneCost),
+  'zone-r': zoneToolCost,
+  'zone-c': zoneToolCost,
+  'zone-i': zoneToolCost,
   dezone: perTile(costs.dezone),
   'place-power': utilityCost(utilities.power_plant),
   'place-water': utilityCost(utilities.water_pump),
@@ -53,6 +54,15 @@ const toolHints: Record<ToolId, string> = {
   dezone: 'Remove zoning from empty lots',
   'place-power': `${formatCount(utilities.power_plant.capacity)} power for buildings along connected roads`,
   'place-water': `${formatCount(utilities.water_pump.capacity)} water; needs power itself`,
+};
+
+/** The density picker of the zone tools (P2-09, GAME_DESIGN proto-2 §1). */
+const densityNames: Record<ZoneDensity, string> = { low: 'Low', medium: 'Medium', high: 'High' };
+/** What a density allows, as the end of a sentence. */
+const densityHints: Record<ZoneDensity, string> = {
+  low: `grows up to stage ${maxStage.low}`,
+  medium: `grows up to stage ${maxStage.medium}`,
+  high: `grows up to stage ${maxStage.high}, four neighbours can merge into 2×2`,
 };
 
 /** Why a tool action cannot (fully) happen, by validation issue code. */
@@ -133,6 +143,16 @@ export const en = {
     warnings,
     tiles: (n: number): string => (n === 1 ? '1 tile' : `${formatCount(n)} tiles`),
     toolbar: 'Build tools',
+  },
+  density: {
+    title: 'Density',
+    group: 'Zone density',
+    names: densityNames,
+    hints: densityHints,
+    /** Price per changed tile, short (the picker button). */
+    price: (d: ZoneDensity): string => formatMoney(zoneCost[d]),
+    /** Accessible name of a picker button: what it is, what it allows, what it costs. */
+    label: (d: ZoneDensity): string => `${densityNames[d]} density: ${densityHints[d]}; ${perTile(zoneCost[d])}`,
   },
   zones: zoneNames,
   hud: {

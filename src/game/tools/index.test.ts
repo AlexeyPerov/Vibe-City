@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BALANCE } from '../../core/config/balance.ts';
 import { blankGame, HIGHWAY_ROW, stampBuilding } from '../../core/rules/test-helpers.ts';
-import { RoadType, ZoneType, type TileRect } from '../../core/types.ts';
+import { DensityCode, RoadType, ZoneType, type TileRect } from '../../core/types.ts';
 import { createEmitter, type InputEvents, type TilePointerEvent } from '../input-events.ts';
 import { GameSession } from '../session.ts';
 import { NOTICE_MS, ToolController, type ToolUiState, type ToolView } from './index.ts';
@@ -160,6 +161,49 @@ describe('ToolController', () => {
     t.emit('tileUp', pointer(6, HIGHWAY_ROW + 1));
     expect(t.session.state.world.zone[at(4, HIGHWAY_ROW - 1)]).toBe(ZoneType.R);
     expect(t.session.state.world.zone[at(4, HIGHWAY_ROW)]).toBe(ZoneType.None);
+  });
+
+  it('zones at the chosen density: the preview reprices at once, the release pays what it showed', () => {
+    const t = setup();
+    expect(t.tools.zoneDensity).toBe('low');
+    expect(t.states.at(-1)?.zoneDensity).toBe('low');
+    t.tools.select('zone-r');
+    t.dragTo(2, 2, 4, 3); // 6 grass tiles
+    t.frame();
+    expect(t.tools.state.preview?.result.cost).toBe(6 * BALANCE.density.zoneCost.low);
+
+    t.tools.setZoneDensity('high');
+    expect(t.tools.tool).toBe('zone-r');
+    expect(t.tools.state.dragging).toBe(true); // the drag goes on
+    expect(t.states.at(-1)?.zoneDensity).toBe('high');
+    const preview = t.tools.state.preview!;
+    expect(preview.cmd).toMatchObject({ type: 'zone', zone: 'R', density: 'high' });
+    expect(preview.result.cost).toBe(6 * BALANCE.density.zoneCost.high);
+
+    const before = t.session.state.economy.funds;
+    t.emit('tileUp', pointer(4, 3));
+    expect(before - t.session.state.economy.funds).toBe(preview.result.cost);
+    expect(t.session.state.world.zone[at(3, 3)]).toBe(ZoneType.R);
+    expect(t.session.state.world.density[at(3, 3)]).toBe(DensityCode.high);
+
+    // The choice outlives other tools; the same zone and density again is free.
+    t.tools.select('road');
+    t.tools.select('zone-r');
+    expect(t.tools.zoneDensity).toBe('high');
+    t.dragTo(2, 2, 4, 3);
+    t.frame();
+    expect(t.tools.state.preview?.result.cost).toBe(0);
+
+    // Another density over the empty lots of the same zone changes them and is paid by the target price.
+    t.tools.setZoneDensity('medium');
+    expect(t.tools.state.preview?.result.cost).toBe(6 * BALANCE.density.zoneCost.medium);
+    t.emit('tileUp', pointer(4, 3));
+    expect(t.session.state.world.density[at(2, 2)]).toBe(DensityCode.medium);
+
+    const published = t.states.length;
+    t.tools.setZoneDensity('medium'); // no change, nothing published
+    expect(t.states).toHaveLength(published);
+    expect(() => t.tools.setZoneDensity('none' as never)).toThrow(RangeError);
   });
 
   it('RMB click cancels the drag: the release applies nothing', () => {
