@@ -1,7 +1,7 @@
 // Tool previews (T04, ARCHITECTURE §7): flat quads just above the ground, drawn as thin instances of
 // one unit quad per colour — green: tiles that change on release; red: tiles the action cannot touch;
-// yellow: the outline of a footprint; blue dashes: what a civic building would reach (`area`, P2-08,
-// for the placement tools of P2-09). All meshes are created once; matrix buffers are reused and only
+// yellow: the outline of a footprint (and of the buildings a density brush covers only in part, P2-09);
+// blue dashes: what a civic building would reach (`area`, P2-08, filled by the placement tools of P2-09). All meshes are created once; matrix buffers are reused and only
 // grow (doubling), so dragging never creates meshes (the perf overlay's mesh count stays put).
 
 import '@babylonjs/core/Meshes/thinInstanceMesh';
@@ -9,7 +9,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
-import { placeableSpec } from '../core/config/civic.ts';
+import { reachRect } from '../core/sim/placement.ts';
 import type { PlaceableKind, TileRect } from '../core/types.ts';
 import type { PreviewTiles } from '../game/tools/preview-model.ts';
 import { overlayMaterial } from './materials.ts';
@@ -42,10 +42,7 @@ const AREA_DASH = 0.5;
  * it as a dashed frame around the yellow footprint.
  */
 export function effectArea(kind: PlaceableKind, x: number, y: number, width: number, height: number): TileRect | null {
-  const spec = placeableSpec(kind);
-  if (spec.radius <= 0) return null;
-  const r = spec.radius;
-  return clip({ x: x - r, y: y - r, w: spec.w + 2 * r, h: spec.h + 2 * r }, width, height);
+  return reachRect(kind, x, y, width, height); // the core helper the tools use (P2-09)
 }
 
 /** One unit quad ([0,1]² in XZ) with a growable thin-instance matrix buffer. */
@@ -178,8 +175,10 @@ export class ToolPreviews {
     const layer = this.#outline;
     layer.begin();
     const tiles = this.#tiles;
-    const rect = tiles?.outline ? clip(tiles.outline, tiles.width, tiles.height) : null;
-    if (rect) {
+    const rects = tiles ? [tiles.outline, ...(tiles.outlines ?? [])] : [];
+    for (const outline of rects) {
+      const rect = outline && tiles ? clip(outline, tiles.width, tiles.height) : null;
+      if (!rect) continue;
       const t = Math.min(this.#outlineWidth, rect.w / 4, rect.h / 4);
       const { x, y, w, h } = rect;
       layer.push(x, OUTLINE_Y, y, w, t); // near edge

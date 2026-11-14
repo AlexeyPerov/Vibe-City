@@ -1,0 +1,178 @@
+// Build tools of proto-2 (P2-09): names, prices and hints of the density brush, parks, services and
+// waste tools, their families and palettes, and the lines the cursor tooltip adds to the price —
+// upkeep at the current funding, capacity, reach, warnings and the density hint. Numbers of the rules
+// come from BALANCE and the catalog; the figures of a preview come from the core (`ToolPreview.info`).
+
+import { BALANCE } from '../../core/config/balance.ts';
+import { placeableSpec } from '../../core/config/civic.ts';
+import type { LandfillOutlook, LandfillTerms, PlaceableTerms, PlacementGap } from '../../core/sim/placement.ts';
+import type { Department, PlaceableKind, ZoneDensity } from '../../core/types.ts';
+import type { DensityChange, ToolFamily, ToolId } from '../../game/tools/index.ts';
+import { formatCount, formatMoney } from '../format.ts';
+
+const RADIUS = BALANCE.roads.accessRadius;
+const { landfill } = BALANCE.waste;
+const { zoneCost, maxStage } = BALANCE.density;
+const plural = (n: number, one: string, many: string): string => `${formatCount(n)} ${n === 1 ? one : many}`;
+const tiles = (n: number): string => plural(n, 'tile', 'tiles');
+
+/** Names of the new tools (the older ones are in en.ts). */
+export const newToolNames = {
+  density: 'Density brush',
+  'place-park': 'Small park',
+  'place-plaza': 'Plaza',
+  'place-police': 'Police station',
+  'place-fire': 'Fire station',
+  'place-school': 'School',
+  'place-hospital': 'Hospital',
+  landfill: 'Landfill',
+  'place-recycling': 'Recycling center',
+  'place-incinerator': 'Incinerator',
+} as const satisfies Partial<Record<ToolId, string>>;
+
+/** `$3,500 + $220/month`: price and full upkeep (at 100% funding) of a placeable kind. */
+export function placeablePrice(kind: PlaceableKind): string {
+  const { cost, upkeep } = placeableSpec(kind);
+  return `${formatMoney(cost)} + ${formatMoney(upkeep)}/month`;
+}
+
+/** Toolbar tip price lines of the new tools. */
+export const newToolCosts = {
+  density: `Low ${formatMoney(zoneCost.low)}, medium ${formatMoney(zoneCost.medium)}, high ${formatMoney(zoneCost.high)} per changed tile`,
+  'place-park': placeablePrice('park'),
+  'place-plaza': placeablePrice('plaza'),
+  'place-police': placeablePrice('police_station'),
+  'place-fire': placeablePrice('fire_station'),
+  'place-school': placeablePrice('school'),
+  'place-hospital': placeablePrice('hospital'),
+  landfill: `${formatMoney(landfill.zoneCost)} + ${formatMoney(landfill.upkeepPerTile)}/month per tile`,
+  'place-recycling': placeablePrice('recycling_center'),
+  'place-incinerator': placeablePrice('incinerator'),
+} as const satisfies Partial<Record<ToolId, string>>;
+
+const spec = placeableSpec;
+const NEEDS_ALL = 'needs a road, power and water';
+
+/** Toolbar tip hint lines of the new tools: what it does and needs. */
+export const newToolHints = {
+  density:
+    'Drag over zoned lots to change their density, built or not. Buildings stay; one above the new limit stops growing',
+  'place-park': `Lifts nearby homes and shops within ${spec('park').radius} tiles; needs a road`,
+  'place-plaza': `Lifts homes and shops within ${spec('plaza').radius} tiles; needs a road`,
+  'place-police': `Protects ${formatCount(spec('police_station').capacity)} residents within ${spec('police_station').radius} tiles; ${NEEDS_ALL}`,
+  'place-fire': `Fewer and smaller fires within ${spec('fire_station').radius} tiles; ${NEEDS_ALL}`,
+  'place-school': `Teaches ${formatCount(spec('school').capacity)} pupils within ${spec('school').radius} tiles; ${NEEDS_ALL}`,
+  'place-hospital': `Treats ${formatCount(spec('hospital').capacity)} residents within ${spec('hospital').radius} tiles; ${NEEDS_ALL}`,
+  landfill: `Drag a rectangle. A tile holds ${formatCount(landfill.capacityPerTile)} units of waste and takes ${formatCount(landfill.intakePerTile)} a month; needs a road. It cannot be cleared while it holds waste`,
+  'place-recycling': `Recycles up to ${formatCount(spec('recycling_center').capacity)} units of new waste a month for the whole road network; ${NEEDS_ALL}`,
+  'place-incinerator': `Burns up to ${formatCount(spec('incinerator').capacity)} units of waste a month for the whole road network and pollutes; ${NEEDS_ALL}`,
+} as const satisfies Partial<Record<ToolId, string>>;
+
+const familyNames: Record<ToolFamily, string> = { parks: 'Parks', services: 'Services', waste: 'Waste' };
+const range = (kinds: readonly PlaceableKind[]): string => {
+  const costs = kinds.map((k) => spec(k).cost);
+  return `${formatMoney(Math.min(...costs))}–${formatMoney(Math.max(...costs))}`;
+};
+/** Toolbar tip price line of a family. */
+const familyCosts: Record<ToolFamily, string> = {
+  parks: `Park ${formatMoney(spec('park').cost)}, plaza ${formatMoney(spec('plaza').cost)}, plus upkeep`,
+  services: `${range(['police_station', 'fire_station', 'school', 'hospital'])} each, plus upkeep`,
+  waste: `Landfill ${formatMoney(landfill.zoneCost)} a tile; plants ${range(['recycling_center', 'incinerator'])}, plus upkeep`,
+};
+const familyHints: Record<ToolFamily, string> = {
+  parks: 'Small park or plaza',
+  services: 'Police station, fire station, school or hospital',
+  waste: 'Landfill, recycling center or incinerator',
+};
+
+/** What a placeable kind's capacity counts, after the number. */
+const capacityLines: Partial<Record<PlaceableKind, (capacity: string, radius: number) => string>> = {
+  power_plant: (c) => `${c} power along connected roads`,
+  water_pump: (c) => `${c} water along connected roads`,
+  police_station: (c, r) => `Protects ${c} residents within ${r} tiles`,
+  fire_station: (c, r) => `Covers ${c} risk points within ${r} tiles`,
+  school: (c, r) => `Teaches ${c} pupils within ${r} tiles`,
+  hospital: (c, r) => `Treats ${c} residents within ${r} tiles`,
+  recycling_center: (c) => `Recycles up to ${c} units of new waste a month, whole road network`,
+  incinerator: (c) => `Burns up to ${c} units a month, whole road network; pollutes nearby`,
+};
+
+const departmentNames: Record<Department, string> = {
+  police: 'police',
+  fire: 'fire',
+  education: 'education',
+  health: 'health',
+  parks: 'parks',
+  waste: 'waste',
+};
+
+/** What a placeable building would lack to work once finished (warnings, never a refusal). */
+const warnings: Record<PlacementGap, string> = {
+  no_road: `No road to the highway within ${RADIUS} tiles: it will not work until one is built`,
+  no_power: 'No spare power here now: it will not work without power',
+  no_water: 'No spare water here now: it will not work without water',
+  unfunded: 'Its department is funded at 0%: it will not work until it is funded',
+};
+
+const upkeepLine = (upkeep: number, funding: number | null, department: Department | null): string =>
+  funding === null || department === null
+    ? `+${formatMoney(upkeep)}/month upkeep`
+    : `+${formatMoney(upkeep)}/month upkeep at ${funding}% ${departmentNames[department]} funding`;
+
+/** Density as the end of a sentence: what a lot may grow to. */
+const growsTo = (density: ZoneDensity): string =>
+  density === 'high' ? `stage ${maxStage.high} and 2×2 merges` : `stage ${maxStage[density]}`;
+
+export const toolTexts = {
+  families: familyNames,
+  familyHints,
+  familyCosts,
+  familyCycle: (key: string): string => `Press ${key} again for the next`,
+  /** Accessible name of the palette (a group of buttons above the toolbar). */
+  palette: (family: ToolFamily): string => `${familyNames[family]}: what to build`,
+  warnings,
+  /** Placement preview: the upkeep it adds now and what it does at today's funding. */
+  placementUpkeep: (t: PlaceableTerms): string => upkeepLine(t.upkeep, t.funding, spec(t.kind).department),
+  placementEffect: (t: PlaceableTerms): string | null => {
+    if (t.kind === 'park' || t.kind === 'plaza') return `Lifts nearby homes and shops within ${t.radius} tiles`;
+    const line = capacityLines[t.kind];
+    if (!line) return null;
+    const text = line(formatCount(t.capacity), t.radius);
+    return t.capacity < t.nominal ? `${text} (${formatCount(t.nominal)} at 100%)` : text;
+  },
+  buildTime: (days: number): string | null => (days > 0 ? `Ready ${plural(days, 'day', 'days')} after placing` : null),
+  /** Palette button: price, then upkeep at the current funding. */
+  paletteUpkeep: (upkeep: number): string => `+${formatMoney(upkeep)}/mo`,
+  paletteLabel: (name: string, t: PlaceableTerms, effect: string | null): string =>
+    `${name}: ${formatMoney(t.cost)}, ${upkeepLine(t.upkeep, t.funding, spec(t.kind).department)}` + (effect ? `. ${effect}` : ''),
+  landfillPaletteLabel: (l: LandfillTerms): string =>
+    `Landfill: ${formatMoney(l.cost)} a tile, ${upkeepLine(l.upkeep, l.funding, 'waste')} a tile. ` +
+    `A tile holds ${formatCount(l.storage)} units and takes ${formatCount(l.intake)} a month`,
+  landfillPrice: (l: LandfillTerms): string => `${formatMoney(l.cost)}/tile`,
+  /** Landfill preview. */
+  landfillUpkeep: (o: LandfillOutlook): string => upkeepLine(o.upkeep, o.funding, 'waste'),
+  landfillHolds: (o: LandfillOutlook): string =>
+    `Holds ${formatCount(o.storage)} units, takes ${formatCount(o.intake)} a month`,
+  landfillOffNetwork: (n: number): string =>
+    `${tiles(n)} without a road to the highway within ${RADIUS} tiles: ${n === 1 ? 'it takes' : 'they take'} no waste until one is built`,
+  /** Density brush preview: the downzone hint and what the lots may grow to. */
+  densityLines: (c: DensityChange): string[] => {
+    const lines: string[] = [];
+    if (c.lowered > 0) {
+      lines.push(`Lower density: buildings stay as they are; new growth only up to ${growsTo(c.density)}`);
+      if (c.aboveLimit > 0) {
+        lines.push(`${plural(c.aboveLimit, 'building is', 'buildings are')} above that: kept, but no longer grow`);
+      }
+    } else if (c.raised > 0) {
+      lines.push(`Higher density: lots may grow up to ${growsTo(c.density)}`);
+    }
+    return lines;
+  },
+} as const;
+
+/** The New City option for local fires (GAME_DESIGN proto-2 §3.4). */
+export const newCityFireTexts = {
+  fires: 'Local fires',
+  firesHint:
+    'At most one building a month may catch fire; fire stations make fires rarer and less damaging. Fire risk still counts when off.',
+} as const;

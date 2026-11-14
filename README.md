@@ -29,7 +29,8 @@ npm run dev          # http://127.0.0.1:5280
 ```
 
 The first visit starts a new 64×64 city; after that the page continues your autosave. **New** in the
-top bar starts another city (name, seed, map size 32 / 64 / 128).
+top bar starts another city (name, seed, map size 32 / 64 / 128, and whether **local fires** can break
+out — on by default; the city keeps the choice in its saves).
 
 Static build, the way players get it (saves go to the browser's IndexedDB):
 
@@ -49,8 +50,12 @@ port and prints it.
    outside world. Only roads connected to it count.
 2. Drag **zones** next to the roads: residential (`1`), commercial (`2`), industrial (`3`). A lot
    develops only within **3 tiles** of a connected road. While a zone tool is active, pick the
-   **density** above the toolbar: low lets buildings reach stage 1, medium stage 2, high stage 3 and
-   2×2 merges; denser zoning costs more per tile.
+   **density** above the toolbar (or step it with `-` and `=`): low lets buildings reach stage 1,
+   medium stage 2, high stage 3 and 2×2 merges; denser zoning costs more per tile. The **density brush**
+   (`5`) repaints the density of zoned lots, built or not: buildings stay as they are, one
+   above the new limit simply stops growing (the tooltip says how many). A 2×2 building changes only as
+   a whole — click it, or include all four tiles; tiles of one only partly covered stay red and the
+   building is outlined.
 3. Start the clock (`Space`, or 1x / 2x / 3x in the top bar). Builders arrive when there is demand
    (bars in the bottom-left corner): homes want jobs, jobs want workers, shops want customers.
 4. Build a **power plant** (`P`) and a **water pump** (`U`) by a connected road. Power and water
@@ -80,13 +85,24 @@ port and prints it.
    rest is not served (out of reach, over capacity, buildings that do not work, no road) — plus waste
    (made a month, recycling, incineration and landfill intake, landfill room, waste on the street) and
    the lift that parks give nearby homes and shops.
-8. Things go wrong? **Overlays** (bottom left, `O` cycles them) show road access, power, water,
+8. **Public buildings** come in three toolbar groups, each with a palette above the toolbar while it
+   is in use: **Parks** (`K`: small park, plaza) lift nearby homes and shops; **Services** (`E`: police
+   station, fire station, school, hospital) serve the residents within their radius up to their
+   capacity; **Waste** (`B`: landfill, recycling center, incinerator) takes the city's waste. Press the
+   key again for the next kind. At the cursor the tooltip shows the price, the upkeep at the current
+   funding, what the building can do and how far it reaches (a dashed frame), and warns — without
+   blocking — if it would stand idle: no road to the highway, no spare power or water, its department
+   funded at 0 %. Service buildings take 45–60 days to build. **Landfills** are dragged as rectangles
+   by a road; each tile holds a limited amount and takes some waste every month. A landfill that still
+   holds waste cannot be bulldozed, dezoned, rezoned, paved or built over — no tool gets around it;
+   once its waste has decomposed the zone can be removed.
+9. Things go wrong? **Overlays** (bottom left, `O` cycles them) show road access, power, water,
    pollution, desirability and zone density. **Inspect** (`Q`) a tile: the info panel answers
    *"Why isn't it growing?"* — no road, no demand, no power, low desirability, too young, and so on.
    A pin over a public building says it does not work (no road, power, water or funding) or is
    overloaded; a landfill fills up visibly, uncollected waste piles up by the houses.
-9. **Bulldoze** (`X`) removes roads, trees and buildings (the zone stays; the highway cannot be
-   demolished). **Dezone** (`4`) clears zoning from empty lots.
+10. **Bulldoze** (`X`) removes roads, trees and buildings (the zone stays; the highway cannot be
+   demolished). **Dezone** (`4`) clears zoning from empty lots and empty landfill.
 
 Notifications (top right, and the bell for the log) point at problems as they appear; click one to
 fly the camera there. **Graphics** (sliders icon) switches between High (sun shadows) and Low quality
@@ -108,17 +124,24 @@ and toggles a tilt-shift "miniature" look.
 | `R` | Road |
 | `1` / `2` / `3` | Residential / commercial / industrial zone |
 | `4` | Dezone |
+| `5` | Density brush |
+| `-` / `=` | Lower / higher zone density (while a zone tool or the density brush is active) |
 | `X` | Bulldoze |
 | `P` | Power plant |
 | `U` | Water pump |
+| `K` | Parks: small park, plaza (again: the next one) |
+| `E` | Services: police station, fire station, school, hospital (again: the next one) |
+| `B` | Waste: landfill, recycling center, incinerator (again: the next one) |
 | `G` | Grid on/off (always on while building) |
 | `O` | Cycle map overlays |
 | `F3` | Performance overlay |
 
 Dragging: a **road** follows an L-shaped path from where you pressed to the cursor, along the longer
-axis first (`Shift` swaps the bend); **zones, dezoning and bulldozing** take a rectangle; **plants and
-pumps** follow the cursor and a click places them. While you drag, the tooltip shows the cost and the
-tile count; red tiles are where the action is impossible, and the tooltip says why.
+axis first (`Shift` swaps the bend); **zones, the density brush, landfills, dezoning and bulldozing**
+take a rectangle; **plants, pumps, parks and public buildings** follow the cursor and a click places
+them. While you drag, the tooltip shows the cost and the tile count; red tiles are where the action is
+impossible, and the tooltip says why. Hovering, previewing and cancelling never cost anything; without
+enough money you can still pick any tool, but the paid action is refused with the reason.
 
 ## Saves
 

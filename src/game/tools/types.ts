@@ -1,6 +1,7 @@
-// Shared types of the build tools (T04). DOM- and Babylon-free.
+// Shared types of the build tools (T04, P2-09). DOM- and Babylon-free.
 
-import type { Command } from '../../core/rules/commands.ts';
+import type { Command, ValidationResult } from '../../core/rules/commands.ts';
+import type { LandfillOutlook, PlacementGap, PlacementOutlook } from '../../core/sim/placement.ts';
 import type { GameState } from '../../core/state.ts';
 import type { TileCoord, TileRect, ZoneDensity } from '../../core/types.ts';
 import { DEFAULT_ZONE_DENSITY } from '../../core/world/density.ts';
@@ -15,6 +16,17 @@ export const TOOL_IDS = [
   'bulldoze',
   'place-power',
   'place-water',
+  // P2-09: the density brush, parks, services and waste.
+  'density',
+  'place-park',
+  'place-plaza',
+  'place-police',
+  'place-fire',
+  'place-school',
+  'place-hospital',
+  'landfill',
+  'place-recycling',
+  'place-incinerator',
 ] as const;
 
 export type ToolId = (typeof TOOL_IDS)[number];
@@ -43,20 +55,42 @@ export interface ToolTarget {
   cells?: TileCoord[];
   /** Footprint drawn as a yellow outline (building to place, building under the bulldozer). */
   outline: TileRect | null;
-  /** Something the command allows but the player should know before paying (see `ToolWarning`). */
-  warning?: ToolWarning;
+  /** What the building being placed would reach (a dashed frame; `reachRect` of the catalog radius). */
+  reach?: TileRect | null;
+  /** Things the command allows but the player should know before paying (see `ToolWarning`). */
+  warnings?: readonly ToolWarning[];
 }
 
 /**
- * A warning that does not block the command:
- * - `off_network`: a power plant or water pump here would get no road connected to the highway
- *   within the access radius, so it would stand idle (GAME_DESIGN §5) until such a road reaches it.
+ * A warning that does not block the command: what a building placed here would lack to work once it
+ * is finished (`placementGaps`, the reasons of `facilityStatus`): no road connected to the highway
+ * within the access radius, no spare power, no spare water, its department funded at 0%.
  */
-export type ToolWarning = 'off_network';
+export type ToolWarning = PlacementGap;
+
+/** A density change of the brush (`setZoneDensity`): what the release does to the lots and buildings. */
+export interface DensityChange {
+  density: ZoneDensity;
+  /** Highest stage a building may reach at `density` (`density.maxStage`); 2×2 merges need high. */
+  maxStage: number;
+  /** Tiles that get a lower / higher density. */
+  lowered: number;
+  raised: number;
+  /** Buildings on the changed tiles already above what `density` allows: they stay, but stop growing. */
+  aboveLimit: number;
+  /** Footprints of buildings the gesture covers only in part (`partial_footprint`): they do not change. */
+  partial: TileRect[];
+}
+
+/** What the tooltip shows beside the price, by tool (P2-09); computed from the core, never in the UI. */
+export type PreviewInfo =
+  | { type: 'placement'; outlook: PlacementOutlook }
+  | { type: 'landfill'; outlook: LandfillOutlook }
+  | { type: 'density'; change: DensityChange };
 
 /** What the player chose in the HUD beside the tool itself (P2-09). */
 export interface ToolOptions {
-  /** Density the zone tools zone at (GAME_DESIGN proto-2 §1); one choice for R, C and I. */
+  /** Density the zone tools zone at and the density brush paints (GAME_DESIGN proto-2 §1); one choice. */
   zoneDensity: ZoneDensity;
 }
 
@@ -71,4 +105,6 @@ export interface Tool {
   readonly frame: 'tile' | 'area' | 'none';
   /** `options` default to `DEFAULT_TOOL_OPTIONS`; the controller always passes the player's. */
   target(state: GameState, gesture: ToolGesture, options?: Readonly<ToolOptions>): ToolTarget;
+  /** Figures for the tooltip once the command is validated (price aside): upkeep, capacity, effects. */
+  inform?(state: GameState, target: ToolTarget & { cmd: Command }, result: ValidationResult): PreviewInfo | null;
 }

@@ -19,7 +19,8 @@ function setup(speed: Speed = 1) {
 /** A tool store whose active tool the test switches. */
 function fakeTools() {
   let listener: ((s: ToolUiState) => void) | null = null;
-  const state = (tool: ToolId): ToolUiState => ({ tool, zoneDensity: 'low', dragging: false, preview: null, cursor: null, notice: null });
+  const families = { parks: 'place-park', services: 'place-police', waste: 'landfill' } as const;
+  const state = (tool: ToolId): ToolUiState => ({ tool, zoneDensity: 'low', families, dragging: false, preview: null, cursor: null, notice: null });
   return {
     store: {
       subscribe(run: (s: ToolUiState) => void) {
@@ -219,6 +220,18 @@ describe('UiBridge notifications and new city', () => {
     const bridge = new UiBridge(session, { now: () => '2026-11-09T10:00:00.000Z' });
     bridge.newCity({ name: 'Dated', seed: 3, size: 64 });
     expect(session.state.meta).toEqual({ name: 'Dated', seed: 3, createdAt: '2026-11-09T10:00:00.000Z' });
+  });
+
+  it('keeps the New City fires option in the created city (P2-09); on when not given', () => {
+    const session = new GameSession(createNewGame({ seed: 1 }), { speed: 0 });
+    const bridge = new UiBridge(session);
+    bridge.newCity({ name: 'Calm', seed: 3, size: 32, localFires: false });
+    expect(session.state.options.localFires).toBe(false);
+    expect(session.commandLog).toHaveLength(0); // an option of the new game, not a command
+    bridge.newCity({ name: 'Usual', seed: 3, size: 32 });
+    expect(session.state.options.localFires).toBe(true);
+    bridge.newCity({ name: 'Fiery', seed: 3, size: 32, localFires: true });
+    expect(session.state.options.localFires).toBe(true);
   });
 
   it('draws random seeds from 1 to RANDOM_SEED_MAX', () => {

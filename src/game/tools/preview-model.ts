@@ -5,10 +5,13 @@
 import type { Command, IssueCode, ValidationResult } from '../../core/rules/commands.ts';
 import type { TileIndex, TileRect } from '../../core/types.ts';
 import { pathTileIndices, rectTileIndices } from './geometry.ts';
-import type { ToolId, ToolTarget, ToolWarning } from './types.ts';
+import type { PreviewInfo, ToolId, ToolTarget, ToolWarning } from './types.ts';
 
-/** Codes that only explain tiles skipped for free (D-31): never red, never a failure by themselves. */
-const BENIGN: ReadonlySet<IssueCode> = new Set<IssueCode>(['same_zone', 'nothing_to_do']);
+/**
+ * Codes that only explain tiles skipped for free (D-31): never red, never a failure by themselves. A
+ * lot already at the chosen density is such a free repeat too (proto-2 §1, P2-09).
+ */
+const BENIGN: ReadonlySet<IssueCode> = new Set<IssueCode>(['same_zone', 'same_density', 'nothing_to_do']);
 
 export function isBenignIssue(code: IssueCode): boolean {
   return BENIGN.has(code);
@@ -34,10 +37,21 @@ export interface ToolPreview {
   badTiles: TileIndex[];
   /** Footprint outline (yellow). */
   outline: TileRect | null;
+  /** More yellow outlines: whole footprints of buildings the density brush covers only in part (P2-09). */
+  outlines: TileRect[];
+  /** What the building being placed would reach (dashed frame), `null` without a radius. */
+  reach: TileRect | null;
   /** The reason the tooltip shows; `null` when there is nothing to explain. */
   issue: IssueCode | null;
-  /** A warning about a command that applies (the tooltip shows it when there is no `issue`). */
-  warning: ToolWarning | null;
+  /**
+   * Every distinct reason for red tiles, `issue` first (P2-09): a drag over a road and part of a 2×2
+   * explains both. Empty when `issue` is null or benign.
+   */
+  reasons: IssueCode[];
+  /** Warnings about what the command would build (the tooltip lists them; empty when nothing would change). */
+  warnings: ToolWarning[];
+  /** Upkeep, capacity and effects for the tooltip (P2-09), from the core; `null` for the older tools. */
+  info: PreviewInfo | null;
   severity: PreviewSeverity;
 }
 
@@ -48,8 +62,10 @@ export interface PreviewTiles {
   ok: readonly TileIndex[];
   bad: readonly TileIndex[];
   outline: TileRect | null;
-  /** What the building being placed would reach (render `effectArea`, P2-08); P2-09 fills it. */
+  /** What the building being placed would reach (render `effectArea`, P2-08), filled by the placement tools. */
   area?: TileRect | null;
+  /** More footprint outlines (`ToolPreview.outlines`). */
+  outlines?: readonly TileRect[];
 }
 
 export function describePreview(
@@ -58,6 +74,7 @@ export function describePreview(
   phase: ToolPreview['phase'],
   target: ToolTarget & { cmd: Command },
   result: ValidationResult,
+  info: PreviewInfo | null = null,
 ): ToolPreview {
   const errors = result.issues.filter((issue) => !BENIGN.has(issue.code));
   const bad = new Set<TileIndex>();
@@ -70,6 +87,7 @@ export function describePreview(
   }
   const funds = errors.find((issue) => issue.code === 'insufficient_funds');
   const issue = funds?.code ?? errors[0]?.code ?? (result.ok ? null : (result.issues[0]?.code ?? null));
+  const reasons = errors.length > 0 && issue ? [...new Set([issue, ...errors.map((e) => e.code)])] : [];
   const severity: PreviewSeverity = result.ok
     ? errors.length > 0
       ? 'partial'
@@ -85,9 +103,27 @@ export function describePreview(
     okTiles: result.ok ? result.affected : [],
     badTiles: [...bad],
     outline: target.outline,
+    outlines: info?.type === 'density' ? info.change.partial : [],
+    reach: target.reach ?? null,
     issue,
-    warning: result.ok ? (target.warning ?? null) : null,
+    reasons,
+    // Only for something that would be built: also when just the money is short (the core keeps `affected`).
+    warnings: result.affected.length > 0 ? [...(target.warnings ?? [])] : [],
+    info,
     severity,
+  };
+}
+
+/** What the renderer draws for a preview. */
+export function previewTiles(world: { width: number; height: number }, preview: ToolPreview): PreviewTiles {
+  return {
+    width: world.width,
+    height: world.height,
+    ok: preview.okTiles,
+    bad: preview.badTiles,
+    outline: preview.outline,
+    outlines: preview.outlines,
+    area: preview.reach,
   };
 }
 

@@ -4,9 +4,11 @@ import { recomputeRoadNetwork } from '../../core/rules/roads.ts';
 import { validateCommand } from '../../core/rules/validate.ts';
 import { blankGame, HIGHWAY_ROW, stampBuilding } from '../../core/rules/test-helpers.ts';
 import { RoadType } from '../../core/types.ts';
+import { PLACEABLE_KINDS } from '../../core/config/civic.ts';
 import { selectionOutline } from './inspect.ts';
+import { PLACED_KIND } from './place.ts';
 import { describePreview } from './preview-model.ts';
-import { TOOL_DEFS, TOOLS } from './registry.ts';
+import { DENSITY_DOWN_CODES, DENSITY_UP_CODES, ESCAPE_CODE, familyOf, TOOL_DEFS, TOOL_FAMILIES, TOOLS } from './registry.ts';
 import { TOOL_IDS, type ToolGesture } from './types.ts';
 
 const drag = (sx: number, sy: number, ex: number, ey: number, shift = false): ToolGesture => ({
@@ -17,7 +19,7 @@ const drag = (sx: number, sy: number, ex: number, ey: number, shift = false): To
 });
 
 describe('tool registry', () => {
-  it('has every tool once, with the GAME_DESIGN §12 hotkeys', () => {
+  it('has every tool once, with the GAME_DESIGN §12 hotkeys and the P2-09 families', () => {
     expect(TOOL_DEFS.map((d) => d.tool.id).sort()).toEqual([...TOOL_IDS].sort());
     const keys = Object.fromEntries(TOOL_DEFS.map((d) => [d.tool.id, d.hotkey]));
     expect(keys).toEqual({
@@ -27,14 +29,43 @@ describe('tool registry', () => {
       'zone-c': '2',
       'zone-i': '3',
       dezone: '4',
+      density: '5',
       bulldoze: 'X',
       'place-power': 'P',
       'place-water': 'U',
+      'place-park': 'K',
+      'place-plaza': 'K',
+      'place-police': 'E',
+      'place-fire': 'E',
+      'place-school': 'E',
+      'place-hospital': 'E',
+      landfill: 'B',
+      'place-recycling': 'B',
+      'place-incinerator': 'B',
     });
-    const codes = TOOL_DEFS.flatMap((d) => d.codes);
+    // Every family tool is in exactly one family and has no key of its own; the family's key is its tools' label.
+    const inFamilies = TOOL_FAMILIES.flatMap((f) => f.tools);
+    expect(new Set(inFamilies).size).toBe(inFamilies.length);
+    for (const f of TOOL_FAMILIES) {
+      for (const id of f.tools) {
+        expect(familyOf(id)).toBe(f.id);
+        const def = TOOL_DEFS.find((d) => d.tool.id === id)!;
+        expect(def.codes).toEqual([]);
+        expect(def.hotkey).toBe(f.hotkey);
+      }
+    }
+    expect(familyOf('road')).toBeNull();
+    // No key is bound twice, and none is a camera or game key of input.ts.
+    const codes = [...TOOL_DEFS.flatMap((d) => d.codes), ...TOOL_FAMILIES.flatMap((f) => f.codes), ...DENSITY_DOWN_CODES, ...DENSITY_UP_CODES, ESCAPE_CODE];
     expect(new Set(codes).size).toBe(codes.length);
+    const reserved = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'BracketLeft', 'BracketRight', 'KeyG', 'KeyO', 'F3'];
+    for (const code of codes) expect(reserved).not.toContain(code);
     expect(TOOLS.inspect.build).toBe(false);
     expect(TOOL_IDS.filter((id) => TOOLS[id].build)).toHaveLength(TOOL_IDS.length - 1);
+  });
+
+  it('every civic kind and both utilities have a placement tool', () => {
+    expect(Object.values(PLACED_KIND).sort()).toEqual([...PLACEABLE_KINDS].sort());
   });
 });
 
@@ -109,24 +140,25 @@ describe('tool commands', () => {
     // The highway is a connected road: within the access radius of it the plant works.
     const radius = BALANCE.roads.accessRadius;
     const near = preview(10, HIGHWAY_ROW + 1 + radius - 1);
-    expect(near).toMatchObject({ severity: 'ok', issue: null, warning: null });
+    expect(near).toMatchObject({ severity: 'ok', issue: null, warnings: [] });
     const far = preview(10, HIGHWAY_ROW + 1 + radius);
-    expect(far).toMatchObject({ severity: 'ok', issue: null, warning: 'off_network' });
+    expect(far).toMatchObject({ severity: 'ok', issue: null, warnings: ['no_road'] });
     expect(preview(10, 25).okTiles).toHaveLength(4); // still placeable: the warning is advice
-    expect(TOOLS['place-water'].target(state, drag(10, 25, 10, 25)).warning).toBe('off_network');
+    // A pump needs power too (and there is no plant on the blank map).
+    expect(TOOLS['place-water'].target(state, drag(10, 25, 10, 25)).warnings).toEqual(['no_road', 'no_power']);
     // A road connected to the highway brings it into reach; a blocked footprint shows its issue only.
     const s = blankGame();
     s.world.road[22 * s.world.width + 9] = RoadType.Road; // a road on its own, not connected
     recomputeRoadNetwork(s.world);
-    expect(preview(10, 22, s).warning).toBe('off_network');
+    expect(preview(10, 22, s).warnings).toEqual(['no_road']);
     const withRoad = blankGame();
     for (let y = HIGHWAY_ROW + 1; y <= 22; y++) withRoad.world.road[y * withRoad.world.width + 9] = RoadType.Road;
     recomputeRoadNetwork(withRoad.world);
-    expect(preview(10, 22, withRoad).warning).toBeNull();
-    expect(preview(10, 24, withRoad).warning).toBeNull(); // 3 tiles from the road's end
-    expect(preview(10, 25, withRoad).warning).toBe('off_network'); // 4
-    expect(preview(9, 22, withRoad)).toMatchObject({ issue: 'occupied', warning: null });
-    expect(TOOLS['place-power'].target(state, drag(31, 25, 31, 25)).warning).toBeUndefined(); // off the map: out_of_bounds instead
+    expect(preview(10, 22, withRoad).warnings).toEqual([]);
+    expect(preview(10, 24, withRoad).warnings).toEqual([]); // 3 tiles from the road's end
+    expect(preview(10, 25, withRoad).warnings).toEqual(['no_road']); // 4
+    expect(preview(9, 22, withRoad)).toMatchObject({ issue: 'occupied', warnings: [] });
+    expect(TOOLS['place-power'].target(state, drag(31, 25, 31, 25)).warnings).toBeUndefined(); // off the map: out_of_bounds instead
   });
 
   it('bulldoze: one tile of a 2×2 building previews and outlines the whole building', () => {

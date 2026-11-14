@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ToolStateStore, ToolUiState } from '../../game/tools/index.ts';
+  import type { PreviewInfo, ToolStateStore, ToolUiState } from '../../game/tools/index.ts';
   import { isBenignIssue } from '../../game/tools/preview-model.ts';
   import { formatMoney } from '../format.ts';
   import { en } from '../i18n/en.ts';
@@ -13,7 +13,13 @@
     y: number;
     cost: string | null;
     tiles: string | null;
+    /** Upkeep, capacity, reach and effects of what would be built (P2-09). */
+    lines: string[];
     reason: string | null;
+    /** Further reasons for red tiles (a road and part of a 2×2 in one drag). */
+    more: string[];
+    /** What it would lack to work: shown in the warning colour, never a refusal. */
+    warnings: string[];
     tone: Tone;
   }
 
@@ -25,21 +31,42 @@
   let innerWidth = $state(0);
   let innerHeight = $state(0);
 
+  /** The figures the tool computed with the core (`ToolPreview.info`), as tooltip lines. */
+  function infoLines(info: PreviewInfo | null): { lines: string[]; warnings: string[] } {
+    const t = en.tools;
+    if (!info) return { lines: [], warnings: [] };
+    if (info.type === 'placement') {
+      const o = info.outlook;
+      const lines = [t.placementUpkeep(o), t.placementEffect(o), t.buildTime(o.buildDays)];
+      return { lines: lines.filter((l): l is string => l !== null), warnings: [] };
+    }
+    if (info.type === 'landfill') {
+      const o = info.outlook;
+      return {
+        lines: [t.landfillUpkeep(o), t.landfillHolds(o)],
+        warnings: o.offNetwork > 0 ? [t.landfillOffNetwork(o.offNetwork)] : [],
+      };
+    }
+    return { lines: t.densityLines(info.change), warnings: [] };
+  }
+
   function describe(s: ToolUiState): TooltipView | null {
     if (s.notice) {
       const { issue, at } = s.notice;
       const tone = isBenignIssue(issue) ? 'muted' : 'error';
-      return { x: at.x, y: at.y, cost: null, tiles: null, reason: en.tools.issues[issue], tone };
+      return { x: at.x, y: at.y, cost: null, tiles: null, lines: [], reason: en.tools.issues[issue], more: [], warnings: [], tone };
     }
     const p = s.preview;
     if (!p || !s.cursor) return null;
     // Hovering where a click would change nothing (and nothing is wrong) needs no tooltip.
     if (p.phase === 'hover' && p.severity === 'idle') return null;
     const { cost, affected } = p.result;
+    const info = infoLines(p.info);
+    const warnings = [...p.warnings.map((w) => en.tools.warnings[w]), ...info.warnings];
     const tone: Tone =
       p.severity === 'blocked'
         ? 'error'
-        : p.severity === 'partial' || (p.severity === 'ok' && p.warning)
+        : p.severity === 'partial' || (p.severity === 'ok' && warnings.length > 0)
           ? 'partial'
           : p.severity === 'idle'
             ? 'muted'
@@ -49,7 +76,10 @@
       y: s.cursor.y,
       cost: cost > 0 ? formatMoney(cost) : null,
       tiles: affected.length > 0 ? en.tools.tiles(affected.length) : null,
-      reason: p.issue ? en.tools.issues[p.issue] : p.warning ? en.tools.warnings[p.warning] : null,
+      lines: info.lines,
+      reason: p.issue ? en.tools.issues[p.issue] : null,
+      more: p.reasons.slice(1, 3).map((code) => en.tools.issues[code]),
+      warnings,
       tone,
     };
   }
@@ -75,9 +105,18 @@
         {#if view.tiles}<span class="tiles">{view.tiles}</span>{/if}
       </div>
     {/if}
+    {#each view.lines as line (line)}
+      <div class="line" data-testid="tool-info">{line}</div>
+    {/each}
     {#if view.reason}
       <div class="reason" data-testid="tool-reason">{view.reason}</div>
     {/if}
+    {#each view.more as reason (reason)}
+      <div class="reason" data-testid="tool-reason-more">{reason}</div>
+    {/each}
+    {#each view.warnings as warning (warning)}
+      <div class="warning" data-testid="tool-warning">{warning}</div>
+    {/each}
   </div>
 {/if}
 
@@ -85,7 +124,7 @@
   .tool-tooltip {
     position: absolute;
     z-index: 5;
-    max-width: 240px;
+    max-width: 280px;
     padding: 5px 9px;
     border-radius: 6px;
     border: 1px solid rgb(255 255 255 / 0.12);
@@ -127,8 +166,18 @@
     color: rgb(238 243 238 / 0.7);
   }
 
-  .reason {
+  .reason,
+  .line,
+  .warning {
     white-space: normal;
+  }
+
+  .line {
+    color: rgb(238 243 238 / 0.82);
+  }
+
+  .warning {
+    color: #ffd27a;
   }
 
   [data-tone='partial'] .reason {

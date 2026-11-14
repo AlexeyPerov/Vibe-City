@@ -138,8 +138,22 @@ export async function selectTool(page: Page, id: ToolId): Promise<void> {
 }
 
 /**
+ * Picks a tool of a family (P2-09: parks, services, waste) like a player: the family's toolbar button,
+ * then the kind in the palette above the toolbar.
+ */
+export async function selectFamilyTool(page: Page, family: 'parks' | 'services' | 'waste', id: ToolId): Promise<void> {
+  const familyButton = page.getByTestId(`tool-family-${family}`);
+  await familyButton.click();
+  await expect(familyButton).toHaveAttribute('aria-pressed', 'true');
+  const button = page.getByTestId(`tool-palette-${family}`).getByTestId(`tool-${id}`);
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  expect((await snapshot(page)).tool).toBe(id);
+}
+
+/**
  * Picks the zone density with its button above the toolbar (P2-09); the picker is there only while a
- * zone tool is active.
+ * zone tool or the density brush is active.
  */
 export async function selectZoneDensity(page: Page, density: 'low' | 'medium' | 'high'): Promise<void> {
   const button = page.getByTestId(`zone-density-${density}`);

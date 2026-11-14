@@ -4,12 +4,13 @@ import { BALANCE } from '../../core/config/balance.ts';
 import type { NotificationSeverity } from '../../core/events.ts';
 import type { IssueCode } from '../../core/rules/commands.ts';
 import type { BuildingKind, BuildingState, StageKey, ZoneDensity, ZoneKey } from '../../core/types.ts';
-import type { ToolId, ToolWarning } from '../../game/tools/types.ts';
+import type { ToolId } from '../../game/tools/types.ts';
 import type { SaveErrorCode } from '../../persistence/errors.ts';
 import { formatCount, formatMoney } from '../format.ts';
 import { growthTexts, overlayTexts } from './growth.ts';
 import { adaptationTexts, budgetTexts, servicesTexts } from './management.ts';
 import { notificationTexts } from './notifications.ts';
+import { newCityFireTexts, newToolCosts, newToolHints, newToolNames, toolTexts } from './tools.ts';
 
 const toolNames: Record<ToolId, string> = {
   inspect: 'Inspect',
@@ -21,6 +22,7 @@ const toolNames: Record<ToolId, string> = {
   bulldoze: 'Bulldoze',
   'place-power': 'Power plant',
   'place-water': 'Water pump',
+  ...newToolNames,
 };
 
 const { costs, utilities } = BALANCE;
@@ -42,6 +44,7 @@ const toolCosts: Record<ToolId, string> = {
   dezone: perTile(costs.dezone),
   'place-power': utilityCost(utilities.power_plant),
   'place-water': utilityCost(utilities.water_pump),
+  ...newToolCosts,
 };
 
 /** What each tool does, one line. */
@@ -55,6 +58,7 @@ const toolHints: Record<ToolId, string> = {
   dezone: 'Remove zoning from empty lots',
   'place-power': `${formatCount(utilities.power_plant.capacity)} power for buildings along connected roads`,
   'place-water': `${formatCount(utilities.water_pump.capacity)} water; needs power itself`,
+  ...newToolHints,
 };
 
 /** The density picker of the zone tools (P2-09, GAME_DESIGN proto-2 §1). */
@@ -75,21 +79,16 @@ const issues: Record<IssueCode, string> = {
   on_road: 'Zones cannot go on roads',
   same_zone: 'Already zoned',
   same_density: 'Already zoned at this density',
-  partial_footprint: 'A 2×2 building changes density only as a whole: select all of it',
+  partial_footprint: 'A 2×2 building changes density only as a whole: include all of its outlined tiles',
   special_zone: 'Landfill: free it and remove the zone first',
   zoned: 'Zoned land: remove the zone first',
-  landfill_not_empty: 'The landfill still holds waste',
+  landfill_not_empty: 'The landfill still holds waste: it can be cleared only once the waste has decomposed',
   loan_outstanding: 'A loan is still being repaid',
   nothing_to_do: 'Nothing to change',
   invalid_value: 'Cannot do that here',
   unknown_command: 'Unknown action',
   not_implemented: 'Not available yet',
   dev_only: 'Debug builds only',
-};
-
-/** What the player should know before a command that does apply (`ToolPreview.warning`). */
-const warnings: Record<ToolWarning, string> = {
-  off_network: `No road to the highway within ${BALANCE.roads.accessRadius} tiles: it will not work until one is built`,
 };
 
 const zoneNames: Record<ZoneKey, string> = { R: 'Residential', C: 'Commercial', I: 'Industrial' };
@@ -141,9 +140,9 @@ export const en = {
     costs: toolCosts,
     hints: toolHints,
     issues,
-    warnings,
     tiles: (n: number): string => (n === 1 ? '1 tile' : `${formatCount(n)} tiles`),
     toolbar: 'Build tools',
+    ...toolTexts,
   },
   density: {
     title: 'Density',
@@ -154,6 +153,8 @@ export const en = {
     price: (d: ZoneDensity): string => formatMoney(zoneCost[d]),
     /** Accessible name of a picker button: what it is, what it allows, what it costs. */
     label: (d: ZoneDensity): string => `${densityNames[d]} density: ${densityHints[d]}; ${perTile(zoneCost[d])}`,
+    /** The keys that step the density while the picker is shown. */
+    keys: 'Lower / higher density: - and =',
   },
   zones: zoneNames,
   hud: {
@@ -334,5 +335,6 @@ export const en = {
     warning: 'The current city will be replaced.',
     invalidName: `Use 1–${BALANCE.city.nameMaxLength} characters`,
     invalidSeed: 'Use a whole number from 0 to 4294967295',
+    ...newCityFireTexts,
   },
 } as const;

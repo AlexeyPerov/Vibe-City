@@ -35,4 +35,18 @@ describe('ToolPreviews area', () => {
     expect(previews.counts).toEqual({ ok: 0, bad: 0, outline: 0, area: 0 });
     previews.dispose();
   });
+
+  it('draws the extra outlines (footprints a density brush covers in part, P2-09) with the main one', () => {
+    engine = new NullEngine();
+    const previews = new ToolPreviews(new Scene(engine));
+    const outlines = [
+      { x: 4, y: 4, w: 2, h: 2 },
+      { x: 10, y: 4, w: 2, h: 2 },
+    ];
+    previews.show({ width: 64, height: 64, ok: [], bad: [], outline: null, outlines });
+    expect(previews.counts.outline).toBe(8);
+    previews.show({ width: 64, height: 64, ok: [], bad: [], outline: { x: 0, y: 0, w: 1, h: 1 }, outlines });
+    expect(previews.counts.outline).toBe(12);
+    previews.dispose();
+  });
 });

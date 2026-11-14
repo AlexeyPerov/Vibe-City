@@ -130,4 +130,14 @@
     right: var(--hud-edge);
     bottom: 30px;
   }
+
+  /*
+   * Narrow windows (1024–1200 px): the centred toolbar (~575 px with the P2-09 tools) would reach under
+   * the info panel, so the panel stands above the toolbar's row instead.
+   */
+  @media (max-width: 1200px) {
+    .bottom-right {
+      bottom: calc(var(--hud-edge) + 62px);
+    }
+  }
 </style>

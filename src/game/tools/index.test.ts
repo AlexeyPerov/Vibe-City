@@ -317,6 +317,127 @@ describe('ToolController', () => {
     expect(t.tools.state.cursor).toBeNull();
   });
 
+  it('families (P2-09): K, E and B pick the last tool of their family, pressed again the next one', () => {
+    const t = setup();
+    t.press('KeyE');
+    expect(t.tools.tool).toBe('place-police');
+    expect(t.view.grid).toBe(true);
+    t.press('KeyE');
+    expect(t.tools.tool).toBe('place-fire');
+    t.press('KeyE');
+    t.press('KeyE');
+    expect(t.tools.tool).toBe('place-hospital');
+    t.press('KeyE');
+    expect(t.tools.tool).toBe('place-police'); // round
+    t.tools.select('place-school');
+    t.press('KeyK');
+    expect(t.tools.tool).toBe('place-park');
+    t.press('KeyE'); // back to the family: its last tool, not the next one
+    expect(t.tools.tool).toBe('place-school');
+    expect(t.states.at(-1)?.families).toEqual({ parks: 'place-park', services: 'place-school', waste: 'landfill' });
+    t.tools.selectFamily('waste');
+    expect(t.tools.tool).toBe('landfill');
+    expect(t.view.zoning).toBe(true); // landfill zoning shows the zoning view
+    t.press('KeyB');
+    expect(t.tools.tool).toBe('place-recycling');
+    expect(t.view.zoning).toBe(false);
+    expect(() => t.tools.selectFamily('nope' as never)).toThrow(RangeError);
+  });
+
+  it('density keys step the density only while a tool that uses it is active; the brush shows the zoning view', () => {
+    const t = setup();
+    t.press('Equal');
+    expect(t.tools.zoneDensity).toBe('low'); // inspect: the picker is not on screen
+    t.press('Digit5');
+    expect(t.tools.tool).toBe('density');
+    expect(t.view.zoning).toBe(true);
+    t.press('Equal');
+    expect(t.tools.zoneDensity).toBe('medium');
+    t.press('NumpadAdd');
+    t.press('Equal');
+    expect(t.tools.zoneDensity).toBe('high'); // no wrap
+    t.press('Minus');
+    expect(t.tools.zoneDensity).toBe('medium');
+    t.press('Digit1');
+    t.press('NumpadSubtract');
+    t.press('Minus');
+    expect(t.tools.zoneDensity).toBe('low');
+    expect(t.states.at(-1)?.zoneDensity).toBe('low');
+  });
+
+  it('a civic building: the preview carries the outlook and the reach, the click pays what it showed', () => {
+    const t = setup();
+    t.tools.selectFamily('services');
+    t.press('KeyE'); // fire station
+    t.emit('tileHover', pointer(10, HIGHWAY_ROW + 1));
+    t.frame();
+    const p = t.tools.state.preview!;
+    expect(p.cmd).toEqual({ type: 'placeBuilding', kind: 'fire_station', x: 10, y: HIGHWAY_ROW + 1 });
+    expect(p.info?.type).toBe('placement');
+    expect(p.warnings).toEqual(['no_power', 'no_water']);
+    expect(t.view.shown?.area).toEqual(p.reach);
+    expect(p.reach).not.toBeNull();
+    expect(t.view.hoverFrame).toBeNull();
+
+    const before = t.session.state.economy.funds;
+    t.emit('tileDown', pointer(10, HIGHWAY_ROW + 1));
+    t.emit('tileUp', pointer(10, HIGHWAY_ROW + 1));
+    expect(before - t.session.state.economy.funds).toBe(p.result.cost);
+    expect(p.result.cost).toBe(BALANCE.civic.fire_station.cost);
+    expect(t.session.state.buildings.at(-1)).toMatchObject({ kind: 'fire_station', state: 'construction' });
+  });
+
+  it('hovering, previewing and cancelling never charge; without money the tool is chosen, the click refused with its reason', () => {
+    vi.useFakeTimers();
+    const t = setup(1000);
+    t.tools.selectFamily('services');
+    t.press('KeyE');
+    t.press('KeyE');
+    t.press('KeyE');
+    expect(t.tools.tool).toBe('place-hospital'); // choosing is free
+    t.emit('tileHover', pointer(10, HIGHWAY_ROW + 1));
+    t.frame();
+    t.frame();
+    expect(t.tools.state.preview?.issue).toBe('insufficient_funds');
+    t.emit('tileDown', pointer(10, HIGHWAY_ROW + 1));
+    t.emit('rightClick', pointer(10, HIGHWAY_ROW + 1)); // cancelled
+    t.emit('tileUp', pointer(10, HIGHWAY_ROW + 1));
+    expect(t.tools.lastAction).toBeNull();
+    t.emit('tileDown', pointer(10, HIGHWAY_ROW + 1));
+    t.emit('tileUp', pointer(10, HIGHWAY_ROW + 1));
+    expect(t.tools.lastAction?.result.ok).toBe(false);
+    expect(t.session.state.economy.funds).toBe(1000);
+    expect(t.session.state.buildings).toHaveLength(0);
+    t.frame();
+    expect(t.tools.state.notice).toMatchObject({ issue: 'insufficient_funds' });
+    // A landfill drag cancelled with Esc: nothing zoned, nothing paid.
+    t.tools.selectFamily('waste');
+    t.dragTo(10, 12, 12, 14);
+    t.frame();
+    expect(t.tools.state.preview?.result.cost).toBe(9 * BALANCE.waste.landfill.zoneCost);
+    t.press('Escape');
+    t.emit('tileUp', pointer(12, 14));
+    expect(t.session.state.world.zone[at(11, 13)]).toBe(ZoneType.None);
+    expect(t.session.state.economy.funds).toBe(1000);
+  });
+
+  it('the density brush paints the chosen density over a built lot; its preview names the change', () => {
+    const t = setup();
+    t.session.dispatch({ type: 'zone', zone: 'R', rect: { x: 2, y: 8, w: 3, h: 1 }, density: 'high' });
+    stampBuilding(t.session.state, { x: 3, y: 8, level: 3 });
+    t.tools.select('density');
+    t.dragTo(2, 8, 4, 8);
+    t.frame();
+    const p = t.tools.state.preview!;
+    expect(p.cmd).toEqual({ type: 'setZoneDensity', rect: { x: 2, y: 8, w: 3, h: 1 }, density: 'low' });
+    expect(p.info).toMatchObject({ type: 'density', change: { lowered: 3, aboveLimit: 1 } });
+    const before = t.session.state.economy.funds;
+    t.emit('tileUp', pointer(4, 8));
+    expect(before - t.session.state.economy.funds).toBe(p.result.cost);
+    expect(t.session.state.world.density[at(3, 8)]).toBe(DensityCode.low);
+    expect(t.session.state.buildings.at(-1)).toMatchObject({ x: 3, y: 8, level: 3 });
+  });
+
   it('dispose unbinds keys and clears the view', () => {
     const t = setup();
     t.tools.select('road');

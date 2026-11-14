@@ -1,0 +1,174 @@
+// What a building or a landfill would have at a spot if it stood there now (P2-09 tool preview,
+// ARCHITECTURE proto-2 §3): monthly upkeep at the department's current funding, capacity at that
+// funding, reach, and what it would lack to work. Nothing here is a formula of its own: upkeep is
+// `upkeepAtFunding` (one item per building, one landfill item, as `UPKEEP_SOURCES` books them),
+// capacity `effectiveCapacity`, and the needs are those of `facilityStatus` (road access, power and
+// water as the catalog record needs them, funding > 0) and of `landfillIntakes` (road access).
+// Missing needs warn, they never block placing. Pure and read-only: no state, RNG or layer changes.
+
+import { BALANCE } from '../config/balance.ts';
+import { placeableSpec } from '../config/civic.ts';
+import type { FacilityStatus } from '../contracts.ts';
+import type { FundingLevels, GameState } from '../state.ts';
+import type { PlaceableKind, TileIndex, TileRect } from '../types.ts';
+import type { Building } from '../world/buildings.ts';
+import { countLandfillTiles, effectiveCapacity, upkeepAtFunding } from './finance.ts';
+import { hasRoadAccess } from './growth-rules.ts';
+import { inNetwork, spareCapacity, type Resource } from './utilities.ts';
+
+/** Why a building at a spot would not work once finished: the `facilityStatus` reasons it can know now. */
+export type PlacementGap = Extract<FacilityStatus, 'no_road' | 'no_power' | 'no_water' | 'unfunded'>;
+
+/** What a kind costs and does at the given funding, wherever it stands. */
+export interface PlaceableTerms {
+  kind: PlaceableKind;
+  /** One-off price (what `placeBuilding` charges). */
+  cost: number;
+  /** Monthly upkeep it adds: `upkeepAtFunding` at its department's funding; fixed for utilities. */
+  upkeep: number;
+  /** Funding percent of its department; `null` for utilities (fixed upkeep, fixed output). */
+  funding: number | null;
+  /** Capacity at that funding (`effectiveCapacity`) once working; utilities: their output. */
+  capacity: number;
+  /** Capacity at 100% funding (the catalog's). */
+  nominal: number;
+  /** Chebyshev reach from the nearest footprint tile; 0 — the whole road network (or no reach). */
+  radius: number;
+  /** Days of construction before it works (0: at once, the utilities). */
+  buildDays: number;
+}
+
+/** A placeable kind at the city's funding levels: price, upkeep and capacity as the month close counts them. */
+export function placeableTerms(kind: PlaceableKind, funding: Readonly<FundingLevels>): PlaceableTerms {
+  const spec = placeableSpec(kind);
+  const level = spec.department === null ? null : funding[spec.department];
+  return {
+    kind,
+    cost: spec.cost,
+    upkeep: level === null ? spec.upkeep : upkeepAtFunding(spec.upkeep, level),
+    funding: level,
+    capacity: level === null ? spec.capacity : effectiveCapacity(spec.capacity, level),
+    nominal: spec.capacity,
+    radius: spec.radius,
+    buildDays: spec.buildDays,
+  };
+}
+
+/**
+ * What a kind placed with its top-left tile at (x, y) would reach: its footprint grown by the catalog
+ * radius (Chebyshev distance from the nearest footprint tile, GAME_DESIGN §2–§3), clipped to a
+ * `width × height` map; `null` without a radius (utilities and waste plants serve the whole network).
+ */
+export function reachRect(kind: PlaceableKind, x: number, y: number, width: number, height: number): TileRect | null {
+  const { radius: r, w, h } = placeableSpec(kind);
+  if (r <= 0) return null;
+  const x0 = Math.max(0, x - r);
+  const y0 = Math.max(0, y - r);
+  const x1 = Math.min(width, x + w + r);
+  const y1 = Math.min(height, y + h + r);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
+type Footprint = Pick<Building, 'x' | 'y' | 'w' | 'h'>;
+
+/** Whether a consumer at `rect` would get `use` of `resource` now: in the network, with that much spare. */
+function wouldGet(state: GameState, rect: Footprint, resource: Resource, use: number): boolean {
+  return inNetwork(state.world, rect) && spareCapacity(state, resource) >= use;
+}
+
+/**
+ * What a building of `kind` with its top-left tile at (x, y) would lack to work if it were finished
+ * now, in `facilityStatus` order: no road connected to the highway within reach, no spare power, no
+ * spare water (only what the catalog record needs), its department funded at 0%. Every gap is listed,
+ * not only the first.
+ */
+export function placementGaps(state: GameState, kind: PlaceableKind, x: number, y: number): PlacementGap[] {
+  const spec = placeableSpec(kind);
+  const rect: Footprint = { x, y, w: spec.w, h: spec.h };
+  const gaps: PlacementGap[] = [];
+  if (spec.needs.road && !hasRoadAccess(state, rect)) gaps.push('no_road');
+  if (spec.needs.power && !wouldGet(state, rect, 'power', spec.powerUse)) gaps.push('no_power');
+  if (spec.needs.water && !wouldGet(state, rect, 'water', spec.waterUse)) gaps.push('no_water');
+  if (spec.department !== null && state.economy.funding[spec.department] <= 0) gaps.push('unfunded');
+  return gaps;
+}
+
+/** A building of a kind at a spot: its terms, footprint, reach and gaps. */
+export interface PlacementOutlook extends PlaceableTerms {
+  footprint: TileRect;
+  /** `reachRect` of the spot. */
+  reach: TileRect | null;
+  gaps: PlacementGap[];
+}
+
+/** What placing `kind` with its top-left tile at (x, y) would give (the footprint must be on the map). */
+export function placementOutlook(state: GameState, kind: PlaceableKind, x: number, y: number): PlacementOutlook {
+  const { w, h } = placeableSpec(kind);
+  const footprint = { x, y, w, h };
+  const { width, height } = state.world;
+  return {
+    ...placeableTerms(kind, state.economy.funding),
+    footprint,
+    reach: reachRect(kind, x, y, width, height),
+    gaps: placementGaps(state, kind, x, y),
+  };
+}
+
+/** One landfill tile at the city's waste funding (the palette of the waste tools). */
+export interface LandfillTerms {
+  /** Zoning price per tile. */
+  cost: number;
+  /** Upkeep of one tile at the funding (the zone is one item: a whole zone rounds once). */
+  upkeep: number;
+  funding: number;
+  /** Units one tile holds, and takes a month at the funding (with road access). */
+  storage: number;
+  intake: number;
+}
+
+export function landfillTerms(funding: Readonly<FundingLevels>): LandfillTerms {
+  const { zoneCost, upkeepPerTile, capacityPerTile, intakePerTile } = BALANCE.waste.landfill;
+  return {
+    cost: zoneCost,
+    upkeep: upkeepAtFunding(upkeepPerTile, funding.waste),
+    funding: funding.waste,
+    storage: capacityPerTile,
+    intake: Math.min(capacityPerTile, effectiveCapacity(intakePerTile, funding.waste)),
+  };
+}
+
+/** New landfill tiles (`zoneLandfill`): what they add and hold. */
+export interface LandfillOutlook {
+  tiles: number;
+  /**
+   * Monthly upkeep they add to the waste line at the current funding: the exact change of the one
+   * landfill item (`landfillUpkeep` rounds the whole zone once).
+   */
+  upkeep: number;
+  /** Waste funding percent. */
+  funding: number;
+  /** Units the new tiles hold together (`capacityPerTile` each). */
+  storage: number;
+  /** Units they may take a month, as `landfillIntakes` limits an empty tile: those with road access × the month limit. */
+  intake: number;
+  /** New tiles without road access: they take no waste until a road reaches them. */
+  offNetwork: number;
+}
+
+/** What zoning `tiles` (that are not landfill yet) as landfill would add. */
+export function landfillOutlook(state: GameState, tiles: readonly TileIndex[]): LandfillOutlook {
+  const { capacityPerTile, intakePerTile, upkeepPerTile } = BALANCE.waste.landfill;
+  const funding = state.economy.funding.waste;
+  const before = countLandfillTiles(state);
+  const n = tiles.length;
+  let offNetwork = 0;
+  for (const i of tiles) if (state.world.access[i] !== 1) offNetwork += 1;
+  return {
+    tiles: n,
+    upkeep: n === 0 ? 0 : upkeepAtFunding((before + n) * upkeepPerTile, funding) - upkeepAtFunding(before * upkeepPerTile, funding),
+    funding,
+    storage: n * capacityPerTile,
+    intake: (n - offNetwork) * Math.min(capacityPerTile, effectiveCapacity(intakePerTile, funding)),
+    offNetwork,
+  };
+}

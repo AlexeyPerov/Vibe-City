@@ -7,18 +7,50 @@
 // Babylon code: the renderer side comes in through `ToolView` (render-view.ts builds it).
 
 import type { Command, IssueCode, ValidationResult } from '../../core/rules/commands.ts';
-import { isZoneDensity, type TileCoord, type TileRect, type ZoneDensity } from '../../core/types.ts';
+import { isZoneDensity, ZONE_DENSITIES, type TileCoord, type TileRect, type ZoneDensity } from '../../core/types.ts';
 import type { GameInput, TilePointerEvent } from '../input-events.ts';
 import type { GameSession, Unsubscribe } from '../session.ts';
 import { tileRect } from './geometry.ts';
 import { selectionOutline } from './inspect.ts';
-import { describePreview, type PreviewTiles, type ToolPreview } from './preview-model.ts';
-import { ESCAPE_CODE, TOOL_DEFS, TOOLS } from './registry.ts';
+import { describePreview, previewTiles, type PreviewTiles, type ToolPreview } from './preview-model.ts';
+import {
+  DENSITY_DOWN_CODES,
+  DENSITY_UP_CODES,
+  ESCAPE_CODE,
+  familyDef,
+  familyOf,
+  isToolFamily,
+  TOOL_DEFS,
+  TOOL_FAMILIES,
+  TOOLS,
+  usesZoneDensity,
+  type ToolFamily,
+} from './registry.ts';
 import { DEFAULT_TOOL_OPTIONS, isToolId, type ToolGesture, type ToolId, type ToolOptions } from './types.ts';
 
 export type { PreviewSeverity, PreviewTiles, ToolPreview } from './preview-model.ts';
-export { TOOL_DEFS, TOOLS, type ToolDef } from './registry.ts';
-export { DEFAULT_TOOL_OPTIONS, isToolId, TOOL_IDS, type Tool, type ToolId, type ToolOptions } from './types.ts';
+export {
+  familyOf,
+  TOOL_DEFS,
+  TOOL_FAMILIES,
+  TOOL_FAMILY_IDS,
+  TOOLS,
+  usesZoneDensity,
+  type ToolDef,
+  type ToolFamily,
+  type ToolFamilyDef,
+} from './registry.ts';
+export {
+  DEFAULT_TOOL_OPTIONS,
+  isToolId,
+  TOOL_IDS,
+  type DensityChange,
+  type PreviewInfo,
+  type Tool,
+  type ToolId,
+  type ToolOptions,
+  type ToolWarning,
+} from './types.ts';
 
 /** How long the reason of a failed action stays next to the cursor. */
 export const NOTICE_MS = 1500;
@@ -39,8 +71,10 @@ export interface ToolNotice {
 
 export interface ToolUiState {
   tool: ToolId;
-  /** Density the zone tools zone at (P2-09); kept while other tools are in use. */
+  /** Density the zone tools zone at and the density brush paints (P2-09); kept while other tools are in use. */
   zoneDensity: ZoneDensity;
+  /** The tool each family's toolbar button picks: the last one used, at first its first (P2-09). */
+  families: Readonly<Record<ToolFamily, ToolId>>;
   /** An LMB gesture is in progress. */
   dragging: boolean;
   /** Validation of what a click here (hover) or a release now (drag) would do; `null` for inspect. */
@@ -67,9 +101,13 @@ export interface ToolView {
   setZoningView?(on: boolean): void;
 }
 
-/** Tools that show the zoning view: R, C and I zoning (the density brush of P2-09 joins them). */
+/** Tools that show the zoning view: R, C and I zoning, the density brush and landfill zoning (P2-09). */
 export function showsZoningView(id: ToolId): boolean {
-  return id === 'zone-r' || id === 'zone-c' || id === 'zone-i';
+  return usesZoneDensity(id) || id === 'landfill';
+}
+
+function firstTools(): Record<ToolFamily, ToolId> {
+  return Object.fromEntries(TOOL_FAMILIES.map((f) => [f.id, f.tools[0]!])) as Record<ToolFamily, ToolId>;
 }
 
 export type ToolInput = Pick<GameInput, 'on' | 'bindKey'>;
@@ -87,9 +125,11 @@ export class ToolController implements ToolStateStore {
   readonly #offs: Unsubscribe[] = [];
   #tool: ToolId = 'inspect';
   #options: Readonly<ToolOptions> = DEFAULT_TOOL_OPTIONS;
+  #families: Readonly<Record<ToolFamily, ToolId>> = firstTools();
   #ui: ToolUiState = {
     tool: 'inspect',
     zoneDensity: DEFAULT_TOOL_OPTIONS.zoneDensity,
+    families: this.#families,
     dragging: false,
     preview: null,
     cursor: null,
@@ -133,6 +173,11 @@ export class ToolController implements ToolStateStore {
     for (const def of TOOL_DEFS) {
       for (const code of def.codes) this.#offs.push(input.bindKey(code, () => this.select(def.tool.id)));
     }
+    for (const family of TOOL_FAMILIES) {
+      for (const code of family.codes) this.#offs.push(input.bindKey(code, () => this.selectFamily(family.id)));
+    }
+    for (const code of DENSITY_DOWN_CODES) this.#offs.push(input.bindKey(code, () => this.stepZoneDensity(-1)));
+    for (const code of DENSITY_UP_CODES) this.#offs.push(input.bindKey(code, () => this.stepZoneDensity(1)));
     this.#offs.push(input.bindKey(ESCAPE_CODE, () => this.escape()));
     this.#recompute();
   }
@@ -147,6 +192,11 @@ export class ToolController implements ToolStateStore {
 
   get zoneDensity(): ZoneDensity {
     return this.#options.zoneDensity;
+  }
+
+  /** The tool each family's button picks now (the last one used). */
+  get families(): Readonly<Record<ToolFamily, ToolId>> {
+    return this.#families;
   }
 
   /** The last command dispatched on release and its result (debugging, tests). */
@@ -164,6 +214,8 @@ export class ToolController implements ToolStateStore {
   select(id: ToolId): void {
     if (!isToolId(id)) throw new RangeError(`Unknown tool: ${String(id)}`);
     if (id === this.#tool) return;
+    const family = familyOf(id);
+    if (family && this.#families[family] !== id) this.#families = { ...this.#families, [family]: id };
     this.#tool = id;
     this.#drag = null;
     this.#clearNotice();
@@ -173,8 +225,30 @@ export class ToolController implements ToolStateStore {
   }
 
   /**
-   * Density of what the zone tools zone from now on (the HUD density picker). The tool stays; the
-   * preview of a zone tool is recomputed with the new price at once.
+   * A family's toolbar button or hotkey (P2-09): selects the family's last tool; while one of its tools
+   * is active, the next one in palette order (round).
+   */
+  selectFamily(family: ToolFamily): void {
+    if (!isToolFamily(family)) throw new RangeError(`Unknown tool family: ${String(family)}`);
+    const { tools } = familyDef(family);
+    const at = tools.indexOf(this.#tool);
+    this.select(at < 0 ? this.#families[family] : tools[(at + 1) % tools.length]!);
+  }
+
+  /**
+   * The density keys (- and =): one step lower or higher, without wrapping, while a tool that uses the
+   * zone density is active (the picker is on screen); otherwise they do nothing.
+   */
+  stepZoneDensity(direction: -1 | 1): void {
+    if (!usesZoneDensity(this.#tool)) return;
+    const at = ZONE_DENSITIES.indexOf(this.#options.zoneDensity);
+    const next = ZONE_DENSITIES[Math.min(ZONE_DENSITIES.length - 1, Math.max(0, at + direction))]!;
+    this.setZoneDensity(next);
+  }
+
+  /**
+   * Density of what the zone tools zone and the density brush paints from now on (the HUD density
+   * picker). The tool stays; its preview is recomputed with the new price at once.
    */
   setZoneDensity(density: ZoneDensity): void {
     if (!isZoneDensity(density)) throw new RangeError(`Unknown zone density: ${String(density)}`);
@@ -290,9 +364,11 @@ export class ToolController implements ToolStateStore {
       else frame = tileRect(gesture.end);
       if (target.cmd) {
         const phase = gesture.dragging ? 'drag' : 'hover';
-        const cmd = target.cmd;
-        preview = describePreview(state.world, tool.id, phase, { ...target, cmd }, this.#session.preview(cmd));
-        tiles = { width, height, ok: preview.okTiles, bad: preview.badTiles, outline: preview.outline };
+        const withCmd = { ...target, cmd: target.cmd };
+        const result = this.#session.preview(withCmd.cmd);
+        const info = tool.inform?.(state, withCmd, result) ?? null;
+        preview = describePreview(state.world, tool.id, phase, withCmd, result, info);
+        tiles = previewTiles(state.world, preview);
       } else if (target.outline) {
         tiles = { width, height, ok: [], bad: [], outline: target.outline };
       }
@@ -306,6 +382,7 @@ export class ToolController implements ToolStateStore {
     this.#ui = {
       tool: this.#tool,
       zoneDensity: this.#options.zoneDensity,
+      families: this.#families,
       dragging: this.#drag !== null,
       preview,
       cursor: this.#cursor,

@@ -4,8 +4,9 @@
   import Icon from './Icon.svelte';
   import type { IconName } from './icons.ts';
 
-  // Density of the zone tools (P2-09, GAME_DESIGN proto-2 §1): one choice for R, C and I. The toolbar
-  // shows it above itself while a zone tool is active; the choice stays for the next zoning.
+  // Density of the zone tools and the density brush (P2-09, GAME_DESIGN proto-2 §1): one choice for R,
+  // C, I and the brush. The toolbar shows it above itself while one of them is active; the choice stays
+  // for the next zoning. The keys - and = step it.
 
   let { value, onselect }: { value: ZoneDensity; onselect: (density: ZoneDensity) => void } = $props();
 
@@ -21,7 +22,7 @@
       class={['hud-button', 'option', { active: value === density }]}
       aria-label={t.label(density)}
       aria-pressed={value === density}
-      title={t.label(density)}
+      title={`${t.label(density)}. ${t.keys}`}
       data-testid={`zone-density-${density}`}
       onclick={() => onselect(density)}
     >

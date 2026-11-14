@@ -37,6 +37,8 @@ export interface NewCityOptions {
   name: string;
   seed: number;
   size: MapSize;
+  /** Local fires (GAME_DESIGN proto-2 §3.4), kept in the city's options; on when omitted. */
+  localFires?: boolean;
 }
 
 /** A random seed for a new city (the core stays deterministic: the seed is chosen outside it). */

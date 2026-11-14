@@ -17,6 +17,8 @@
   let name = $state(BALANCE.city.defaultName);
   let seedText = $state(String(randomSeed()));
   let size: MapSize = $state(BALANCE.map.defaultSize);
+  /** Local fires (GAME_DESIGN proto-2 §3.4): on by default; the city keeps the choice in its options. */
+  let localFires = $state(true);
 
   const trimmed = $derived(name.trim());
   const nameOk = $derived(trimmed.length > 0 && trimmed.length <= BALANCE.city.nameMaxLength);
@@ -26,7 +28,7 @@
   function create(event: SubmitEvent) {
     event.preventDefault();
     if (!nameOk || !seedOk) return;
-    bridge.newCity({ name: trimmed, seed, size });
+    bridge.newCity({ name: trimmed, seed, size, localFires });
     onclose();
   }
 </script>
@@ -86,6 +88,14 @@
         {/each}
       </div>
     </fieldset>
+
+    <label class="option">
+      <input type="checkbox" bind:checked={localFires} aria-describedby="new-city-fires-hint" data-testid="new-city-fires" />
+      <span class="option-text">
+        <strong>{t.fires}</strong>
+        <small id="new-city-fires-hint">{t.firesHint}</small>
+      </span>
+    </label>
 
     <p class="warning">{t.warning}</p>
 
@@ -199,6 +209,37 @@
 
   .size small {
     color: var(--hud-muted);
+  }
+
+  .option {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    cursor: pointer;
+  }
+
+  .option input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    accent-color: var(--hud-active);
+  }
+
+  .option-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .option-text strong {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .option-text small {
+    color: var(--hud-muted);
+    font-size: 12px;
   }
 
   .warning {
