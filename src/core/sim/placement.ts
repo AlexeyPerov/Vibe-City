@@ -5,15 +5,18 @@
 // capacity `effectiveCapacity`, and the needs are those of `facilityStatus` (road access, power and
 // water as the catalog record needs them, funding > 0) and of `landfillIntakes` (road access), and
 // new zone lots beyond road reach are those `canSpawn` refuses (`access` layer). Missing needs warn,
-// they never block placing or zoning. Pure and read-only: no state, RNG or layer changes.
+// they never block placing or zoning. What a placement would clear or replace on its footprint is the
+// rule of `placeBuilding` itself (`placementClearance`, rules/cmd-place.ts, P2-D53). Pure and read-only:
+// no state, RNG or layer changes.
 
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
 import type { FacilityStatus } from '../contracts.ts';
+import { placementClearance, type PlacementClearance } from '../rules/cmd-place.ts';
 import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { FundingLevels, GameState } from '../state.ts';
 import { RoadType, type PlaceableKind, type TileIndex, type TileRect } from '../types.ts';
-import type { Building } from '../world/buildings.ts';
+import { footprintTiles, type Building } from '../world/buildings.ts';
 import type { World } from '../world/world.ts';
 import { countLandfillTiles, effectiveCapacity, upkeepAtFunding } from './finance.ts';
 import { hasRoadAccess } from './growth-rules.ts';
@@ -102,6 +105,12 @@ export interface PlacementOutlook extends PlaceableTerms {
   /** `reachRect` of the spot. */
   reach: TileRect | null;
   gaps: PlacementGap[];
+  /**
+   * What stands there and what placing would clear (`placementClearance`, the rule `placeBuilding`
+   * validates with, P2-D53): zoned lots and trees it clears, R/C/I buildings it replaces only with
+   * `replace` (their demolition price, residents and jobs), what nothing clears.
+   */
+  clearance: PlacementClearance;
 }
 
 /** What placing `kind` with its top-left tile at (x, y) would give (the footprint must be on the map). */
@@ -114,6 +123,7 @@ export function placementOutlook(state: GameState, kind: PlaceableKind, x: numbe
     footprint,
     reach: reachRect(kind, x, y, width, height),
     gaps: placementGaps(state, kind, x, y),
+    clearance: placementClearance(state, footprintTiles(state.world, footprint)),
   };
 }
 

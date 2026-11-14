@@ -427,6 +427,43 @@ describe('ToolController', () => {
     expect(t.session.state.buildings.at(-1)).toMatchObject({ kind: 'fire_station', state: 'construction' });
   });
 
+  it('a service building over houses (P2-D53): red with the reason; Shift on the hover turns it into the replace preview, the Shift click replaces', () => {
+    vi.useFakeTimers();
+    const t = setup();
+    const { state } = t.session;
+    t.session.dispatch({ type: 'zone', rect: { x: 10, y: 10, w: 2, h: 2 }, zone: 'R' });
+    stampBuilding(state, { x: 10, y: 10 });
+    stampBuilding(state, { x: 11, y: 11, level: 2 });
+    t.tools.selectFamily('services');
+    t.press('KeyE'); // fire station
+    t.emit('tileHover', pointer(10, 10));
+    t.frame();
+    expect(t.tools.state.preview).toMatchObject({ issue: 'buildings_in_way', severity: 'blocked', demolishTiles: [] });
+    expect(t.view.shown?.bad).toEqual([at(10, 10), at(11, 11)]);
+    // A plain click: refused with the reason, nothing demolished.
+    t.emit('tileDown', pointer(10, 10));
+    t.emit('tileUp', pointer(10, 10));
+    expect(t.tools.lastAction?.result.ok).toBe(false);
+    t.frame();
+    expect(t.tools.state.notice).toMatchObject({ issue: 'buildings_in_way' });
+    expect(state.buildings).toHaveLength(2);
+
+    // Shift held over the same tile (the input re-sends the hover): the replace preview.
+    t.emit('tileHover', pointer(10, 10, { shift: true }));
+    t.frame();
+    const p = t.tools.state.preview!;
+    expect(p.cmd).toEqual({ type: 'placeBuilding', kind: 'fire_station', x: 10, y: 10, replace: true });
+    expect(p).toMatchObject({ severity: 'ok', issue: null });
+    expect(p.result.cost).toBe(BALANCE.civic.fire_station.cost + 10 + 20);
+    expect(t.view.shown?.demolish).toEqual([at(10, 10), at(11, 11)]);
+    expect(t.view.shown?.ok).toEqual([at(11, 10), at(10, 11)]);
+    const before = state.economy.funds;
+    t.emit('tileDown', pointer(10, 10, { shift: true }));
+    t.emit('tileUp', pointer(10, 10, { shift: true }));
+    expect(before - state.economy.funds).toBe(p.result.cost);
+    expect(state.buildings.map((b) => b.kind)).toEqual(['fire_station']);
+  });
+
   it('hovering, previewing and cancelling never charge; without money the tool is chosen, the click refused with its reason', () => {
     vi.useFakeTimers();
     const t = setup(1000);

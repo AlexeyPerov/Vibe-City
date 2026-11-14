@@ -1,5 +1,6 @@
 <script lang="ts">
   import { BALANCE } from '../../core/config/balance.ts';
+  import { canReplace } from '../../core/rules/cmd-place.ts';
   import type { PreviewInfo, ToolStateStore, ToolUiState } from '../../game/tools/index.ts';
   import { isBenignIssue, type ToolPreview } from '../../game/tools/preview-model.ts';
   import { formatMoney, formatMoneyDelta } from '../format.ts';
@@ -24,6 +25,8 @@
     more: string[];
     /** What it would lack to work: shown in the warning colour, never a refusal. */
     warnings: string[];
+    /** Buildings a placement with Shift takes down and who loses what (P2-D53), in the demolition colour. */
+    demolish: string | null;
     /** Last month's operating result and the same with the upkeep this adds (`null`: no upkeep, or no month yet). */
     balance: { text: string; negative: boolean } | null;
     tone: Tone;
@@ -43,7 +46,9 @@
     if (!info) return { lines: [], warnings: [] };
     if (info.type === 'placement') {
       const o = info.outlook;
-      const lines = [t.placementUpkeep(o), t.placementEffect(o), t.buildTime(o.buildDays)];
+      // Zoned lots it clears, unless something no option clears is in the way (P2-D53).
+      const clears = canReplace(o.clearance) ? t.clears(o.clearance) : null;
+      const lines = [clears, t.placementUpkeep(o), t.placementEffect(o), t.buildTime(o.buildDays)];
       return { lines: lines.filter((l): l is string => l !== null), warnings: [] };
     }
     if (info.type === 'landfill') {
@@ -72,11 +77,37 @@
     return { text: en.tools.balance(formatMoneyDelta(net), formatMoneyDelta(after)), negative: after < 0 };
   }
 
+  /** The tooltip's reason: R/C/I buildings in the way of a placement say how many and what replacing adds. */
+  function reasonOf(p: ToolPreview): string | null {
+    if (!p.issue) return null;
+    if (p.issue === 'buildings_in_way' && p.info?.type === 'placement') return en.tools.replaceHint(p.info.outlook.clearance);
+    return en.tools.issues[p.issue];
+  }
+
+  /** What a placement that applies (or lacks only the money) demolishes; `null` without buildings in the way. */
+  function demolishOf(p: ToolPreview): string | null {
+    if (p.info?.type !== 'placement' || p.result.affected.length === 0) return null;
+    const c = p.info.outlook.clearance;
+    return c.buildings.length > 0 ? en.tools.replaces(c) : null;
+  }
+
   function describe(s: ToolUiState, net: number | null): TooltipView | null {
     if (s.notice) {
       const { issue, at } = s.notice;
       const tone = isBenignIssue(issue) ? 'muted' : 'error';
-      return { x: at.x, y: at.y, cost: null, tiles: null, lines: [], reason: en.tools.issues[issue], more: [], warnings: [], balance: null, tone };
+      return {
+        x: at.x,
+        y: at.y,
+        cost: null,
+        tiles: null,
+        lines: [],
+        reason: en.tools.issues[issue],
+        more: [],
+        warnings: [],
+        demolish: null,
+        balance: null,
+        tone,
+      };
     }
     const p = s.preview;
     if (!p || !s.cursor) return null;
@@ -99,9 +130,10 @@
       cost: cost > 0 ? formatMoney(cost) : null,
       tiles: affected.length > 0 ? en.tools.tiles(affected.length) : null,
       lines: info.lines,
-      reason: p.issue ? en.tools.issues[p.issue] : null,
+      reason: reasonOf(p),
       more: p.reasons.slice(1, 3).map((code) => en.tools.issues[code]),
       warnings,
+      demolish: demolishOf(p),
       balance: p.severity === 'blocked' ? null : balanceOf(p, net),
       tone,
     };
@@ -131,6 +163,9 @@
     {#each view.lines as line (line)}
       <div class="line" data-testid="tool-info">{line}</div>
     {/each}
+    {#if view.demolish}
+      <div class="line demolish" data-testid="tool-demolish">{view.demolish}</div>
+    {/if}
     {#if view.balance}
       <div class={['line', 'balance', { negative: view.balance.negative }]} data-testid="tool-balance">{view.balance.text}</div>
     {/if}
@@ -204,6 +239,11 @@
 
   .warning {
     color: #ffd27a;
+  }
+
+  /* The demolition colour of the preview tiles (P2-D53). */
+  .demolish {
+    color: #f3a6ff;
   }
 
   .balance {

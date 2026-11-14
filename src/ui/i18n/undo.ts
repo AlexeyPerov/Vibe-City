@@ -74,6 +74,14 @@ const BLOCKED: Partial<Record<IssueCode, Record<UndoActionType, string>>> = {
     density: 'a building there has appeared or grown since',
     building: 'something has been built there since',
   },
+  // Only placements replace buildings (P2-D53); the other kinds never carry this code.
+  undo_demolished: {
+    road: 'buildings were demolished for it',
+    zone: 'buildings were demolished for it',
+    landfill: 'buildings were demolished for it',
+    density: 'buildings were demolished for it',
+    building: 'buildings were demolished to make room for it, and they cannot be brought back',
+  },
 };
 
 /** Why an undo was refused, in a few words (the note after a press). */
@@ -81,6 +89,7 @@ const SHORT_REASONS: Partial<Record<IssueCode, string>> = {
   undo_expired: 'the month has ended',
   undo_changed: 'it has changed since',
   undo_built: 'built on since',
+  undo_demolished: 'buildings were demolished',
 };
 
 export const undoTexts = {

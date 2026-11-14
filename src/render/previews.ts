@@ -1,6 +1,8 @@
 // Tool previews (T04, ARCHITECTURE §7): flat quads just above the ground, drawn as thin instances of
 // one unit quad per colour — green: tiles that change on release; amber: tiles that change but stay
-// idle as things stand (zone lots and landfill tiles beyond road reach); red: tiles the action cannot touch;
+// idle as things stand (zone lots and landfill tiles beyond road reach); magenta: tiles of the buildings
+// a placement with Shift demolishes (P2-D53: drawn over the buildings, with a frame along their outer
+// edges); red: tiles the action cannot touch;
 // yellow: the outline of a footprint (and of the buildings a density brush covers only in part, P2-09);
 // blue dashes: what a civic building would reach (`area`, P2-08, filled by the placement tools of P2-09). All meshes are created once; matrix buffers are reused and only
 // grow (doubling), so dragging never creates meshes (the perf overlay's mesh count stays put).
@@ -34,9 +36,20 @@ const COLORS = {
    */
   warn: { color: new Color3(1, 0.82, 0.12), alpha: 0.72 },
   bad: { color: new Color3(0.98, 0.22, 0.18), alpha: 0.58 },
+  /**
+   * Magenta: allowed and charged, but it takes buildings down (P2-D53). Apart from red (refused), amber
+   * (idle) and green, and from every zone colour of the zoning view.
+   */
+  demolish: { color: new Color3(0.93, 0.3, 1), alpha: 0.45 },
   outline: { color: new Color3(1, 0.84, 0.18), alpha: 0.95 },
   area: { color: new Color3(0.45, 0.78, 1), alpha: 0.85 },
 } as const;
+/**
+ * Rendering group of the demolition layers: drawn after the scene with the depth cleared (Babylon's default
+ * between groups), so the tiles of the buildings to be demolished show over those buildings — a ground
+ * quad under a house is otherwise all but hidden by it (P2-D53).
+ */
+const ON_TOP = 1;
 /** The reach frame is thinner than the footprint outline and dashed, so the two never read as one. */
 const AREA_WIDTH = 0.6;
 const AREA_DASH = 0.5;
@@ -58,8 +71,9 @@ class QuadLayer {
   #count = 0;
   #resized = false;
 
-  constructor(scene: Scene, name: string, style: { color: Color3; alpha: number }) {
+  constructor(scene: Scene, name: string, style: { color: Color3; alpha: number }, renderingGroupId = 0) {
     const mesh = new Mesh(`preview-${name}`, scene);
+    mesh.renderingGroupId = renderingGroupId;
     const vd = new VertexData();
     vd.positions = [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1];
     vd.normals = [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0];
@@ -126,6 +140,8 @@ class QuadLayer {
 export class ToolPreviews {
   readonly #ok: QuadLayer;
   readonly #warn: QuadLayer;
+  readonly #demolish: QuadLayer;
+  readonly #demolishFrame: QuadLayer;
   readonly #bad: QuadLayer;
   readonly #outline: QuadLayer;
   readonly #area: QuadLayer;
@@ -135,16 +151,20 @@ export class ToolPreviews {
   constructor(scene: Scene) {
     this.#ok = new QuadLayer(scene, 'ok', COLORS.ok);
     this.#warn = new QuadLayer(scene, 'warn', COLORS.warn);
+    this.#demolish = new QuadLayer(scene, 'demolish', COLORS.demolish, ON_TOP);
+    this.#demolishFrame = new QuadLayer(scene, 'demolish-frame', { color: COLORS.demolish.color, alpha: 0.95 }, ON_TOP);
     this.#bad = new QuadLayer(scene, 'bad', COLORS.bad);
     this.#outline = new QuadLayer(scene, 'outline', COLORS.outline);
     this.#area = new QuadLayer(scene, 'area', COLORS.area);
   }
 
-  /** Instances drawn per colour (debugging, tests). */
-  get counts(): { ok: number; warn: number; bad: number; outline: number; area: number } {
+  /** Instances drawn per colour (debugging, tests); `demolishFrame` counts the edge quads around them. */
+  get counts(): { ok: number; warn: number; demolish: number; demolishFrame: number; bad: number; outline: number; area: number } {
     return {
       ok: this.#ok.count,
       warn: this.#warn.count,
+      demolish: this.#demolish.count,
+      demolishFrame: this.#demolishFrame.count,
       bad: this.#bad.count,
       outline: this.#outline.count,
       area: this.#area.count,
@@ -156,6 +176,7 @@ export class ToolPreviews {
     this.#tiles = tiles;
     this.#fillTiles(this.#ok, tiles?.ok ?? [], tiles?.width ?? 1);
     this.#fillTiles(this.#warn, tiles?.warn ?? [], tiles?.width ?? 1);
+    this.#fillTiles(this.#demolish, tiles?.demolish ?? [], tiles?.width ?? 1);
     this.#fillTiles(this.#bad, tiles?.bad ?? [], tiles?.width ?? 1);
     this.#fillOutline();
   }
@@ -171,6 +192,8 @@ export class ToolPreviews {
   dispose(): void {
     this.#ok.dispose();
     this.#warn.dispose();
+    this.#demolish.dispose();
+    this.#demolishFrame.dispose();
     this.#bad.dispose();
     this.#outline.dispose();
     this.#area.dispose();
@@ -203,7 +226,30 @@ export class ToolPreviews {
       layer.push(x + w - t, OUTLINE_Y, y + t, t, h - 2 * t); // right edge
     }
     layer.commit();
+    this.#fillDemolishFrame();
     this.#fillArea();
+  }
+
+  /** A frame along the outer edges of the demolition tiles (edges between two of them are skipped, so a 2×2 gets one frame). */
+  #fillDemolishFrame(): void {
+    const layer = this.#demolishFrame;
+    layer.begin();
+    const tiles = this.#tiles;
+    const list = tiles?.demolish ?? [];
+    if (tiles && list.length > 0) {
+      const { width } = tiles;
+      const set = new Set(list);
+      const t = Math.min(this.#outlineWidth, 0.25);
+      for (const i of list) {
+        const x = i % width;
+        const y = (i - x) / width;
+        if (y === 0 || !set.has(i - width)) layer.push(x, OUTLINE_Y, y, 1, t); // near edge
+        if (!set.has(i + width)) layer.push(x, OUTLINE_Y, y + 1 - t, 1, t); // far edge
+        if (x === 0 || !set.has(i - 1)) layer.push(x, OUTLINE_Y, y, t, 1); // left edge
+        if (x === width - 1 || !set.has(i + 1)) layer.push(x + 1 - t, OUTLINE_Y, y, t, 1); // right edge
+      }
+    }
+    layer.commit();
   }
 
   /** The reach frame: dashes `AREA_DASH` of every tile along the edges of `tiles.area`. */

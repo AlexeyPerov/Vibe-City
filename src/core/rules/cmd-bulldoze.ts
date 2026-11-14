@@ -8,6 +8,7 @@ import { BALANCE } from '../config/balance.ts';
 import { catalogSpec } from '../config/civic.ts';
 import { isParkBuilding, parkStatus } from '../sim/parks.ts';
 import { releaseBacklog } from '../sim/waste.ts';
+import type { GameState } from '../state.ts';
 import { RoadType, type TileIndex } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { footprintTiles, removeBuilding } from '../world/buildings.ts';
@@ -17,7 +18,7 @@ import { afterMapEdit } from './after-edit.ts';
 import { checkRect, IssueList, mapResult } from './area.ts';
 import type { CommandOf } from './commands.ts';
 import { isHeldLandfill } from './cmd-landfill.ts';
-import type { CommandHandler } from './registry.ts';
+import type { ApplyContext, CommandHandler } from './registry.ts';
 
 /**
  * Demolition price of a building (GAME_DESIGN §9.5): placed kinds (utilities, civic) from the catalog,
@@ -86,17 +87,31 @@ export const bulldoze: CommandHandler<CommandOf<'bulldoze'>> = {
         markTileDirty(dirty, world, 'decor', i);
       }
     }
-    let parks = false;
-    for (const id of buildingIds) {
-      // Status before the removal and before the road refresh: was its effect on the map?
-      const park = state.buildingIndex.get(id);
-      if (park && isParkBuilding(park) && parkStatus(state, park) === 'working') parks = true;
-      const removed = removeBuilding(state, id);
-      if (!removed) continue;
-      ctx.changes.buildingsRemoved.push(id);
-      releaseBacklog(state, removed, dirty);
-      for (const i of footprintTiles(world, removed)) markTileDirty(dirty, world, 'buildings', i);
-    }
+    const parks = demolishBuildings(state, ctx, buildingIds);
     afterMapEdit(state, ctx, { tiles: validation.affected, roads, buildings: buildingIds.size > 0, parks });
   },
 };
+
+/**
+ * Takes buildings down the way the bulldozer does (the caller has validated and charges
+ * `demolitionCost`; it refreshes the derived layers with `afterMapEdit` once): each record goes whole, its
+ * street backlog becomes a pile on its anchor tile (`releaseBacklog`), its tiles are redrawn; zones under
+ * it stay. Also `placeBuilding` with `replace` (cmd-place.ts). Returns whether a working park went, so the
+ * caller refreshes the park effect.
+ */
+export function demolishBuildings(state: GameState, ctx: ApplyContext, ids: Iterable<number>): boolean {
+  const { world } = state;
+  const { dirty } = ctx.changes;
+  let parks = false;
+  for (const id of ids) {
+    // Status before the removal and before the road refresh: was its effect on the map?
+    const park = state.buildingIndex.get(id);
+    if (park && isParkBuilding(park) && parkStatus(state, park) === 'working') parks = true;
+    const removed = removeBuilding(state, id);
+    if (!removed) continue;
+    ctx.changes.buildingsRemoved.push(id);
+    releaseBacklog(state, removed, dirty);
+    for (const i of footprintTiles(world, removed)) markTileDirty(dirty, world, 'buildings', i);
+  }
+  return parks;
+}

@@ -33,6 +33,7 @@
     ...TOOL_FAMILIES.map((f) => [f.hotkey, `${en.tools.families[f.id]}: ${t.family(en.tools.familyHints[f.id].toLowerCase())}`] as const),
     r.density,
     r.shift,
+    r.replace,
     en.undo.controls(en.undo.shortcut(isMacPlatform(typeof navigator === 'undefined' ? undefined : navigator))),
   ];
 </script>

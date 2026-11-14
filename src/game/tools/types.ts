@@ -39,7 +39,7 @@ export function isToolId(value: unknown): value is ToolId {
 export interface ToolGesture {
   start: TileCoord;
   end: TileCoord;
-  /** Shift held (the road tool swaps the axis order). */
+  /** Shift held (the road tool swaps the axis order; placement tools replace R/C/I buildings in the way). */
   shift: boolean;
   /** LMB is held (a drag, possibly still on its first tile). */
   dragging: boolean;

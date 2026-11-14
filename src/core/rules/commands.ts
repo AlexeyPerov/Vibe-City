@@ -29,11 +29,14 @@ export type Command =
   | { type: 'bulldoze'; rect: TileRect }
   /**
    * Utilities and every civic kind — parks and plazas (P2-02), police, fire station, school and
-   * hospital (P2-04), recycling center and incinerator (P2-05), all through `cmd-civic.ts`. Footprint,
-   * price and needs come from `config/civic.ts`; a civic building refuses zoned land and starts as a
-   * construction site; nothing goes over a landfill that holds waste.
+   * hospital (P2-04), recycling center and incinerator (P2-05); civic ones through `cmd-civic.ts`.
+   * Footprint, price and needs come from `config/civic.ts`; a civic building starts as a construction
+   * site. The footprint's empty zoned lots (R/C/I, an empty landfill) and trees are cleared as part of
+   * it (DECISIONS P2-D53); R/C/I buildings in the way are demolished only with `replace` (the Shift of
+   * the placement tools), at the bulldozer's price on top. Roads, the highway, utilities, civic
+   * buildings and a landfill that holds waste are never cleared.
    */
-  | { type: 'placeBuilding'; kind: PlaceableKind; x: number; y: number }
+  | { type: 'placeBuilding'; kind: PlaceableKind; x: number; y: number; replace?: boolean }
   /** Integer percent, clamped to the balance range. */
   | { type: 'setTaxRate'; zone: ZoneKey; rate: number }
   | { type: 'setCityName'; name: string }
@@ -129,6 +132,11 @@ export interface UndoRecord {
   since: number;
   /** `placeBuilding` only: the id of the building it placed. */
   building?: number;
+  /**
+   * `placeBuilding` with `replace` only: how many R/C/I buildings it demolished to make room (≥ 1; absent
+   * when none). Such a placement cannot be undone (`undo_demolished`, P2-D53).
+   */
+  demolished?: number;
 }
 
 export function isCommandType(type: unknown): type is CommandType {
@@ -154,8 +162,11 @@ export type IssueCode =
   | 'partial_footprint'
   /** A landfill tile is skipped by R/C/I zoning and density (P2-05: free it and dezone first). */
   | 'special_zone'
-  /** A civic building does not go over R/C/I zoning: placing never clears a zone silently (proto-2 §2). */
-  | 'zoned'
+  /**
+   * P2-D53: R/C/I buildings under a placement; `placeBuilding` replaces them (demolishes and charges the
+   * bulldozer's price) only when it says `replace` — the Shift of the placement tools.
+   */
+  | 'buildings_in_way'
   /** P2-05: a landfill tile still holds waste: it cannot be dezoned, bulldozed or built over. */
   | 'landfill_not_empty'
   /** P2-03: a loan is outstanding; a second one is refused. */
@@ -166,6 +177,8 @@ export type IssueCode =
   | 'undo_changed'
   /** P2-D52: a building appeared on the lots or along the road since, or one there grew. */
   | 'undo_built'
+  /** P2-D53: the placement demolished buildings to make room: they cannot be brought back. */
+  | 'undo_demolished'
   /** Valid command, but no tile would change. */
   | 'nothing_to_do'
   | 'invalid_value'

@@ -5,6 +5,7 @@
 
 import { BALANCE } from '../../core/config/balance.ts';
 import { placeableSpec } from '../../core/config/civic.ts';
+import type { PlacementClearance } from '../../core/rules/cmd-place.ts';
 import type { LandfillOutlook, LandfillTerms, PlaceableTerms, PlacementGap, ZoneOutlook } from '../../core/sim/placement.ts';
 import type { Department, PlaceableKind, ZoneDensity } from '../../core/types.ts';
 import type { DensityChange, ToolFamily, ToolId } from '../../game/tools/index.ts';
@@ -119,6 +120,14 @@ const upkeepLine = (upkeep: number, funding: number | null, department: Departme
     ? `+${formatMoney(upkeep)}/month upkeep`
     : `+${formatMoney(upkeep)}/month upkeep at ${funding}% ${departmentNames[department]} funding`;
 
+/** Who loses what when buildings are replaced: "24 residents lose their homes and 6 jobs go". */
+function displaced(c: Pick<PlacementClearance, 'residents' | 'jobs'>): string {
+  const homes = c.residents > 0 ? `${plural(c.residents, 'resident loses a home', 'residents lose their homes')}` : null;
+  const jobs = c.jobs > 0 ? `${plural(c.jobs, 'job goes', 'jobs go')}` : null;
+  if (homes && jobs) return `${homes} and ${jobs}`;
+  return homes ?? jobs ?? 'nobody lives or works there';
+}
+
 /** Density as the end of a sentence: what a lot may grow to. */
 const growsTo = (density: ZoneDensity): string =>
   density === 'high' ? `stage ${maxStage.high} and 2×2 merges` : `stage ${maxStage[density]}`;
@@ -141,6 +150,21 @@ export const toolTexts = {
     return t.capacity < t.nominal ? `${text} (${formatCount(t.nominal)} at 100%)` : text;
   },
   buildTime: (days: number): string | null => (days > 0 ? `Ready ${plural(days, 'day', 'days')} after placing` : null),
+  /** Placement over zoned land (P2-D53): the empty lots whose zone it removes and the empty landfill it takes, free. */
+  clears: (c: Pick<PlacementClearance, 'lots' | 'landfill'>): string | null => {
+    const lots = c.lots > 0 ? `the zone of ${plural(c.lots, 'lot', 'lots')}` : null;
+    const landfill = c.landfill > 0 ? plural(c.landfill, 'empty landfill tile', 'empty landfill tiles') : null;
+    if (!lots && !landfill) return null;
+    return `Clears ${[lots, landfill].filter((p) => p !== null).join(' and ')}`;
+  },
+  /** R/C/I buildings in the way of a placement without Shift: how to replace them and what that adds. */
+  replaceHint: (c: Pick<PlacementClearance, 'buildings' | 'demolition'>): string => {
+    const n = c.buildings.length;
+    return `${plural(n, 'building', 'buildings')} in the way: hold Shift to replace ${n === 1 ? 'it' : 'them'} (+${formatMoney(c.demolition)} to demolish)`;
+  },
+  /** With Shift: what the placement takes down, its demolition (part of the price above) and who loses what. */
+  replaces: (c: Pick<PlacementClearance, 'buildings' | 'demolition' | 'residents' | 'jobs'>): string =>
+    `Demolishes ${plural(c.buildings.length, 'building', 'buildings')} (+${formatMoney(c.demolition)}): ${displaced(c)}`,
   /** Last month's operating result (taxes minus upkeep and interest), and the same with the upkeep this adds. */
   balance: (before: string, after: string): string => `Monthly result ${before} → ${after}`,
   /** Palette button: price, then upkeep at the current funding. */

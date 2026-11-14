@@ -1,7 +1,8 @@
 // What a tool preview shows for a validation result (D-16: the same `validateCommand` as the
 // dispatch): green tiles that will change, amber tiles that will change but stay idle as things stand
-// (zone lots and landfill tiles beyond road reach), red tiles where the action is impossible, a yellow
-// footprint outline, and the one reason the tooltip names. Pure: unit-tested without a renderer.
+// (zone lots and landfill tiles beyond road reach), magenta tiles of the buildings a placement with Shift
+// replaces (P2-D53), red tiles where the action is impossible, a yellow footprint outline, and the one
+// reason the tooltip names. Pure: unit-tested without a renderer.
 
 import type { Command, IssueCode, ValidationResult } from '../../core/rules/commands.ts';
 import type { TileIndex, TileRect } from '../../core/types.ts';
@@ -40,6 +41,12 @@ export interface ToolPreview {
    * Never a refusal; disjoint from `okTiles`, and empty when the action is refused (all red then).
    */
   warnTiles: TileIndex[];
+  /**
+   * Tiles drawn in the demolition colour: every tile of the R/C/I buildings a placement with `replace`
+   * (Shift) takes down, also the part of a 2×2 outside the footprint (P2-D53). Disjoint from `okTiles`
+   * and `warnTiles`; empty unless the action applies.
+   */
+  demolishTiles: TileIndex[];
   /** Tiles drawn red: the action cannot touch them. */
   badTiles: TileIndex[];
   /** Footprint outline (yellow). */
@@ -69,6 +76,8 @@ export interface PreviewTiles {
   ok: readonly TileIndex[];
   /** Amber tiles (`ToolPreview.warnTiles`); none when absent. */
   warn?: readonly TileIndex[];
+  /** Tiles of buildings a placement replaces (`ToolPreview.demolishTiles`); none when absent. */
+  demolish?: readonly TileIndex[];
   bad: readonly TileIndex[];
   outline: TileRect | null;
   /** What the building being placed would reach (render `effectArea`, P2-08), filled by the placement tools. */
@@ -97,12 +106,15 @@ export function describePreview(
   const funds = errors.find((issue) => issue.code === 'insufficient_funds');
   const issue = funds?.code ?? errors[0]?.code ?? (result.ok ? null : (result.issues[0]?.code ?? null));
   const reasons = errors.length > 0 && issue ? [...new Set([issue, ...errors.map((e) => e.code)])] : [];
-  // Tiles that change but stay idle: amber instead of green (only for an action that applies).
+  // Tiles that change but stay idle: amber instead of green; tiles of replaced buildings: the demolition
+  // colour (both only for an action that applies).
   const warn = result.ok ? warnTilesOf(info) : [];
+  const demolish = result.ok && info?.type === 'placement' ? info.outlook.clearance.demolished : [];
   let idle: Uint8Array | null = null;
-  if (warn.length > 0) {
+  if (warn.length > 0 || demolish.length > 0) {
     idle = new Uint8Array(world.width * world.height); // a mask: up to 16k tiles while dragging
     for (const i of warn) idle[i] = 1;
+    for (const i of demolish) idle[i] = 1;
   }
   const severity: PreviewSeverity = result.ok
     ? errors.length > 0
@@ -118,6 +130,7 @@ export function describePreview(
     result,
     okTiles: !result.ok ? [] : idle ? result.affected.filter((i) => idle[i] !== 1) : result.affected,
     warnTiles: [...warn],
+    demolishTiles: [...demolish],
     badTiles: [...bad],
     outline: target.outline,
     outlines: info?.type === 'density' ? info.change.partial : [],
@@ -138,6 +151,7 @@ export function previewTiles(world: { width: number; height: number }, preview: 
     height: world.height,
     ok: preview.okTiles,
     warn: preview.warnTiles,
+    demolish: preview.demolishTiles,
     bad: preview.badTiles,
     outline: preview.outline,
     outlines: preview.outlines,

@@ -74,7 +74,7 @@ describe('placeBuilding: park and plaza (P2-02)', () => {
     expect(state.buildings.at(-1)).toMatchObject({ kind: 'plaza', w: 2, h: 2, state: 'construction' });
   });
 
-  it('never clears a zone silently: R/C/I is zoned, a landfill special_zone; roads and buildings occupied', () => {
+  it('clears zoned lots and an empty landfill with the placement (P2-D53); roads occupied, houses only on request', () => {
     const state = blankGame();
     const { world } = state;
     run(state, { type: 'zone', rect: { x: 10, y: 10, w: 1, h: 1 }, zone: 'R' });
@@ -85,21 +85,17 @@ describe('placeBuilding: park and plaza (P2-02)', () => {
     const funds = state.economy.funds;
     const before = snapshotBase(state);
 
-    expect(run(state, place('plaza', 10, 10)).result).toEqual({
-      ok: false,
-      cost: 0,
-      affected: [],
-      issues: [{ code: 'zoned', tiles: [idx(world, 10, 10), idx(world, 11, 11)] }],
-    });
-    expect(run(state, place('park', 20, 20)).result.issues).toEqual([{ code: 'special_zone', tiles: [idx(world, 20, 20)] }]);
     expect(run(state, place('park', 5, 11)).result.issues).toEqual([{ code: 'occupied', tiles: [idx(world, 5, 11)] }]);
     expect(run(state, place('park', 7, HIGHWAY_ROW)).result.issues).toEqual([{ code: 'occupied', tiles: [idx(world, 7, HIGHWAY_ROW)] }]);
-    expect(run(state, place('plaza', 24, 9)).result.issues).toEqual([{ code: 'occupied', tiles: [idx(world, house.x, house.y)] }]);
+    expect(run(state, place('plaza', 24, 9)).result.issues).toEqual([{ code: 'buildings_in_way', tiles: [idx(world, house.x, house.y)] }]);
     // Mixed: one issue per code.
     expect(run(state, place('plaza', 4, 10)).result.issues.map((i) => i.code)).toEqual(['occupied']);
     expect(state.economy.funds).toBe(funds);
     expect(changedTiles(before, state)).toEqual([]);
-    expect(world.zone[idx(world, 10, 10)]).toBe(ZoneType.R);
+
+    expect(run(state, place('plaza', 10, 10))).toMatchObject({ result: { ok: true, cost: PLAZA.cost }, spent: PLAZA.cost });
+    expect(run(state, place('park', 20, 20))).toMatchObject({ result: { ok: true, cost: PARK.cost }, spent: PARK.cost });
+    for (const [x, y] of [[10, 10], [11, 11], [20, 20]] as const) expect(world.zone[idx(world, x, y)]).toBe(ZoneType.None);
   });
 
   it('out of the map, malformed or unaffordable: nothing is placed', () => {

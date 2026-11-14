@@ -121,8 +121,19 @@ first steps** at the top of the Controls window (`?`) brings it back.
    with it (last month's taxes minus upkeep and interest, red when it goes below zero), what the
    building can do and how far it reaches (a dashed frame), and warns —
    without blocking — if it would stand idle: no road to the highway within 3 tiles, no spare power or
-   water, its department funded at 0 %. Parks and public buildings go on unzoned land (dezone a lot
-   first). Service buildings take 45–60 days to build. Prices and upkeep are in the table below.
+   water, its department funded at 0 %. Service buildings take 45–60 days to build. Prices and upkeep
+   are in the table below.
+   - **Building over zoned land and houses.** Parks, public buildings, plants and pumps go straight onto
+     zoned lots: the empty lots (and an empty landfill tile) under them lose their zone as part of the
+     placement, free — the tooltip says *Clears the zone of 3 lots* — and an Undo brings the zones back.
+     Homes, shops and factories in the way are never demolished by a plain click: the footprint is red and
+     the tooltip says *3 buildings in the way: hold Shift to replace them (+$30 to demolish)*. Hold
+     **Shift** and the preview turns into a replacement — the buildings to go are marked magenta, the price
+     includes their demolition (what the bulldozer charges) and the tooltip says how many residents lose
+     their homes and how many jobs go; a Shift click places it. A replacement cannot be undone. Roads,
+     the highway, public buildings, plants and pumps stay obstacles — bulldoze those yourself — and so
+     does a landfill that still holds waste. So the fix *Build a fire station* in City issues can put the
+     station right inside a district out of reach.
    - **How services work.** Each building serves a limited number of people within its radius, nearest
      first: a police station protects 2,500 residents within 12 tiles, a fire station covers 5,000
      *risk points* within 12 (homes, shops and — most — factories carry fire risk), a school teaches
@@ -210,7 +221,8 @@ and toggles a tilt-shift "miniature" look.
 
 The city starts with $20,000. Upkeep is per month at 100 % funding; a department's funding scales the
 upkeep and the capacity of its buildings (at 0 % they stop and cost 20 %). Bulldozing a public building,
-plant or pump costs 20 % of its price. The tooltip always shows the exact price before you pay.
+plant or pump costs 20 % of its price; a home, shop or factory $10 a tile per stage ($5 a tile once
+abandoned) — also when a building placed with `Shift` replaces it. The tooltip always shows the exact price before you pay.
 
 | What | Price | Upkeep / month | Does |
 |---|---|---|---|
@@ -257,6 +269,7 @@ about $0.56–0.70 a month each.
 | `K` | Parks: small park, plaza (the kind used last; again: the next one) |
 | `E` | Services: police station, fire station, school, hospital (the kind used last; again: the next one) |
 | `B` | Waste: landfill, recycling center, incinerator (the kind used last; again: the next one) |
+| `Shift` + click with a building tool | Replace the homes, shops and factories in the way (their demolition is added to the price; see *Building over zoned land and houses*) |
 | `G` | Grid on/off (always on while building) |
 | `O` | Cycle map overlays (12 maps; the legend switches a service map between coverage and result) |
 | `F3` | Performance overlay |
@@ -266,7 +279,7 @@ about $0.56–0.70 a month each.
 Dragging: a **road** follows an L-shaped path from where you pressed to the cursor, along the longer
 axis first (`Shift` swaps the bend); **zones, the density brush, landfills, dezoning and bulldozing**
 take a rectangle; **plants, pumps, parks and public buildings** follow the cursor and a click places
-them. While you drag, the tooltip shows the cost and the tile count; green tiles change, red tiles are
+them (with `Shift` held, over the homes and shops in the way: magenta tiles are demolished). While you drag, the tooltip shows the cost and the tile count; green tiles change, red tiles are
 where the action is impossible, and the tooltip says why; yellow tiles change and are paid for too, but
 will stand idle as things are (zone lots and landfill tiles with no connected road within 3 tiles).
 Hovering, previewing and cancelling never cost anything; without enough money you can still pick any
@@ -281,7 +294,8 @@ while the month in which you built is still running (the month's end bills upkee
 building in the city, so a plant cannot work for free), and only while the map still shows what the
 action did: once a house has started on the zoned lots, a building has appeared within 3 tiles of the
 new road, or the building was bulldozed, the button reads *can't* and its tooltip says why — and the
-older actions below it wait. Bulldozing and dezoning cannot be undone, nor can tax, funding and loan
+older actions below it wait. Bulldozing and dezoning cannot be undone, nor can a building that replaced
+houses with `Shift` (its button reads *can't — buildings were demolished*), nor tax, funding and loan
 changes. While paused there is no hurry; at 3x a month passes in about a second.
 
 ## Saves

@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { isTypingTarget, isUndoShortcut, keyCodeOf, stepSpeed } from './input.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Renderer } from '../render/renderer.ts';
+import { createInput, isTypingTarget, isUndoShortcut, keyCodeOf, stepSpeed, type TilePointerEvent } from './input.ts';
+import type { GameSession } from './session.ts';
 import { DENSITY_DOWN_CODES, DENSITY_UP_CODES, ESCAPE_CODE, TOOL_DEFS, TOOL_FAMILIES } from './tools/registry.ts';
 
 /** A keyboard event as a test (or an automation tool) builds it. */
@@ -110,5 +112,62 @@ describe('isUndoShortcut: Ctrl+Z / ⌘Z (P2-D52)', () => {
     expect(isUndoShortcut(press('Z', 'KeyZ', { ctrlKey: true, shiftKey: true }))).toBe(false);
     expect(isUndoShortcut(press('z', 'KeyZ', { ctrlKey: true, altKey: true }))).toBe(false);
     expect(isUndoShortcut(press('y', 'KeyY', { ctrlKey: true }))).toBe(false);
+  });
+});
+
+describe('createInput: a modifier under a still pointer (P2-D53)', () => {
+  /** An event of `type` with the given fields (Node has `Event`, not `PointerEvent` or `KeyboardEvent`). */
+  function event(type: string, fields: Record<string, unknown>): Event {
+    const e = new Event(type);
+    for (const [k, v] of Object.entries(fields)) Object.defineProperty(e, k, { value: v });
+    return e;
+  }
+
+  function setup() {
+    const win = new EventTarget();
+    vi.stubGlobal('window', win);
+    const canvas = Object.assign(new EventTarget(), {
+      getBoundingClientRect: () => ({ left: 0, top: 0 }),
+      hasPointerCapture: () => true,
+      setPointerCapture: () => {},
+    });
+    const renderer = {
+      camera: { version: 0, groundAt: (x: number, y: number) => ({ x: x / 10, y: y / 10 }), pan: () => {}, zoomAt: () => 1 },
+      grid: { toggle: () => {} },
+      overlays: { cycle: () => {} },
+      perf: { toggle: () => {} },
+      hover: { show: () => {}, hide: () => {} },
+      onBeforeFrame: () => () => {},
+    };
+    const session = { speed: 0, setSpeed: () => {}, state: { world: { width: 32, height: 32 } } };
+    const input = createInput(canvas as unknown as HTMLCanvasElement, session as unknown as GameSession, renderer as unknown as Renderer);
+    const hovers: TilePointerEvent[] = [];
+    input.on('tileHover', (e) => {
+      if (e) hovers.push(e);
+    });
+    const mods = (shiftKey: boolean) => ({ shiftKey, ctrlKey: false, altKey: false, metaKey: false });
+    canvas.dispatchEvent(event('pointermove', { clientX: 55, clientY: 72, buttons: 0, ...mods(false) }));
+    return { win, input, hovers, mods };
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('Shift down and up re-send the hover with the modifier; leaving the window drops it', () => {
+    const { win, input, hovers, mods } = setup();
+    expect(hovers).toHaveLength(1);
+    expect(hovers[0]).toMatchObject({ x: 5, y: 7, shift: false });
+    win.dispatchEvent(event('keydown', { key: 'Shift', code: 'ShiftLeft', location: 1, repeat: false, target: null, ...mods(true) }));
+    expect(hovers).toHaveLength(2);
+    expect(hovers[1]).toMatchObject({ x: 5, y: 7, shift: true });
+    expect(input.hover).toMatchObject({ shift: true });
+    // A repeat with the same modifiers changes nothing.
+    win.dispatchEvent(event('keydown', { key: 'Shift', code: 'ShiftLeft', location: 1, repeat: true, target: null, ...mods(true) }));
+    expect(hovers).toHaveLength(2);
+    win.dispatchEvent(event('keyup', { key: 'Shift', code: 'ShiftLeft', location: 1, ...mods(false) }));
+    expect(hovers.at(-1)).toMatchObject({ shift: false });
+    win.dispatchEvent(event('keydown', { key: 'Shift', code: 'ShiftLeft', location: 1, repeat: false, target: null, ...mods(true) }));
+    win.dispatchEvent(new Event('blur'));
+    expect(hovers.at(-1)).toMatchObject({ x: 5, y: 7, shift: false });
+    input.dispose();
   });
 });

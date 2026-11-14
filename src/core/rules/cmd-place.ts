@@ -1,90 +1,217 @@
-// placeBuilding (GAME_DESIGN §5, proto-2 §2): the player puts a utility or a civic building with its
-// top-left tile at (x, y). All or nothing: the footprint must fit the map and have no roads or
-// buildings. Utilities go over zones and trees for free and work at once (`active`), but never over a
-// landfill that holds waste (`landfill_not_empty`, P2-05); civic buildings
-// refuse zoned land and start as construction sites (cmd-civic.ts). Footprint and price come from the
-// catalog (config/civic.ts); civic kinds still in `PLANNED_PLACEMENTS` answer `not_implemented`.
+// placeBuilding (GAME_DESIGN §5, proto-2 §2, DECISIONS P2-D53): the player puts a utility or a civic
+// building with its top-left tile at (x, y). All or nothing, one rule for every placeable kind
+// (`placementClearance`):
+// - empty zoned lots (R/C/I at any density, a landfill tile that holds no waste) and trees under the
+//   footprint are cleared for free as part of the command — the preview says how many;
+// - R/C/I buildings in the way (any stage or state: sites, abandoned and burnt ones too; a 2×2 goes
+//   whole, its tiles outside the footprint keep their zone) are demolished only with `replace` — the
+//   Shift of the placement tools — through the bulldozer's own removal and price (cmd-bulldoze.ts);
+//   without it they are `buildings_in_way`;
+// - roads, the highway, utilities and civic buildings are `occupied` (bulldoze them deliberately), a
+//   landfill that holds waste `landfill_not_empty` (P2-05); with any of these, the R/C/I buildings in
+//   the way are `occupied` too: Shift would not help.
+// Utilities work at once (`active`); civic buildings start as construction sites (cmd-civic.ts).
+// Footprint and price come from the catalog (config/civic.ts); civic kinds still in
+// `PLANNED_PLACEMENTS` answer `not_implemented`.
 
 import { placeableSpec } from '../config/civic.ts';
 import { nextU32 } from '../rng.ts';
-import { isCivicKind, isUtilityKind, RoadType, ZoneType, type TileIndex } from '../types.ts';
-import { addBuilding, footprintTiles } from '../world/buildings.ts';
+import { capacityOf } from '../sim/economy.ts';
+import { isParkBuilding, parkStatus } from '../sim/parks.ts';
+import type { GameState } from '../state.ts';
+import { isCivicKind, isUtilityKind, isZoneKey, RoadType, ZoneType, type PlaceableKind, type TileIndex } from '../types.ts';
+import { addBuilding, footprintTiles, stageKeyOf, type Building } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
 import { setZone } from '../world/density.ts';
 import { inBounds } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { IssueList } from './area.ts';
-import { civicTileIssue, placeCivic } from './cmd-civic.ts';
-import { heldLandfillIssue } from './cmd-landfill.ts';
-import { accepted, PLANNED_PLACEMENTS, rejected, type CommandOf } from './commands.ts';
-import type { CommandHandler } from './registry.ts';
+import { demolishBuildings, demolitionCost } from './cmd-bulldoze.ts';
+import { placeCivic } from './cmd-civic.ts';
+import { isHeldLandfill } from './cmd-landfill.ts';
+import { accepted, PLANNED_PLACEMENTS, rejected, type CommandOf, type Issue } from './commands.ts';
+import type { ApplyContext, CommandHandler } from './registry.ts';
+
+/** What stands on a placement's footprint and what placing there would clear (P2-D53). */
+export interface PlacementClearance {
+  /** Footprint tiles nothing clears: roads, the highway, utilities and civic buildings. */
+  occupied: TileIndex[];
+  /** Footprint landfill tiles that still hold waste (P2-05: no tool clears them). */
+  held: TileIndex[];
+  /** Footprint tiles under R/C/I buildings: replaced only with `replace`. */
+  underBuildings: TileIndex[];
+  /** Those R/C/I buildings, by id. */
+  buildings: number[];
+  /** Every tile of those buildings, also the part of a 2×2 outside the footprint, ascending. */
+  demolished: TileIndex[];
+  /** Their demolition price: `demolitionCost`, what the bulldozer charges for them. */
+  demolition: number;
+  /** Residents (R) and jobs (C, I) they hold now: finished ones (`capacityOf`); sites and abandoned house nobody. */
+  residents: number;
+  jobs: number;
+  /** Empty footprint tiles whose R/C/I zone placing removes, and empty landfill tiles it takes. */
+  lots: number;
+  landfill: number;
+  /** Trees on the footprint (cleared for free). */
+  trees: number;
+}
+
+/** Whether the R/C/I buildings in the way are all that stands between the placement and its footprint. */
+export function canReplace(c: PlacementClearance): boolean {
+  return c.occupied.length === 0 && c.held.length === 0;
+}
+
+/** What placing on `tiles` (a footprint on the map) would meet and clear. Pure: reads the state only. */
+export function placementClearance(state: GameState, tiles: readonly TileIndex[]): PlacementClearance {
+  const { world } = state;
+  const c: PlacementClearance = {
+    occupied: [],
+    held: [],
+    underBuildings: [],
+    buildings: [],
+    demolished: [],
+    demolition: 0,
+    residents: 0,
+    jobs: 0,
+    lots: 0,
+    landfill: 0,
+    trees: 0,
+  };
+  const seen = new Set<number>();
+  for (const i of tiles) {
+    const id = world.building[i] ?? 0;
+    if (world.road[i] !== RoadType.None) {
+      c.occupied.push(i);
+    } else if (id !== 0) {
+      const b = state.buildingIndex.get(id);
+      if (!b) throw new Error(`Tile ${i} points at unknown building ${id}`);
+      if (!isZoneKey(b.kind)) {
+        c.occupied.push(i);
+        continue;
+      }
+      c.underBuildings.push(i);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      c.buildings.push(id);
+      c.demolition += demolitionCost(b);
+      c.demolished.push(...footprintTiles(world, b));
+      if (b.state === 'active') {
+        const n = capacityOf(b.kind, stageKeyOf(b));
+        if (b.kind === 'R') c.residents += n;
+        else c.jobs += n;
+      }
+    } else if (isHeldLandfill(state, i)) {
+      c.held.push(i);
+    } else {
+      const zone = world.zone[i] ?? ZoneType.None;
+      if (zone === ZoneType.Landfill) c.landfill += 1;
+      else if (zone !== ZoneType.None) c.lots += 1;
+      if (world.tree[i] !== 0) c.trees += 1;
+    }
+  }
+  c.buildings.sort((a, b) => a - b);
+  c.demolished.sort((a, b) => a - b);
+  return c;
+}
+
+/** The footprint of `kind` at (x, y), or `null` when it leaves the map. */
+export function placementFootprint(state: GameState, kind: PlaceableKind, x: number, y: number): TileIndex[] | null {
+  const { world } = state;
+  const { w, h } = placeableSpec(kind);
+  if (!inBounds(world, x, y) || !inBounds(world, x + w - 1, y + h - 1)) return null;
+  return footprintTiles(world, { x, y, w, h });
+}
+
+/** The refusal of a placement whose footprint is not clear, or `null` when it may go ahead. */
+function clearanceIssues(c: PlacementClearance, tiles: readonly TileIndex[], replace: boolean): Issue[] | null {
+  if (canReplace(c)) {
+    if (c.buildings.length === 0 || replace) return null;
+    return [{ code: 'buildings_in_way', tiles: c.underBuildings.slice() }];
+  }
+  // Something no option clears: everything in the way is `occupied` (houses too), in footprint order.
+  const occupied = new Set([...c.occupied, ...c.underBuildings]);
+  const held = new Set(c.held);
+  const issues = new IssueList();
+  for (const i of tiles) {
+    if (occupied.has(i)) issues.tile('occupied', i);
+    else if (held.has(i)) issues.tile('landfill_not_empty', i);
+  }
+  return issues.toArray();
+}
 
 export const placeBuilding: CommandHandler<CommandOf<'placeBuilding'>> = {
   validate(state, cmd) {
     const { kind } = cmd;
-    const civic = isCivicKind(kind);
-    if (civic) {
+    if (isCivicKind(kind)) {
       const owner = PLANNED_PLACEMENTS[kind];
       if (owner) return rejected('not_implemented', `placing ${kind} arrives with ${owner}`);
     } else if (!isUtilityKind(kind)) {
       return rejected('invalid_value', 'kind must be a utility or a civic building');
     }
     if (!Number.isInteger(cmd.x) || !Number.isInteger(cmd.y)) return rejected('invalid_value', 'x and y must be integers');
-    const { world } = state;
-    const { w, h, cost } = placeableSpec(cmd.kind);
-    if (!inBounds(world, cmd.x, cmd.y) || !inBounds(world, cmd.x + w - 1, cmd.y + h - 1)) {
+    if (cmd.replace !== undefined && typeof cmd.replace !== 'boolean') return rejected('invalid_value', 'replace must be true or false');
+    const tiles = placementFootprint(state, kind, cmd.x, cmd.y);
+    if (!tiles) {
+      const { w, h } = placeableSpec(kind);
       return rejected('out_of_bounds', `a ${w}×${h} footprint at (${cmd.x}, ${cmd.y}) leaves the map`);
     }
-    const tiles = footprintTiles(world, { x: cmd.x, y: cmd.y, w, h });
-    const issues = new IssueList();
-    for (const i of tiles) {
-      const issue = civic
-        ? civicTileIssue(state, i)
-        : world.road[i] !== RoadType.None || world.building[i] !== 0
-          ? 'occupied'
-          : heldLandfillIssue(state, i);
-      if (issue) issues.tile(issue, i);
-    }
-    const found = issues.toArray();
-    if (found.length > 0) return { ok: false, cost: 0, affected: [], issues: found };
-    return accepted(cost, tiles);
+    const c = placementClearance(state, tiles);
+    const issues = clearanceIssues(c, tiles, cmd.replace === true);
+    if (issues) return { ok: false, cost: 0, affected: [], issues };
+    // The footprint first (in its order), then what a replaced 2×2 leaves outside it.
+    const inside = new Set(tiles);
+    const outside = c.demolished.filter((i) => !inside.has(i));
+    return accepted(placeableSpec(kind).cost + c.demolition, [...tiles, ...outside]);
   },
 
   apply(state, cmd, validation, ctx) {
-    const tiles: TileIndex[] = validation.affected;
-    if (isCivicKind(cmd.kind)) {
-      placeCivic(state, ctx, cmd.kind, cmd.x, cmd.y, tiles);
-      return;
-    }
     const { world } = state;
-    const { dirty } = ctx.changes;
-    const { w, h } = placeableSpec(cmd.kind);
-    for (const i of tiles) {
-      if (world.zone[i] !== ZoneType.None) {
-        if (world.zone[i] === ZoneType.Landfill) markTileDirty(dirty, world, 'waste', i);
-        setZone(world, i, ZoneType.None);
-        markTileDirty(dirty, world, 'ground', i);
-      }
-      if (world.tree[i] !== 0) {
-        world.tree[i] = 0;
-        markTileDirty(dirty, world, 'decor', i);
-      }
-      markTileDirty(dirty, world, 'buildings', i);
-    }
-    const building = addBuilding(state, {
-      kind: cmd.kind,
-      x: cmd.x,
-      y: cmd.y,
-      w,
-      h,
-      level: 1,
-      variant: nextU32(state.rng),
-      state: 'active',
-      readyAt: state.tick,
-      bornAt: state.tick,
-      troubleMonths: 0,
-    });
-    ctx.changes.buildingsAdded.push(building.id);
-    afterMapEdit(state, ctx, { tiles, roads: false, buildings: true });
+    const tiles = placementFootprint(state, cmd.kind, cmd.x, cmd.y);
+    if (!tiles) throw new Error('placeBuilding: the validated footprint left the map');
+    // Validation let R/C/I buildings through only with `replace`: they go as the bulldozer takes them.
+    const replaced = [...new Set(tiles.map((i) => world.building[i] ?? 0).filter((id) => id !== 0))].sort((a, b) => a - b);
+    demolishBuildings(state, ctx, replaced);
+    clearFootprint(state, ctx, tiles);
+    const building = isCivicKind(cmd.kind) ? placeCivic(state, ctx, cmd.kind, cmd.x, cmd.y) : placeUtility(state, ctx, cmd);
+    const parks = isParkBuilding(building) && parkStatus(state, building) === 'working';
+    afterMapEdit(state, ctx, { tiles: validation.affected, roads: false, buildings: true, parks });
   },
 };
+
+/** Removes the zone (a landfill tile's too) and the tree of every footprint tile and marks it for redraw. */
+function clearFootprint(state: GameState, ctx: ApplyContext, tiles: readonly TileIndex[]): void {
+  const { world } = state;
+  const { dirty } = ctx.changes;
+  for (const i of tiles) {
+    if (world.zone[i] !== ZoneType.None) {
+      if (world.zone[i] === ZoneType.Landfill) markTileDirty(dirty, world, 'waste', i);
+      setZone(world, i, ZoneType.None);
+      markTileDirty(dirty, world, 'ground', i);
+    }
+    if (world.tree[i] !== 0) {
+      world.tree[i] = 0;
+      markTileDirty(dirty, world, 'decor', i);
+    }
+    markTileDirty(dirty, world, 'buildings', i);
+  }
+}
+
+/** A utility works at once: no construction site. */
+function placeUtility(state: GameState, ctx: ApplyContext, cmd: CommandOf<'placeBuilding'>): Building {
+  const { w, h } = placeableSpec(cmd.kind);
+  const building = addBuilding(state, {
+    kind: cmd.kind,
+    x: cmd.x,
+    y: cmd.y,
+    w,
+    h,
+    level: 1,
+    variant: nextU32(state.rng),
+    state: 'active',
+    readyAt: state.tick,
+    bornAt: state.tick,
+    troubleMonths: 0,
+  });
+  ctx.changes.buildingsAdded.push(building.id);
+  return building;
+}

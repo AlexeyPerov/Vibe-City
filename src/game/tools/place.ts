@@ -5,8 +5,13 @@
 // (`placementOutlook`, core/sim/placement.ts): upkeep at the current funding, capacity, the reach as a
 // dashed frame, and warnings for a missing road, power, water or funding — they never block placing:
 // the building would stand idle (facilityStatus) until it gets them.
+// Empty zoned lots and trees under the footprint are cleared by the placement itself; R/C/I buildings in
+// the way are replaced only while Shift is held (`replace`, DECISIONS P2-D53): without it they are red
+// and the tooltip says how to replace them; with it they turn the demolition colour and the price adds
+// their demolition (`PlacementOutlook.clearance`).
 
 import { placeableSpec } from '../../core/config/civic.ts';
+import type { Command } from '../../core/rules/commands.ts';
 import { placementOutlook } from '../../core/sim/placement.ts';
 import type { GameState } from '../../core/state.ts';
 import type { PlaceableKind } from '../../core/types.ts';
@@ -25,7 +30,10 @@ function placeTool(id: ToolId, kind: PlaceableKind): Tool {
     target(state, g) {
       const { w, h } = placeableSpec(kind);
       const rect = { x: g.end.x, y: g.end.y, w, h };
-      const cmd = { type: 'placeBuilding', kind, x: g.end.x, y: g.end.y } as const;
+      // Shift asks to replace what is in the way; without it the command is the plain one.
+      const cmd: Command = g.shift
+        ? { type: 'placeBuilding', kind, x: g.end.x, y: g.end.y, replace: true }
+        : { type: 'placeBuilding', kind, x: g.end.x, y: g.end.y };
       if (!onMap(state, rect.x, rect.y, w, h)) return { cmd, area: rect, outline: rect }; // out_of_bounds instead
       const { reach, gaps } = placementOutlook(state, kind, rect.x, rect.y);
       return { cmd, area: rect, outline: rect, reach, warnings: gaps };

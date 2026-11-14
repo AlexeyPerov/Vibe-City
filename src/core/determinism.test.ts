@@ -118,7 +118,24 @@ describe('determinism', () => {
     session.setSpeed(2);
     session.dispatch({ type: 'bulldoze', rect: { x: 29, y: 10, w: 3, h: 2 } });
     session.step(100);
-    expect(session.commandLog.map((e) => e.cmd.type)).toEqual(['setTaxRate', 'buildRoad', 'setTaxRate', 'zone', 'zone', 'undo', 'bulldoze']);
+    // P2-D53: a fire station put over the grown R district with Shift replaces the houses in the way.
+    const { world } = session.state;
+    const inTheWay = [31, 32].flatMap((x) => [6, 7].map((y) => world.building[y * world.width + x] ?? 0)).filter((id) => id !== 0);
+    expect(inTheWay.length).toBeGreaterThan(0);
+    session.dispatch({ type: 'placeBuilding', kind: 'fire_station', x: 31, y: 6, replace: true });
+    session.step(30);
+    expect(session.state.buildings.some((b) => b.kind === 'fire_station' && b.x === 31 && b.y === 6)).toBe(true);
+    for (const id of inTheWay) expect(session.state.buildingIndex.has(id)).toBe(false);
+    expect(session.commandLog.map((e) => e.cmd.type)).toEqual([
+      'setTaxRate',
+      'buildRoad',
+      'setTaxRate',
+      'zone',
+      'zone',
+      'undo',
+      'bulldoze',
+      'placeBuilding',
+    ]);
 
     const script = session.commandLog.map(({ tick, cmd }) => [tick, cmd] as [number, Command]);
     expect(run(7, session.state.tick, script)).toBe(hashState(session.state));

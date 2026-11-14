@@ -253,12 +253,20 @@ export function createInput(canvas: HTMLCanvasElement, session: GameSession, ren
     F3: () => renderer.perf.toggle(),
   };
 
+  /**
+   * A modifier went down or up under a still pointer: the drag (the road's bend) or the hover (a placement
+   * tool's Shift replace preview, P2-D53) is re-sent with the new modifiers.
+   */
+  function modsChanged(): void {
+    const hit = pick();
+    if (!hit) return;
+    if (dragTile) emit('tileDrag', (dragTile = hit));
+    else if (hover && hit.inside) emit('tileHover', (hover = hit));
+  }
+
   const onKeyDown = (e: KeyboardEvent): void => {
     if (isTypingTarget(e.target)) return;
-    if (syncMods(e) && dragTile) {
-      const hit = pick();
-      if (hit) emit('tileDrag', (dragTile = hit));
-    }
+    if (syncMods(e)) modsChanged();
     if (e.metaKey || e.ctrlKey || e.altKey) return; // browser shortcuts stay the browser's
     const code = keyCodeOf(e);
     if (code === null) return;
@@ -275,14 +283,14 @@ export function createInput(canvas: HTMLCanvasElement, session: GameSession, ren
   const onKeyUp = (e: KeyboardEvent): void => {
     const code = keyCodeOf(e);
     if (code !== null) held.delete(code);
-    if (syncMods(e) && dragTile) {
-      const hit = pick();
-      if (hit) emit('tileDrag', (dragTile = hit));
-    }
+    if (syncMods(e)) modsChanged();
   };
   const onBlur = (): void => {
     held.clear();
     cancelDrag();
+    // The key-ups of modifiers held while the window loses focus never come: a Shift replace preview
+    // must not stay on (the next pointer event brings the real state).
+    if (syncMods({ shiftKey: false, ctrlKey: false, altKey: false })) modsChanged();
   };
 
   canvas.addEventListener('pointerdown', onPointerDown);

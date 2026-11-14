@@ -39,6 +39,34 @@ describe('ToolPreviews tiles', () => {
   });
 });
 
+describe('ToolPreviews demolition (P2-D53)', () => {
+  let engine: NullEngine | null = null;
+  afterEach(() => {
+    engine?.dispose();
+    engine = null;
+  });
+
+  it('fills the tiles of replaced buildings in their own colour and frames their outer edges once', () => {
+    engine = new NullEngine();
+    const scene = new Scene(engine);
+    const previews = new ToolPreviews(scene);
+    // A 2×2 (tiles 65, 66, 129, 130 on a 64-wide map) and a 1×1 house apart (200).
+    previews.show({ width: 64, height: 64, ok: [1, 2], demolish: [65, 66, 129, 130, 200], bad: [], outline: null });
+    expect(previews.counts).toMatchObject({ ok: 2, demolish: 5, bad: 0 });
+    // The 2×2: two edges per tile on its outside (8); the single tile: four.
+    expect(previews.counts.demolishFrame).toBe(8 + 4);
+    expect(scene.getMeshByName('preview-demolish')!.isEnabled()).toBe(true);
+    // Drawn after the scene, over the buildings standing on those tiles.
+    expect(scene.getMeshByName('preview-demolish')!.renderingGroupId).toBe(1);
+    expect(scene.getMeshByName('preview-demolish-frame')!.renderingGroupId).toBe(1);
+    expect(scene.getMeshByName('preview-ok')!.renderingGroupId).toBe(0);
+    previews.show({ width: 64, height: 64, ok: [1], bad: [], outline: null });
+    expect(previews.counts).toMatchObject({ demolish: 0, demolishFrame: 0 });
+    expect(scene.getMeshByName('preview-demolish')!.isEnabled()).toBe(false);
+    previews.dispose();
+  });
+});
+
 describe('ToolPreviews area', () => {
   let engine: NullEngine | null = null;
   afterEach(() => {
@@ -55,7 +83,7 @@ describe('ToolPreviews area', () => {
     previews.show({ width: 64, height: 64, ok: [], bad: [], outline: { x: 20, y: 20, w: 2, h: 2 } });
     expect(previews.counts.area).toBe(0);
     previews.show(null);
-    expect(previews.counts).toEqual({ ok: 0, warn: 0, bad: 0, outline: 0, area: 0 });
+    expect(previews.counts).toEqual({ ok: 0, warn: 0, demolish: 0, demolishFrame: 0, bad: 0, outline: 0, area: 0 });
     previews.dispose();
   });
 

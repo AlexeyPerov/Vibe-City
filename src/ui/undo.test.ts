@@ -37,6 +37,22 @@ describe('Undo button texts (P2-D52)', () => {
     );
   });
 
+  it('a placement that replaced houses (P2-D53): "can\'t", the tooltip and the note say why', () => {
+    const s = paused();
+    s.dispatch({ type: 'zone', rect: { x: 10, y: ROW, w: 2, h: 2 }, zone: 'R' });
+    stampBuilding(s.state, { x: 10, y: ROW });
+    expect(s.dispatch({ type: 'placeBuilding', kind: 'fire_station', x: 10, y: ROW, replace: true }).ok).toBe(true);
+    const view = undoView(s)!;
+    expect(view).toMatchObject({ blocked: 'undo_demolished', more: 0, action: { type: 'building', building: 'fire_station' } });
+    const model = undoButtonModel(view, s.state.tick, false);
+    expect(model).toMatchObject({ short: en.undo.cannot, amount: '', blocked: true });
+    expect(model.tip).toBe(
+      "Can't undo the fire station at 10, 5: buildings were demolished to make room for it, and they cannot be brought back. " +
+        'Undo goes back one action at a time, latest first.',
+    );
+    expect(undoFlash(32, s.undo())).toEqual({ text: "Can't undo", detail: 'buildings were demolished', ok: false });
+  });
+
   it('a queued command: no amount, its short name instead; the tooltip says nothing was paid', () => {
     const view: UndoView = {
       action: { type: 'zone', tiles: 4, zone: 'I', density: 'medium', building: null, at: { x: 1, y: 2 } },

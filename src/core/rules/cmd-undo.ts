@@ -6,8 +6,9 @@
 // tick boundary, logged and replayed — and refunds the command's price, recomputed from BALANCE.
 //
 // Undoable: roads, R/C/I and landfill zoning, density changes and every placed building (utilities,
-// parks, services, waste plants). Not undoable: bulldoze and dezone (a grown building cannot be brought
-// back exactly), money commands, the city name. An undo is accepted only
+// parks, services, waste plants), also one that cleared zoned lots and trees. Not undoable: bulldoze and
+// dezone (a grown building cannot be brought back exactly), a placement that replaced buildings (its
+// record says how many; `undo_demolished`, P2-D53), money commands, the city name. An undo is accepted only
 // - while the month of the action is open: no upkeep was billed for it, no month close counted it (taxes,
 //   power and water checks, services, waste, pollution and demand), and the refund comes off the same
 //   month's capital outflows, so the month reads as if it had never been built;
@@ -80,7 +81,9 @@ export function unpackTile(packed: number): { zone: number; density: number; tre
 export function captureUndo(state: GameState, cmd: Command, validation: ValidationResult): UndoRecord | null {
   if (!isUndoableCommand(cmd)) return null;
   const { world } = state;
-  const tiles = validation.affected.slice();
+  // A placement: its footprint (`affected` also lists what a replaced 2×2 leaves outside it).
+  const footprint = cmd.type === 'placeBuilding' ? footprintAt(world, cmd) : null;
+  const tiles = footprint ?? validation.affected.slice();
   const record: UndoRecord = {
     // A copy: the command object belongs to its sender (a tool may reuse it).
     cmd: JSON.parse(JSON.stringify(cmd)) as UndoableCommand,
@@ -92,6 +95,11 @@ export function captureUndo(state: GameState, cmd: Command, validation: Validati
   if (cmd.type === 'setZoneDensity') {
     record.buildings = tiles.map((i) => world.building[i] ?? 0);
     record.levels = record.buildings.map((id) => (id === 0 ? 0 : (state.buildingIndex.get(id)?.level ?? 0)));
+  }
+  if (cmd.type === 'placeBuilding') {
+    // R/C/I buildings it replaces (validation let them through only with `replace`, P2-D53).
+    const replaced = new Set(tiles.map((i) => world.building[i] ?? 0).filter((id) => id !== 0)).size;
+    if (replaced > 0) record.demolished = replaced;
   }
   return record;
 }
@@ -163,6 +171,9 @@ function recordIssue(state: GameState, value: unknown): string | null {
   }
   if (!isInt(r.since, 1, state.nextBuildingId)) return 'action.since must be a building id mark';
   const c = cmd as UndoableCommand;
+  if (r.demolished !== undefined && (c.type !== 'placeBuilding' || !isInt(r.demolished, 1))) {
+    return 'action.demolished must be a count of a placement';
+  }
   switch (c.type) {
     case 'zone':
       if (!isZoneKey(c.zone) || (c.density !== undefined && !isZoneDensity(c.density))) return 'action.cmd has a bad zone or density';
@@ -275,6 +286,7 @@ export const undo: CommandHandler<CommandOf<'undo'>> = {
     const record = cmd.action;
     const bad = recordIssue(state, record);
     if (bad) return rejected('invalid_value', bad);
+    if (record.demolished) return rejected('undo_demolished', 'it demolished buildings to make room');
     if (monthIndexOf(record.tick) !== monthIndexOf(state.tick)) {
       return rejected('undo_expired', 'the month it was applied in has closed');
     }
