@@ -16,6 +16,29 @@ describe('effectArea (P2-08 for P2-09)', () => {
   });
 });
 
+describe('ToolPreviews tiles', () => {
+  let engine: NullEngine | null = null;
+  afterEach(() => {
+    engine?.dispose();
+    engine = null;
+  });
+
+  it('draws green, amber and red tiles in their own layers (amber: zone lots beyond road reach)', () => {
+    engine = new NullEngine();
+    const scene = new Scene(engine);
+    const previews = new ToolPreviews(scene);
+    previews.show({ width: 64, height: 64, ok: [1, 2, 3], warn: [65, 66], bad: [130], outline: null });
+    expect(previews.counts).toMatchObject({ ok: 3, warn: 2, bad: 1 });
+    const mesh = (name: string) => scene.getMeshByName(`preview-${name}`)!;
+    expect(mesh('warn').isEnabled()).toBe(true);
+    // A preview without amber tiles (the older tools) hides that layer.
+    previews.show({ width: 64, height: 64, ok: [1], bad: [], outline: null });
+    expect(previews.counts).toMatchObject({ ok: 1, warn: 0, bad: 0 });
+    expect(mesh('warn').isEnabled()).toBe(false);
+    previews.dispose();
+  });
+});
+
 describe('ToolPreviews area', () => {
   let engine: NullEngine | null = null;
   afterEach(() => {
@@ -32,7 +55,7 @@ describe('ToolPreviews area', () => {
     previews.show({ width: 64, height: 64, ok: [], bad: [], outline: { x: 20, y: 20, w: 2, h: 2 } });
     expect(previews.counts.area).toBe(0);
     previews.show(null);
-    expect(previews.counts).toEqual({ ok: 0, bad: 0, outline: 0, area: 0 });
+    expect(previews.counts).toEqual({ ok: 0, warn: 0, bad: 0, outline: 0, area: 0 });
     previews.dispose();
   });
 

@@ -41,3 +41,20 @@ describe('build tool texts (P2-09)', () => {
     expect(en.tools.densityLines({ ...down, lowered: 0 })).toEqual([]);
   });
 });
+
+describe('zone preview warning: lots beyond road reach (UX review, High 2)', () => {
+  it('counts the lots with no road in reach and those with an unconnected road apart; none — no line', () => {
+    const off = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
+    expect(en.tools.zoneOffNetwork({ tiles: 10, offNetwork: off(6), unconnected: 0 })).toEqual([
+      '6 tiles have no road to the highway within 3 tiles: they will not develop until one is built',
+    ]);
+    expect(en.tools.zoneOffNetwork({ tiles: 10, offNetwork: off(5), unconnected: 4 })).toEqual([
+      '1 tile has no road to the highway within 3 tiles: it will not develop until one is built',
+      '4 tiles have a road within 3 tiles that does not reach the highway: they will not develop until it is connected',
+    ]);
+    expect(en.tools.zoneOffNetwork({ tiles: 3, offNetwork: off(1), unconnected: 1 })).toEqual([
+      '1 tile has a road within 3 tiles that does not reach the highway: it will not develop until it is connected',
+    ]);
+    expect(en.tools.zoneOffNetwork({ tiles: 3, offNetwork: [], unconnected: 0 })).toEqual([]);
+  });
+});

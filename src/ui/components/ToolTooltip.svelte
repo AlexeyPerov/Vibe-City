@@ -50,9 +50,10 @@
       const o = info.outlook;
       return {
         lines: [t.landfillUpkeep(o), t.landfillHolds(o)],
-        warnings: o.offNetwork > 0 ? [t.landfillOffNetwork(o.offNetwork)] : [],
+        warnings: o.offNetwork.length > 0 ? [t.landfillOffNetwork(o.offNetwork.length)] : [],
       };
     }
+    if (info.type === 'zone') return { lines: [], warnings: t.zoneOffNetwork(info.outlook) };
     return { lines: t.densityLines(info.change), warnings: [] };
   }
 

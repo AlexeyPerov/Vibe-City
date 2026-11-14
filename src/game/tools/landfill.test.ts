@@ -47,13 +47,18 @@ describe('landfill tool (P2-09)', () => {
     expect(again.result.cost).toBe(0);
   });
 
-  it('roads are red; tiles out of road reach are counted for the warning', () => {
+  it('roads are red; tiles out of road reach are counted for the warning and drawn amber', () => {
     const state = blankGame({ funds: 10_000 });
     const p = preview(state, 'landfill', drag(4, HIGHWAY_ROW, 4, HIGHWAY_ROW + 8))!;
     expect(p.issue).toBe('on_road');
     expect(p.badTiles).toEqual([at(4, HIGHWAY_ROW)]);
     const radius = BALANCE.roads.accessRadius;
-    expect(p.info).toMatchObject({ type: 'landfill', outlook: { tiles: 8, offNetwork: 8 - radius } });
+    const far = Array.from({ length: 8 - radius }, (_, k) => at(4, HIGHWAY_ROW + radius + 1 + k));
+    expect(p.info).toMatchObject({ type: 'landfill', outlook: { tiles: 8, offNetwork: far } });
+    // Zoned and charged like the rest, but they take no waste until a road comes: amber, not green.
+    expect(p.warnTiles).toEqual(far);
+    expect(p.okTiles).toEqual(Array.from({ length: radius }, (_, k) => at(4, HIGHWAY_ROW + 1 + k)));
+    expect(p.result.cost).toBe(8 * L.zoneCost);
   });
 });
 

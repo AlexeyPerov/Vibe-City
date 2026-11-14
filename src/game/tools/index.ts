@@ -95,7 +95,7 @@ export interface ToolView {
   setGridForced(forced: boolean): void;
   /** Cursor frame over a tile or an area; `null` hides it. */
   setHoverFrame(rect: TileRect | null): void;
-  /** Green/red tiles and the footprint outline; `null` clears them. */
+  /** Green, amber and red tiles and the footprint outline; `null` clears them. */
   showPreview(tiles: PreviewTiles | null): void;
   /** The zoning view (P2-08: density of every zoned tile, lighter than the density map) while a zone tool is in use. */
   setZoningView?(on: boolean): void;

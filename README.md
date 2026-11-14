@@ -64,7 +64,10 @@ first steps** at the top of the Controls window (`?`) brings it back.
 1. Drag a **road** (`R`) off the highway that crosses the map: the highway is the city's link to the
    outside world. Only roads connected to it count.
 2. Drag **zones** next to the roads: residential (`1`), commercial (`2`), industrial (`3`). A lot
-   develops only within **3 tiles** of a connected road. While a zone tool is active, pick the
+   develops only within **3 tiles** of a connected road. Lots beyond that show **yellow** in the
+   preview, and the tooltip counts them — "no road to the highway within 3 tiles", or a road nearby
+   that does not reach the highway; you can still zone them (and pay for them), but nothing is built
+   there until a connected road comes close. While a zone tool is active, pick the
    **density** above the toolbar (or step it with `-` and `=`): low lets buildings reach stage 1,
    medium stage 2, high stage 3 and 2×2 merges; denser zoning costs more per tile. Each button shows its
    price and stage, and a power or water mark where those stages need them. The **density brush**
@@ -143,14 +146,14 @@ first steps** at the top of the Controls window (`?`) brings it back.
      month's waste, up to 250 units each), **incinerators** (500 units each; they pollute while they
      burn) and **landfills**; incinerators and landfills also take the old backlog, which is how a city
      recovers after an overload. **Landfills** are dragged as rectangles; every tile needs a road
-     connected to the highway within 3 tiles (the tooltip counts the tiles without one), holds 2,500
-     units and takes up to 50 a month. A tile decomposes 1.5 % of what it holds a month, so a working
-     landfill fills up; in a month it takes no waste (no road, waste funding at 0 %, or the city's
-     waste goes to other tiles first) it loses at least 25 units. A landfill is a nuisance to homes and
-     shops within 3 tiles, and the fuller it is, the more it pollutes. A landfill that still holds waste
-     cannot be bulldozed, dezoned, rezoned, paved or built over — no tool gets around it; once its waste
-     has decomposed (a full tile takes about eight game years after it stops taking waste) the zone can
-     be removed.
+     connected to the highway within 3 tiles (tiles without one show yellow and the tooltip counts
+     them), holds 2,500 units and takes up to 50 a month. A tile decomposes 1.5 % of what it holds a
+     month, so a working landfill fills up; in a month it takes no waste (no road, waste funding at
+     0 %, or the city's waste goes to other tiles first) it loses at least 25 units. A landfill is a
+     nuisance to homes and shops within 3 tiles, and the fuller it is, the more it pollutes. A landfill
+     that still holds waste cannot be bulldozed, dezoned, rezoned, paved or built over — no tool gets
+     around it; once its waste has decomposed (a full tile takes about eight game years after it stops
+     taking waste) the zone can be removed.
 9. Things go wrong? **Overlays** (bottom left, `O` cycles them) show road access, power, water,
    pollution, desirability and zone density, and — in the second row — the city maps: **parks** (the
    lift they give each lot), **police**, **fire**, **schools** and **hospitals**, and **waste**. A
@@ -255,9 +258,11 @@ about $0.56–0.70 a month each.
 Dragging: a **road** follows an L-shaped path from where you pressed to the cursor, along the longer
 axis first (`Shift` swaps the bend); **zones, the density brush, landfills, dezoning and bulldozing**
 take a rectangle; **plants, pumps, parks and public buildings** follow the cursor and a click places
-them. While you drag, the tooltip shows the cost and the tile count; red tiles are where the action is
-impossible, and the tooltip says why. Hovering, previewing and cancelling never cost anything; without
-enough money you can still pick any tool, but the paid action is refused with the reason.
+them. While you drag, the tooltip shows the cost and the tile count; green tiles change, red tiles are
+where the action is impossible, and the tooltip says why; yellow tiles change and are paid for too, but
+will stand idle as things are (zone lots and landfill tiles with no connected road within 3 tiles).
+Hovering, previewing and cancelling never cost anything; without enough money you can still pick any
+tool, but the paid action is refused with the reason.
 
 ## Saves
 

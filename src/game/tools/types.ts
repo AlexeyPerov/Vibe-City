@@ -1,7 +1,7 @@
 // Shared types of the build tools (T04, P2-09). DOM- and Babylon-free.
 
 import type { Command, ValidationResult } from '../../core/rules/commands.ts';
-import type { LandfillOutlook, PlacementGap, PlacementOutlook } from '../../core/sim/placement.ts';
+import type { LandfillOutlook, PlacementGap, PlacementOutlook, ZoneOutlook } from '../../core/sim/placement.ts';
 import type { GameState } from '../../core/state.ts';
 import type { TileCoord, TileRect, ZoneDensity } from '../../core/types.ts';
 import { DEFAULT_ZONE_DENSITY } from '../../core/world/density.ts';
@@ -82,9 +82,13 @@ export interface DensityChange {
   partial: TileRect[];
 }
 
-/** What the tooltip shows beside the price, by tool (P2-09); computed from the core, never in the UI. */
+/**
+ * What the tooltip shows beside the price, by tool (P2-09); computed from the core, never in the UI. The
+ * `offNetwork` tiles of a zone or landfill outlook are the preview's amber tiles (`ToolPreview.warnTiles`).
+ */
 export type PreviewInfo =
   | { type: 'placement'; outlook: PlacementOutlook }
+  | { type: 'zone'; outlook: ZoneOutlook }
   | { type: 'landfill'; outlook: LandfillOutlook }
   | { type: 'density'; change: DensityChange };
 

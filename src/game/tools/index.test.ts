@@ -172,6 +172,32 @@ describe('ToolController', () => {
     expect(t.session.state.world.zone[at(4, HIGHWAY_ROW)]).toBe(ZoneType.None);
   });
 
+  it('zone lots beyond road reach go to the view as amber; a road built under a held drag turns them green', () => {
+    const t = setup(10_000);
+    const R = BALANCE.roads.accessRadius;
+    t.tools.select('zone-r');
+    t.dragTo(10, HIGHWAY_ROW + R, 12, HIGHWAY_ROW + R + 2);
+    t.frame();
+    const p = t.tools.state.preview!;
+    expect(p.warnTiles).toHaveLength(6);
+    expect(p.okTiles).toHaveLength(3);
+    expect(t.view.shown).toMatchObject({ ok: p.okTiles, warn: p.warnTiles, bad: [] });
+    // A road down to the far row while the drag is held (another command applied while paused): the
+    // access layer is current right after it, the next frame re-validates against it.
+    const path = Array.from({ length: R + 2 }, (_, k) => ({ x: 9, y: HIGHWAY_ROW + 1 + k }));
+    expect(t.session.dispatch({ type: 'buildRoad', path }).ok).toBe(true);
+    t.frame();
+    const after = t.tools.state.preview!;
+    expect(after.warnTiles).toEqual([]);
+    expect(after.okTiles).toHaveLength(9);
+    expect(t.view.shown?.warn).toEqual([]);
+    // The release zones and charges what the preview showed.
+    const funds = t.session.state.economy.funds;
+    t.emit('tileUp', pointer(12, HIGHWAY_ROW + R + 2));
+    expect(funds - t.session.state.economy.funds).toBe(after.result.cost);
+    expect(t.session.state.world.zone[at(12, HIGHWAY_ROW + R + 2)]).toBe(ZoneType.R);
+  });
+
   it('zones at the chosen density: the preview reprices at once, the release pays what it showed', () => {
     const t = setup();
     expect(t.tools.zoneDensity).toBe('low');

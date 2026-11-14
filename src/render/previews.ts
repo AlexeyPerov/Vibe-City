@@ -1,5 +1,6 @@
 // Tool previews (T04, ARCHITECTURE §7): flat quads just above the ground, drawn as thin instances of
-// one unit quad per colour — green: tiles that change on release; red: tiles the action cannot touch;
+// one unit quad per colour — green: tiles that change on release; amber: tiles that change but stay
+// idle as things stand (zone lots and landfill tiles beyond road reach); red: tiles the action cannot touch;
 // yellow: the outline of a footprint (and of the buildings a density brush covers only in part, P2-09);
 // blue dashes: what a civic building would reach (`area`, P2-08, filled by the placement tools of P2-09). All meshes are created once; matrix buffers are reused and only
 // grow (doubling), so dragging never creates meshes (the perf overlay's mesh count stays put).
@@ -27,6 +28,11 @@ const INITIAL_CAPACITY = 64;
 
 const COLORS = {
   ok: { color: new Color3(0.72, 1, 0.62), alpha: 0.6 },
+  /**
+   * Amber-yellow: allowed and charged, a warning rather than a refusal. Yellower than the industrial
+   * zone's orange (0xf2a42a), so it does not read as industrial lots of the zoning view (P2-08).
+   */
+  warn: { color: new Color3(1, 0.82, 0.12), alpha: 0.72 },
   bad: { color: new Color3(0.98, 0.22, 0.18), alpha: 0.58 },
   outline: { color: new Color3(1, 0.84, 0.18), alpha: 0.95 },
   area: { color: new Color3(0.45, 0.78, 1), alpha: 0.85 },
@@ -119,6 +125,7 @@ class QuadLayer {
 
 export class ToolPreviews {
   readonly #ok: QuadLayer;
+  readonly #warn: QuadLayer;
   readonly #bad: QuadLayer;
   readonly #outline: QuadLayer;
   readonly #area: QuadLayer;
@@ -127,20 +134,28 @@ export class ToolPreviews {
 
   constructor(scene: Scene) {
     this.#ok = new QuadLayer(scene, 'ok', COLORS.ok);
+    this.#warn = new QuadLayer(scene, 'warn', COLORS.warn);
     this.#bad = new QuadLayer(scene, 'bad', COLORS.bad);
     this.#outline = new QuadLayer(scene, 'outline', COLORS.outline);
     this.#area = new QuadLayer(scene, 'area', COLORS.area);
   }
 
   /** Instances drawn per colour (debugging, tests). */
-  get counts(): { ok: number; bad: number; outline: number; area: number } {
-    return { ok: this.#ok.count, bad: this.#bad.count, outline: this.#outline.count, area: this.#area.count };
+  get counts(): { ok: number; warn: number; bad: number; outline: number; area: number } {
+    return {
+      ok: this.#ok.count,
+      warn: this.#warn.count,
+      bad: this.#bad.count,
+      outline: this.#outline.count,
+      area: this.#area.count,
+    };
   }
 
   /** Draws a preview; `null` clears it. */
   show(tiles: PreviewTiles | null): void {
     this.#tiles = tiles;
     this.#fillTiles(this.#ok, tiles?.ok ?? [], tiles?.width ?? 1);
+    this.#fillTiles(this.#warn, tiles?.warn ?? [], tiles?.width ?? 1);
     this.#fillTiles(this.#bad, tiles?.bad ?? [], tiles?.width ?? 1);
     this.#fillOutline();
   }
@@ -155,6 +170,7 @@ export class ToolPreviews {
 
   dispose(): void {
     this.#ok.dispose();
+    this.#warn.dispose();
     this.#bad.dispose();
     this.#outline.dispose();
     this.#area.dispose();

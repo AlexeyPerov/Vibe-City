@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   collectConsoleErrors,
+  dragTiles,
   funds,
   gotoGame,
   highwayFrame,
@@ -97,6 +98,64 @@ test('zone next to and over a road: road tiles are red, the rest is zoned for th
   await page.mouse.move(hw.x, hw.y);
   await expect.poll(async () => (await preview(page))?.issue).toBe('highway_protected');
   expect((await preview(page))!.badTiles).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test('zone beyond road reach: amber lots and a counted warning, still zoned and charged; next to a road none', async ({ page }) => {
+  const errors = await boot(page);
+  const at = await highwayFrame(page);
+  const size = (await page.evaluate(() => window.__city!.getSnapshot())).mapSize;
+  const index = (t: { x: number; y: number }) => t.y * size + t.x;
+  const tooltip = page.getByTestId('tool-tooltip');
+  const warnings = page.getByTestId('tool-warning');
+
+  // Two rows within 3 tiles of the highway, two beyond: 4 green, 4 amber, all 8 zoned for $40.
+  await page.keyboard.press('1');
+  await startDrag(page, at(20, 2), at(21, 5));
+  await expect.poll(async () => (await preview(page))?.warnTiles.length).toBe(4);
+  const p = (await preview(page))!;
+  const far = [at(20, 4), at(21, 4), at(20, 5), at(21, 5)].map(index).sort((a, b) => a - b);
+  expect([...p.warnTiles].sort((a, b) => a - b)).toEqual(far);
+  expect(p.okTiles).toHaveLength(4);
+  expect(p.okTiles.some((i) => far.includes(i))).toBe(false);
+  expect(p).toMatchObject({ severity: 'ok', issue: null, badTiles: [] });
+  expect(p.result.cost).toBe(40);
+  await expect(tooltip).toHaveAttribute('data-tone', 'partial');
+  await expect(tooltip).toContainText('$40');
+  await expect(tooltip).toContainText('8 tiles');
+  await expect(warnings).toHaveText(['4 tiles have no road to the highway within 3 tiles: they will not develop until one is built']);
+  await page.screenshot({ path: 'test-results/shots/tools-zone-no-road.png' });
+  const before = await funds(page);
+  await page.mouse.up();
+  expect(before - (await funds(page))).toBe(p.result.cost);
+  for (const t of [at(20, 2), at(21, 3), at(20, 4), at(21, 5)]) expect((await tileAt(page, t)).zone).toBe(1);
+
+  // A road that does not reach the highway: the lots next to it are told apart.
+  await page.keyboard.press('r');
+  await dragTiles(page, at(30, 9), at(30, 12));
+  expect((await tileAt(page, at(30, 10))).road).toBe(1);
+  expect((await tileAt(page, at(30, 10))).roadNet).not.toBe(1);
+  await page.keyboard.press('2');
+  await startDrag(page, at(31, 9), at(32, 10));
+  await expect.poll(async () => (await preview(page))?.warnTiles.length).toBe(4);
+  expect((await preview(page))!.okTiles).toEqual([]);
+  await expect(warnings).toHaveText([
+    '4 tiles have a road within 3 tiles that does not reach the highway: they will not develop until it is connected',
+  ]);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect((await tileAt(page, at(31, 9))).zone).toBe(0);
+
+  // Next to the highway: all green, no warning.
+  await startDrag(page, at(40, 1), at(41, 2));
+  await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(4);
+  expect((await preview(page))!.warnTiles).toEqual([]);
+  await expect(tooltip).toHaveAttribute('data-tone', 'ok');
+  await expect(warnings).toHaveCount(0);
+  const beforeNear = await funds(page);
+  await page.mouse.up();
+  expect(beforeNear - (await funds(page))).toBe(20);
+  expect((await tileAt(page, at(41, 2))).zone).toBe(2);
   expect(errors).toEqual([]);
 });
 

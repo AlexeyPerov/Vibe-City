@@ -1,5 +1,6 @@
 // What a tool preview shows for a validation result (D-16: the same `validateCommand` as the
-// dispatch): green tiles that will change, red tiles where the action is impossible, a yellow
+// dispatch): green tiles that will change, amber tiles that will change but stay idle as things stand
+// (zone lots and landfill tiles beyond road reach), red tiles where the action is impossible, a yellow
 // footprint outline, and the one reason the tooltip names. Pure: unit-tested without a renderer.
 
 import type { Command, IssueCode, ValidationResult } from '../../core/rules/commands.ts';
@@ -33,6 +34,12 @@ export interface ToolPreview {
   result: ValidationResult;
   /** Tiles drawn green: they change on release. */
   okTiles: TileIndex[];
+  /**
+   * Tiles drawn amber: they change on release and are paid for like the green ones, but stay idle as
+   * things stand — zone lots and landfill tiles without road access (the `offNetwork` tiles of `info`).
+   * Never a refusal; disjoint from `okTiles`, and empty when the action is refused (all red then).
+   */
+  warnTiles: TileIndex[];
   /** Tiles drawn red: the action cannot touch them. */
   badTiles: TileIndex[];
   /** Footprint outline (yellow). */
@@ -60,6 +67,8 @@ export interface PreviewTiles {
   width: number;
   height: number;
   ok: readonly TileIndex[];
+  /** Amber tiles (`ToolPreview.warnTiles`); none when absent. */
+  warn?: readonly TileIndex[];
   bad: readonly TileIndex[];
   outline: TileRect | null;
   /** What the building being placed would reach (render `effectArea`, P2-08), filled by the placement tools. */
@@ -88,6 +97,13 @@ export function describePreview(
   const funds = errors.find((issue) => issue.code === 'insufficient_funds');
   const issue = funds?.code ?? errors[0]?.code ?? (result.ok ? null : (result.issues[0]?.code ?? null));
   const reasons = errors.length > 0 && issue ? [...new Set([issue, ...errors.map((e) => e.code)])] : [];
+  // Tiles that change but stay idle: amber instead of green (only for an action that applies).
+  const warn = result.ok ? warnTilesOf(info) : [];
+  let idle: Uint8Array | null = null;
+  if (warn.length > 0) {
+    idle = new Uint8Array(world.width * world.height); // a mask: up to 16k tiles while dragging
+    for (const i of warn) idle[i] = 1;
+  }
   const severity: PreviewSeverity = result.ok
     ? errors.length > 0
       ? 'partial'
@@ -100,7 +116,8 @@ export function describePreview(
     phase,
     cmd: target.cmd,
     result,
-    okTiles: result.ok ? result.affected : [],
+    okTiles: !result.ok ? [] : idle ? result.affected.filter((i) => idle[i] !== 1) : result.affected,
+    warnTiles: [...warn],
     badTiles: [...bad],
     outline: target.outline,
     outlines: info?.type === 'density' ? info.change.partial : [],
@@ -120,11 +137,17 @@ export function previewTiles(world: { width: number; height: number }, preview: 
     width: world.width,
     height: world.height,
     ok: preview.okTiles,
+    warn: preview.warnTiles,
     bad: preview.badTiles,
     outline: preview.outline,
     outlines: preview.outlines,
     area: preview.reach,
   };
+}
+
+/** Tiles the tool's figures say would stay idle once changed: zone lots and landfill tiles without road access. */
+function warnTilesOf(info: PreviewInfo | null): readonly TileIndex[] {
+  return info?.type === 'zone' || info?.type === 'landfill' ? info.outlook.offNetwork : [];
 }
 
 function gestureTiles(world: { width: number; height: number }, target: ToolTarget): TileIndex[] {

@@ -5,7 +5,7 @@
 
 import { BALANCE } from '../../core/config/balance.ts';
 import { placeableSpec } from '../../core/config/civic.ts';
-import type { LandfillOutlook, LandfillTerms, PlaceableTerms, PlacementGap } from '../../core/sim/placement.ts';
+import type { LandfillOutlook, LandfillTerms, PlaceableTerms, PlacementGap, ZoneOutlook } from '../../core/sim/placement.ts';
 import type { Department, PlaceableKind, ZoneDensity } from '../../core/types.ts';
 import type { DensityChange, ToolFamily, ToolId } from '../../game/tools/index.ts';
 import { formatCount, formatMoney } from '../format.ts';
@@ -157,6 +157,26 @@ export const toolTexts = {
     `Holds ${formatCount(o.storage)} units, takes ${formatCount(o.intake)} a month`,
   landfillOffNetwork: (n: number): string =>
     `${tiles(n)} without a road to the highway within ${RADIUS} tiles: ${n === 1 ? 'it takes' : 'they take'} no waste until one is built`,
+  /**
+   * Zone preview: the lots (amber) that would get no building — with no road in reach, or with a road in
+   * reach that does not reach the highway; zoned and charged all the same.
+   */
+  zoneOffNetwork: (o: ZoneOutlook): string[] => {
+    const lines: string[] = [];
+    const none = o.offNetwork.length - o.unconnected;
+    const they = (n: number): string => (n === 1 ? 'it' : 'they');
+    if (none > 0) {
+      lines.push(
+        `${plural(none, 'tile has', 'tiles have')} no road to the highway within ${RADIUS} tiles: ${they(none)} will not develop until one is built`,
+      );
+    }
+    if (o.unconnected > 0) {
+      lines.push(
+        `${plural(o.unconnected, 'tile has', 'tiles have')} a road within ${RADIUS} tiles that does not reach the highway: ${they(o.unconnected)} will not develop until it is connected`,
+      );
+    }
+    return lines;
+  },
   /** Density brush preview: the downzone hint and what the lots may grow to. */
   densityLines: (c: DensityChange): string[] => {
     const lines: string[] = [];

@@ -3,15 +3,18 @@
 // funding, reach, and what it would lack to work. Nothing here is a formula of its own: upkeep is
 // `upkeepAtFunding` (one item per building, one landfill item, as `UPKEEP_SOURCES` books them),
 // capacity `effectiveCapacity`, and the needs are those of `facilityStatus` (road access, power and
-// water as the catalog record needs them, funding > 0) and of `landfillIntakes` (road access).
-// Missing needs warn, they never block placing. Pure and read-only: no state, RNG or layer changes.
+// water as the catalog record needs them, funding > 0) and of `landfillIntakes` (road access), and
+// new zone lots beyond road reach are those `canSpawn` refuses (`access` layer). Missing needs warn,
+// they never block placing or zoning. Pure and read-only: no state, RNG or layer changes.
 
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
 import type { FacilityStatus } from '../contracts.ts';
+import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { FundingLevels, GameState } from '../state.ts';
-import type { PlaceableKind, TileIndex, TileRect } from '../types.ts';
+import { RoadType, type PlaceableKind, type TileIndex, type TileRect } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
+import type { World } from '../world/world.ts';
 import { countLandfillTiles, effectiveCapacity, upkeepAtFunding } from './finance.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { inNetwork, spareCapacity, type Resource } from './utilities.ts';
@@ -151,8 +154,8 @@ export interface LandfillOutlook {
   storage: number;
   /** Units they may take a month, as `landfillIntakes` limits an empty tile: those with road access × the month limit. */
   intake: number;
-  /** New tiles without road access: they take no waste until a road reaches them. */
-  offNetwork: number;
+  /** New tiles without road access (`offNetworkTiles`): they take no waste until a road reaches them. */
+  offNetwork: TileIndex[];
 }
 
 /** What zoning `tiles` (that are not landfill yet) as landfill would add. */
@@ -161,14 +164,86 @@ export function landfillOutlook(state: GameState, tiles: readonly TileIndex[]): 
   const funding = state.economy.funding.waste;
   const before = countLandfillTiles(state);
   const n = tiles.length;
-  let offNetwork = 0;
-  for (const i of tiles) if (state.world.access[i] !== 1) offNetwork += 1;
+  const offNetwork = offNetworkTiles(state.world, tiles);
   return {
     tiles: n,
     upkeep: n === 0 ? 0 : upkeepAtFunding((before + n) * upkeepPerTile, funding) - upkeepAtFunding(before * upkeepPerTile, funding),
     funding,
     storage: n * capacityPerTile,
-    intake: (n - offNetwork) * Math.min(capacityPerTile, effectiveCapacity(intakePerTile, funding)),
+    intake: (n - offNetwork.length) * Math.min(capacityPerTile, effectiveCapacity(intakePerTile, funding)),
     offNetwork,
   };
+}
+
+/**
+ * Of `tiles`, those without road access, in their order: the `access` layer (no road connected to the
+ * highway within `BALANCE.roads.accessRadius`, Manhattan), current after every road command.
+ */
+export function offNetworkTiles(world: World, tiles: readonly TileIndex[]): TileIndex[] {
+  const { access } = world;
+  const out: TileIndex[] = [];
+  for (const i of tiles) if (access[i] !== 1) out.push(i);
+  return out;
+}
+
+/**
+ * How many of `tiles` have a road within the access radius (Manhattan) that is not connected to the
+ * highway: `unconnectedRoadNear` (`sim/blockers.ts`, the inspector and the access map) of each tile,
+ * in one pass over their bounding box grown by the radius instead of a scan around every tile.
+ */
+export function countNearUnconnectedRoad(world: World, tiles: readonly TileIndex[]): number {
+  if (tiles.length === 0) return 0;
+  const { width, height, road, roadNet } = world;
+  const r = BALANCE.roads.accessRadius;
+  let x0 = width;
+  let y0 = height;
+  let x1 = -1;
+  let y1 = -1;
+  for (const i of tiles) {
+    const x = i % width;
+    const y = (i - x) / width;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  const bw = x1 - x0 + 1;
+  const near = new Uint8Array(bw * (y1 - y0 + 1));
+  // Every road tile off the highway's network marks its diamond inside the box.
+  for (let ry = Math.max(0, y0 - r); ry <= Math.min(height - 1, y1 + r); ry++) {
+    for (let rx = Math.max(0, x0 - r); rx <= Math.min(width - 1, x1 + r); rx++) {
+      const j = ry * width + rx;
+      if (road[j] === RoadType.None || roadNet[j] === HIGHWAY_NET) continue;
+      for (let y = Math.max(y0, ry - r); y <= Math.min(y1, ry + r); y++) {
+        const span = r - Math.abs(y - ry);
+        const row = (y - y0) * bw - x0;
+        for (let x = Math.max(x0, rx - span); x <= Math.min(x1, rx + span); x++) near[row + x] = 1;
+      }
+    }
+  }
+  let n = 0;
+  for (const i of tiles) {
+    const x = i % width;
+    n += near[((i - x) / width - y0) * bw + x - x0] ?? 0;
+  }
+  return n;
+}
+
+/** New zone lots (`zone`): which of them no road reaches yet. */
+export interface ZoneOutlook {
+  /** Lots the command would zone. */
+  tiles: number;
+  /**
+   * Of them, lots without road access (`offNetworkTiles`, the rule of `canSpawn`): zoned and paid for
+   * like any other, but no building comes until a road connected to the highway is within reach.
+   */
+  offNetwork: TileIndex[];
+  /** Of `offNetwork`, lots with a road in reach that does not reach the highway: connecting it is enough. */
+  unconnected: number;
+}
+
+/** What zoning `tiles` (the lots a `zone` command would change) would leave without a road. */
+export function zoneOutlook(state: GameState, tiles: readonly TileIndex[]): ZoneOutlook {
+  const offNetwork = offNetworkTiles(state.world, tiles);
+  return { tiles: tiles.length, offNetwork, unconnected: countNearUnconnectedRoad(state.world, offNetwork) };
 }

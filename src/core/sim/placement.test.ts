@@ -1,14 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { PLACEABLE_KINDS, placeableSpec } from '../config/civic.ts';
+import { nextInt, seedRng } from '../rng.ts';
+import { recomputeRoadNetwork } from '../rules/roads.ts';
 import { validateCommand } from '../rules/validate.ts';
 import { blankGame, HIGHWAY_ROW, run } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
-import { CIVIC_KINDS, DEPARTMENTS, type PlaceableKind } from '../types.ts';
-import { idx } from '../world/world.ts';
+import { CIVIC_KINDS, DEPARTMENTS, RoadType, type PlaceableKind, type TileIndex } from '../types.ts';
+import { createWorld, idx } from '../world/world.ts';
+import { unconnectedRoadNear } from './blockers.ts';
 import { effectiveCapacity, operatingExpenses, upkeepAtFunding } from './finance.ts';
+import { canSpawn } from './growth-rules.ts';
 import { facilityStatus } from './services.ts';
-import { landfillOutlook, landfillTerms, placeableTerms, placementGaps, placementOutlook, reachRect } from './placement.ts';
+import {
+  countNearUnconnectedRoad,
+  landfillOutlook,
+  landfillTerms,
+  offNetworkTiles,
+  placeableTerms,
+  placementGaps,
+  placementOutlook,
+  reachRect,
+  zoneOutlook,
+} from './placement.ts';
 import { recomputeUtilities } from './utilities.ts';
 
 const NEAR = HIGHWAY_ROW + 1; // a footprint right below the highway has road access
@@ -138,14 +152,15 @@ describe('landfillOutlook', () => {
       const far = { type: 'zoneLandfill', rect: { x: 5, y: 20, w: 2, h: 1 } } as const;
       const tiles = [...validateCommand(state, cmd).affected, ...validateCommand(state, far).affected];
       const o = landfillOutlook(state, tiles);
-      expect(o).toMatchObject({ tiles: 5, funding: level, storage: 5 * L.capacityPerTile, offNetwork: 2 });
+      expect(o).toMatchObject({ tiles: 5, funding: level, storage: 5 * L.capacityPerTile });
+      expect(o.offNetwork).toEqual(validateCommand(state, far).affected);
       expect(o.intake).toBe(3 * effectiveCapacity(L.intakePerTile, level));
       const before = operatingExpenses(state).waste;
       run(state, cmd);
       run(state, far);
       expect(operatingExpenses(state).waste - before).toBe(o.upkeep);
     }
-    expect(landfillOutlook(blankGame(), [])).toMatchObject({ tiles: 0, upkeep: 0, storage: 0, intake: 0, offNetwork: 0 });
+    expect(landfillOutlook(blankGame(), [])).toMatchObject({ tiles: 0, upkeep: 0, storage: 0, intake: 0, offNetwork: [] });
   });
 
   it('landfillTerms: one tile at the waste funding', () => {
@@ -166,6 +181,115 @@ describe('landfillOutlook', () => {
     const before = JSON.stringify({ e: state.economy, s: state.stats, rng: state.rng });
     placementOutlook(state, 'hospital', 12, NEAR);
     landfillOutlook(state, [idx(state.world, 20, 20)]);
+    zoneOutlook(state, [idx(state.world, 20, 20), idx(state.world, 5, NEAR)]);
     expect(JSON.stringify({ e: state.economy, s: state.stats, rng: state.rng })).toBe(before);
+  });
+});
+
+describe('zoneOutlook: new lots beyond road reach (UX review, High 2)', () => {
+  const R = BALANCE.roads.accessRadius;
+  const zoneTiles = (state: GameState, x: number, y: number, w: number, h: number): TileIndex[] =>
+    validateCommand(state, { type: 'zone', zone: 'R', rect: { x, y, w, h } }).affected;
+  /** Builds a road down column x from y0 to y1 (every tile of the path). */
+  const roadDown = (state: GameState, x: number, y0: number, y1: number): void => {
+    const path = Array.from({ length: y1 - y0 + 1 }, (_, k) => ({ x, y: y0 + k }));
+    expect(run(state, { type: 'buildRoad', path }).result.ok).toBe(true);
+  };
+
+  it('lots farther than the access radius from the highway are off the network, in order; the rest are not', () => {
+    const state = blankGame();
+    // A column from right below the highway down to two rows past the radius.
+    const tiles = zoneTiles(state, 6, NEAR, 1, R + 2);
+    const o = zoneOutlook(state, tiles);
+    expect(o.tiles).toBe(R + 2);
+    expect(o.offNetwork).toEqual([idx(state.world, 6, HIGHWAY_ROW + R + 1), idx(state.world, 6, HIGHWAY_ROW + R + 2)]);
+    expect(o.unconnected).toBe(0);
+    expect(zoneOutlook(state, [])).toEqual({ tiles: 0, offNetwork: [], unconnected: 0 });
+  });
+
+  it('is the rule growth uses: a lot off the network is exactly one `canSpawn` refuses for road access', () => {
+    const state = blankGame({ funds: 100_000 });
+    roadDown(state, 15, HIGHWAY_ROW + 1, HIGHWAY_ROW + 6);
+    roadDown(state, 25, 20, 24); // not connected
+    const tiles = zoneTiles(state, 0, NEAR, 32, 32 - NEAR);
+    const off = new Set(zoneOutlook(state, tiles).offNetwork);
+    run(state, { type: 'zone', zone: 'R', rect: { x: 0, y: NEAR, w: 32, h: 32 - NEAR } });
+    for (const i of tiles) {
+      const noRoad = canSpawn(state, i).some((b) => b.code === 'no_road_access');
+      expect(off.has(i), `tile ${i}`).toBe(noRoad);
+    }
+  });
+
+  it('counts the lots with a road in reach that does not reach the highway, as the inspector refines them', () => {
+    const state = blankGame({ funds: 100_000 });
+    // A road far from the highway, not connected: x 10, y 20..22.
+    roadDown(state, 10, 20, 22);
+    const tiles = zoneTiles(state, 11, 18, 6, 2); // x 11..16, y 18..19
+    const o = zoneOutlook(state, tiles);
+    expect(o.offNetwork).toEqual(tiles);
+    const near = tiles.filter((i) => unconnectedRoadNear(state.world, { x: i % 32, y: Math.floor(i / 32), w: 1, h: 1 }));
+    expect(near.length).toBeGreaterThan(0);
+    expect(near.length).toBeLessThan(tiles.length);
+    expect(o.unconnected).toBe(near.length);
+    // Connect it: lots within the radius of it have access now, the farther ones have no road at all.
+    roadDown(state, 10, HIGHWAY_ROW + 1, 19);
+    const far = tiles.filter((i) => (i % 32) - 10 > R);
+    expect(far.length).toBeGreaterThan(0);
+    expect(zoneOutlook(state, tiles)).toEqual({ tiles: tiles.length, offNetwork: far, unconnected: 0 });
+  });
+
+  it('countNearUnconnectedRoad equals unconnectedRoadNear tile by tile on random road maps', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const rng = seedRng(seed);
+      const state = blankGame({ highwayRow: seed % 3 === 0 ? null : HIGHWAY_ROW });
+      const { world } = state;
+      const n = 30 + nextInt(rng, 120);
+      for (let k = 0; k < n; k++) {
+        const i = nextInt(rng, world.road.length);
+        if (world.road[i] === RoadType.None) world.road[i] = RoadType.Road;
+      }
+      recomputeRoadNetwork(world);
+      // Random rectangles of lots, the corners and edges of the map included.
+      for (let r = 0; r < 6; r++) {
+        const x = nextInt(rng, 32);
+        const y = nextInt(rng, 32);
+        const w = 1 + nextInt(rng, 32 - x);
+        const h = 1 + nextInt(rng, 32 - y);
+        const tiles: TileIndex[] = [];
+        for (let ty = y; ty < y + h; ty++) for (let tx = x; tx < x + w; tx++) tiles.push(idx(world, tx, ty));
+        const off = offNetworkTiles(world, tiles);
+        const expected = off.filter((i) => unconnectedRoadNear(world, { x: i % 32, y: Math.floor(i / 32), w: 1, h: 1 })).length;
+        expect(countNearUnconnectedRoad(world, off), `seed ${seed}, rect ${x},${y} ${w}×${h}`).toBe(expected);
+        // Any subset in any order, not only a rectangle.
+        const some = off.filter((_, k) => k % 3 === r % 3).reverse();
+        const expectedSome = some.filter((i) => unconnectedRoadNear(world, { x: i % 32, y: Math.floor(i / 32), w: 1, h: 1 })).length;
+        expect(countNearUnconnectedRoad(world, some)).toBe(expectedSome);
+      }
+    }
+  });
+
+  it('stays cheap on a whole 128×128 drag (the preview recomputes it while dragging)', () => {
+    const size = 128;
+    // Worst case: nothing reaches the highway (there is none) and a dense grid of roads to mark.
+    const world = createWorld(size, size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) if (x % 4 === 0 || y % 4 === 0) world.road[y * size + x] = RoadType.Road;
+    }
+    recomputeRoadNetwork(world);
+    const tiles = Array.from({ length: size * size }, (_, i) => i);
+    const runs = 20;
+    let off = offNetworkTiles(world, tiles);
+    let near = countNearUnconnectedRoad(world, off); // warm-up
+    const t0 = performance.now();
+    for (let r = 0; r < runs; r++) {
+      off = offNetworkTiles(world, tiles);
+      near = countNearUnconnectedRoad(world, off);
+    }
+    const ms = (performance.now() - t0) / runs;
+    console.info(`zone outlook 128×128 under a road grid: ${ms.toFixed(3)} ms`);
+    expect(off).toHaveLength(size * size);
+    expect(near).toBe(size * size);
+    // Soft bound against CI noise (well under a millisecond on the dev machine).
+    expect(ms).toBeLessThan(20);
   });
 });

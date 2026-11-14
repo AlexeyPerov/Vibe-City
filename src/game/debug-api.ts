@@ -120,7 +120,7 @@ export interface CityDebugApi {
   setOverlay(mode: OverlayMode, view?: MapView): void;
   /** Switches the tool like its hotkey ('road', 'zone-r', …). Needs the renderer. */
   selectTool(id: ToolId): void;
-  /** The current tool preview (command, validation, green/red tiles), `null` when there is none. */
+  /** The current tool preview (command, validation, green/amber/red tiles), `null` when there is none. */
   getPreview(): ToolPreview | null;
   /** Saves the current game to slot `name` (`[a-z0-9_-]{1,64}`; `autosave` is the autosave slot). T14. */
   save(name: string): Promise<void>;
