@@ -26,7 +26,7 @@ import {
   usesZoneDensity,
   type ToolFamily,
 } from './registry.ts';
-import { DEFAULT_TOOL_OPTIONS, isToolId, type ToolGesture, type ToolId, type ToolOptions } from './types.ts';
+import { DEFAULT_TOOL_OPTIONS, isToolId, type PreviewMemo, type ToolGesture, type ToolId, type ToolOptions } from './types.ts';
 
 export type { PreviewSeverity, PreviewTiles, ToolPreview } from './preview-model.ts';
 export {
@@ -46,6 +46,7 @@ export {
   TOOL_IDS,
   type DensityChange,
   type PreviewInfo,
+  type PreviewMemo,
   type Tool,
   type ToolId,
   type ToolOptions,
@@ -54,6 +55,16 @@ export {
 
 /** How long the reason of a failed action stays next to the cursor. */
 export const NOTICE_MS = 1500;
+
+/**
+ * While the clock runs, what the tools derived from one moment of the city (a service's allocation, the
+ * effect of a placement at an anchor) is kept this long before the next tick replaces it (P2-D55), as the
+ * HUD's details are (P2-D34): the city changes every tick, the figures need not follow every one.
+ */
+export const MEMO_MAX_AGE_MS = 500;
+
+/** Most results one moment keeps (an effect per hovered anchor); past it the memo starts afresh. */
+const MEMO_MAX_ENTRIES = 256;
 
 export interface ScreenPoint {
   x: number;
@@ -145,6 +156,11 @@ export class ToolController implements ToolStateStore {
   #cursorDirty = false;
   #funds = Number.NaN;
   #lastAction: { cmd: Command; result: ValidationResult } | null = null;
+  /** What the tools keep for one moment of the city (`PreviewMemo`): the moment's revision, funding and age. */
+  readonly #memo = new Map<string, unknown>();
+  #memoRevision = -1;
+  #memoKey = '';
+  #memoAgeMs = 0;
 
   constructor(session: GameSession, input: ToolInput, view: ToolView) {
     this.#session = session;
@@ -168,7 +184,7 @@ export class ToolController implements ToolStateStore {
         if (change.full) this.#drag = null; // new game or load: the gesture belongs to the old map
         this.#dirty = true;
       }),
-      view.onBeforeFrame(() => this.#frame()),
+      view.onBeforeFrame((dtMs) => this.#frame(dtMs)),
     );
     for (const def of TOOL_DEFS) {
       for (const code of def.codes) this.#offs.push(input.bindKey(code, () => this.select(def.tool.id)));
@@ -332,12 +348,15 @@ export class ToolController implements ToolStateStore {
     const cmd = target.cmd;
     const result = this.#session.dispatch(cmd);
     this.#lastAction = { cmd, result };
+    // The player's own action shows at once, also while the clock runs: the change it brings ends the moment.
+    this.#memoAgeMs = MEMO_MAX_AGE_MS;
     if (result.ok) return;
     const { issue } = describePreview(this.#session.state.world, tool.id, 'drag', { ...target, cmd }, result);
     if (issue) this.#showNotice(issue, at);
   }
 
-  #frame(): void {
+  #frame(dtMs = 0): void {
+    this.#memoAgeMs += dtMs;
     if (this.#session.state.economy.funds !== this.#funds) this.#dirty = true;
     if (this.#dirty) this.#recompute();
     else if (this.#cursorDirty) {
@@ -375,7 +394,7 @@ export class ToolController implements ToolStateStore {
         const phase = gesture.dragging ? 'drag' : 'hover';
         const withCmd = { ...target, cmd: target.cmd };
         const result = this.#session.preview(withCmd.cmd);
-        const info = tool.inform?.(state, withCmd, result) ?? null;
+        const info = tool.inform?.(state, withCmd, result, this.#memoOfMoment()) ?? null;
         preview = describePreview(state.world, tool.id, phase, withCmd, result, info);
         tiles = previewTiles(state.world, preview);
       } else if (target.outline) {
@@ -385,6 +404,33 @@ export class ToolController implements ToolStateStore {
     this.#view.setHoverFrame(frame);
     this.#view.showPreview(tiles);
     this.#publish(preview);
+  }
+
+  /**
+   * The memo of this moment of the city: emptied when another city or another funding is in play, when a
+   * change has come while paused, or once it is `MEMO_MAX_AGE_MS` old and a change has come while running.
+   */
+  #memoOfMoment(): PreviewMemo {
+    const session = this.#session;
+    const f = session.state.economy.funding;
+    const key = `${session.cityKey}|${f.police},${f.fire},${f.education},${f.health},${f.parks},${f.waste}`;
+    const changed = session.revision !== this.#memoRevision;
+    if (key !== this.#memoKey || (changed && (session.speed === 0 || this.#memoAgeMs >= MEMO_MAX_AGE_MS))) {
+      this.#memo.clear();
+      this.#memoKey = key;
+      this.#memoRevision = session.revision;
+      this.#memoAgeMs = 0;
+    }
+    const memo = this.#memo;
+    return {
+      get<T>(k: string, make: () => T): T {
+        if (memo.has(k)) return memo.get(k) as T;
+        if (memo.size >= MEMO_MAX_ENTRIES) memo.clear();
+        const value = make();
+        memo.set(k, value);
+        return value;
+      },
+    };
   }
 
   #publish(preview: ToolPreview | null): void {

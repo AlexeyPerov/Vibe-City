@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../../core/config/balance.ts';
-import { blankGame, HIGHWAY_ROW, run } from '../../core/rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../../core/rules/test-helpers.ts';
 import { validateCommand } from '../../core/rules/validate.ts';
+import { landfillHarm } from '../../core/sim/placement-effects.ts';
 import { landfillOutlook } from '../../core/sim/placement.ts';
 import { ZoneType } from '../../core/types.ts';
 import { landfillStoredAt } from '../../core/world/waste-store.ts';
-import { describePreview } from './preview-model.ts';
+import { describePreview, previewTiles } from './preview-model.ts';
 import { TOOLS } from './registry.ts';
 import { TOOL_IDS, type ToolGesture, type ToolId } from './types.ts';
 
@@ -37,7 +38,7 @@ describe('landfill tool (P2-09)', () => {
     expect(p.cmd).toEqual({ type: 'zoneLandfill', rect: { x: 10, y: Y, w: 3, h: 2 } });
     expect(p.okTiles).toHaveLength(6);
     expect(p.result.cost).toBe(6 * L.zoneCost);
-    expect(p.info).toEqual({ type: 'landfill', outlook: landfillOutlook(state, p.result.affected) });
+    expect(p.info).toEqual({ type: 'landfill', outlook: landfillOutlook(state, p.result.affected), harm: landfillHarm(state, p.result.affected) });
     const { spent } = run(state, p.cmd);
     expect(spent).toBe(p.result.cost);
     expect(state.world.zone[at(11, Y + 1)]).toBe(ZoneType.Landfill);
@@ -103,5 +104,19 @@ describe('a landfill holding waste: no tool gets around it (A15)', () => {
     run(state, p.cmd);
     expect(state.world.zone[at(11, Y)]).toBe(ZoneType.None);
     expect(state.world.zone[at(10, Y)]).toBe(ZoneType.Landfill);
+  });
+});
+
+describe('landfill nuisance in the preview (UX review, Medium 2, P2-D55)', () => {
+  it('homes within its radius are counted and drawn; the new tiles themselves are not', () => {
+    const state = blankGame({ funds: 10_000 });
+    run(state, { type: 'zone', zone: 'R', rect: { x: 8, y: HIGHWAY_ROW + 1, w: 6, h: 1 }, density: 'low' });
+    for (const x of [8, 10, 12]) stampBuilding(state, { x, y: HIGHWAY_ROW + 1 });
+    const p = preview(state, 'landfill', drag(10, Y + 1, 11, Y + 1))!;
+    const harm = p.info?.type === 'landfill' ? p.info.harm : null;
+    expect(harm).toEqual(landfillHarm(state, p.result.affected));
+    expect(harm).toMatchObject({ homes: 3, most: -L.desirability.penalty / 2 }); // two tiles away: −4
+    for (const i of p.result.affected) expect(harm!.tiles).not.toContain(i);
+    expect(previewTiles(state.world, p).harm!.flat()).toHaveLength(harm!.tiles.length);
   });
 });

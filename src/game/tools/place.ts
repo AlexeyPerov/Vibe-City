@@ -9,17 +9,34 @@
 // the way are replaced only while Shift is held (`replace`, DECISIONS P2-D53): without it they are red
 // and the tooltip says how to replace them; with it they turn the demolition colour and the price adds
 // their demolition (`PlacementOutlook.clearance`).
+// What it would do around it (P2-D55, `placementEffect`): a power plant's or an incinerator's pollution
+// footprint and the homes, shops and lots it would cost desirability; how many more people a service
+// building would serve now; the home and shop lots a park would lift. Kept in the controller's memo per
+// anchor and moment (the service allocation of the moment once for every anchor).
 
 import { placeableSpec } from '../../core/config/civic.ts';
-import type { Command } from '../../core/rules/commands.ts';
-import { placementOutlook } from '../../core/sim/placement.ts';
+import type { Command, CommandOf } from '../../core/rules/commands.ts';
+import { workingParks } from '../../core/sim/parks.ts';
+import { placementEffect, serviceBase, type EffectContext, type PlacementEffect } from '../../core/sim/placement-effects.ts';
+import { placementOutlook, type PlacementOutlook } from '../../core/sim/placement.ts';
 import type { GameState } from '../../core/state.ts';
 import type { PlaceableKind } from '../../core/types.ts';
-import type { Tool, ToolId } from './types.ts';
+import type { PreviewMemo, Tool, ToolId } from './types.ts';
 
 function onMap(state: GameState, x: number, y: number, w: number, h: number): boolean {
   const { width, height } = state.world;
   return x >= 0 && y >= 0 && x + w <= width && y + h <= height;
+}
+
+/** What the placement would do around it; with a memo, once per anchor and moment, from the moment's allocation. */
+function effectOf(state: GameState, cmd: CommandOf<'placeBuilding'>, outlook: PlacementOutlook, memo?: PreviewMemo): PlacementEffect | null {
+  const ctx: EffectContext = { replaced: cmd.replace ? outlook.clearance : null };
+  if (memo) {
+    ctx.serviceBase = (service) => memo.get(`service:${service}`, () => serviceBase(state, service));
+    ctx.parks = () => memo.get('parks', () => workingParks(state));
+  }
+  const make = (): PlacementEffect | null => placementEffect(state, cmd.kind, cmd.x, cmd.y, ctx);
+  return memo ? memo.get(`effect:${cmd.kind}:${cmd.x},${cmd.y}:${cmd.replace ? 'replace' : ''}`, make) : make();
 }
 
 function placeTool(id: ToolId, kind: PlaceableKind): Tool {
@@ -38,12 +55,15 @@ function placeTool(id: ToolId, kind: PlaceableKind): Tool {
       const { reach, gaps } = placementOutlook(state, kind, rect.x, rect.y);
       return { cmd, area: rect, outline: rect, reach, warnings: gaps };
     },
-    inform(state, target) {
+    inform(state, target, result, memo) {
       const { cmd } = target;
       if (cmd.type !== 'placeBuilding') return null;
       const { w, h } = placeableSpec(cmd.kind);
       if (!onMap(state, cmd.x, cmd.y, w, h)) return null;
-      return { type: 'placement', outlook: placementOutlook(state, cmd.kind, cmd.x, cmd.y) };
+      const outlook = placementOutlook(state, cmd.kind, cmd.x, cmd.y);
+      // Only for a placement that would happen (also when just the money is short), like the warnings.
+      const effect = result.affected.length > 0 ? effectOf(state, cmd, outlook, memo) : null;
+      return { type: 'placement', outlook, effect };
     },
   };
 }

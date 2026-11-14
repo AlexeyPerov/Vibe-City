@@ -70,6 +70,24 @@ function landfillShare(zone: ZoneKey): number {
   return zone === 'I' ? 0 : 1;
 }
 
+/**
+ * Chebyshev distance from (x, y) to the nearest landfill tile of `landfill` (a summed-area table of
+ * landfill tiles) within the nuisance radius; −1 when none is that close.
+ */
+export function landfillDistance(landfill: SummedArea, x: number, y: number): number {
+  for (let d = 0; d <= L.radius; d++) if (squareSum(landfill, x, y, d) !== 0) return d;
+  return -1;
+}
+
+/**
+ * The landfill term of desirability (≤ 0) on a tile with the weights of `zone` whose nearest landfill
+ * tile is `d` tiles away (Chebyshev; −1: none within the radius): the penalty next to it, falling linearly.
+ */
+export function landfillNuisanceAt(zone: ZoneKey, d: number): number {
+  if (d < 0 || d > L.radius || landfillShare(zone) === 0) return 0;
+  return (L.penalty * landfillShare(zone) * (L.radius + 1 - d)) / (L.radius + 1);
+}
+
 /** A neighbourhood mean: the sum of values and the number of tiles that carry one. */
 interface Mean {
   count: SummedArea;
@@ -262,13 +280,6 @@ export function socialTermsAt(inp: SocialInputs, x: number, y: number, zone: Zon
   const bonus = (health > 0 ? health : 0) + (education > 0 ? education : 0);
   const penalty = (health < 0 ? health : 0) + (education < 0 ? education : 0) + crime + fireRisk + waste;
   out.socialCap = Math.min(bonus, E.maxBonus) - bonus + (Math.max(penalty, E.maxPenalty) - penalty);
-  out.landfill = 0;
-  if (inp.landfill && landfillShare(zone) > 0) {
-    for (let d = 0; d <= L.radius; d++) {
-      if (squareSum(inp.landfill, x, y, d) === 0) continue;
-      out.landfill = (L.penalty * landfillShare(zone) * (L.radius + 1 - d)) / (L.radius + 1);
-      break;
-    }
-  }
+  out.landfill = inp.landfill && landfillShare(zone) > 0 ? landfillNuisanceAt(zone, landfillDistance(inp.landfill, x, y)) : 0;
   return out.health + out.education + out.crime + out.fireRisk + out.waste + out.socialCap + out.landfill;
 }

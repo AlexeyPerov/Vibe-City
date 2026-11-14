@@ -48,6 +48,9 @@ export interface WastePollutionSource {
   radius: number;
 }
 
+/** What a working incinerator emits (no power output in proto-2): its pollution source, as `wastePollutionSources` stamps it. */
+export const INCINERATOR_POLLUTION: { readonly strength: number; readonly radius: number } = W.incinerator.pollution;
+
 /**
  * Pollution of waste handling (§5.2–§5.3), incinerators first (id order), then landfill tiles (tile
  * order): a working incinerator emits `incinerator.pollution` (no power output); a landfill tile emits
@@ -57,7 +60,7 @@ export function wastePollutionSources(state: GameState): WastePollutionSource[] 
   const out: WastePollutionSource[] = [];
   for (const p of wastePlants(state)) {
     if (p.b.kind !== 'incinerator' || !p.working) continue;
-    out.push({ x: p.b.x, y: p.b.y, w: p.b.w, h: p.b.h, ...W.incinerator.pollution });
+    out.push({ x: p.b.x, y: p.b.y, w: p.b.w, h: p.b.h, ...INCINERATOR_POLLUTION });
   }
   const { width } = state.world;
   const { capacityPerTile, pollution } = W.landfill;

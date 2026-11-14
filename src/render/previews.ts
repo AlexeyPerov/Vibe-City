@@ -4,8 +4,12 @@
 // a placement with Shift demolishes (P2-D53: drawn over the buildings, with a frame along their outer
 // edges); red: tiles the action cannot touch;
 // yellow: the outline of a footprint (and of the buildings a density brush covers only in part, P2-09);
-// blue dashes: what a civic building would reach (`area`, P2-08, filled by the placement tools of P2-09). All meshes are created once; matrix buffers are reused and only
-// grow (doubling), so dragging never creates meshes (the perf overlay's mesh count stays put).
+// blue dashes: what a civic building would reach (`area`, P2-08, filled by the placement tools of P2-09);
+// charcoal smog, in three strengths: the pollution footprint — tiles a power plant, an incinerator, new
+// industry or a landfill would cost desirability (`harm`, P2-D55), whole tiles drawn over the buildings
+// (rendering group 1, like the demolition tiles), so the homes in the smoke are veiled. All
+// meshes are created once; matrix buffers are reused and only grow (doubling), so dragging never creates
+// meshes (the perf overlay's mesh count stays put).
 
 import '@babylonjs/core/Meshes/thinInstanceMesh';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
@@ -19,6 +23,8 @@ import { overlayMaterial } from './materials.ts';
 
 /** Above the grid (0.012); the outline sits just above the hover frame (0.02). */
 const TILE_Y = 0.016;
+/** Height of the pollution footprint's quads (drawn after the scene; never on the tiles of the action itself). */
+const HARM_Y = 0.014;
 const OUTLINE_Y = 0.024;
 /** Gap around each tile quad so single tiles read as tiles. */
 const TILE_INSET = 0.05;
@@ -43,6 +49,16 @@ const COLORS = {
   demolish: { color: new Color3(0.93, 0.3, 1), alpha: 0.45 },
   outline: { color: new Color3(1, 0.84, 0.18), alpha: 0.95 },
   area: { color: new Color3(0.45, 0.78, 1), alpha: 0.85 },
+  /**
+   * Smog: a charcoal veil that darkens whatever lies under it — the power, waste and zoning views, grass
+   * and houses — and is none of the colours above or of the zones; neutral grey, so it does not read as the
+   * olive of land an overlay leaves untinted. Stronger where the loss is bigger (P2-D55).
+   */
+  harm: [
+    { color: new Color3(0.13, 0.12, 0.14), alpha: 0.3 },
+    { color: new Color3(0.13, 0.12, 0.14), alpha: 0.46 },
+    { color: new Color3(0.11, 0.1, 0.12), alpha: 0.62 },
+  ],
 } as const;
 /**
  * Rendering group of the demolition layers: drawn after the scene with the depth cleared (Babylon's default
@@ -145,6 +161,8 @@ export class ToolPreviews {
   readonly #bad: QuadLayer;
   readonly #outline: QuadLayer;
   readonly #area: QuadLayer;
+  /** The pollution footprint by band: light, medium, strong. */
+  readonly #harm: readonly QuadLayer[];
   #tiles: PreviewTiles | null = null;
   #outlineWidth = 0.08;
 
@@ -156,11 +174,23 @@ export class ToolPreviews {
     this.#bad = new QuadLayer(scene, 'bad', COLORS.bad);
     this.#outline = new QuadLayer(scene, 'outline', COLORS.outline);
     this.#area = new QuadLayer(scene, 'area', COLORS.area);
+    this.#harm = COLORS.harm.map((style, band) => new QuadLayer(scene, `harm-${band}`, style, ON_TOP));
   }
 
   /** Instances drawn per colour (debugging, tests); `demolishFrame` counts the edge quads around them. */
-  get counts(): { ok: number; warn: number; demolish: number; demolishFrame: number; bad: number; outline: number; area: number } {
+  get counts(): {
+    ok: number;
+    warn: number;
+    demolish: number;
+    demolishFrame: number;
+    bad: number;
+    outline: number;
+    area: number;
+    /** Footprint tiles per band. */
+    harm: number[];
+  } {
     return {
+      harm: this.#harm.map((layer) => layer.count),
       ok: this.#ok.count,
       warn: this.#warn.count,
       demolish: this.#demolish.count,
@@ -178,6 +208,7 @@ export class ToolPreviews {
     this.#fillTiles(this.#warn, tiles?.warn ?? [], tiles?.width ?? 1);
     this.#fillTiles(this.#demolish, tiles?.demolish ?? [], tiles?.width ?? 1);
     this.#fillTiles(this.#bad, tiles?.bad ?? [], tiles?.width ?? 1);
+    this.#harm.forEach((layer, band) => this.#fillTiles(layer, tiles?.harm?.[band] ?? [], tiles?.width ?? 1, 0, HARM_Y));
     this.#fillOutline();
   }
 
@@ -197,15 +228,17 @@ export class ToolPreviews {
     this.#bad.dispose();
     this.#outline.dispose();
     this.#area.dispose();
+    for (const layer of this.#harm) layer.dispose();
   }
 
-  #fillTiles(layer: QuadLayer, tiles: readonly number[], width: number): void {
-    const size = 1 - 2 * TILE_INSET;
+  /** One quad per tile, `inset` in from its edges (whole tiles for the footprint, so its bands read as one area). */
+  #fillTiles(layer: QuadLayer, tiles: readonly number[], width: number, inset = TILE_INSET, height = TILE_Y): void {
+    const size = 1 - 2 * inset;
     layer.begin();
     for (const i of tiles) {
       const x = i % width;
       const y = (i - x) / width;
-      layer.push(x + TILE_INSET, TILE_Y, y + TILE_INSET, size, size);
+      layer.push(x + inset, height, y + inset, size, size);
     }
     layer.commit();
   }

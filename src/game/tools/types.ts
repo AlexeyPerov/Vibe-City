@@ -1,6 +1,7 @@
 // Shared types of the build tools (T04, P2-09). DOM- and Babylon-free.
 
 import type { Command, ValidationResult } from '../../core/rules/commands.ts';
+import type { DesirabilityHarm, PlacementEffect } from '../../core/sim/placement-effects.ts';
 import type { LandfillOutlook, PlacementGap, PlacementOutlook, ZoneOutlook } from '../../core/sim/placement.ts';
 import type { GameState } from '../../core/state.ts';
 import type { TileCoord, TileRect, ZoneDensity } from '../../core/types.ts';
@@ -85,12 +86,25 @@ export interface DensityChange {
 /**
  * What the tooltip shows beside the price, by tool (P2-09); computed from the core, never in the UI. The
  * `offNetwork` tiles of a zone or landfill outlook are the preview's amber tiles (`ToolPreview.warnTiles`).
+ * What the action would do to the city around it (P2-D55) — `effect` of a placement (pollution, people a
+ * service would serve more, lots a park would lift), `harm` of industrial zoning (its stage-1 pollution)
+ * and of landfill (its nuisance) — only for an action that would build something; the harm's tiles are the
+ * preview's pollution footprint (`PreviewTiles.harm`).
  */
 export type PreviewInfo =
-  | { type: 'placement'; outlook: PlacementOutlook }
-  | { type: 'zone'; outlook: ZoneOutlook }
-  | { type: 'landfill'; outlook: LandfillOutlook }
+  | { type: 'placement'; outlook: PlacementOutlook; effect: PlacementEffect | null }
+  | { type: 'zone'; outlook: ZoneOutlook; harm: DesirabilityHarm | null }
+  | { type: 'landfill'; outlook: LandfillOutlook; harm: DesirabilityHarm | null }
   | { type: 'density'; change: DensityChange };
+
+/**
+ * Results a tool may keep while the city stays at one moment (P2-D55): the controller hands the same memo
+ * to every `inform` until the city changes (paused: any change; running: at most every 500 ms of real
+ * time), funding changes, or the player applies an action. `make` runs once per key.
+ */
+export interface PreviewMemo {
+  get<T>(key: string, make: () => T): T;
+}
 
 /** What the player chose in the HUD beside the tool itself (P2-09). */
 export interface ToolOptions {
@@ -109,6 +123,9 @@ export interface Tool {
   readonly frame: 'tile' | 'area' | 'none';
   /** `options` default to `DEFAULT_TOOL_OPTIONS`; the controller always passes the player's. */
   target(state: GameState, gesture: ToolGesture, options?: Readonly<ToolOptions>): ToolTarget;
-  /** Figures for the tooltip once the command is validated (price aside): upkeep, capacity, effects. */
-  inform?(state: GameState, target: ToolTarget & { cmd: Command }, result: ValidationResult): PreviewInfo | null;
+  /**
+   * Figures for the tooltip once the command is validated (price aside): upkeep, capacity, effects.
+   * `memo`: what the controller keeps for the moment (without one, everything is computed afresh).
+   */
+  inform?(state: GameState, target: ToolTarget & { cmd: Command }, result: ValidationResult, memo?: PreviewMemo): PreviewInfo | null;
 }

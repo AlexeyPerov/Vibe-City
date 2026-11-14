@@ -113,12 +113,21 @@ export function parkField(state: GameState): Float64Array | null {
   const { width, height } = state.world;
   const field = new Float64Array(width * height);
   for (const b of parks) stampPark(field, width, height, b);
-  const funding = state.economy.funding.parks / 100; // the same expression as parkEffectAt
+  const funding = state.economy.funding.parks;
   for (let i = 0; i < field.length; i++) {
     const sum = field[i] ?? 0;
-    if (sum > 0) field[i] = Math.min(PK.cap, sum) * funding;
+    if (sum > 0) field[i] = parkTerm(sum, funding);
   }
   return field;
+}
+
+/**
+ * The park effect of a tile for a zone share of 1 from the sum of the bonuses that reach it: capped at
+ * `parks.cap`, times parks funding (`funding` in percent). `parkField`, `parkEffectAt` and the placement
+ * preview (`placement-effects.ts`) use this one expression.
+ */
+export function parkTerm(sum: number, funding: number): number {
+  return sum > 0 ? Math.min(PK.cap, sum) * (funding / 100) : 0;
 }
 
 /** One working park that reaches a tile and what it adds there before the cap and funding. */
@@ -150,6 +159,6 @@ export function parkEffectAt(state: GameState, x: number, y: number): ParkEffect
     contributions.push({ id: b.id, kind: b.kind, distance, bonus });
     sum += bonus;
   }
-  const value = sum > 0 ? Math.min(PK.cap, sum) * (state.economy.funding.parks / 100) : 0;
+  const value = parkTerm(sum, state.economy.funding.parks);
   return { contributions, sum, value };
 }

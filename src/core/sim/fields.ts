@@ -33,6 +33,16 @@ const WEIGHT_KEYS: readonly ZoneKey[] = ['R', 'R', 'C', 'I'];
 /** Share of the park effect by value of the `zone` layer, following the weights (industry: none). */
 const PARK_SHARES: readonly number[] = WEIGHT_KEYS.map(parkShare);
 
+/** Whose desirability weights a tile of `zone` layer value `code` uses: its zone, R without one (landfill too). */
+export function weightsKeyOf(code: number): ZoneKey {
+  return WEIGHT_KEYS[code] ?? 'R';
+}
+
+/** The pollution term of desirability (≤ 0) on a tile of `zone` layer value `code` at `pollution` points. */
+export function pollutionTerm(code: number, pollution: number): number {
+  return pollution === 0 ? 0 : (WEIGHTS[code] ?? D.weights.R).pollutionPer * pollution;
+}
+
 export interface PollutionSource {
   strength: number;
   /** Euclidean, in tiles: the contribution reaches 0 at this distance from the footprint centre. */
@@ -92,8 +102,11 @@ function kernelOf(w: number, h: number, radius: number): Kernel {
   return kernel;
 }
 
-/** Adds `strength · max(0, 1 − dist/radius)` of one source to every tile it reaches. */
-function stampSource(world: World, acc: Float64Array, b: Rect, { strength, radius }: PollutionSource): void {
+/**
+ * Adds `strength · max(0, 1 − dist/radius)` of one source to every tile of `acc` (one value per map
+ * tile) it reaches: the month close's stamp, also what a placement preview adds (`placement-effects.ts`).
+ */
+export function stampSource(world: World, acc: Float64Array, b: Rect, { strength, radius }: PollutionSource): void {
   const { width, height } = world;
   const { reach, cols, falloff } = kernelOf(b.w, b.h, radius);
   const y0 = Math.max(0, b.y - reach);
@@ -252,12 +265,12 @@ function termsAt(inp: FieldInputs, x: number, y: number, out: DesirabilityTerms)
   const H = RoadType.Highway;
   const pollution = world.pollution[i] ?? 0;
 
-  out.weights = WEIGHT_KEYS[code] ?? 'R';
+  out.weights = weightsKeyOf(code);
   out.base = D.base;
   out.road = n !== 0 || s !== 0 || e !== 0 || wv !== 0 ? w.roadAdjacent : 0;
   // Each count is only queried when the tile's weights use it.
   out.trees = w.treePer === 0 ? 0 : capped(w.treePer, squareSum(inp.trees, x, y, r.trees), w.treeMax);
-  out.pollution = pollution === 0 ? 0 : w.pollutionPer * pollution;
+  out.pollution = pollutionTerm(code, pollution);
   out.shops = w.shopPer === 0 ? 0 : capped(w.shopPer, sumWithin(inp.shops, x, y, r.shops), w.shopMax);
   out.customers =
     w.customerPer === 0

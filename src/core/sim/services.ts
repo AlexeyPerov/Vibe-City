@@ -125,6 +125,14 @@ function consumersOf(zone: ZoneConsumers, service: ServiceKind): AllocationConsu
   return consumers;
 }
 
+/**
+ * The consumers of `service` in the city now — every active R/C/I with its geometry, road access and
+ * demand of that service, in id order: the list `allocateService` allocates to (a fresh copy).
+ */
+export function serviceConsumers(state: GameState, service: ServiceKind): AllocationConsumer[] {
+  return consumersOf(activeZoneBuildings(state), service);
+}
+
 /** The allocation of one service in the city now. */
 export function allocateService(state: GameState, service: ServiceKind): ServiceAllocation {
   return allocate(service, serviceFacilities(state, service), consumersOf(activeZoneBuildings(state), service));

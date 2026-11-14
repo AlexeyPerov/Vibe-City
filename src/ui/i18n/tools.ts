@@ -6,10 +6,11 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import { placeableSpec } from '../../core/config/civic.ts';
 import type { PlacementClearance } from '../../core/rules/cmd-place.ts';
+import type { DesirabilityHarm, ParkLift, PlacementEffect, ServiceGain } from '../../core/sim/placement-effects.ts';
 import type { LandfillOutlook, LandfillTerms, PlaceableTerms, PlacementGap, ZoneOutlook } from '../../core/sim/placement.ts';
-import type { Department, PlaceableKind, ZoneDensity } from '../../core/types.ts';
+import type { Department, PlaceableKind, ServiceKind, ZoneDensity } from '../../core/types.ts';
 import type { DensityChange, ToolFamily, ToolId } from '../../game/tools/index.ts';
-import { formatCount, formatMoney } from '../format.ts';
+import { formatCount, formatMoney, formatSigned } from '../format.ts';
 
 const RADIUS = BALANCE.roads.accessRadius;
 const { landfill } = BALANCE.waste;
@@ -128,6 +129,38 @@ function displaced(c: Pick<PlacementClearance, 'residents' | 'jobs'>): string {
   return homes ?? jobs ?? 'nobody lives or works there';
 }
 
+/** "9 homes, 5 shops and 12 empty lots": what a harm reaches; `null` when it reaches none of them. */
+function harmed(h: Pick<DesirabilityHarm, 'homes' | 'shops' | 'lots'>): string | null {
+  const parts = [
+    h.homes > 0 ? plural(h.homes, 'home', 'homes') : null,
+    h.shops > 0 ? plural(h.shops, 'shop', 'shops') : null,
+    h.lots > 0 ? plural(h.lots, 'empty lot', 'empty lots') : null,
+  ].filter((p): p is string => p !== null);
+  if (parts.length === 0) return null;
+  return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`;
+}
+
+/** What a service building gives, as "Would …" + the number (`ServiceGain` units). */
+const serviceGains: Record<ServiceKind, (n: string) => string> = {
+  police: (n) => `protect ${n} more residents`,
+  fire: (n) => `cover ${n} more risk points`,
+  education: (n) => `teach ${n} more pupils`,
+  health: (n) => `treat ${n} more residents`,
+};
+
+/** What people in reach go without, and who needs it ("needs police"). */
+const serviceLacks: Record<ServiceKind, { without: string; needs: string; has: string }> = {
+  police: { without: 'without police', needs: 'needs police', has: 'has police' },
+  fire: { without: 'without fire cover', needs: 'needs fire cover', has: 'has fire cover' },
+  education: { without: 'without a school place', needs: 'needs a school', has: 'has a school place' },
+  health: { without: 'without hospital care', needs: 'needs a hospital', has: 'has hospital care' },
+};
+
+const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+
+/** Gaps that keep a placed building from working (funding aside: a 0% department gives no capacity at all). */
+const STOPS: readonly PlacementGap[] = ['no_road', 'no_power', 'no_water'];
+
 /** Density as the end of a sentence: what a lot may grow to. */
 const growsTo = (density: ZoneDensity): string =>
   density === 'high' ? `stage ${maxStage.high} and 2×2 merges` : `stage ${maxStage[density]}`;
@@ -200,6 +233,65 @@ export const toolTexts = {
       );
     }
     return lines;
+  },
+  /**
+   * What a placement would do around it (P2-D55): `tone` — `harm` for pollution (smog colour), `gain` for
+   * people served and lots lifted, `muted` when it would add nothing. `null`: nothing worth a line (a
+   * polluter far from homes, a department at 0% — its warning says so).
+   */
+  effect: (e: PlacementEffect, gaps: readonly PlacementGap[]): { text: string; tone: 'harm' | 'gain' | 'muted' } | null => {
+    const stopped = gaps.some((g) => STOPS.includes(g));
+    if (e.type === 'pollution') {
+      const text = toolTexts.pollutes(e.harm);
+      if (!text) return null;
+      return { text: e.whileWorking ? `While it works: ${lowerFirst(text)}` : text, tone: 'harm' };
+    }
+    const line = e.type === 'service' ? toolTexts.serves(e.gain) : toolTexts.lifts(e.lift);
+    if (!line) return null;
+    return { text: stopped && line.tone === 'gain' ? `Once it works: ${lowerFirst(line.text)}` : line.text, tone: line.tone };
+  },
+  /** A polluter's footprint: "Pollutes 9 homes, 5 shops and 12 empty lots nearby: up to -20 desirability". */
+  pollutes: (h: DesirabilityHarm): string | null => {
+    const who = harmed(h);
+    return who ? `Pollutes ${who} nearby: up to ${formatSigned(-h.most)} desirability` : null;
+  },
+  /** New industry (stage 1, the least it emits): what it would pollute once built. */
+  industryPollutes: (h: DesirabilityHarm): string | null => {
+    const who = harmed(h);
+    return who ? `Its industry will pollute ${who}: up to ${formatSigned(-h.most)} desirability at stage 1, more as it grows` : null;
+  },
+  /** New landfill: its nuisance to homes, shops and lots within its radius. */
+  landfillNuisance: (h: DesirabilityHarm): string | null => {
+    const who = harmed(h);
+    return who
+      ? `Nuisance to ${who} within ${landfill.desirability.radius} tiles: up to ${formatSigned(-h.most)} desirability`
+      : null;
+  },
+  /** A service building: how many more it would serve now, against how many in its reach go without. */
+  serves: (g: ServiceGain): { text: string; tone: 'gain' | 'muted' } | null => {
+    if (g.capacity <= 0) return null;
+    const lack = serviceLacks[g.service];
+    if (g.gain <= 0) {
+      return g.demandInReach <= 0
+        ? { text: `Nobody within ${g.radius} tiles ${lack.needs} yet`, tone: 'muted' }
+        : { text: `Everyone within ${g.radius} tiles already ${lack.has}: it would serve nobody new`, tone: 'muted' };
+    }
+    const text = `Would ${serviceGains[g.service](formatCount(g.gain))}`;
+    return {
+      text: g.unservedInReach > g.gain ? `${text} of ${formatCount(g.unservedInReach)} in its reach ${lack.without} now` : text,
+      tone: 'gain',
+    };
+  },
+  /** A park or plaza: the home and shop lots it would lift, by how much at most. */
+  lifts: (l: ParkLift): { text: string; tone: 'gain' | 'muted' } | null => {
+    if (l.lots === 0) return { text: `No home or shop lots within ${l.radius} tiles to lift yet`, tone: 'muted' };
+    if (l.lifted === 0) {
+      return l.capped > 0
+        ? { text: `Home and shop lots within ${l.radius} tiles already get the most parks give`, tone: 'muted' }
+        : null; // parks funded at 0%: the warning says it
+    }
+    const text = `Lifts ${plural(l.lifted, 'home or shop lot', 'home and shop lots')} by up to ${formatSigned(l.most)} desirability`;
+    return { text: l.capped > 0 ? `${text}; ${formatCount(l.capped)} more already get the most parks give` : text, tone: 'gain' };
   },
   /** Density brush preview: the downzone hint and what the lots may grow to. */
   densityLines: (c: DensityChange): string[] => {

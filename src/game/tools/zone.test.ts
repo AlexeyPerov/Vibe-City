@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../../core/config/balance.ts';
-import { blankGame, HIGHWAY_ROW, run } from '../../core/rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../../core/rules/test-helpers.ts';
 import { validateCommand } from '../../core/rules/validate.ts';
+import { industryHarm } from '../../core/sim/placement-effects.ts';
 import { zoneOutlook } from '../../core/sim/placement.ts';
 import type { GameState } from '../../core/state.ts';
 import { ZoneType } from '../../core/types.ts';
@@ -46,7 +47,8 @@ describe('zone tools: lots beyond road reach (UX review, High 2)', () => {
       expect(p.okTiles, id).toHaveLength(3 * R);
       expect(p.okTiles.some((i) => far.includes(i)), id).toBe(false);
       expect(p).toMatchObject({ severity: 'ok', issue: null, reasons: [] }); // allowed: a warning, not a refusal
-      expect(p.info).toEqual({ type: 'zone', outlook: zoneOutlook(state, p.result.affected) });
+      const harm = id === 'zone-i' ? industryHarm(state, p.result.affected) : null;
+      expect(p.info).toEqual({ type: 'zone', outlook: zoneOutlook(state, p.result.affected), harm });
       expect(p.info).toMatchObject({ outlook: { tiles: 3 * (R + 2), unconnected: 0 } });
       expect(previewTiles(state.world, p)).toMatchObject({ ok: p.okTiles, warn: far, bad: [] });
       // Charged for every lot, the amber ones too, as before.
@@ -97,5 +99,31 @@ describe('zone tools: lots beyond road reach (UX review, High 2)', () => {
     run(state, { type: 'zone', zone: 'R', rect: { x: 0, y: 20, w: 2, h: 2 }, density: 'low' });
     const again = preview(state, 'zone-r', drag(0, 20, 1, 21));
     expect(again).toMatchObject({ severity: 'idle', warnTiles: [], okTiles: [], info: null });
+  });
+});
+
+describe('industrial zoning: the pollution of its industry (UX review, Medium 2, P2-D55)', () => {
+  it('next to homes: the stage-1 footprint and the homes it reaches; R and C zoning pollute nothing', () => {
+    const state = blankGame({ funds: 10_000 });
+    run(state, { type: 'zone', zone: 'R', rect: { x: 2, y: HIGHWAY_ROW + 1, w: 6, h: 2 }, density: 'low' });
+    for (const x of [2, 4, 6]) stampBuilding(state, { x, y: HIGHWAY_ROW + 1 });
+    const p = preview(state, 'zone-i', drag(9, HIGHWAY_ROW + 1, 11, HIGHWAY_ROW + 2));
+    const harm = p.info?.type === 'zone' ? p.info.harm : null;
+    expect(harm).toEqual(industryHarm(state, p.result.affected));
+    expect(harm!.homes).toBeGreaterThan(0);
+    for (const i of p.result.affected) expect(harm!.tiles).not.toContain(i); // the new lots themselves: industry
+    const bands = previewTiles(state.world, p).harm!;
+    expect(bands.flat().length).toBe(harm!.tiles.length);
+    // Over existing industrial lots of another density: nothing new pollutes.
+    run(state, p.cmd);
+    const denser = TOOLS['zone-i'].target(state, drag(9, HIGHWAY_ROW + 1, 11, HIGHWAY_ROW + 2), { zoneDensity: 'high' });
+    const result = validateCommand(state, denser.cmd!);
+    expect(result.affected.length).toBe(6);
+    expect(TOOLS['zone-i'].inform!(state, { ...denser, cmd: denser.cmd! }, result)).toMatchObject({ harm: { tiles: [], homes: 0 } });
+    for (const id of ['zone-r', 'zone-c'] as const) {
+      const other = preview(state, id, drag(20, HIGHWAY_ROW + 1, 22, HIGHWAY_ROW + 2));
+      expect(other.info, id).toMatchObject({ harm: null });
+      expect(previewTiles(state.world, other).harm, id).toEqual([[], [], []]);
+    }
   });
 });

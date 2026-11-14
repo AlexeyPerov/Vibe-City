@@ -1,4 +1,5 @@
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
 import { afterEach, describe, expect, it } from 'vitest';
 import { placeableSpec } from '../core/config/civic.ts';
@@ -83,7 +84,7 @@ describe('ToolPreviews area', () => {
     previews.show({ width: 64, height: 64, ok: [], bad: [], outline: { x: 20, y: 20, w: 2, h: 2 } });
     expect(previews.counts.area).toBe(0);
     previews.show(null);
-    expect(previews.counts).toEqual({ ok: 0, warn: 0, demolish: 0, demolishFrame: 0, bad: 0, outline: 0, area: 0 });
+    expect(previews.counts).toEqual({ ok: 0, warn: 0, demolish: 0, demolishFrame: 0, bad: 0, outline: 0, area: 0, harm: [0, 0, 0] });
     previews.dispose();
   });
 
@@ -98,6 +99,38 @@ describe('ToolPreviews area', () => {
     expect(previews.counts.outline).toBe(8);
     previews.show({ width: 64, height: 64, ok: [], bad: [], outline: { x: 0, y: 0, w: 1, h: 1 }, outlines });
     expect(previews.counts.outline).toBe(12);
+    previews.dispose();
+  });
+});
+
+describe('ToolPreviews pollution footprint (P2-D55)', () => {
+  let engine: NullEngine | null = null;
+  afterEach(() => {
+    engine?.dispose();
+    engine = null;
+  });
+
+  it('three smog layers by band, whole tiles over the buildings, cleared with the preview', () => {
+    engine = new NullEngine();
+    const scene = new Scene(engine);
+    const previews = new ToolPreviews(scene);
+    previews.show({ width: 64, height: 64, ok: [1], bad: [], outline: null, harm: [[2, 3, 4], [5, 6], [7]] });
+    expect(previews.counts).toMatchObject({ ok: 1, harm: [3, 2, 1] });
+    const layer = (band: number) => scene.getMeshByName(`preview-harm-${band}`) as Mesh;
+    const alpha = (band: number) => layer(band).material!.alpha;
+    expect(alpha(0)).toBeLessThan(alpha(1));
+    expect(alpha(1)).toBeLessThan(alpha(2));
+    // Drawn after the scene, over the homes in the smoke (like the demolition tiles).
+    for (const band of [0, 1, 2]) {
+      expect(layer(band).isEnabled()).toBe(true);
+      expect(layer(band).renderingGroupId).toBe(1);
+    }
+    // A whole tile (no inset), so the bands read as one area.
+    const m = layer(0).thinInstanceGetWorldMatrices()[0]!.m;
+    expect([m[0], m[10], m[12], m[14]]).toEqual([1, 1, 2, 0]);
+    previews.show({ width: 64, height: 64, ok: [1], bad: [], outline: null });
+    expect(previews.counts.harm).toEqual([0, 0, 0]);
+    for (const band of [0, 1, 2]) expect(layer(band).isEnabled()).toBe(false);
     previews.dispose();
   });
 });

@@ -1,10 +1,12 @@
 // What a tool preview shows for a validation result (D-16: the same `validateCommand` as the
 // dispatch): green tiles that will change, amber tiles that will change but stay idle as things stand
 // (zone lots and landfill tiles beyond road reach), magenta tiles of the buildings a placement with Shift
-// replaces (P2-D53), red tiles where the action is impossible, a yellow footprint outline, and the one
-// reason the tooltip names. Pure: unit-tested without a renderer.
+// replaces (P2-D53), red tiles where the action is impossible, a yellow footprint outline, the one
+// reason the tooltip names, and the pollution footprint (P2-D55): the tiles around a polluter, new
+// industry or a landfill that would lose desirability, in three bands. Pure: unit-tested without a renderer.
 
 import type { Command, IssueCode, ValidationResult } from '../../core/rules/commands.ts';
+import { harmBand, type DesirabilityHarm } from '../../core/sim/placement-effects.ts';
 import type { TileIndex, TileRect } from '../../core/types.ts';
 import { pathTileIndices, rectTileIndices } from './geometry.ts';
 import type { PreviewInfo, ToolId, ToolTarget, ToolWarning } from './types.ts';
@@ -84,6 +86,11 @@ export interface PreviewTiles {
   area?: TileRect | null;
   /** More footprint outlines (`ToolPreview.outlines`). */
   outlines?: readonly TileRect[];
+  /**
+   * The pollution footprint (P2-D55): tiles that would lose desirability, by band — light, medium, strong
+   * (`harmBand` of their loss). Absent or empty for actions that harm nothing.
+   */
+  harm?: readonly [readonly TileIndex[], readonly TileIndex[], readonly TileIndex[]];
 }
 
 export function describePreview(
@@ -156,7 +163,24 @@ export function previewTiles(world: { width: number; height: number }, preview: 
     outline: preview.outline,
     outlines: preview.outlines,
     area: preview.reach,
+    harm: harmTiles(harmOf(preview.info)),
   };
+}
+
+/** What the action would cost the desirability around it (P2-D55): a polluter's, new industry's or a landfill's. */
+export function harmOf(info: PreviewInfo | null): DesirabilityHarm | null {
+  if (!info) return null;
+  if (info.type === 'placement') return info.effect?.type === 'pollution' ? info.effect.harm : null;
+  if (info.type === 'zone' || info.type === 'landfill') return info.harm;
+  return null;
+}
+
+/** The harm's tiles by band, for the renderer. */
+function harmTiles(harm: DesirabilityHarm | null): [TileIndex[], TileIndex[], TileIndex[]] {
+  const bands: [TileIndex[], TileIndex[], TileIndex[]] = [[], [], []];
+  if (!harm) return bands;
+  harm.tiles.forEach((i, k) => bands[harmBand(harm.losses[k]!)].push(i));
+  return bands;
 }
 
 /** Tiles the tool's figures say would stay idle once changed: zone lots and landfill tiles without road access. */

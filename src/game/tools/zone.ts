@@ -5,7 +5,10 @@
 // Lots beyond road reach are zoned and paid for like any other, but get no building until a road
 // connected to the highway comes within the access radius: the preview draws them amber and the
 // tooltip counts them, telling apart lots with an unconnected road nearby (`zoneOutlook`).
+// Industrial zoning also shows what its industry would pollute once it stands — each new I lot a stage-1
+// building, the least it will emit (`industryHarm`, P2-D55): the footprint and the homes, shops and lots.
 
+import { industryHarm } from '../../core/sim/placement-effects.ts';
 import { zoneOutlook } from '../../core/sim/placement.ts';
 import type { ZoneKey } from '../../core/types.ts';
 import { rectFromCorners } from './geometry.ts';
@@ -20,9 +23,12 @@ function zoneTool(id: ToolId, zone: ZoneKey): Tool {
       const rect = rectFromCorners(g.start, g.end);
       return { cmd: { type: 'zone', rect, zone, density: options.zoneDensity }, area: rect, outline: null };
     },
-    inform(state, _target, result) {
+    inform(state, target, result, memo) {
       // Also when the money is short, like the landfill: the player still learns which lots would idle.
-      return result.affected.length > 0 ? { type: 'zone', outlook: zoneOutlook(state, result.affected) } : null;
+      if (result.affected.length === 0) return null;
+      const lots = result.affected;
+      const harm = zone !== 'I' ? null : memo ? memo.get(`industry:${JSON.stringify(target.cmd)}`, () => industryHarm(state, lots)) : industryHarm(state, lots);
+      return { type: 'zone', outlook: zoneOutlook(state, lots), harm };
     },
   };
 }

@@ -4,7 +4,7 @@ import { blankGame, HIGHWAY_ROW, stampBuilding } from '../../core/rules/test-hel
 import { DensityCode, RoadType, ZoneType, type TileRect } from '../../core/types.ts';
 import { createEmitter, type InputEvents, type TilePointerEvent } from '../input-events.ts';
 import { GameSession } from '../session.ts';
-import { NOTICE_MS, ToolController, type ToolUiState, type ToolView } from './index.ts';
+import { MEMO_MAX_AGE_MS, NOTICE_MS, ToolController, type ToolUiState, type ToolView } from './index.ts';
 import type { PreviewTiles } from './preview-model.ts';
 
 const W = 32;
@@ -522,5 +522,61 @@ describe('ToolController', () => {
     expect(t.keys.size).toBe(0);
     expect(t.view.grid).toBe(false);
     expect(t.view.shown).toBeNull();
+  });
+});
+
+describe('ToolController memo of the moment (P2-D55)', () => {
+  /** A paused controller with the police tool over a row of houses and no station (the anchor 14, 9 reaches them all). */
+  function town() {
+    const t = setup(100_000);
+    t.session.dispatch({ type: 'zone', zone: 'R', rect: { x: 2, y: HIGHWAY_ROW + 1, w: 12, h: 1 }, density: 'low' });
+    for (let x = 2; x < 14; x += 2) stampBuilding(t.session.state, { x, y: HIGHWAY_ROW + 1 });
+    t.tools.select('place-police');
+    return t;
+  }
+  const effectAt = (t: ReturnType<typeof setup>, x: number, y: number) => {
+    t.emit('tileHover', pointer(x, y));
+    t.frame();
+    const info = t.tools.state.preview?.info;
+    return info?.type === 'placement' ? info.effect : null;
+  };
+
+  it('paused: an anchor computed once while the city stays; any change starts a new moment', () => {
+    const t = town();
+    const first = effectAt(t, 14, 9);
+    expect(first).toMatchObject({ type: 'service', gain: { gain: 6 * BALANCE.buildings.capacity.R[1] } });
+    effectAt(t, 20, 9);
+    expect(effectAt(t, 14, 9)).toBe(first); // the same object: kept
+    t.session.dispatch({ type: 'buildRoad', path: [{ x: 0, y: 12 }] });
+    const next = effectAt(t, 14, 9);
+    expect(next).not.toBe(first);
+    expect(next).toEqual(first);
+  });
+
+  it('running: kept up to MEMO_MAX_AGE_MS across ticks; the player\'s own placement shows with the next tick', () => {
+    const t = town();
+    t.session.setSpeed(1);
+    const first = effectAt(t, 14, 9);
+    t.session.step(1);
+    effectAt(t, 20, 9);
+    expect(effectAt(t, 14, 9)).toBe(first);
+    for (let ms = 0; ms < MEMO_MAX_AGE_MS; ms += 16) t.frame();
+    t.session.step(1);
+    effectAt(t, 20, 9);
+    const aged = effectAt(t, 14, 9);
+    expect(aged).not.toBe(first);
+    expect(aged).toEqual(first);
+    // A station placed by click while running: queued, then applied by the next tick, and the effect follows.
+    t.emit('tileHover', pointer(4, HIGHWAY_ROW + 2));
+    t.emit('tileDown', pointer(4, HIGHWAY_ROW + 2));
+    t.emit('tileUp', pointer(4, HIGHWAY_ROW + 2));
+    expect(t.session.pendingCommands).toHaveLength(1);
+    expect(effectAt(t, 14, 9)).toBe(aged); // not applied yet: still true
+    t.session.step(1);
+    t.session.state.buildings.at(-1)!.state = 'active';
+    t.session.state.world.power[at(4, HIGHWAY_ROW + 2)] = 1;
+    t.session.state.world.water[at(4, HIGHWAY_ROW + 2)] = 1;
+    effectAt(t, 20, 9);
+    expect(effectAt(t, 14, 9)).toMatchObject({ type: 'service', gain: { gain: 0 } });
   });
 });

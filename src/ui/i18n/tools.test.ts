@@ -84,3 +84,56 @@ describe('placement over zoned lots and buildings (P2-D53)', () => {
     expect(en.tools.replaces({ ...c, residents: 0, jobs: 0 })).toBe('Demolishes 3 buildings (+$120): nobody lives or works there');
   });
 });
+
+describe('placement effects (UX review, Medium 2, P2-D55)', () => {
+  const harm = { tiles: [1, 2], losses: [20, 3], homes: 9, residents: 180, shops: 5, lots: 12, most: 20 };
+
+  it('pollution: who is in the smoke and how much desirability they lose at most; nobody — no line', () => {
+    expect(en.tools.pollutes(harm)).toBe('Pollutes 9 homes, 5 shops and 12 empty lots nearby: up to -20 desirability');
+    expect(en.tools.pollutes({ ...harm, shops: 0, lots: 0, homes: 1 })).toBe('Pollutes 1 home nearby: up to -20 desirability');
+    expect(en.tools.pollutes({ ...harm, homes: 0, lots: 0 })).toBe('Pollutes 5 shops nearby: up to -20 desirability');
+    expect(en.tools.pollutes({ ...harm, homes: 0, shops: 0, lots: 0 })).toBeNull();
+    const plant = { type: 'pollution', harm, whileWorking: false } as const;
+    expect(en.tools.effect(plant, [])).toEqual({ text: en.tools.pollutes(harm), tone: 'harm' });
+    expect(en.tools.effect({ ...plant, whileWorking: true }, ['no_power'])?.text).toBe(
+      'While it works: pollutes 9 homes, 5 shops and 12 empty lots nearby: up to -20 desirability',
+    );
+    expect(en.tools.effect({ ...plant, harm: { ...harm, homes: 0, shops: 0, lots: 0 } }, [])).toBeNull();
+    expect(en.tools.industryPollutes({ ...harm, most: 8 })).toBe(
+      'Its industry will pollute 9 homes, 5 shops and 12 empty lots: up to -8 desirability at stage 1, more as it grows',
+    );
+    expect(en.tools.landfillNuisance({ ...harm, most: 6 })).toBe('Nuisance to 9 homes, 5 shops and 12 empty lots within 3 tiles: up to -6 desirability');
+  });
+
+  it('services: how many more it would serve, against those in reach who go without; nobody new — a muted line', () => {
+    const gain = { service: 'police', capacity: 2500, radius: 12, gain: 1840, served: 1900, demandInReach: 3000, unservedInReach: 2300 } as const;
+    expect(en.tools.serves(gain)).toEqual({ text: 'Would protect 1,840 more residents of 2,300 in its reach without police now', tone: 'gain' });
+    expect(en.tools.serves({ ...gain, unservedInReach: 1840 })?.text).toBe('Would protect 1,840 more residents');
+    expect(en.tools.serves({ ...gain, service: 'education', gain: 320, unservedInReach: 320 })?.text).toBe('Would teach 320 more pupils');
+    expect(en.tools.serves({ ...gain, service: 'fire', gain: 50, unservedInReach: 40 })?.text).toBe('Would cover 50 more risk points');
+    expect(en.tools.serves({ ...gain, service: 'health', gain: 10, unservedInReach: 30 })?.text).toBe(
+      'Would treat 10 more residents of 30 in its reach without hospital care now',
+    );
+    expect(en.tools.serves({ ...gain, gain: 0, unservedInReach: 0 })).toEqual({
+      text: 'Everyone within 12 tiles already has police: it would serve nobody new',
+      tone: 'muted',
+    });
+    expect(en.tools.serves({ ...gain, gain: 0, demandInReach: 0, unservedInReach: 0 })).toEqual({ text: 'Nobody within 12 tiles needs police yet', tone: 'muted' });
+    expect(en.tools.serves({ ...gain, capacity: 0 })).toBeNull(); // 0% funding: the warning says it
+    const effect = { type: 'service', gain } as const;
+    expect(en.tools.effect(effect, ['no_power', 'no_water'])?.text).toBe(
+      'Once it works: would protect 1,840 more residents of 2,300 in its reach without police now',
+    );
+    expect(en.tools.effect(effect, ['unfunded'])?.text).toBe(en.tools.serves(gain)!.text);
+  });
+
+  it('parks: the lots it lifts and by how much; lots at the cap apart; none in reach — a muted line', () => {
+    const lift = { radius: 4, lots: 24, lifted: 18, most: 8, capped: 6 };
+    expect(en.tools.lifts(lift)).toEqual({ text: 'Lifts 18 home and shop lots by up to +8 desirability; 6 more already get the most parks give', tone: 'gain' });
+    expect(en.tools.lifts({ ...lift, lifted: 1, capped: 0 })?.text).toBe('Lifts 1 home or shop lot by up to +8 desirability');
+    expect(en.tools.lifts({ ...lift, lifted: 0 })).toEqual({ text: 'Home and shop lots within 4 tiles already get the most parks give', tone: 'muted' });
+    expect(en.tools.lifts({ ...lift, lots: 0, lifted: 0, capped: 0 })).toEqual({ text: 'No home or shop lots within 4 tiles to lift yet', tone: 'muted' });
+    expect(en.tools.lifts({ ...lift, lifted: 0, capped: 0, most: 0 })).toBeNull(); // parks at 0%
+    expect(en.tools.effect({ type: 'park', lift }, ['no_road'])?.text).toMatch(/^Once it works: lifts 18/);
+  });
+});

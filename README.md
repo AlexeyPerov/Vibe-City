@@ -67,7 +67,8 @@ first steps** at the top of the Controls window (`?`) brings it back.
    develops only within **3 tiles** of a connected road. Lots beyond that show **yellow** in the
    preview, and the tooltip counts them — "no road to the highway within 3 tiles", or a road nearby
    that does not reach the highway; you can still zone them (and pay for them), but nothing is built
-   there until a connected road comes close. While a zone tool is active, pick the
+   there until a connected road comes close. Industrial zoning also shades the homes and shops its
+   factories will pollute (see 8). While a zone tool is active, pick the
    **density** above the toolbar (or step it with `-` and `=`): low lets buildings reach stage 1,
    medium stage 2, high stage 3 and 2×2 merges; denser zoning costs more per tile. Each button shows its
    price and stage, and a power or water mark where those stages need them. The **density brush**
@@ -134,6 +135,21 @@ first steps** at the top of the Controls window (`?`) brings it back.
    without blocking — if it would stand idle: no road to the highway within 3 tiles, no spare power or
    water, its department funded at 0 %. Service buildings take 45–60 days to build. Prices and upkeep
    are in the table below.
+   - **What it will do around it.** A **power plant** or an **incinerator** shows its smoke before you
+     buy it: a charcoal shade over the tiles around it where homes and shops would lose desirability
+     (darker where they lose more; homes in it are veiled), and the tooltip says *Pollutes 9 homes, 5
+     shops and 12 empty lots nearby: up to -20 desirability* — the building's own pollution added to
+     today's pollution map, as the next month's update will count it (an incinerator pollutes only while
+     it works). Far from homes the smoke is still drawn, and no line comes. Industrial zoning shows the
+     same for the industry it will grow (at stage 1, the least it will pollute), a landfill its nuisance
+     within 3 tiles. A **service building** says how many more people it would serve — *Would protect
+     1,189 more residents*, "of 2,300 in its reach without police now" when its capacity or nearer
+     stations leave some short; *Everyone within 12 tiles already has police* when it would add nothing.
+     The number is the city's service allocation now with the building added, finished and working at
+     today's funding — exact for the city as it is, people elsewhere that a relieved station can now take
+     included ("Once it works:" when it lacks a road, power or water). A **park** or **plaza** says how
+     many home and shop lots it would lift and by how much at most; lots that already get the most parks
+     give (15) are counted apart.
    - **Building over zoned land and houses.** Parks, public buildings, plants and pumps go straight onto
      zoned lots: the empty lots (and an empty landfill tile) under them lose their zone as part of the
      placement, free — the tooltip says *Clears the zone of 3 lots* — and an Undo brings the zones back.

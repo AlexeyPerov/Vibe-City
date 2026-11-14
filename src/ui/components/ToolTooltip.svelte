@@ -13,6 +13,12 @@
 
   type Tone = 'ok' | 'partial' | 'error' | 'muted';
 
+  /** An effect line: `harm` in the smog colour of the preview's footprint, `gain` in green, `muted` grey. */
+  interface Effect {
+    text: string;
+    tone: 'harm' | 'gain' | 'muted';
+  }
+
   interface TooltipView {
     x: number;
     y: number;
@@ -20,6 +26,8 @@
     tiles: string | null;
     /** Upkeep, capacity, reach and effects of what would be built (P2-09). */
     lines: string[];
+    /** What it would do to the city around it (P2-D55): pollution, people served, lots lifted. */
+    effects: Effect[];
     reason: string | null;
     /** Further reasons for red tiles (a road and part of a 2×2 in one drag). */
     more: string[];
@@ -41,25 +49,34 @@
   let innerHeight = $state(0);
 
   /** The figures the tool computed with the core (`ToolPreview.info`), as tooltip lines. */
-  function infoLines(info: PreviewInfo | null): { lines: string[]; warnings: string[] } {
+  function infoLines(info: PreviewInfo | null): { lines: string[]; effects: Effect[]; warnings: string[] } {
     const t = en.tools;
-    if (!info) return { lines: [], warnings: [] };
+    if (!info) return { lines: [], effects: [], warnings: [] };
+    const harm = (text: string | null): Effect[] => (text ? [{ text, tone: 'harm' }] : []);
     if (info.type === 'placement') {
       const o = info.outlook;
       // Zoned lots it clears, unless something no option clears is in the way (P2-D53).
       const clears = canReplace(o.clearance) ? t.clears(o.clearance) : null;
       const lines = [clears, t.placementUpkeep(o), t.placementEffect(o), t.buildTime(o.buildDays)];
-      return { lines: lines.filter((l): l is string => l !== null), warnings: [] };
+      const effect = info.effect ? t.effect(info.effect, o.gaps) : null;
+      return { lines: lines.filter((l): l is string => l !== null), effects: effect ? [effect] : [], warnings: [] };
     }
     if (info.type === 'landfill') {
       const o = info.outlook;
       return {
         lines: [t.landfillUpkeep(o), t.landfillHolds(o)],
+        effects: harm(info.harm ? t.landfillNuisance(info.harm) : null),
         warnings: o.offNetwork.length > 0 ? [t.landfillOffNetwork(o.offNetwork.length)] : [],
       };
     }
-    if (info.type === 'zone') return { lines: [], warnings: t.zoneOffNetwork(info.outlook) };
-    return { lines: t.densityLines(info.change), warnings: [] };
+    if (info.type === 'zone') {
+      return {
+        lines: [],
+        effects: harm(info.harm ? t.industryPollutes(info.harm) : null),
+        warnings: t.zoneOffNetwork(info.outlook),
+      };
+    }
+    return { lines: t.densityLines(info.change), effects: [], warnings: [] };
   }
 
   /** Monthly upkeep the previewed action adds: a building or landfill at today's funding, roads per tile. */
@@ -101,6 +118,7 @@
         cost: null,
         tiles: null,
         lines: [],
+        effects: [],
         reason: en.tools.issues[issue],
         more: [],
         warnings: [],
@@ -130,6 +148,7 @@
       cost: cost > 0 ? formatMoney(cost) : null,
       tiles: affected.length > 0 ? en.tools.tiles(affected.length) : null,
       lines: info.lines,
+      effects: info.effects,
       reason: reasonOf(p),
       more: p.reasons.slice(1, 3).map((code) => en.tools.issues[code]),
       warnings,
@@ -162,6 +181,9 @@
     {/if}
     {#each view.lines as line (line)}
       <div class="line" data-testid="tool-info">{line}</div>
+    {/each}
+    {#each view.effects as effect (effect.text)}
+      <div class="line effect" data-testid="tool-effect" data-effect={effect.tone}>{effect.text}</div>
     {/each}
     {#if view.demolish}
       <div class="line demolish" data-testid="tool-demolish">{view.demolish}</div>
@@ -239,6 +261,19 @@
 
   .warning {
     color: #ffd27a;
+  }
+
+  /* Effects (P2-D55): harm in a warm tan (the footprint's charcoal would not read here), gains in green. */
+  .effect[data-effect='harm'] {
+    color: #f1c08f;
+  }
+
+  .effect[data-effect='gain'] {
+    color: #a9e8a0;
+  }
+
+  .effect[data-effect='muted'] {
+    color: rgb(238 243 238 / 0.62);
   }
 
   /* The demolition colour of the preview tiles (P2-D53). */

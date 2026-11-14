@@ -101,6 +101,14 @@ export class GameSession {
     return this.#cityKey;
   }
 
+  /**
+   * Grows whenever the city may have changed — every applied command, run of ticks and replaced state:
+   * what was derived from the state at one revision holds while it stays (the diagnostics, tool previews).
+   */
+  get revision(): number {
+    return this.#revision;
+  }
+
   /** Commands waiting for the next tick. */
   get pendingCommands(): readonly Command[] {
     return this.#queue;
