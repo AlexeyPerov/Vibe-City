@@ -9,12 +9,14 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../src/core/config/balance.ts';
+import type { LocalFireReport } from '../src/core/contracts.ts';
 import { EXPENSE_LINES } from '../src/core/config/civic.ts';
 import { hashState } from '../src/core/hash.ts';
 import { proto2StateIssue } from '../src/core/state-check.ts';
 import { defaultFunding } from '../src/core/state.ts';
 import { DensityCode, isRciZone } from '../src/core/types.ts';
 import { v1Projection } from '../src/core/v1-projection.ts';
+import { GameSession } from '../src/game/session.ts';
 import { deserialize, parseSaveText } from '../src/persistence/format.ts';
 import { Autoplayer } from './autoplayer.ts';
 import { createStrategy, type StrategyName } from './strategies/index.ts';
@@ -32,6 +34,7 @@ const FIXTURES: Record<string, { version: 1 | 2; hash: string; v1: string; adapt
   'stress-64': { version: 2, hash: '5b2b62f692d372ee', v1: '09cc8928737aeed0', adaptation: false },
   'stress-128': { version: 2, hash: '87093f5fa19587d7', v1: '905c43560fe2d8f3', adaptation: false },
   'e2e-start': { version: 2, hash: 'ff51fec51443cfe9', v1: '42bd345d948e2d71', adaptation: false },
+  'e2e-fire': { version: 2, hash: '635fa277ab82d75b', v1: '7faf67b06e4e7d61', adaptation: false },
   'e2e-town-32': { version: 1, hash: '3884ef2266a1d866', v1: '75d24eb8f8d3727e', adaptation: true },
 };
 
@@ -40,6 +43,7 @@ const RECIPES: { fixture: string; strategy: StrategyName; seed: number; size: 32
   { fixture: 'demo-64', strategy: 'demo', seed: 4, size: 64, months: 11 * 12, name: 'Demo City' },
   { fixture: 'stress-64', strategy: 'stress', seed: 4, size: 64, months: 12 * 12, name: 'Stress Town' },
   { fixture: 'e2e-start', strategy: 'starter', seed: 2026, size: 32, months: 8, name: 'Starter Town' },
+  { fixture: 'e2e-fire', strategy: 'starter', seed: 2026, size: 32, months: 11, name: 'Fire Town' },
 ];
 
 const read = (path: string) => readFileSync(new URL(`../fixtures/saves/${path}`, import.meta.url), 'utf8');
@@ -70,7 +74,7 @@ describe('save fixtures', () => {
   }
 });
 
-describe('what the v2 fixtures show (P2-12)', () => {
+describe('what the v2 fixtures show (P2-12, P2-14)', () => {
   it('demo-64 has all five proto-2 systems: densities, parks, services, budget and waste', () => {
     const state = load('demo-64');
     const kinds = new Set(state.buildings.map((b) => b.kind));
@@ -83,6 +87,24 @@ describe('what the v2 fixtures show (P2-12)', () => {
     expect(state.economy.loan?.outstanding).toBeGreaterThan(0);
     expect(state.economy.history.length).toBe(BALANCE.finance.historyMonths);
     expect(state.waste.landfill.reduce((a, c) => a + c.stored, 0)).toBeGreaterThan(5000);
+  });
+
+  it('e2e-fire: fires on, and the month after it loads a local fire burns out house 45 at (28, 20) (P2-14)', () => {
+    // The fire e2e (tests/e2e/systems.spec.ts) steps one month and looks for this fire in the log and the
+    // inspector: a regrown fixture that burns another building, or none, fails here first.
+    const state = load('e2e-fire');
+    expect(state.options.localFires).toBe(true);
+    expect(state.tick % 30).toBe(0); // on a month boundary: one `step(30)` closes the next month
+    const house = state.buildingIndex.get(45)!;
+    expect(house).toMatchObject({ kind: 'R', x: 28, y: 20, w: 1, state: 'active' });
+    const session = new GameSession(state, { speed: 0 });
+    const fires: LocalFireReport[] = [];
+    session.onEvents((events) => {
+      for (const e of events) if (e.kind === 'localFire') fires.push(e.fire);
+    });
+    session.step(30);
+    expect(fires).toEqual([expect.objectContaining({ buildingId: 45, tile: 20 * 32 + 28, outcome: 'damaged' })]);
+    expect(session.state.buildingIndex.get(45)).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
   });
 
   it('the stress cities carry many services, landfills and waste plants', () => {

@@ -8,7 +8,7 @@ benchmarks load with `?load=fixture:<name>` or `__city.load('fixture:<name>')`.
 - File names are slot names: `[a-z0-9_-]{1,64}.json`.
 - `legacy/` holds the immutable golden v1 saves (`legacy/README.md`): never re-saved, not served to the game.
 
-**Two kinds of files.** The autoplayer cities (`demo-64`, `stress-64`, `stress-128`, `e2e-start`) are
+**Two kinds of files.** The autoplayer cities (`demo-64`, `stress-64`, `stress-128`, `e2e-start`, `e2e-fire`) are
 **version 2** files, the proto-2 format (P2-07): strict, every proto-2 part present, the budget history as
 a column table. `e2e-town-32.json` is kept as the **first prototype's version 1** file on purpose: it
 loads through the one v1 → v2 migration (`src/persistence/v1-to-v2.ts`) — density `high` on R/C/I lots,
@@ -26,6 +26,7 @@ the first prototype would see: buildings, money, date, RNG, without the proto-2 
 | `stress-64.json` | "Stress Town": 64×64, seed 4, twelve years of the `stress` autoplayer: every block zoned `high`, 2 757 buildings (mostly stage 1–2, 6 merged 2×2), ~24 600 residents, 21 service buildings, three plazas, a recycling center and an incinerator, 36 landfill tiles (~56 000 units), two buildings lost to fire (~208 KB) — PLAN §7's "built-up 64×64" | performance (T19, P2-13) |
 | `stress-128.json` | "Stress City": 128×128, seed 3, twelve years of the `stress` autoplayer: every block zoned `high`, ~8 700 buildings (41 merged 2×2), ~88 000 residents, 85 service buildings, 15 plazas, a recycling center and an incinerator, 210 landfill tiles (~131 000 units) (~0.69 MB) | performance (T19, P2-13) |
 | `e2e-start.json` | "Starter Town": 32×32, seed 2026, eight months of the `starter` autoplayer: street grid by the highway, R/C/I blocks zoned `high`, a power plant, a water pump and one landfill row, ~80 stage-1 buildings and 14 construction sites (320 residents), no loan | e2e (T17, the loan flow of `management.spec.ts`) |
+| `e2e-fire.json` | "Fire Town": 32×32, seed 2026, eleven months of the `starter` autoplayer (P2-14): the starter town three months on, local fires on (the New City default), no fire station; on a month boundary (Dec 1, 2000; 123 buildings, 576 residents). **The month after it loads a local fire burns out house 45 at (28, 20)** — `tools/fixtures.test.ts` pins it | e2e (P2-14, the local fire of `systems.spec.ts`) |
 | `e2e-town-32.json` | "Fixture Falls" (**v1 file**): 32×32, seed 2026, a street grid west of the highway, R/C/I zones, a power plant and a water pump, 400 days of growth (Feb 11, 2001; 120 buildings, ~580 residents) | `tests/e2e/saves.spec.ts` |
 
 ## Recreating the autoplayer cities
@@ -39,14 +40,15 @@ npm run sim -- --strategy demo --seed 4 --years 11 --name "Demo City" --save fix
 npm run sim -- --strategy stress --seed 4 --size 64 --years 12 --name "Stress Town" --quiet --save fixtures/saves/stress-64.json
 npm run sim -- --strategy stress --seed 3 --size 128 --years 12 --name "Stress City" --quiet --save fixtures/saves/stress-128.json
 npm run sim -- --strategy starter --seed 2026 --size 32 --years 0 --months 8 --name "Starter Town" --save fixtures/saves/e2e-start.json
+npm run sim -- --strategy starter --seed 2026 --size 32 --years 0 --months 11 --name "Fire Town" --save fixtures/saves/e2e-fire.json
 ```
 
 State hashes of the v2 files (P2-12; the console run prints them on its last line): `demo-64` `6b8e6eae6bd55f7c`,
-`stress-64` `5b2b62f692d372ee`, `stress-128` `87093f5fa19587d7`, `e2e-start` `ff51fec51443cfe9`; `e2e-town-32` after the
-migration `3884ef2266a1d866`.
+`stress-64` `5b2b62f692d372ee`, `stress-128` `87093f5fa19587d7`, `e2e-start` `ff51fec51443cfe9`, `e2e-fire` `635fa277ab82d75b`
+(P2-14); `e2e-town-32` after the migration `3884ef2266a1d866`.
 
 v1-projection hashes (P2-12): `demo-64` `93afff0535da7150`, `stress-64` `09cc8928737aeed0`, `stress-128` `905c43560fe2d8f3`,
-`e2e-start` `42bd345d948e2d71`, `e2e-town-32` `75d24eb8f8d3727e`. Earlier: P2-06/P2-07 `8a463370c423f0ed`, `88e5ea580e96f123`,
+`e2e-start` `42bd345d948e2d71`, `e2e-fire` `7faf67b06e4e7d61` (P2-14), `e2e-town-32` `75d24eb8f8d3727e`. Earlier: P2-06/P2-07 `8a463370c423f0ed`, `88e5ea580e96f123`,
 `70cf4dfad2ea33cb`, `92add168c08a0936`; P2-01 `241b9e849421f8d1`, `4e003adfa4974977`, `1aa371f84b4ac56a`, `36137ca456420415`;
 T20 `7c3ff984b4fbfa60`, `bb16a3720d62d80e`, `ceaa10b2c5971997`, `1dbd808c184458d6`.
 
@@ -61,7 +63,9 @@ strategy (the reasonable player plus waste plants, more plazas and medium suburb
 five systems; `stress` adds waste plants and never lets services hold zoning back; `e2e-start` grows nearly the
 same town (320 residents; the planner now saves up for a short network before zoning more). A balance change (`src/core/config/balance*.ts`) grows
 different cities: rerun the commands, check the numbers in the table above and update both hashes
-(`tools/fixtures.test.ts`, which also checks what the demo and stress cities contain).
+(`tools/fixtures.test.ts`, which also checks what the demo and stress cities contain and that `e2e-fire` still burns
+house 45 in its first month — if a regrown town burns another building, pick the month count again: P2-14 chose 11 because the
+next month's fire there is a `damaged` house; then update the e2e test that looks for it).
 
 ## Recreating `e2e-town-32.json`
 

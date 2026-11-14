@@ -421,14 +421,27 @@ describe('fields performance', () => {
     it(`recomputes ${size}×${size} within the budget (${budget} ms, soft)`, () => {
       const state = denseCity(size);
       recomputeFields(state); // warm-up
+      // Each run timed on its own; the bound checks the fastest one (P2-14, DECISIONS P2-D38). Other
+      // processes only ever add time to a run, so under a full machine (load average 30, the other
+      // vitest workers) the mean of 20 runs once went past ×5 while the code was unchanged; the
+      // fastest run is what the code costs, and a slower algorithm slows every run, that one too.
       const runs = 20;
-      const t0 = performance.now();
-      for (let r = 0; r < runs; r++) recomputeFields(state, createDirtySet());
-      const ms = (performance.now() - t0) / runs;
-      console.info(`fields recompute ${size}×${size}, ${state.buildings.length} buildings: ${ms.toFixed(3)} ms (budget ${budget} ms)`);
+      const times: number[] = [];
+      for (let r = 0; r < runs; r++) {
+        const t0 = performance.now();
+        recomputeFields(state, createDirtySet());
+        times.push(performance.now() - t0);
+      }
+      times.sort((a, b) => a - b);
+      const best = times[0]!;
+      const median = times[runs >> 1]!;
+      console.info(
+        `fields recompute ${size}×${size}, ${state.buildings.length} buildings: best ${best.toFixed(3)} ms, ` +
+          `median ${median.toFixed(3)} ms (budget ${budget} ms)`,
+      );
       expect(state.world.pollution.some((v) => v === P.max)).toBe(true);
       // Soft bound against CI noise; the budget itself is recorded in the T07 notes.
-      expect(ms).toBeLessThan(budget * 5);
+      expect(best).toBeLessThan(budget * 5);
     });
   }
 });

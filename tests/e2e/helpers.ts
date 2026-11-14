@@ -161,11 +161,59 @@ export async function selectZoneDensity(page: Page, density: 'low' | 'medium' | 
   await expect(button).toHaveAttribute('aria-pressed', 'true');
 }
 
-/** `$1,234` (HUD and tooltip money) → 1234. */
+/** A building's anchor (top-left) tile and id. */
+export interface Placed extends Tile {
+  id: number;
+}
+
+/** Anchors of every building of a kind, in reading order (the debug API reads them: aiming only). */
+export async function buildingsOfKind(page: Page, kind: string): Promise<Placed[]> {
+  return page.evaluate((k) => {
+    const c = window.__city!;
+    const n = c.getSnapshot().mapSize;
+    const out: { x: number; y: number; id: number }[] = [];
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const b = c.getTile(x, y)!.buildingInfo;
+        if (b?.kind === k && b.x === x && b.y === y) out.push({ x, y, id: b.id });
+      }
+    }
+    return out;
+  }, kind);
+}
+
+/** Puts the screen centre on a tile (aiming, P2-14): `__city.setCamera`, like a pan and zoom of the player. */
+export async function aimAt(page: Page, t: Tile, zoom = 24): Promise<void> {
+  await page.evaluate(([x, y, z]) => window.__city!.setCamera({ zoom: z!, x: x! + 0.5, y: y! + 0.5 }), [t.x, t.y, zoom]);
+}
+
+/**
+ * Sets a department's funding with its slider in the Budget window (P2-10) and closes the window, like
+ * a player; returns once the game has the new level.
+ */
+export async function setFundingInBudget(page: Page, department: string, level: number): Promise<void> {
+  await page.getByTestId('open-budget').click();
+  const panel = page.getByTestId('budget-panel');
+  await expect(panel).toBeVisible();
+  await page.getByTestId('budget-tab-funding').click();
+  await expect(page.getByTestId('budget-tab-funding')).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId(`funding-${department}`).fill(String(level));
+  await expect(page.getByTestId(`funding-level-${department}`)).toHaveText(`${level}%`);
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  expect((await snapshot(page)).funding[department as keyof DebugSnapshot['funding']]).toBe(level);
+}
+
+/** Notifications of the session with this key (state, not the toasts: those live 6 s of real time). */
+export async function notificationsOf(page: Page, key: string): Promise<DebugSnapshot['notifications']> {
+  return (await snapshot(page)).notifications.filter((n) => n.key === key);
+}
+
+/** `$1,234` (HUD and tooltip money) → 1234; `-$45` and `+$120` (changes of money) keep their sign. */
 export function parseMoney(text: string | null): number {
-  const match = /^(-?)\$([\d,]+)$/.exec((text ?? '').trim().replace('−', '-'));
+  const match = /^([-+]?)\$([\d,]+)$/.exec((text ?? '').trim().replace('−', '-'));
   if (!match) throw new Error(`Not a money amount: ${JSON.stringify(text)}`);
-  return (match[1] ? -1 : 1) * Number(match[2]!.replaceAll(',', ''));
+  return (match[1] === '-' ? -1 : 1) * Number(match[2]!.replaceAll(',', ''));
 }
 
 /** Finds the highway (it runs along a whole row or column): `at(along, across)` hides which one. */
