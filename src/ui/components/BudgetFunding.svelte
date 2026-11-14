@@ -1,0 +1,237 @@
+<script lang="ts">
+  import { BALANCE } from '../../core/config/balance.ts';
+  import { totalExpenses } from '../../core/sim/economy.ts';
+  import type { MonthReport } from '../../core/state.ts';
+  import type { Department } from '../../core/types.ts';
+  import type { DepartmentEffect, DepartmentView, OpenMonthView } from '../../game/ui-bridge.ts';
+  import { formatCount, formatMoney } from '../format.ts';
+  import { en } from '../i18n/en.ts';
+  import { getHud } from '../session-context.ts';
+  import Icon from './Icon.svelte';
+  import type { IconName } from './icons.ts';
+
+  interface Props {
+    /** At the current funding, in `DEPARTMENTS` order. */
+    departments: DepartmentView[];
+    open: OpenMonthView;
+    last: MonthReport | null;
+  }
+
+  let { departments, open, last }: Props = $props();
+
+  const { bridge, snapshot } = getHud();
+  const snap = $derived(snapshot.current);
+  const t = en.budget;
+  const { min, max, step } = BALANCE.funding;
+  const FIXED = ['roads', 'power', 'water', 'loanInterest'] as const;
+  const ICONS: Record<Department, IconName> = {
+    police: 'police',
+    fire: 'fire',
+    education: 'school',
+    health: 'hospital',
+    parks: 'park',
+    waste: 'waste',
+  };
+
+  /** A level the player is dragging or has just set while the command waits for the next tick. */
+  interface Draft {
+    value: number;
+    tick: number;
+    editing: boolean;
+  }
+  let drafts: Partial<Record<Department, Draft>> = $state({});
+
+  function shownLevel(d: DepartmentView): number {
+    const draft = drafts[d.department];
+    if (draft && (draft.editing || (draft.tick === snap.tick && snap.pendingCommands > 0))) return draft.value;
+    return d.level;
+  }
+
+  function onInput(d: Department, event: Event & { currentTarget: HTMLInputElement }) {
+    drafts[d] = { value: event.currentTarget.valueAsNumber, tick: snap.tick, editing: true };
+  }
+
+  function onChange(d: Department, event: Event & { currentTarget: HTMLInputElement }) {
+    const value = event.currentTarget.valueAsNumber;
+    bridge.setFunding(d, value);
+    drafts[d] = { value, tick: bridge.snapshot.tick, editing: false };
+  }
+
+  /** The figures at a level other than the current one: the core's own preview of the command. */
+  function previewOf(d: DepartmentView, level: number): DepartmentEffect | null {
+    return level === d.level ? null : bridge.fundingPreview(d.department, level);
+  }
+
+  function capacityText(value: number | null, d: Department): string {
+    const unit = t.capacityUnits[d];
+    return value === null ? '' : unit ? `${formatCount(value)} ${unit}` : formatCount(value);
+  }
+</script>
+
+<section aria-labelledby="budget-funding">
+  <h3 id="budget-funding">{t.fundingTitle}</h3>
+  {#each departments as d (d.department)}
+    {@const level = shownLevel(d)}
+    {@const preview = previewOf(d, level)}
+    {@const name = t.departments[d.department]}
+    <div class="dept" data-testid={`funding-row-${d.department}`}>
+      <label for={`funding-${d.department}`}><Icon name={ICONS[d.department]} size={20} />{name}</label>
+      <input
+        id={`funding-${d.department}`}
+        type="range"
+        {min}
+        {max}
+        {step}
+        value={level}
+        aria-label={t.fundingSlider(name)}
+        aria-valuetext={`${level}%`}
+        data-testid={`funding-${d.department}`}
+        oninput={(e) => onInput(d.department, e)}
+        onchange={(e) => onChange(d.department, e)}
+      />
+      <output class="level num" for={`funding-${d.department}`} data-testid={`funding-level-${d.department}`}>{level}%</output>
+      <span class="upkeep num" data-testid={`funding-upkeep-${d.department}`}>
+        {t.perMonth(formatMoney(d.upkeep))}
+        {#if preview}<span class="arrow" title={t.previewHint}>→ {t.perMonth(formatMoney(preview.upkeep))}</span>{/if}
+      </span>
+      <p class="detail" title={t.capacityHints[d.department]} data-testid={`funding-capacity-${d.department}`}>
+        {#if d.buildings === 0 && !d.capacityAtFull}
+          <span class="muted">{t.noBuildings}</span>
+        {:else}
+          {#if d.capacity === null}
+            {t.effect} <span class="num">{d.level}%</span>
+            {#if preview}<span class="arrow num">→ {preview.level}%</span>{/if}
+          {:else}
+            {t.capacity} <span class="num">{capacityText(d.capacity, d.department)}</span>
+            {#if preview}<span class="arrow num">→ {capacityText(preview.capacity, d.department)}</span>{/if}
+            {#if d.capacityAtFull !== d.capacity}<span class="muted">({t.ofFull(formatCount(d.capacityAtFull ?? 0))})</span>{/if}
+          {/if}
+          <span class="muted">· {d.buildings > 0 ? t.working(preview ? preview.working : d.working, d.buildings) : t.landfillOnly}</span>
+        {/if}
+      </p>
+    </div>
+  {/each}
+  <p class="hint">{t.fundingHint}</p>
+</section>
+
+<section aria-labelledby="budget-fixed">
+  <h3 id="budget-fixed">{t.otherLines}</h3>
+  <table>
+    <tbody>
+      {#each FIXED as line (line)}
+        <tr><th scope="row">{t.expenseLines[line]}</th><td class="num">{t.perMonth(formatMoney(open.expenses[line]))}</td></tr>
+      {/each}
+      <tr class="total">
+        <th scope="row">{t.totalExpenses}</th>
+        <td class="num" data-testid="funding-total">
+          {formatMoney(open.expensesTotal)}
+          {#if last}<small>{t.lastMonthTotal(formatMoney(totalExpenses(last)))}</small>{/if}
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<style>
+  .dept {
+    display: grid;
+    grid-template-columns: 116px minmax(90px, 1fr) 42px minmax(150px, auto);
+    grid-template-areas:
+      'name slider level upkeep'
+      '. detail detail detail';
+    align-items: center;
+    column-gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--hud-divider);
+  }
+
+  label {
+    grid-area: name;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 600;
+  }
+
+  input[type='range'] {
+    grid-area: slider;
+    width: 100%;
+    margin: 0;
+    accent-color: var(--hud-active);
+    cursor: pointer;
+  }
+
+  .level {
+    grid-area: level;
+    font-weight: 700;
+    text-align: right;
+  }
+
+  .upkeep {
+    grid-area: upkeep;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .detail {
+    grid-area: detail;
+    margin: 2px 0 0;
+    color: var(--hud-text);
+    font-size: 12px;
+  }
+
+  .arrow {
+    margin-left: 4px;
+    color: var(--hud-active);
+    font-weight: 650;
+  }
+
+  .muted {
+    color: var(--hud-muted);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  th {
+    padding: 2px 0;
+    text-align: left;
+    font-weight: 400;
+    color: var(--hud-muted);
+  }
+
+  td {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  td small {
+    display: block;
+    color: var(--hud-faint);
+    font-size: 11px;
+  }
+
+  .total th,
+  .total td {
+    padding-top: 5px;
+    border-top: 1px solid var(--hud-divider);
+    font-weight: 650;
+    color: var(--hud-text);
+  }
+
+  @media (max-width: 560px) {
+    .dept {
+      grid-template-columns: 96px minmax(60px, 1fr) 42px;
+      grid-template-areas:
+        'name slider level'
+        'upkeep upkeep upkeep'
+        'detail detail detail';
+    }
+
+    .upkeep {
+      text-align: left;
+    }
+  }
+</style>

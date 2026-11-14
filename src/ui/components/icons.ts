@@ -41,6 +41,8 @@ export const ICONS = {
   pause: { fill: ['M6.5 5h3.5v14H6.5z', 'M14 5h3.5v14H14z'] },
   play: { fill: ['M7 4.5l12.5 7.5L7 19.5z'] },
   budget: { stroke: ['M3 20.5h18', 'M6 20.5v-7', 'M11 20.5V8', 'M16 20.5v-10', 'M20.5 4.5l-5 4-4-2.5-6.5 4.5'] },
+  // City services window (P2-10): a public building with columns.
+  services: { stroke: ['M3.5 9L12 4l8.5 5z', 'M6 11.5v6', 'M10 11.5v6', 'M14 11.5v6', 'M18 11.5v6', 'M3.5 20.5h17'] },
   newCity: { stroke: ['M12 5v14', 'M5 12h14'] },
   save: { stroke: ['M5 3.5h11l3.5 3.5v13.5H5z', 'M8.5 3.5v5h7v-5', 'M8.5 20.5V15h7v5.5'] },
   bell: { stroke: ['M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z', 'M10 20.5a2 2 0 0 0 4 0'] },

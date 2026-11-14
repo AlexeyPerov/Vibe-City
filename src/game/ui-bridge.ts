@@ -3,10 +3,12 @@
 // the HUD's commands or a change of a paused world — keeps the log of notifications, and turns HUD
 // actions into session calls and commands. DOM-free: main.ts calls `update(now)` every frame.
 
+import type { WasteMassReport } from '../core/contracts.ts';
 import type { SimEvent } from '../core/events.ts';
 import type { Command, ValidationResult } from '../core/rules/commands.ts';
+import { departmentEffect, type DepartmentEffect } from '../core/sim/departments.ts';
 import { createNewGame } from '../core/state.ts';
-import type { MapSize, TileCoord, ZoneKey } from '../core/types.ts';
+import type { Department, MapSize, TileCoord, ZoneKey } from '../core/types.ts';
 import { xy } from '../core/world/world.ts';
 import type { OverlayMode } from '../render/overlay-modes.ts';
 import type { GraphicsSettings } from '../render/quality.ts';
@@ -16,8 +18,13 @@ import type { GameSession, Unsubscribe } from './session.ts';
 import type { ToolId, ToolStateStore } from './tools/index.ts';
 import { buildUiSnapshot, type UiNotification, type UiSnapshot } from './ui-snapshot.ts';
 
+export type { DepartmentEffect } from '../core/sim/departments.ts';
 export type { BuildingDetails, TileDetails, TileGrowth, UtilityOutput } from './tile-details.ts';
+export type * from './ui-management.ts';
 export { buildUiSnapshot, type ResourceBalance, type UiNotification, type UiSnapshot } from './ui-snapshot.ts';
+
+/** Windows whose data the snapshot carries only while they are open (P2-10). */
+export type ManagementWindow = 'budget' | 'services';
 
 /** Minimum time between snapshots driven by the simulation (10 Hz). */
 export const SNAPSHOT_INTERVAL_MS = 100;
@@ -80,6 +87,10 @@ export class UiBridge {
   #lastUpdate = Number.NEGATIVE_INFINITY;
   #seen = '';
   #resumeSpeed: Speed;
+  /** Open windows by kind (a count: a window may be mounted twice during a transition). */
+  readonly #watching: Record<ManagementWindow, number> = { budget: 0, services: 0 };
+  /** The mass report of the last month close (the state does not keep it, P2-D21). */
+  #wasteReport: WasteMassReport | null = null;
 
   constructor(session: GameSession, options: UiBridgeOptions = {}) {
     this.#session = session;
@@ -88,8 +99,9 @@ export class UiBridge {
     this.#offs.push(
       session.onChange((change) => {
         if (change.full) {
-          // New city or load: the old log is about another city; show the new game at once.
+          // New city or load: the old log and waste report are about another city; show the new game at once.
           this.#notifications = [];
+          this.#wasteReport = null;
           this.refresh();
         } else this.#changed();
       }),
@@ -138,6 +150,26 @@ export class UiBridge {
     return this.#notifications;
   }
 
+  /** The waste mass report of the last month close in this session; `null` until one (or after a load). */
+  get lastWasteReport(): WasteMassReport | null {
+    return this.#wasteReport;
+  }
+
+  /**
+   * A window that shows management data (P2-10) is open: from now on every snapshot carries its part,
+   * starting with one published right away. Call the returned function when the window closes.
+   */
+  watch(kind: ManagementWindow): Unsubscribe {
+    this.#watching[kind] += 1;
+    this.refresh();
+    let open = true;
+    return () => {
+      if (!open) return;
+      open = false;
+      this.#watching[kind] -= 1;
+    };
+  }
+
   /** Svelte store contract: `run` is called right away and with every new snapshot. */
   subscribe(run: (snapshot: UiSnapshot) => void): Unsubscribe {
     this.#listeners.add(run);
@@ -179,6 +211,24 @@ export class UiBridge {
 
   setCityName(name: string): ValidationResult {
     return this.dispatch({ type: 'setCityName', name });
+  }
+
+  /** Department funding (P2-03 `setFunding`): free, so it works with negative funds too. */
+  setFunding(department: Department, level: number): ValidationResult {
+    return this.dispatch({ type: 'setFunding', department, level });
+  }
+
+  /** The one loan (P2-03 `takeLoan`); rejected with `loan_outstanding` while one is repaid. */
+  takeLoan(): ValidationResult {
+    return this.dispatch({ type: 'takeLoan' });
+  }
+
+  /**
+   * What `department` would cost and do at `level` (a funding slider being moved): the same functions
+   * the city uses after `setFunding`, on the current state, which stays untouched.
+   */
+  fundingPreview(department: Department, level: number): DepartmentEffect {
+    return departmentEffect(this.#session.state, department, level);
   }
 
   setSpeed(speed: Speed): void {
@@ -228,7 +278,11 @@ export class UiBridge {
   }
 
   #build(): UiSnapshot {
-    return buildUiSnapshot(this.#session, this.#tool, this.#notifications, this.#options.overlays?.mode ?? 'none');
+    return buildUiSnapshot(this.#session, this.#tool, this.#notifications, this.#options.overlays?.mode ?? 'none', {
+      budget: this.#watching.budget > 0,
+      services: this.#watching.services > 0,
+      wasteReport: this.#wasteReport,
+    });
   }
 
   /** A cheap fingerprint of what the HUD shows and can change without a world change or an event. */
@@ -236,8 +290,10 @@ export class UiBridge {
     const { state, speed, selectedTile, pendingCommands } = this.#session;
     const { economy, meta, tick } = state;
     const t = economy.taxRates;
+    const f = economy.funding;
     const sel = selectedTile ? `${selectedTile.x},${selectedTile.y}` : '-';
-    return `${tick}|${speed}|${economy.funds}|${t.R},${t.C},${t.I}|${meta.name}|${sel}|${pendingCommands.length}`;
+    const money = `${economy.funds}|${t.R},${t.C},${t.I}|${f.police},${f.fire},${f.education},${f.health},${f.parks},${f.waste}|${economy.loan?.outstanding ?? '-'}`;
+    return `${tick}|${speed}|${money}|${meta.name}|${sel}|${pendingCommands.length}`;
   }
 
   /** A paused world changes only through commands: show them now. Running, the 10 Hz throttle applies. */
@@ -249,6 +305,7 @@ export class UiBridge {
   #collect(events: readonly SimEvent[]): void {
     const { world, tick } = this.#session.state;
     for (const e of events) {
+      if (e.kind === 'wasteReport') this.#wasteReport = { ...e.report };
       if (e.kind !== 'notification') continue;
       this.#notifications.push({
         id: this.#nextId++,

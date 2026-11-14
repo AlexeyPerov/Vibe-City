@@ -17,10 +17,14 @@
   /** The press started on the backdrop (a drag that ends there, e.g. off a slider, does not close). */
   let pressedBackdrop = false;
 
+  let dialog: HTMLDialogElement | null = null;
+
   /** Opens as a modal (focus trap, inert map) as soon as it is in the document. */
   function open(node: HTMLDialogElement) {
+    dialog = node;
     node.showModal();
     return () => {
+      dialog = null;
       if (node.open) node.close();
     };
   }
@@ -28,6 +32,19 @@
   /** Keys pressed inside the dialog are not game hotkeys (Esc closes the dialog, not the tool). */
   function keepKeys(event: KeyboardEvent) {
     event.stopPropagation();
+  }
+
+  /**
+   * The focus may fall out of the dialog onto the page body (the focused element was removed, e.g. a
+   * tab's content): keys still belong to the open dialog, not to the map behind it, and Esc closes it.
+   */
+  function strayKeys(event: KeyboardEvent) {
+    if (!dialog?.open || (event.target instanceof Node && dialog.contains(event.target))) return;
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      dialog.close();
+    }
   }
 
   /** A click on the backdrop lands on the dialog element itself. */
@@ -44,6 +61,8 @@
     event.currentTarget.closest('dialog')?.close();
   }
 </script>
+
+<svelte:window onkeydowncapture={strayKeys} />
 
 <dialog
   class="modal"

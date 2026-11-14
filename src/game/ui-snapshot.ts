@@ -1,17 +1,19 @@
 // UiSnapshot (ARCHITECTURE §6, §8): everything the HUD shows, as plain data copied out of the
 // session. Built by the UI bridge (≤ 10 Hz) and by `__city.getSnapshot()` (fresh, T13).
 
+import type { WasteMassReport } from '../core/contracts.ts';
 import type { NotificationSeverity } from '../core/events.ts';
 import { dateOf, formatDate, type GameDate } from '../core/sim/clock.ts';
 import { computeStats, monthNet } from '../core/sim/economy.ts';
 import type { NotificationKey } from '../core/sim/notifications.ts';
-import type { CityStats, MonthReport, PerZone } from '../core/state.ts';
+import type { CityStats, FundingLevels, MonthReport, PerZone } from '../core/state.ts';
 import type { TileCoord } from '../core/types.ts';
 import type { OverlayMode } from '../render/overlay-modes.ts';
 import type { Speed } from './loop.ts';
 import type { GameSession } from './session.ts';
 import { describeTile, type TileDetails } from './tile-details.ts';
 import type { ToolId } from './tools/index.ts';
+import { adaptationView, budgetView, servicesView, type AdaptationView, type BudgetView, type ServicesView } from './ui-management.ts';
 
 export interface UiNotification {
   /** Grows with every notification of the session (toasts track what they have shown). */
@@ -40,8 +42,13 @@ export interface UiSnapshot {
   dateLabel: string;
   speed: Speed;
   funds: number;
-  /** Income − expenses of the last closed month; `null` before the first one. */
+  /**
+   * Operating result of the last closed month — taxes − operating expenses (interest included; loan
+   * draws, principal and one-off spending not) — `null` before the first one.
+   */
   monthNet: number | null;
+  /** Full change of funds in the last closed month (its cash flow); `null` before one or on a legacy row. */
+  fundsChange: number | null;
   /** Live figures from the buildings standing now (`stats` is the monthly record the economy uses). */
   population: number;
   /** Jobs of active C and I buildings (live). */
@@ -63,8 +70,16 @@ export interface UiSnapshot {
   effectiveTaxRates: PerZone<number>;
   /** Budget of the last closed month, `null` before the first one. */
   lastMonth: MonthReport | null;
-  /** Up to 24 closed months, oldest first. */
+  /** Up to `finance.historyMonths` (120) closed months, oldest first. */
   history: MonthReport[];
+  /** Department funding, percent (P2-03). */
+  funding: FundingLevels;
+  /** The v1 transition while it runs (GAME_DESIGN proto-2 §6), else `null`. */
+  adaptation: AdaptationView | null;
+  /** The budget window's data (P2-10) while it is open; `null` otherwise. */
+  budget: BudgetView | null;
+  /** The services window's data (P2-10) while it is open; `null` otherwise. */
+  services: ServicesView | null;
   deficitStreak: number;
   power: ResourceBalance;
   water: ResourceBalance;
@@ -86,12 +101,21 @@ function copyJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-/** A fresh snapshot of the session (also what `__city.getSnapshot()` returns). */
+/** Which window data to build (P2-10): only what an open window shows. */
+export interface SnapshotViews {
+  budget?: boolean;
+  services?: boolean;
+  /** The last month's waste mass report the bridge saw (not kept in the state). */
+  wasteReport?: WasteMassReport | null;
+}
+
+/** A fresh snapshot of the session (also what `__city.getSnapshot()` returns, with both windows). */
 export function buildUiSnapshot(
   session: GameSession,
   tool: ToolId | null = null,
   notifications: readonly UiNotification[] = [],
   overlay: OverlayMode = 'none',
+  views: SnapshotViews = {},
 ): UiSnapshot {
   const { state } = session;
   const { economy, stats } = state;
@@ -107,6 +131,7 @@ export function buildUiSnapshot(
     speed: session.speed,
     funds: economy.funds,
     monthNet: economy.lastMonth ? monthNet(economy.lastMonth) : null,
+    fundsChange: economy.lastMonth?.cashflow ? economy.lastMonth.cashflow.closingFunds - economy.lastMonth.cashflow.openingFunds : null,
     population: live.population,
     jobs: live.jobsC + live.jobsI,
     jobsC: live.jobsC,
@@ -121,6 +146,10 @@ export function buildUiSnapshot(
     effectiveTaxRates: { ...economy.effectiveTaxRates },
     lastMonth: economy.lastMonth ? copyJson(economy.lastMonth) : null,
     history: copyJson(economy.history),
+    funding: { ...economy.funding },
+    adaptation: adaptationView(state),
+    budget: views.budget ? budgetView(state) : null,
+    services: views.services ? servicesView(state, views.wasteReport ?? null) : null,
     deficitStreak: economy.deficitStreak,
     power: { supply: stats.powerSupply, demand: stats.powerDemand },
     water: { supply: stats.waterSupply, demand: stats.waterDemand },

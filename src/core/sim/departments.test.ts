@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { placeableSpec } from '../config/civic.ts';
+import { hashState } from '../hash.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../rules/test-helpers.ts';
+import type { GameState } from '../state.ts';
+import { DEPARTMENTS, SERVICE_KINDS, type CivicKind, type Department } from '../types.ts';
+import type { Building } from '../world/buildings.ts';
+import { departmentEffect, withFunding } from './departments.ts';
+import { operatingExpenses } from './finance.ts';
+import { workingParks } from './parks.ts';
+import { allocateServices } from './services.ts';
+import { recomputeUtilities } from './utilities.ts';
+import { wasteCapacities, wastePlants } from './waste.ts';
+
+const ROW = HIGHWAY_ROW + 1;
+
+function civic(state: GameState, kind: CivicKind, x: number, y: number, extra: Partial<Building> = {}): Building {
+  const { w, h } = placeableSpec(kind);
+  return stampBuilding(state, { kind, x, y, w, h, ...extra });
+}
+
+/**
+ * Every department has something: two police stations (one cut off from the roads), a fire station
+ * under construction, a school, a hospital, a park and a plaza, a recycling center, an incinerator and
+ * a landfill strip, with houses around them. Power and water reach the buildings by the highway.
+ */
+function city(): GameState {
+  const state = blankGame({ funds: 1_000_000 });
+  stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+  stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+  civic(state, 'police_station', 0, ROW);
+  civic(state, 'police_station', 2, 20); // far from the highway: no road
+  civic(state, 'fire_station', 4, ROW, { state: 'construction', readyAt: 40 });
+  civic(state, 'school', 6, ROW);
+  civic(state, 'hospital', 8, ROW);
+  civic(state, 'park', 10, ROW);
+  civic(state, 'plaza', 11, ROW);
+  civic(state, 'recycling_center', 0, HIGHWAY_ROW - 2);
+  civic(state, 'incinerator', 2, HIGHWAY_ROW - 2);
+  for (let x = 13; x < 20; x++) stampBuilding(state, { kind: 'R', x, y: ROW, level: 2 });
+  recomputeUtilities(state);
+  expect(run(state, { type: 'zoneLandfill', rect: { x: 20, y: ROW, w: 4, h: 1 } }).result.ok).toBe(true);
+  return state;
+}
+
+/** What the city really has now, read the way the month close and the allocation read it. */
+function actual(state: GameState, d: Department): { upkeep: number; working: number; capacity: number | null } {
+  const upkeep = operatingExpenses(state)[d];
+  if ((SERVICE_KINDS as readonly string[]).includes(d)) {
+    const { facilities } = allocateServices(state)[d as (typeof SERVICE_KINDS)[number]];
+    return { upkeep, working: facilities.filter((f) => f.status === 'working').length, capacity: facilities.reduce((n, f) => n + f.effective, 0) };
+  }
+  if (d === 'waste') {
+    const c = wasteCapacities(state);
+    return { upkeep, working: wastePlants(state).filter((p) => p.working).length, capacity: c.recycling + c.incineration + c.intake };
+  }
+  return { upkeep, working: workingParks(state).length, capacity: null };
+}
+
+describe('departmentEffect (P2-10 funding preview)', () => {
+  it('at 0/50/100% shows exactly the upkeep and capacity the city has after setFunding', () => {
+    for (const d of DEPARTMENTS) {
+      for (const level of [0, 50, 100, 35]) {
+        const state = city();
+        const preview = departmentEffect(state, d, level);
+        expect(run(state, { type: 'setFunding', department: d, level }).result.ok).toBe(true);
+        expect(preview, `${d} at ${level}%`).toMatchObject(actual(state, d));
+        expect(departmentEffect(state, d)).toEqual(preview);
+      }
+    }
+  });
+
+  it('counts buildings in any status and capacity only of the working ones', () => {
+    const state = city();
+    const police = departmentEffect(state, 'police');
+    expect(police).toMatchObject({ buildings: 2, working: 1, capacity: placeableSpec('police_station').capacity });
+    expect(departmentEffect(state, 'fire')).toMatchObject({ buildings: 1, working: 0, capacity: 0 });
+    expect(departmentEffect(state, 'fire').upkeep).toBe(placeableSpec('fire_station').upkeep); // construction pays
+    expect(departmentEffect(state, 'parks')).toMatchObject({ buildings: 2, working: 2, capacity: null });
+    const waste = departmentEffect(state, 'waste');
+    expect(waste.buildings).toBe(2);
+    expect(waste.capacity).toBeGreaterThan(placeableSpec('recycling_center').capacity + placeableSpec('incinerator').capacity);
+  });
+
+  it('a department unfunded now works again in the preview of a level above 0', () => {
+    const state = city();
+    run(state, { type: 'setFunding', department: 'education', level: 0 });
+    expect(departmentEffect(state, 'education')).toMatchObject({ working: 0, capacity: 0 });
+    expect(departmentEffect(state, 'education', 50)).toMatchObject({ working: 1, capacity: placeableSpec('school').capacity / 2 });
+  });
+
+  it('changes nothing: same hash, same funding table, invalid levels refused', () => {
+    const state = city();
+    const before = hashState(state);
+    const funding = state.economy.funding;
+    for (const d of DEPARTMENTS) for (let level = 0; level <= 100; level += 5) departmentEffect(state, d, level);
+    expect(hashState(state)).toBe(before);
+    expect(state.economy.funding).toBe(funding);
+    expect(funding).toEqual({ police: 100, fire: 100, education: 100, health: 100, parks: 100, waste: 100 });
+    expect(withFunding(state, 'police', 100)).toBe(state);
+    expect(withFunding(state, 'police', 40).economy.funding.police).toBe(40);
+    expect(() => departmentEffect(state, 'police', 42)).toThrow(RangeError);
+    expect(() => departmentEffect(state, 'police', 105)).toThrow(RangeError);
+  });
+});

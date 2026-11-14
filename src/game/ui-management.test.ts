@@ -1,0 +1,357 @@
+import { describe, expect, it } from 'vitest';
+import { BALANCE } from '../core/config/balance.ts';
+import { EXPENSE_LINES, placeableSpec } from '../core/config/civic.ts';
+import { allocationIssue, monthReportIssue, openLedger } from '../core/contracts.ts';
+import { hashState } from '../core/hash.ts';
+import { blankGame, HIGHWAY_ROW, stampBuilding } from '../core/rules/test-helpers.ts';
+import { adaptationFrom } from '../core/sim/adaptation.ts';
+import { forecast } from '../core/sim/forecast.ts';
+import { loanSchedule, newLoan, operatingExpenses } from '../core/sim/finance.ts';
+import { parkEffectAt, parkShare } from '../core/sim/parks.ts';
+import { allocateServices } from '../core/sim/services.ts';
+import { wasteCapacities } from '../core/sim/waste.ts';
+import type { GameState } from '../core/state.ts';
+import { DEPARTMENTS, SERVICE_KINDS, ZoneType, type CivicKind } from '../core/types.ts';
+import { recomputeUtilities } from '../core/sim/utilities.ts';
+import { GameSession } from './session.ts';
+import { UiBridge, type UiSnapshot } from './ui-bridge.ts';
+
+const ROW = HIGHWAY_ROW + 1;
+const DAYS = BALANCE.time.daysPerMonth;
+
+function setFunds(state: GameState, funds: number): void {
+  state.economy.funds = funds;
+  state.economy.ledger = openLedger(funds);
+}
+
+function civic(state: GameState, kind: CivicKind, x: number, y: number, extra: { state?: 'construction'; readyAt?: number } = {}): void {
+  const { w, h } = placeableSpec(kind);
+  stampBuilding(state, { kind, x, y, w, h, ...extra });
+}
+
+/**
+ * A 32×32 town by the highway with something in every department: police (one cut off from the
+ * roads), a fire station still being built, a school, a hospital, a park and a plaza among houses, a
+ * recycling center, an incinerator and a landfill strip. Power and water reach everything by the road.
+ */
+function town(funds = 50_000): GameState {
+  const state = blankGame();
+  setFunds(state, funds);
+  stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+  stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+  civic(state, 'police_station', 0, ROW);
+  civic(state, 'police_station', 2, 24);
+  civic(state, 'fire_station', 4, ROW, { state: 'construction', readyAt: 400 });
+  civic(state, 'school', 6, ROW);
+  civic(state, 'hospital', 8, ROW);
+  civic(state, 'park', 12, ROW + 1);
+  civic(state, 'plaza', 16, ROW + 1);
+  civic(state, 'recycling_center', 0, HIGHWAY_ROW - 2);
+  civic(state, 'incinerator', 2, HIGHWAY_ROW - 2);
+  for (let x = 10; x < 22; x++) {
+    for (const y of [ROW, ROW + 3]) {
+      if (state.world.building[y * state.world.width + x]) continue;
+      state.world.zone[y * state.world.width + x] = x % 3 === 0 ? ZoneType.C : ZoneType.R;
+      stampBuilding(state, { kind: x % 3 === 0 ? 'C' : 'R', x, y, level: 2 });
+    }
+  }
+  for (let x = 22; x < 26; x++) {
+    state.world.zone[(ROW + 1) * state.world.width + x] = ZoneType.Landfill;
+  }
+  recomputeUtilities(state);
+  return state;
+}
+
+function setup(state: GameState = town()) {
+  const session = new GameSession(state, { speed: 0 });
+  const bridge = new UiBridge(session);
+  const published: UiSnapshot[] = [];
+  bridge.subscribe((s) => published.push(s));
+  return { session, bridge, published };
+}
+
+/** Fresh snapshot with both windows' data, as the open windows and `__city.getSnapshot()` see it. */
+function watched(bridge: UiBridge): UiSnapshot {
+  const offs = [bridge.watch('budget'), bridge.watch('services')];
+  const s = bridge.snapshot;
+  for (const off of offs) off();
+  return s;
+}
+
+describe('window data only while a window is open', () => {
+  it('the budget and services parts are null until watched, published at once, dropped after closing', () => {
+    const { bridge, published } = setup();
+    expect(bridge.snapshot.budget).toBeNull();
+    expect(bridge.snapshot.services).toBeNull();
+    const count = published.length;
+    const off = bridge.watch('budget');
+    expect(published).toHaveLength(count + 1);
+    expect(bridge.snapshot.budget).not.toBeNull();
+    expect(bridge.snapshot.services).toBeNull();
+    off();
+    off(); // twice is harmless
+    bridge.refresh();
+    expect(bridge.snapshot.budget).toBeNull();
+  });
+
+  it('a funding change made elsewhere (the debug console) is noticed by the next update', () => {
+    const { session, bridge, published } = setup();
+    const count = published.length;
+    session.dispatch({ type: 'setFunding', department: 'police', level: 40 }); // paused: applied, no world change
+    expect(published).toHaveLength(count);
+    expect(bridge.update(1000)).toBe(true);
+    expect(bridge.snapshot.funding.police).toBe(40);
+    expect(bridge.update(2000)).toBe(false);
+  });
+
+  it('opening a window charges nothing and changes nothing (the forecast and previews included)', () => {
+    const { session, bridge } = setup();
+    const before = hashState(session.state);
+    const funds = session.state.economy.funds;
+    watched(bridge);
+    for (const d of DEPARTMENTS) for (const level of [0, 50, 100]) bridge.fundingPreview(d, level);
+    expect(hashState(session.state)).toBe(before);
+    expect(session.state.economy.funds).toBe(funds);
+    expect(session.state.economy.ledger).toEqual(openLedger(funds));
+    expect(session.state.economy.loan).toBeNull();
+  });
+});
+
+describe('budget window: the numbers are the core numbers', () => {
+  it('the open month is the close`s own budget and the first forecast month; departments are its lines', () => {
+    const { session, bridge } = setup();
+    const { budget, funds } = watched(bridge);
+    const b = budget!;
+    const f = forecast(session.state);
+    expect(b.forecast).toEqual(f);
+    expect(b.openMonth.expenses).toEqual(operatingExpenses(session.state));
+    expect(b.openMonth.expensesTotal).toBe(f.months[0]!.operatingExpenses);
+    expect(b.openMonth.taxesTotal).toBe(f.months[0]!.taxes);
+    expect(b.openMonth.closingFunds).toBe(f.months[0]!.closingFunds);
+    expect(b.openMonth).toMatchObject({ openingFunds: funds, loanDraws: 0, capitalOutflows: 0, principal: 0, monthStartTick: 0 });
+    expect(b.departments.map((d) => d.department)).toEqual([...DEPARTMENTS]);
+    for (const d of b.departments) expect(d.upkeep, d.department).toBe(b.openMonth.expenses[d.department]);
+    expect(b.departments.find((d) => d.department === 'police')).toMatchObject({ buildings: 2, working: 1, capacity: 2500, capacityAtFull: 2500 });
+    expect(b.departments.find((d) => d.department === 'fire')).toMatchObject({ buildings: 1, working: 0, capacity: 0 });
+  });
+
+  it('0/50/100% funding: the preview is the capacity and upkeep after apply and the expense at the close', () => {
+    for (const level of [0, 50, 100]) {
+      const { session, bridge } = setup();
+      bridge.setFunding('police', 100 - level || 5); // start somewhere else
+      const previews = DEPARTMENTS.map((d) => bridge.fundingPreview(d, level));
+      for (const d of DEPARTMENTS) expect(bridge.setFunding(d, level).ok).toBe(true);
+      const s = watched(bridge);
+      expect(s.funding).toEqual(Object.fromEntries(DEPARTMENTS.map((d) => [d, level])));
+      for (const p of previews) {
+        const view = s.budget!.departments.find((d) => d.department === p.department)!;
+        expect(view, `${p.department} at ${level}%`).toMatchObject(p);
+        const service = s.services!.services.find((x) => x.service === p.department);
+        if (service) expect(service.capacity).toBe(p.capacity);
+      }
+      const waste = s.services!.waste.capacities;
+      expect(waste.recycling + waste.incineration + waste.intake).toBe(previews[5]!.capacity);
+      expect(s.services!.services.find((x) => x.service === 'education')!.capacity).toBe(level === 0 ? 0 : (placeableSpec('school').capacity * level) / 100);
+      session.step(DAYS);
+      const report = session.state.economy.lastMonth!;
+      for (const p of previews) expect(report.expenses[p.department], `${p.department} paid at ${level}%`).toBe(p.upkeep);
+    }
+  });
+
+  it('closed months never change: funding, taxes and a loan only move the open month and later ones', () => {
+    const { session, bridge } = setup();
+    session.step(DAYS);
+    const first = structuredClone(bridge.snapshot.history);
+    expect(first).toHaveLength(1);
+    bridge.setFunding('health', 0);
+    bridge.setTaxRate('R', 15);
+    bridge.takeLoan();
+    expect(bridge.snapshot.history).toEqual(first);
+    expect(watched(bridge).budget!.openMonth.loanDraws).toBe(BALANCE.loan.principal);
+    session.step(DAYS);
+    expect(bridge.snapshot.history[0]).toEqual(first[0]);
+    expect(bridge.snapshot.history).toHaveLength(2);
+    for (const m of bridge.snapshot.history) expect(monthReportIssue(m)).toBeNull();
+  });
+});
+
+describe('budget window: the loan', () => {
+  it('shows principal, schedule and total price before the command; a draw is not tax income', () => {
+    const { session, bridge } = setup();
+    const before = watched(bridge).budget!;
+    const plan = loanSchedule(newLoan(0));
+    expect(before.loan).toMatchObject({ active: null, available: true, reason: null });
+    expect(before.loan.offer).toMatchObject({
+      principal: BALANCE.loan.principal,
+      termMonths: BALANCE.loan.termMonths,
+      monthlyRateBp: BALANCE.loan.monthlyRateBp,
+      totalInterest: plan.totalInterest,
+      totalPrincipal: BALANCE.loan.principal,
+      totalPaid: plan.totalPaid,
+    });
+    expect(before.loan.offer.rows).toHaveLength(BALANCE.loan.termMonths);
+    expect(before.loan.offer.rows[0]).toMatchObject({ month: 1, interest: 50, principal: 166, monthStartTick: 0 });
+    expect(before.loan.offer.rows.at(-1)!.monthStartTick).toBe((BALANCE.loan.termMonths - 1) * DAYS);
+
+    expect(bridge.takeLoan().ok).toBe(true);
+    const after = watched(bridge).budget!;
+    expect(session.state.economy.funds).toBe(50_000 + BALANCE.loan.principal);
+    expect(after.openMonth.loanDraws).toBe(BALANCE.loan.principal);
+    expect(after.openMonth.taxesTotal).toBe(before.openMonth.taxesTotal); // not income
+    expect(after.openMonth.operatingNet).toBe(before.openMonth.operatingNet - 50); // only the interest
+    expect(after.openMonth.principal).toBe(166);
+    expect(after.loan).toMatchObject({ available: false, reason: 'loan_outstanding' });
+    expect(after.loan.active).toMatchObject({ outstanding: 10_000, monthsPaid: 0, monthsLeft: 60, next: { interest: 50, principal: 166 } });
+    expect(after.loan.active!.remaining.totalPaid).toBe(plan.totalPaid);
+    expect(after.loan.active!.remaining.rows[0]).toMatchObject({ ...after.loan.active!.next, payment: 216 });
+
+    // A second loan is refused and changes nothing.
+    const funds = session.state.economy.funds;
+    const second = bridge.takeLoan();
+    expect(second.ok).toBe(false);
+    expect(second.issues[0]!.code).toBe('loan_outstanding');
+    expect(session.state.economy.funds).toBe(funds);
+
+    // The close: interest is an operating expense, principal a separate outflow, the draw a separate inflow.
+    session.step(DAYS);
+    const month = session.state.economy.lastMonth!;
+    expect(month.expenses.loanInterest).toBe(50);
+    expect(month.cashflow).toMatchObject({ loanDraws: 10_000, principalPaid: 166 });
+    expect(month.operatingNet).toBe(month.income.R + month.income.C + month.income.I - EXPENSE_LINES.reduce((n, l) => n + month.expenses[l], 0));
+    expect(bridge.snapshot.monthNet).toBe(month.operatingNet);
+    expect(bridge.snapshot.fundsChange).toBe(month.cashflow!.closingFunds - month.cashflow!.openingFunds);
+    const next = watched(bridge).budget!.loan.active!;
+    expect(next).toMatchObject({ monthsPaid: 1, monthsLeft: 59, outstanding: 10_000 - 166 });
+    expect(next.remaining.rows[0]).toMatchObject({ month: 2, monthStartTick: DAYS });
+  });
+
+  it('with negative funds taxes and funding still change, and the first loan is still available', () => {
+    const { session, bridge } = setup(town(-3_000));
+    expect(bridge.setTaxRate('C', 12).ok).toBe(true);
+    expect(bridge.setFunding('waste', 25).ok).toBe(true);
+    expect(session.state.economy.taxRates.C).toBe(12);
+    expect(session.state.economy.funding.waste).toBe(25);
+    const b = watched(bridge).budget!;
+    expect(b.loan.available).toBe(true);
+    expect(b.forecast.firstNegative).toBe(0);
+    expect(bridge.takeLoan().ok).toBe(true);
+    expect(session.state.economy.funds).toBe(7_000);
+  });
+
+  it('the forecast follows taxes, funding, building and the loan', () => {
+    const { session, bridge } = setup();
+    const at = () => watched(bridge).budget!.forecast.months;
+    const base = at();
+    bridge.setTaxRate('R', 14);
+    expect(at()[0]!.taxes).toBeGreaterThan(base[0]!.taxes);
+    bridge.setFunding('health', 0);
+    expect(at()[0]!.operatingExpenses).toBeLessThan(base[0]!.operatingExpenses);
+    const beforeBuild = at();
+    expect(bridge.dispatch({ type: 'placeBuilding', kind: 'park', x: 26, y: ROW + 2 }).ok).toBe(true);
+    const built = at();
+    expect(built[0]!.operatingExpenses).toBe(beforeBuild[0]!.operatingExpenses + Math.round(placeableSpec('park').upkeep * 1)); // parks at 100%
+    expect(built[0]!.closingFunds).toBe(beforeBuild[0]!.closingFunds - placeableSpec('park').cost - placeableSpec('park').upkeep);
+    bridge.takeLoan();
+    const loaned = at();
+    expect(loaned[0]!.interest).toBe(50);
+    expect(loaned[0]!.principal).toBe(166);
+    expect(loaned[0]!.closingFunds).toBe(built[0]!.closingFunds + 10_000 - 50 - 166);
+    expect(session.state.economy.loan).not.toBeNull();
+  });
+});
+
+describe('services window', () => {
+  it('per service: demand, served, capacity, load and unserved demand by reason, from the allocation', () => {
+    const { session, bridge } = setup();
+    const s = watched(bridge).services!;
+    const all = allocateServices(session.state);
+    for (const v of s.services) {
+      const a = all[v.service];
+      expect(allocationIssue(a)).toBeNull();
+      expect(v).toMatchObject({ demand: a.demand, served: a.served, facilities: a.facilities.length, funding: 100 });
+      expect(v.capacity).toBe(a.facilities.reduce((n, f) => n + f.effective, 0));
+      expect(v.load).toBe(v.capacity > 0 ? a.served / v.capacity : null);
+      const unserved = Object.values(v.unserved).reduce((n, x) => n + x, 0);
+      expect(unserved).toBe(a.demand - a.served);
+      expect(Object.values(v.statuses).reduce((n, x) => n + x, 0)).toBe(v.facilities);
+    }
+    expect(s.services.map((v) => v.service)).toEqual([...SERVICE_KINDS]);
+    expect(s.services[0]!.statuses).toMatchObject({ working: 1, no_road: 1 });
+    expect(s.services[1]!.statuses).toMatchObject({ construction: 1, working: 0 });
+    expect(s.services[1]!.load).toBeNull();
+    // Only a building site in reach (or none at all, or no road): nobody served, most for `not_working`.
+    expect(s.services[1]!.served).toBe(0);
+    expect(s.services[1]!.unserved.not_working).toBeGreaterThan(0);
+    expect(s.services[1]!.unserved.over_capacity).toBe(0);
+
+    bridge.setFunding('education', 0);
+    const off = watched(bridge).services!.services[2]!;
+    expect(off).toMatchObject({ capacity: 0, served: 0, statuses: { unfunded: 1, working: 0 } });
+    expect(off.unserved.not_working).toBeGreaterThan(0); // the houses by the road; the far row has `no_road`
+    expect(off.unserved.not_working + off.unserved.no_road).toBe(off.demand);
+    expect(off.unserved.no_road).toBe(s.services[2]!.unserved.no_road);
+  });
+
+  it('waste: capacities, generation and street waste now; the last month report once a month closed', () => {
+    const { session, bridge } = setup();
+    const w = watched(bridge).services!.waste;
+    expect(w.capacities).toEqual(wasteCapacities(session.state));
+    expect(w.recycling).toMatchObject({ buildings: 1, statuses: { working: 1 } });
+    expect(w.incinerators).toMatchObject({ buildings: 1, statuses: { working: 1 } });
+    expect(w.capacities.landfillTiles).toBe(4);
+    expect(w.generation).toBeGreaterThan(0);
+    expect(w.generationScale).toBe(1);
+    expect(w.lastMonth).toBeNull();
+    session.step(DAYS);
+    const after = watched(bridge).services!.waste;
+    expect(after.lastMonth).not.toBeNull();
+    expect(after.lastMonth).toEqual(bridge.lastWasteReport);
+    expect(after.street).toBe(after.lastMonth!.street);
+    expect(after.unreachable).toBe(after.lastMonth!.unreachable);
+    session.replaceState(town());
+    expect(watched(bridge).services!.waste.lastMonth).toBeNull();
+  });
+
+  it('parks: the lift of R and C tiles is the inspector`s park effect times the zone share', () => {
+    const { session, bridge } = setup();
+    const p = watched(bridge).services!.parks;
+    const { world } = session.state;
+    let tiles = 0;
+    let sum = 0;
+    let max = 0;
+    for (let y = 0; y < world.height; y++) {
+      for (let x = 0; x < world.width; x++) {
+        const z = world.zone[y * world.width + x];
+        if (z !== ZoneType.R && z !== ZoneType.C) continue;
+        const lift = parkEffectAt(session.state, x, y).value * parkShare(z === ZoneType.R ? 'R' : 'C');
+        if (lift <= 0) continue;
+        tiles += 1;
+        sum += lift;
+        max = Math.max(max, lift);
+      }
+    }
+    expect(tiles).toBeGreaterThan(0);
+    expect(p).toMatchObject({ parks: 1, plazas: 1, buildings: 2, statuses: { working: 2 }, tiles, max, cap: BALANCE.parks.cap, funding: 100 });
+    expect(p.mean).toBeCloseTo(sum / tiles, 10);
+    bridge.setFunding('parks', 0);
+    expect(watched(bridge).services!.parks).toMatchObject({ tiles: 0, statuses: { unfunded: 2, working: 0 } });
+  });
+});
+
+describe('the v1 adaptation in the HUD', () => {
+  it('shows the months left while it runs and disappears at its end; new cities have none', () => {
+    const state = town();
+    expect(setup(state).bridge.snapshot.adaptation).toBeNull();
+    const migrated = town();
+    migrated.adaptation = adaptationFrom(0);
+    const { session, bridge } = setup(migrated);
+    expect(bridge.snapshot.adaptation).toMatchObject({ monthsLeft: 24, scale: 0, endTick: 24 * DAYS, endDate: { day: 1, month: 1, year: 2002 } });
+    session.step(DAYS * 6);
+    bridge.refresh();
+    expect(bridge.snapshot.adaptation).toMatchObject({ monthsLeft: 18, scale: 0.25 });
+    expect(watched(bridge).services!.waste.generationScale).toBe(0.25);
+    session.step(DAYS * 18);
+    bridge.refresh();
+    expect(bridge.snapshot.adaptation).toBeNull();
+  });
+});

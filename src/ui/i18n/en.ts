@@ -8,6 +8,7 @@ import type { ToolId, ToolWarning } from '../../game/tools/types.ts';
 import type { SaveErrorCode } from '../../persistence/errors.ts';
 import { formatCount, formatMoney } from '../format.ts';
 import { growthTexts, overlayTexts } from './growth.ts';
+import { adaptationTexts, budgetTexts, servicesTexts } from './management.ts';
 import { notificationTexts } from './notifications.ts';
 
 const toolNames: Record<ToolId, string> = {
@@ -161,12 +162,17 @@ export const en = {
     renameInput: 'New city name',
     date: 'Date',
     funds: 'Funds',
-    monthNet: (delta: string): string => `${delta} last month`,
+    monthNet: (delta: string, change: string | null): string =>
+      `Operating result last month: ${delta} (taxes minus upkeep and interest)` +
+      (change === null ? '' : `. Funds changed by ${change}, with loans and building costs.`),
     monthNetPending: 'First budget at the end of the month',
     population: 'Population',
     jobs: 'Jobs',
     budget: 'Budget',
-    budgetHint: 'Taxes, income and expenses',
+    budgetHint: 'Taxes, funding, loan and forecast',
+    services: 'Services',
+    servicesHint: 'Police, fire, schools, hospitals, waste and parks',
+    adaptation: adaptationTexts,
     saveLoad: 'Save / Load',
     saveLoadHint: 'Save, load, export and import cities',
     newCity: 'New',
@@ -212,7 +218,6 @@ export const en = {
     noMonthYet: 'The first monthly report arrives at the end of this month.',
     income: 'Income',
     expenses: 'Expenses',
-    expenseLines: { roads: 'Road upkeep', power: 'Power plants', water: 'Water pumps' } as const,
     total: 'Total',
     net: 'Balance',
     funds: 'Funds',
@@ -221,7 +226,9 @@ export const en = {
     populationChart: 'Population',
     noHistory: 'Charts appear after the first month.',
     taxSlider: (zone: string): string => `${zone} tax rate`,
+    ...budgetTexts,
   },
+  services: servicesTexts,
   info: {
     title: 'Tile',
     close: 'Close tile info',

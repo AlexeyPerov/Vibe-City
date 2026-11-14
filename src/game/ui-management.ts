@@ -1,0 +1,355 @@
+// Data of the budget and services windows (P2-10, GAME_DESIGN proto-2 §3–§5): plain numbers copied out
+// of the session through the functions the simulation itself runs — the month close (`computeBudget`,
+// `loanPaymentDue`), the forecast, the funding preview (`departmentEffect`), the service allocation,
+// the waste capacities and the park field. The HUD only formats them; it never computes a game number.
+// The bridge builds a window's part only while the window is open (`__city.getSnapshot()` always
+// builds both), so the closed windows cost the simulation nothing.
+
+import { BALANCE } from '../core/config/balance.ts';
+import type { ExpenseLine } from '../core/config/civic.ts';
+import { COVERAGE_GAPS, type CoverageGap, type FacilityStatus, type Forecast, type LoanState, type WasteMassReport } from '../core/contracts.ts';
+import type { IssueCode } from '../core/rules/commands.ts';
+import { validateCommand } from '../core/rules/validate.ts';
+import { adaptationActive, adaptationMonthsLeft, adaptationScale } from '../core/sim/adaptation.ts';
+import { dateOf, monthIndexOf, type GameDate } from '../core/sim/clock.ts';
+import { departmentEffect, type DepartmentEffect } from '../core/sim/departments.ts';
+import { computeBudget, computeStats } from '../core/sim/economy.ts';
+import { loanPaymentDue, loanSchedule, newLoan, sumExpenses, type LoanPayment, type LoanScheduleRow } from '../core/sim/finance.ts';
+import { forecast } from '../core/sim/forecast.ts';
+import { isParkBuilding, parkField, parkShare } from '../core/sim/parks.ts';
+import { allocateServices, cityCoverage, facilityStatus } from '../core/sim/services.ts';
+import { cityGenerationMilli, streetWaste, wasteCapacities, wastePlants, type WasteCapacities } from '../core/sim/waste.ts';
+import type { GameState, PerZone } from '../core/state.ts';
+import { DEPARTMENTS, SERVICE_KINDS, ZoneType, type ServiceKind } from '../core/types.ts';
+import type { Building } from '../core/world/buildings.ts';
+
+const DAYS = BALANCE.time.daysPerMonth;
+
+/** Facility statuses in the order of `facilityStatus` (the first reason wins), working last. */
+export const FACILITY_STATUSES: readonly FacilityStatus[] = ['construction', 'no_road', 'no_power', 'no_water', 'unfunded', 'working'];
+
+// ---------------------------------------------------------------- adaptation (HUD)
+
+/** The 24-month transition of a city from a v1 save (GAME_DESIGN §6) while it runs. */
+export interface AdaptationView {
+  /** Whole months left, ≥ 1. */
+  monthsLeft: number;
+  /** Share of the new service penalties and waste generation now, 0..1. */
+  scale: number;
+  endTick: number;
+  endDate: GameDate;
+}
+
+export function adaptationView(state: GameState): AdaptationView | null {
+  const a = state.adaptation;
+  if (!a || !adaptationActive(state)) return null;
+  return { monthsLeft: adaptationMonthsLeft(state), scale: adaptationScale(state), endTick: a.endTick, endDate: dateOf(a.endTick) };
+}
+
+// ---------------------------------------------------------------- budget window
+
+/** One department at its current funding, with the figures at 100% for comparison. */
+export interface DepartmentView extends DepartmentEffect {
+  upkeepAtFull: number;
+  capacityAtFull: number | null;
+}
+
+/**
+ * The open month (GAME_DESIGN §4.2): what its ledger booked so far — loan draws and one-off capital
+ * spending — and what its close would book with the city as it is now: taxes, operating expenses by
+ * line (interest included), the loan principal and the closing funds. The same numbers as the first
+ * month of the forecast.
+ */
+export interface OpenMonthView {
+  monthStartTick: number;
+  openingFunds: number;
+  loanDraws: number;
+  capitalOutflows: number;
+  taxes: PerZone<number>;
+  taxesTotal: number;
+  expenses: Record<ExpenseLine, number>;
+  expensesTotal: number;
+  /** taxes − operating expenses. */
+  operatingNet: number;
+  principal: number;
+  closingFunds: number;
+  /** closingFunds − openingFunds: the month's full change of funds (its cash flow). */
+  fundsChange: number;
+}
+
+export interface LoanScheduleRowView extends LoanScheduleRow {
+  /** First day of the month whose close makes this payment. */
+  monthStartTick: number;
+  /** interest + principal: what the close takes from the funds. */
+  payment: number;
+}
+
+/** A loan's terms and its schedule of payments from this month's close on. */
+export interface LoanPlanView {
+  principal: number;
+  termMonths: number;
+  monthlyRateBp: number;
+  rows: LoanScheduleRowView[];
+  totalInterest: number;
+  totalPrincipal: number;
+  totalPaid: number;
+}
+
+export interface ActiveLoanView extends LoanState {
+  monthsLeft: number;
+  /** What this month's close takes. */
+  next: LoanPayment;
+  /** The rest of the schedule, this month's payment first. */
+  remaining: LoanPlanView;
+}
+
+export interface LoanView {
+  /** The loan being repaid, `null` when none. */
+  active: ActiveLoanView | null;
+  /** What `takeLoan` gives now and its whole schedule (GAME_DESIGN §4.3: shown before the command). */
+  offer: LoanPlanView;
+  /** `takeLoan` is accepted now; otherwise `reason` is the validation issue (`loan_outstanding`). */
+  available: boolean;
+  reason: IssueCode | null;
+}
+
+export interface BudgetView {
+  /** Departments in `DEPARTMENTS` order. */
+  departments: DepartmentView[];
+  openMonth: OpenMonthView;
+  loan: LoanView;
+  /** The conditional 12 months (`forecast`), the open month first. */
+  forecast: Forecast;
+}
+
+function planOf(loan: LoanState, firstMonthStart: number): LoanPlanView {
+  const schedule = loanSchedule(loan);
+  return {
+    principal: loan.principal,
+    termMonths: loan.termMonths,
+    monthlyRateBp: loan.monthlyRateBp,
+    rows: schedule.rows.map((row, k) => ({ ...row, monthStartTick: firstMonthStart + k * DAYS, payment: row.interest + row.principal })),
+    totalInterest: schedule.totalInterest,
+    totalPrincipal: schedule.totalPrincipal,
+    totalPaid: schedule.totalPaid,
+  };
+}
+
+export function loanView(state: GameState): LoanView {
+  const monthStart = monthIndexOf(state.tick) * DAYS;
+  const { loan } = state.economy;
+  const check = validateCommand(state, { type: 'takeLoan' });
+  return {
+    active: loan
+      ? { ...loan, monthsLeft: loan.termMonths - loan.monthsPaid, next: { ...loanPaymentDue(loan) }, remaining: planOf(loan, monthStart) }
+      : null,
+    offer: planOf(newLoan(state.tick), monthStart),
+    available: check.ok,
+    reason: check.ok ? null : (check.issues[0]?.code ?? null),
+  };
+}
+
+export function openMonthView(state: GameState): OpenMonthView {
+  const { economy } = state;
+  const { ledger } = economy;
+  const { income, expenses } = computeBudget(state, computeStats(state));
+  const taxesTotal = income.R + income.C + income.I;
+  const expensesTotal = sumExpenses(expenses);
+  const principal = loanPaymentDue(economy.loan).principal;
+  const closingFunds = economy.funds + taxesTotal - expensesTotal - principal;
+  return {
+    monthStartTick: monthIndexOf(state.tick) * DAYS,
+    openingFunds: ledger.openingFunds,
+    loanDraws: ledger.loanDraws,
+    capitalOutflows: ledger.capitalOutflows,
+    taxes: income,
+    taxesTotal,
+    expenses,
+    expensesTotal,
+    operatingNet: taxesTotal - expensesTotal,
+    principal,
+    closingFunds,
+    fundsChange: closingFunds - ledger.openingFunds,
+  };
+}
+
+export function departmentViews(state: GameState): DepartmentView[] {
+  return DEPARTMENTS.map((d) => {
+    const now = departmentEffect(state, d);
+    const full = now.level === 100 ? now : departmentEffect(state, d, 100);
+    return { ...now, upkeepAtFull: full.upkeep, capacityAtFull: full.capacity };
+  });
+}
+
+export function budgetView(state: GameState): BudgetView {
+  return { departments: departmentViews(state), openMonth: openMonthView(state), loan: loanView(state), forecast: forecast(state) };
+}
+
+// ---------------------------------------------------------------- services window
+
+export type UnservedReason = Exclude<CoverageGap, 'none'>;
+const UNSERVED_REASONS = COVERAGE_GAPS.filter((g): g is UnservedReason => g !== 'none');
+
+function statusCounts(): Record<FacilityStatus, number> {
+  return Object.fromEntries(FACILITY_STATUSES.map((s) => [s, 0])) as Record<FacilityStatus, number>;
+}
+
+/** One city service now (GAME_DESIGN §3.2): facilities, capacity, demand, what was served and why not. */
+export interface ServiceView {
+  service: ServiceKind;
+  funding: number;
+  facilities: number;
+  /** Facilities by status (`working` and the reasons they do not work). */
+  statuses: Record<FacilityStatus, number>;
+  /** Capacity of every facility at 100% funding, and of the working ones at the current funding. */
+  nominal: number;
+  capacity: number;
+  demand: number;
+  served: number;
+  /** served / demand (1 without demand): `cityCoverage`. */
+  coverage: number;
+  /** served / capacity; `null` without capacity. */
+  load: number | null;
+  /** Demand left unserved, by the consumer's reason. */
+  unserved: Record<UnservedReason, number>;
+}
+
+/** A group of civic buildings (waste plants, parks) by status. */
+export interface FacilityCount {
+  buildings: number;
+  statuses: Record<FacilityStatus, number>;
+}
+
+/** Waste now (GAME_DESIGN §5): what the city makes, what it can take a month, what is stored where. */
+export interface WasteView {
+  funding: number;
+  recycling: FacilityCount;
+  incinerators: FacilityCount;
+  /** Monthly limits and landfill room (`wasteCapacities`); recycling takes at most `recyclingShare` of new waste. */
+  capacities: WasteCapacities;
+  /** landfillStored / landfillCapacity, 0 without landfill tiles. */
+  landfillFill: number;
+  recyclingShare: number;
+  /** Units a month the active buildings make now (fractional: remainders carry over), with the v1 ramp. */
+  generation: number;
+  /** The v1 adaptation ramp of generation, 1 for cities started under these rules. */
+  generationScale: number;
+  /** On the street now (backlogs and piles) and the part without road access. */
+  street: number;
+  unreachable: number;
+  /** The mass report of the last month close this session saw; `null` until one. */
+  lastMonth: WasteMassReport | null;
+}
+
+/** Parks and plazas (GAME_DESIGN §2) and their lift of R/C desirability now. */
+export interface ParksView extends FacilityCount {
+  funding: number;
+  parks: number;
+  plazas: number;
+  /** R and C tiles the working parks lift, and the mean and largest lift there (desirability points). */
+  tiles: number;
+  mean: number;
+  max: number;
+  /** All park terms of one tile together are capped here (before funding and the zone share). */
+  cap: number;
+}
+
+export interface ServicesView {
+  services: ServiceView[];
+  waste: WasteView;
+  parks: ParksView;
+}
+
+function countOf(state: GameState, buildings: readonly Building[]): FacilityCount {
+  const statuses = statusCounts();
+  for (const b of buildings) statuses[facilityStatus(state, b)] += 1;
+  return { buildings: buildings.length, statuses };
+}
+
+export function serviceViews(state: GameState): ServiceView[] {
+  const all = allocateServices(state);
+  return SERVICE_KINDS.map((service) => {
+    const a = all[service];
+    const statuses = statusCounts();
+    let nominal = 0;
+    let capacity = 0;
+    for (const f of a.facilities) {
+      statuses[f.status] += 1;
+      nominal += f.nominal;
+      capacity += f.effective;
+    }
+    const unserved = Object.fromEntries(UNSERVED_REASONS.map((r) => [r, 0])) as Record<UnservedReason, number>;
+    for (const c of a.consumers) if (c.gap !== 'none') unserved[c.gap] += c.demand - c.served;
+    return {
+      service,
+      funding: state.economy.funding[service],
+      facilities: a.facilities.length,
+      statuses,
+      nominal,
+      capacity,
+      demand: a.demand,
+      served: a.served,
+      coverage: cityCoverage(a),
+      load: capacity > 0 ? a.served / capacity : null,
+      unserved,
+    };
+  });
+}
+
+export function wasteView(state: GameState, lastMonth: WasteMassReport | null = null): WasteView {
+  const plants = wastePlants(state).map((p) => p.b);
+  const scale = adaptationScale(state);
+  const street = streetWaste(state);
+  const capacities = wasteCapacities(state);
+  return {
+    funding: state.economy.funding.waste,
+    recycling: countOf(state, plants.filter((b) => b.kind === 'recycling_center')),
+    incinerators: countOf(state, plants.filter((b) => b.kind === 'incinerator')),
+    capacities,
+    landfillFill: capacities.landfillCapacity > 0 ? capacities.landfillStored / capacities.landfillCapacity : 0,
+    recyclingShare: BALANCE.waste.recycling.maxShare,
+    generation: cityGenerationMilli(state, scale) / BALANCE.waste.fixedPoint,
+    generationScale: scale,
+    street: street.total,
+    unreachable: street.unreachable,
+    lastMonth: lastMonth ? { ...lastMonth } : null,
+  };
+}
+
+/** Desirability the park field adds on R and C tiles: the `parks` term of `fields.ts` (field × zone share). */
+export function parksView(state: GameState): ParksView {
+  const parkBuildings = state.buildings.filter(isParkBuilding);
+  const field = parkField(state);
+  const { zone } = state.world;
+  const shareR = parkShare('R');
+  const shareC = parkShare('C');
+  let tiles = 0;
+  let sum = 0;
+  let max = 0;
+  if (field) {
+    for (let i = 0; i < zone.length; i++) {
+      const code = zone[i];
+      const share = code === ZoneType.R ? shareR : code === ZoneType.C ? shareC : 0;
+      const lift = share === 0 ? 0 : (field[i] ?? 0) * share;
+      if (lift <= 0) continue;
+      tiles += 1;
+      sum += lift;
+      if (lift > max) max = lift;
+    }
+  }
+  return {
+    ...countOf(state, parkBuildings),
+    funding: state.economy.funding.parks,
+    parks: parkBuildings.filter((b) => b.kind === 'park').length,
+    plazas: parkBuildings.filter((b) => b.kind === 'plaza').length,
+    tiles,
+    mean: tiles > 0 ? sum / tiles : 0,
+    max,
+    cap: BALANCE.parks.cap,
+  };
+}
+
+export function servicesView(state: GameState, lastWasteReport: WasteMassReport | null = null): ServicesView {
+  return { services: serviceViews(state), waste: wasteView(state, lastWasteReport), parks: parksView(state) };
+}
+

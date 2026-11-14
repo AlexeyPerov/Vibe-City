@@ -62,14 +62,30 @@ port and prints it.
    trees, shops nearby (for homes) and customers nearby (for shops) raise it.
 6. **Budget** sets the residential, commercial and industrial tax rates (0–20 %, 7 % to start).
    Income follows the rate at once, demand reacts over a few months; above ~12 % growth slows
-   sharply. Roads, plants and pumps cost upkeep every month. Running out of money does not end the
-   game, but you cannot build until the balance is positive again.
-7. Things go wrong? **Overlays** (bottom left, `O` cycles them) show road access, power, water,
+   sharply. Roads, plants, pumps and public buildings cost upkeep every month. Running out of money
+   does not end the game, but you cannot build until the balance is positive again. The window's tabs:
+   - **Overview** — taxes and the month statement: the operating result (taxes minus upkeep and
+     interest) apart from loan money, building costs and loan repayments; this month shows what is
+     booked so far and, in italics, what the end of the month would book.
+   - **Funding** — police, fire, education, health, parks and waste, 0–100 % in steps of 5. While you
+     drag a slider it shows the upkeep and capacity the department will have; at 0 % its buildings stop
+     but still cost a fifth of their upkeep. Funding is free to change, also in debt.
+   - **Loan** — one loan of $10,000 over 60 months at 0.5 % a month: the first payment, the total cost
+     and the whole schedule are shown before you press *Take loan*. A second loan waits until the
+     first is repaid.
+   - **Forecast** — a conditional 12-month forecast (no growth, current taxes and funding, the exact
+     loan payments) and the month funds would go below zero.
+   - **History** — charts and a table of up to 120 closed months.
+7. **Services** (top bar) shows each city service — need, people served, capacity, load and why the
+   rest is not served (out of reach, over capacity, buildings that do not work, no road) — plus waste
+   (made a month, recycling, incineration and landfill intake, landfill room, waste on the street) and
+   the lift that parks give nearby homes and shops.
+8. Things go wrong? **Overlays** (bottom left, `O` cycles them) show road access, power, water,
    pollution, desirability and zone density. **Inspect** (`Q`) a tile: the info panel answers
    *"Why isn't it growing?"* — no road, no demand, no power, low desirability, too young, and so on.
    A pin over a public building says it does not work (no road, power, water or funding) or is
    overloaded; a landfill fills up visibly, uncollected waste piles up by the houses.
-8. **Bulldoze** (`X`) removes roads, trees and buildings (the zone stays; the highway cannot be
+9. **Bulldoze** (`X`) removes roads, trees and buildings (the zone stays; the highway cannot be
    demolished). **Dezone** (`4`) clears zoning from empty lots.
 
 Notifications (top right, and the bell for the log) point at problems as they appear; click one to
@@ -117,8 +133,9 @@ tile count; red tiles are where the action is impossible, and the tooltip says w
   if you played since). Opening the game without URL parameters continues the autosave.
 - The format is versioned (`city-builder-save` v2) with a migration chain. Saves of the first prototype
   (v1) still load: lots keep their buildings at `high` density, money, date and history are kept, and the
-  city gets a 24-month adaptation to the new services and waste rules (no local fires meanwhile). A
-  built-up 64×64 city is about 150–210 KB.
+  city gets a 24-month adaptation to the new services and waste rules (no local fires meanwhile); the
+  top bar counts down its months (hover the clock badge for details). Growth follows the new rules
+  and may differ from the old city's pace. A built-up 64×64 city is about 150–210 KB.
 
 ## URL parameters
 

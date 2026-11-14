@@ -9,6 +9,7 @@
   import OverlayLegend from './components/OverlayLegend.svelte';
   import OverlayToggle from './components/OverlayToggle.svelte';
   import SaveLoadDialog from './components/SaveLoadDialog.svelte';
+  import ServicesPanel from './components/ServicesPanel.svelte';
   import Toolbar from './components/Toolbar.svelte';
   import ToolTooltip from './components/ToolTooltip.svelte';
   import TopBar from './components/TopBar.svelte';
@@ -29,6 +30,7 @@
   onDestroy(() => snapshot.dispose());
 
   let budgetOpen = $state(false);
+  let servicesOpen = $state(false);
   // A save the page could not start from (`?load=`, a broken autosave): the dialog explains why.
   let saveLoadOpen = $state(bridge.saves?.startupError != null);
   let newCityOpen = $state(false);
@@ -60,6 +62,7 @@
     <TopBar
       {unread}
       onBudget={() => (budgetOpen = true)}
+      onServices={() => (servicesOpen = true)}
       onSaveLoad={bridge.saves ? () => (saveLoadOpen = true) : null}
       onNewCity={() => (newCityOpen = true)}
       onLog={() => setLog(!logOpen)}
@@ -82,6 +85,7 @@
 <ToolTooltip {tools} />
 
 {#if budgetOpen}<BudgetPanel onclose={() => (budgetOpen = false)} />{/if}
+{#if servicesOpen}<ServicesPanel onclose={() => (servicesOpen = false)} />{/if}
 {#if newCityOpen}<NewCityDialog onclose={() => (newCityOpen = false)} />{/if}
 {#if saveLoadOpen && bridge.saves}<SaveLoadDialog saves={bridge.saves} onclose={() => (saveLoadOpen = false)} />{/if}
 

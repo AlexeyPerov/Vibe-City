@@ -28,7 +28,7 @@ import type { GameSession } from './session.ts';
 import { isToolId, type ToolController, type ToolId, type ToolPreview } from './tools/index.ts';
 import { buildUiSnapshot, type UiBridge, type UiSnapshot } from './ui-bridge.ts';
 
-/** `__city.getSnapshot()`: the HUD's snapshot, built fresh (T13). */
+/** `__city.getSnapshot()`: the HUD's snapshot, built fresh (T13), with the budget and services data (P2-10). */
 export type DebugSnapshot = UiSnapshot;
 
 /** Camera and helper state (e2e checks of camera moves, hover, grid and overlay). */
@@ -165,8 +165,13 @@ export function createDebugApi(
   };
   const renderer = (): Renderer => needViews().renderer;
 
+  // Fresh, with the data of both management windows (P2-10) whether they are open or not.
   const getSnapshot = (): DebugSnapshot =>
-    buildUiSnapshot(session, views?.tools.tool ?? null, bridge?.notifications ?? [], views?.renderer.overlays.mode ?? 'none');
+    buildUiSnapshot(session, views?.tools.tool ?? null, bridge?.notifications ?? [], views?.renderer.overlays.mode ?? 'none', {
+      budget: true,
+      services: true,
+      wasteReport: bridge?.lastWasteReport ?? null,
+    });
 
   const view = (): ViewInfo => {
     const r = renderer();

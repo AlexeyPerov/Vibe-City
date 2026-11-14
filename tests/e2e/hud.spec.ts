@@ -102,6 +102,7 @@ test('budget: the tax slider sets the rate, the next month earns at it, Esc clos
   expect(after.effectiveTaxRates.R).toBeGreaterThan(7);
   await page.getByTestId('open-budget').click();
   await expect(page.getByTestId('budget-report')).toContainText('$144');
+  await page.getByTestId('budget-tab-history').click(); // the charts moved to the History tab (P2-10)
   await expect(page.getByTestId('spark-population')).toBeVisible();
   await page.screenshot({ path: 'test-results/shots/hud-budget.png' });
   await page.getByTestId('budget-panel').getByRole('button', { name: 'Close' }).click();

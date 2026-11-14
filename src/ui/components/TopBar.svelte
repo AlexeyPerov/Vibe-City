@@ -1,6 +1,6 @@
 <script lang="ts">
   import { BALANCE } from '../../core/config/balance.ts';
-  import { formatCount, formatGameDate, formatMoney, formatMoneyDelta } from '../format.ts';
+  import { formatCount, formatGameDate, formatMoney, formatMoneyDelta, formatMonthYear } from '../format.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
   import GraphicsMenu from './GraphicsMenu.svelte';
@@ -10,17 +10,19 @@
   interface Props {
     unread: number;
     onBudget: () => void;
+    onServices: () => void;
     /** Absent when the page has no save storage. */
     onSaveLoad: (() => void) | null;
     onNewCity: () => void;
     onLog: () => void;
   }
 
-  let { unread, onBudget, onSaveLoad, onNewCity, onLog }: Props = $props();
+  let { unread, onBudget, onServices, onSaveLoad, onNewCity, onLog }: Props = $props();
 
   const { bridge, snapshot } = getHud();
   const snap = $derived(snapshot.current);
   const h = en.hud;
+  const adaptation = $derived(snap.adaptation);
 
   /** The rename field is open with this draft. */
   let draft: string | null = $state(null);
@@ -76,6 +78,18 @@
     </span>
     <span class="divider" aria-hidden="true"></span>
     <SpeedControl />
+    {#if adaptation}
+      <span class="divider" aria-hidden="true"></span>
+      <span
+        class="stat adaptation num"
+        role="note"
+        aria-label={h.adaptation.label(adaptation.monthsLeft)}
+        title={h.adaptation.hint(adaptation.monthsLeft, adaptation.scale, formatMonthYear(adaptation.endDate))}
+        data-testid="hud-adaptation"
+      >
+        <Icon name="clock" size={14} />{h.adaptation.chip(adaptation.monthsLeft)}
+      </span>
+    {/if}
   </div>
 
   <div class="card hud-panel right">
@@ -84,7 +98,7 @@
       {#if snap.monthNet !== null}
         <small
           class={['num', 'delta', { up: snap.monthNet > 0, down: snap.monthNet < 0 }]}
-          title={h.monthNet(formatMoneyDelta(snap.monthNet))}
+          title={h.monthNet(formatMoneyDelta(snap.monthNet), snap.fundsChange === null ? null : formatMoneyDelta(snap.fundsChange))}
           data-testid="hud-month-net"
         >{formatMoneyDelta(snap.monthNet)}/mo</small>
       {:else}
@@ -99,6 +113,9 @@
     <span class="divider" aria-hidden="true"></span>
     <button type="button" class="hud-button" title={h.budgetHint} data-testid="open-budget" onclick={onBudget}>
       <Icon name="budget" size={17} /><span>{h.budget}</span>
+    </button>
+    <button type="button" class="hud-button" title={h.servicesHint} data-testid="open-services" onclick={onServices}>
+      <Icon name="services" size={17} /><span>{h.services}</span>
     </button>
     <button type="button" class="hud-button" title={h.saveLoadHint} disabled={!onSaveLoad} data-testid="open-save-load" onclick={() => onSaveLoad?.()}>
       <Icon name="save" size={17} /><span>{h.saveLoad}</span>
@@ -211,6 +228,17 @@
 
   .delta.down {
     color: var(--hud-bad);
+  }
+
+  .adaptation {
+    color: var(--hud-warn);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: help;
+  }
+
+  .adaptation :global(.icon) {
+    color: var(--hud-warn);
   }
 
   .bell {

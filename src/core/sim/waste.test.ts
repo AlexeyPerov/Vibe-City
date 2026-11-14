@@ -17,11 +17,13 @@ import type { ZoneBuilding } from './growth-rules.ts';
 import { stepTick, type SimSystem } from './tick.ts';
 import { recomputeUtilities, utilitiesSystem } from './utilities.ts';
 import {
+  cityGenerationMilli,
   decomposeLandfills,
   generateWaste,
   generationMilliOf,
   landfillIntakes,
   mergedWaste,
+  streetWaste,
   wasteCapacities,
   wasteMonthly,
   wasteSystem,
@@ -419,5 +421,35 @@ describe('determinism, preview and the month system', () => {
     for (let d = 0; d < days; d++) stepTick(state, [], systems); // built on day 45: the second month burns
     expect(state.buildings.find((x) => x.kind === 'incinerator')!.state).toBe('active');
     expect(b.waste).toBe(0);
+  });
+});
+
+describe('summaries of the services window (P2-10)', () => {
+  it('city generation is the sum of what the next month adds before remainders, at the adaptation ramp', () => {
+    const state = poweredTown();
+    bigI(state, 0);
+    stampBuilding(state, { kind: 'R', x: 4, y: ROW });
+    stampBuilding(state, { kind: 'C', x: 6, y: ROW, state: 'construction', readyAt: 99 });
+    const r1 = generationMilliOf(state.buildings.find((b) => b.kind === 'R')!);
+    expect(cityGenerationMilli(state)).toBe(BIG_I_MILLI + r1);
+    expect(cityGenerationMilli(state, 0.5)).toBe(Math.round(BIG_I_MILLI * 0.5) + Math.round(r1 * 0.5));
+    expect(cityGenerationMilli(state, 0)).toBe(0);
+    // Whole units of a month equal the generated mass when no remainder carries over.
+    for (const b of state.buildings) b.wasteRemainder = 0;
+    const report = month(state);
+    expect(report.generated).toBe(Math.floor(BIG_I_MILLI / 1000) + Math.floor(r1 / 1000));
+  });
+
+  it('street waste counts backlogs and piles; sources without road access are unreachable', () => {
+    const state = poweredTown();
+    const near = bigI(state, 0);
+    const far = bigI(state, 10, 20);
+    near.waste = 30;
+    far.waste = 12;
+    state.waste.street.push({ tile: idx(state.world, 4, ROW), amount: 5 }, { tile: idx(state.world, 20, 25), amount: 7 });
+    expect(streetWaste(state)).toEqual({ total: 54, unreachable: 19 });
+    const report = month(state); // no capacity at all: everything stays, split the same way
+    expect(report.unreachable).toBe(streetWaste(state).unreachable);
+    expect(report.street).toBe(streetWaste(state).total);
   });
 });

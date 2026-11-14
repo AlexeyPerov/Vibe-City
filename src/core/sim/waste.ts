@@ -52,11 +52,49 @@ export function generationMilliOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h'
 export function generateWaste(b: Building, scale = 1): number {
   const base = generationMilliOf(b);
   if (base === 0) return 0;
-  const milli = (scale === 1 ? base : Math.round(base * scale)) + b.wasteRemainder;
+  const milli = scaledMilli(base, scale) + b.wasteRemainder;
   const units = Math.floor(milli / FIXED);
   b.wasteRemainder = milli - units * FIXED;
   b.waste = addMass(b.waste, units);
   return units;
+}
+
+/** Milli-units of a month's generation `base` at the adaptation ramp `scale` (one rounding, as `generateWaste`). */
+function scaledMilli(base: number, scale: number): number {
+  return scale === 1 ? base : Math.round(base * scale);
+}
+
+/**
+ * Milli-units the city's active R/C/I generate in one month now, at the adaptation ramp `scale` (the
+ * services window, P2-10): the sum of what `generateWaste` adds to each backlog before the remainders.
+ */
+export function cityGenerationMilli(state: GameState, scale = 1): number {
+  let milli = 0;
+  for (const b of state.buildings) {
+    const base = generationMilliOf(b);
+    if (base > 0) milli += scaledMilli(base, scale);
+  }
+  return milli;
+}
+
+/**
+ * Waste on the street now — backlogs of buildings and piles — and the part nobody can collect: sources
+ * without road access to the highway network, by the rule of `wasteMonthly` (P2-10).
+ */
+export function streetWaste(state: GameState): { total: number; unreachable: number } {
+  let total = 0;
+  let unreachable = 0;
+  for (const b of state.buildings) {
+    if (b.waste === 0) continue;
+    total += b.waste;
+    if (!hasRoadAccess(state, b)) unreachable += b.waste;
+  }
+  const { access } = state.world;
+  for (const pile of state.waste.street) {
+    total += pile.amount;
+    if (access[pile.tile] !== 1) unreachable += pile.amount;
+  }
+  return { total, unreachable };
 }
 
 // ---------------------------------------------------------------- sources leaving
