@@ -4,16 +4,17 @@ import type { CityProblem, CoverageGap } from '../contracts.ts';
 import { hashState } from '../hash.ts';
 import { blankGame, HIGHWAY_ROW, stampBuilding } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
-import { isZoneKey, type ServiceKind } from '../types.ts';
+import { isZoneKey, ZoneType, type ServiceKind } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
+import { setZone } from '../world/density.ts';
 import { diagnosticsContext } from './diagnostics.ts';
 import { civic, troubleTown } from './diagnostics-fixtures.ts';
 import { capacityOf } from './economy.ts';
 import { hasRoadAccess } from './growth-rules.ts';
-import { lot, pinDemand, roadColumn } from './growth-fixtures.ts';
+import { lot, pinDemand, roadColumn, setDesirability } from './growth-fixtures.ts';
 import { cityProblems } from './problems.ts';
 import { allocateServices } from './services.ts';
-import { recomputeUtilities } from './utilities.ts';
+import { consumptionOf, recomputeUtilities } from './utilities.ts';
 
 const FREE = BALANCE.waste.street.freePerBuilding;
 
@@ -29,6 +30,22 @@ function find(list: readonly CityProblem[], code: CityProblem['code'], extra: Pa
 
 function people(b: Building): number {
   return b.state === 'active' && isZoneKey(b.kind) ? capacityOf(b.kind, stageKeyOf(b)) : 0;
+}
+
+/**
+ * Independent count of R/C/I on the roads that draw `resource` at their stage (`consumptionOf`) and do not
+ * get it (the layer at their anchor), and their people.
+ */
+function lacking(state: GameState, resource: 'power' | 'water'): { count: number; affected: number } {
+  let count = 0;
+  let affected = 0;
+  for (const b of state.buildings) {
+    if (!isZoneKey(b.kind) || !hasRoadAccess(state, b) || consumptionOf(b, resource) === 0) continue;
+    if (state.world[resource][b.y * state.world.width + b.x] === 1) continue;
+    count += 1;
+    affected += people(b);
+  }
+  return { count, affected };
 }
 
 /** Independent count straight from the allocation: buildings, people and unserved units with `gap`. */
@@ -50,13 +67,16 @@ describe('cityProblems (P2-11)', () => {
   it('each cause is one entry whose counts equal an independent count of the allocation', () => {
     const { state } = troubleTown();
     const list = problems(state);
+    const services = allocateServices(state);
     for (const [code, gap] of [
       ['service_over_capacity', 'over_capacity'],
       ['service_out_of_range', 'out_of_range'],
     ] as const) {
       for (const service of ['police', 'fire', 'education', 'health'] as const) {
         const expected = gapCount(state, service, gap);
-        const entries = list.filter((p) => p.code === code && p.service === service);
+        // Out of reach of every facility: `service_missing` when the city has none of the service.
+        const listed = code === 'service_out_of_range' && services[service].facilities.length === 0 ? 'service_missing' : code;
+        const entries = list.filter((p) => p.code === listed && p.service === service);
         if (expected.count === 0) {
           expect(entries, `${code} ${service}`).toEqual([]);
           continue;
@@ -69,8 +89,9 @@ describe('cityProblems (P2-11)', () => {
     // served in full, one partly, 14 not at all; the southern 6 are out of its reach.
     expect(find(list, 'service_over_capacity', { service: 'police' })).toMatchObject({ count: 15, affected: 15 * 45, amount: 20 * 45 - 250 });
     expect(find(list, 'service_out_of_range', { service: 'police' }).count).toBe(6);
-    // No fire station at all: every house.
-    expect(find(list, 'service_out_of_range', { service: 'fire' })).toMatchObject({ count: 26, affected: 26 * 45 });
+    // No fire station at all: every house, as "none yet" rather than "out of reach" (playtest observation 2).
+    expect(find(list, 'service_missing', { service: 'fire' })).toMatchObject({ count: 26, affected: 26 * 45 });
+    expect(list.some((p) => p.code === 'service_out_of_range' && p.service === 'fire')).toBe(false);
     // One entry per (code, service, reason): never one per building.
     const keys = list.map((p) => `${p.code}/${p.service}/${p.reason}`);
     expect(new Set(keys).size).toBe(keys.length);
@@ -125,6 +146,39 @@ describe('cityProblems (P2-11)', () => {
     expect(find(problems(dark), 'facility_not_working', { reason: 'no_power' }).actions).toEqual([{ kind: 'build', target: 'power_plant' }]);
   });
 
+  it('no facility of a service at all is its own cause; one far away turns it into "out of reach"', () => {
+    const { state } = troubleTown();
+    const missing = find(problems(state), 'service_missing', { service: 'fire' });
+    const expected = gapCount(state, 'fire', 'out_of_range');
+    expect({ count: missing.count, affected: missing.affected, amount: missing.amount }).toEqual(expected);
+    expect(missing.actions).toEqual([{ kind: 'build', target: 'fire_station' }]);
+    // A fire station by the highway, more than 12 tiles from every house: the same houses, now out of its reach.
+    civic(state, 'fire_station', 25, 0);
+    const list = problems(state);
+    expect(list.some((p) => p.code === 'service_missing')).toBe(false);
+    const range = find(list, 'service_out_of_range', { service: 'fire' });
+    expect({ count: range.count, affected: range.affected, amount: range.amount }).toEqual(gapCount(state, 'fire', 'out_of_range'));
+    expect(range.count).toBe(missing.count);
+  });
+
+  it('a landfill without a road is named as the cause of short collection, with the road as the first fix', () => {
+    const { state } = troubleTown();
+    state.waste.landfill = [];
+    expect(find(problems(state), 'waste_capacity').detail).toMatchObject({ noRoad: 0, noRoadIntake: 0 });
+    expect(find(problems(state), 'waste_capacity').actions[0]).not.toEqual({ kind: 'build', target: 'road' });
+    // Three more tiles far from any road: they take nothing.
+    for (const x of [20, 21, 22]) setZone(state.world, 26 * state.world.width + x, ZoneType.Landfill);
+    let noRoad = 0;
+    for (let i = 0; i < state.world.zone.length; i++) if (state.world.zone[i] === ZoneType.Landfill && state.world.access[i] !== 1) noRoad += 1;
+    expect(noRoad).toBe(3);
+    const p = find(problems(state), 'waste_capacity');
+    expect(p.detail).toMatchObject({ noRoad, noRoadIntake: noRoad * BALANCE.waste.landfill.intakePerTile, tiles: 7 });
+    expect(p.actions[0]).toEqual({ kind: 'build', target: 'road' });
+    // What the tiles would take follows the waste funding, as their month limit does.
+    state.economy.funding.waste = 50;
+    expect(find(problems(state), 'waste_capacity').detail.noRoadIntake).toBe(noRoad * 25);
+  });
+
   it('waste causes: no funding, nowhere to take it, short capacity; landfills filling up', () => {
     const { state } = troubleTown();
     state.economy.funding.waste = 0;
@@ -144,6 +198,94 @@ describe('cityProblems (P2-11)', () => {
     const filling = find(problems(town.state), 'landfill_filling');
     expect(filling).toMatchObject({ count: 4, amount: 20, severity: 'info' });
     expect(filling.detail.months).toBeLessThan(12);
+  });
+
+  it('power and water: buildings without them, growth waiting for them, and utilities that do not work', () => {
+    // No working power plant: one stands off the roads, a pump on the highway has no power. Stage 2 and 3
+    // houses lack power (stage 3 water too); old, wanted stage-1 houses would grow but for power.
+    const state = blankGame();
+    roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
+    const plant = stampBuilding(state, { kind: 'power_plant', x: 20, y: 25, w: 2, h: 2 });
+    const pump = stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+    for (let y = 6; y <= 9; y++) lot(state, 11, y, { level: 2 });
+    for (const y of [10, 11]) lot(state, 11, y, { level: 3 });
+    for (let y = 6; y <= 10; y++) lot(state, 9, y, { level: 1 });
+    setDesirability(state, 60, 9, 6, 1, 5);
+    pinDemand(state, { R: 50 });
+    state.tick = 13 * 30;
+    recomputeUtilities(state);
+    const list = problems(state);
+
+    const power = find(list, 'power_shortage');
+    const without = lacking(state, 'power');
+    expect(without.count).toBe(6);
+    expect(power).toMatchObject({
+      severity: 'warning',
+      count: without.count + 5,
+      affected: without.affected + 5 * 8,
+      amount: state.stats.powerDemand,
+      detail: { without: without.count, waiting: 5, supply: 0, demand: state.stats.powerDemand },
+      actions: [{ kind: 'build', target: 'power_plant' }],
+    });
+    const water = find(list, 'water_shortage');
+    expect(water).toMatchObject({ count: 2, affected: 2 * 45, detail: { without: lacking(state, 'water').count, waiting: 0 } });
+    expect(lacking(state, 'water').count).toBe(2);
+
+    const road = find(list, 'utility_not_working', { reason: 'no_road' });
+    expect(road).toMatchObject({ count: 1, affected: power.affected, detail: { plants: 1, pumps: 0 }, actions: [{ kind: 'build', target: 'road' }] });
+    expect(road.exampleTile).toBe(plant.y * state.world.width + plant.x);
+    const dark = find(list, 'utility_not_working', { reason: 'no_power' });
+    expect(dark).toMatchObject({ count: 1, affected: water.affected, detail: { plants: 0, pumps: 1 }, actions: [{ kind: 'build', target: 'power_plant' }] });
+    expect(dark.exampleTile).toBe(pump.y * state.world.width + pump.x);
+    // The houses with a stage to lose are the example, not the ones that only wait.
+    expect([6, 7, 8, 9, 10, 11].map((y) => y * state.world.width + 11)).toContain(power.exampleTile);
+  });
+
+  it('water: growth waits for it, then a pump ends the entry; a shortage counts what the network leaves out', () => {
+    const state = blankGame();
+    roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
+    stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+    for (let y = 6; y <= 8; y++) lot(state, 11, y, { level: 3 });
+    for (let y = 6; y <= 9; y++) lot(state, 9, y, { level: 2 });
+    setDesirability(state, 60, 9, 6, 1, 4);
+    pinDemand(state, { R: 50 });
+    state.tick = 13 * 30;
+    recomputeUtilities(state);
+    let list = problems(state);
+    expect(list.some((p) => p.code === 'power_shortage' || p.code === 'utility_not_working')).toBe(false);
+    expect(find(list, 'water_shortage')).toMatchObject({
+      severity: 'warning',
+      count: 3 + 4,
+      affected: 3 * 45 + 4 * 20,
+      detail: { without: 3, waiting: 4, supply: 0 },
+      actions: [{ kind: 'build', target: 'water_pump' }],
+    });
+    stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+    recomputeUtilities(state);
+    list = problems(state);
+    expect(list.some((p) => p.code === 'water_shortage')).toBe(false);
+
+    // Only growth waiting (nobody without): a note, not a warning.
+    const calm = blankGame();
+    roadColumn(calm, 10, HIGHWAY_ROW + 1, 20);
+    for (let y = 6; y <= 9; y++) lot(calm, 9, y, { level: 1 });
+    setDesirability(calm, 60, 9, 6, 1, 4);
+    pinDemand(calm, { R: 50 });
+    calm.tick = 13 * 30;
+    recomputeUtilities(calm);
+    expect(find(problems(calm), 'power_shortage')).toMatchObject({ severity: 'info', count: 4, detail: { without: 0, waiting: 4 } });
+
+    // A plant short of capacity: the buildings the distribution leaves out, by its own count.
+    const busy = blankGame();
+    roadColumn(busy, 10, HIGHWAY_ROW + 1, 31);
+    stampBuilding(busy, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+    for (let y = 5; y <= 29; y += 2) for (const x of [8, 11]) lot(busy, x, y, { kind: 'I', level: 3, w: 2, h: 2 });
+    const report = recomputeUtilities(busy);
+    expect(report.power.demand).toBeGreaterThan(report.power.supply);
+    const short = find(problems(busy), 'power_shortage');
+    expect(short.detail).toMatchObject({ without: report.power.consumers - report.power.served, waiting: 0, supply: 500, demand: report.power.demand });
+    expect(short.amount).toBe(report.power.demand - report.power.supply);
+    expect(short.count).toBe(lacking(busy, 'power').count);
   });
 
   it('density: buildings at the top stage of a low or medium lot while their zone has demand', () => {
@@ -174,10 +316,12 @@ describe('cityProblems (P2-11)', () => {
 
   it('below the penalty ramp (no services needed before 1 000 residents) service gaps are notes', () => {
     const { state } = troubleTown();
-    expect(find(problems(state), 'service_out_of_range', { service: 'fire' }).severity).toBe('warning');
+    expect(find(problems(state), 'service_missing', { service: 'fire' }).severity).toBe('warning');
+    expect(find(problems(state), 'service_out_of_range', { service: 'police' }).severity).toBe('warning');
     state.stats.population = 900;
     const list = problems(state);
-    expect(find(list, 'service_out_of_range', { service: 'fire' }).severity).toBe('info');
+    expect(find(list, 'service_missing', { service: 'fire' }).severity).toBe('info');
+    expect(find(list, 'service_out_of_range', { service: 'police' }).severity).toBe('info');
     expect(find(list, 'service_over_capacity', { service: 'police' }).severity).toBe('info');
     // A stopped facility is still a warning: it costs upkeep for nothing.
     expect(find(list, 'facility_not_working', { reason: 'unfunded' }).severity).toBe('warning');

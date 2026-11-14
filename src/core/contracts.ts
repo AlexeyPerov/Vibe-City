@@ -360,19 +360,37 @@ export type CityProblemCode =
   | 'adaptation'
   /** Consumers in reach of a working facility of `service` that has no places left (`amount`: unserved units). */
   | 'service_over_capacity'
-  /** Consumers with no facility of `service` within its radius (`amount`: unserved units). */
+  /** Consumers with no facility of `service` within its radius while the city has some (`amount`: unserved units). */
   | 'service_out_of_range'
+  /** Consumers of `service` while the city has no facility of it at all, built or being built (`amount`: unserved units). */
+  | 'service_missing'
   /** Civic buildings stopped for `reason` (`count`: facilities; `affected`: people they left unserved). */
   | 'facility_not_working'
   /** Active R/C/I without a road to the highway: no service reaches them, their waste is not collected. */
   | 'no_road_access'
+  /**
+   * R/C/I in the network left without power for their stage, and stage-1 buildings that would grow now
+   * but for power (`detail.without`, `detail.waiting`, `detail.supply`, `detail.demand`).
+   */
+  | 'power_shortage'
+  /** The same for water: stage-3 and 2×2 R/C/I without water, stage 2 waiting for it. */
+  | 'water_shortage'
+  /**
+   * Power plants and water pumps that do not work for `reason`: `no_road` (not on the network), `no_power`
+   * (a pump left without power). `count`: utilities (`detail.plants`, `detail.pumps`); `affected`: the
+   * people of the shortage entry of their resource.
+   */
+  | 'utility_not_working'
   /** Street waste over the free threshold because waste funding is 0 (no landfill intake, no plant works). */
   | 'waste_unfunded'
   /** Street waste with no landfill and no working recycling center or incinerator. */
   | 'waste_no_handling'
   /** Street waste while every landfill tile is full (`detail.tiles`). */
   | 'waste_landfill_full'
-  /** Street waste: the month's capacity is short of the flow (`detail.capacity`, `detail.generation` a month). */
+  /**
+   * Street waste: the month's capacity is short of the flow (`detail.capacity`, `detail.generation` a month);
+   * `detail.noRoad` landfill tiles without a road take nothing, `detail.noRoadIntake` what they would take.
+   */
   | 'waste_capacity'
   /** No street waste yet, but the landfills fill up within `detail.months` months. */
   | 'landfill_filling'
@@ -385,8 +403,12 @@ export const CITY_PROBLEM_CODES: readonly CityProblemCode[] = [
   'adaptation',
   'service_over_capacity',
   'service_out_of_range',
+  'service_missing',
   'facility_not_working',
   'no_road_access',
+  'power_shortage',
+  'water_shortage',
+  'utility_not_working',
   'waste_unfunded',
   'waste_no_handling',
   'waste_landfill_full',
@@ -416,11 +438,11 @@ export interface CityProblem {
   cityWide: boolean;
   /** The service of `service_*` problems. */
   service: ServiceKind | null;
-  /** The facility status of `facility_not_working`. */
+  /** The facility status of `facility_not_working` and `utility_not_working`. */
   reason: StoppedReason | null;
   /** Residents and jobs in the buildings concerned: the ranking key. */
   affected: number;
-  /** Buildings concerned (facilities for `facility_not_working`, landfill tiles for `landfill_filling`). */
+  /** Buildings concerned (facilities for `facility_not_working`, utilities for `utility_not_working`, landfill tiles for `landfill_filling`). */
   count: number;
   /** The cause's own quantity: unserved demand units, street waste units, … (see the codes). */
   amount: number;

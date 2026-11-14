@@ -46,14 +46,17 @@
 
   const SEVERITY_ICON: Record<CityProblem['severity'], IconName> = { critical: 'critical', warning: 'warning', info: 'info' };
 
-  /** The map that shows the cause: a service's coverage, waste, power or water, the road network. */
+  /**
+   * The map that shows what the fix is about: the road network for a road, power or water for a plant or
+   * a pump (a landfill without a road opens the road map too), else a service's coverage or waste.
+   */
   function mapOf(p: CityProblem, a: ProblemAction): OverlayMode | null {
-    if (p.service) return p.service;
-    if (p.code.startsWith('waste_') || p.code === 'landfill_filling') return 'waste';
     if (a.kind !== 'build') return null;
+    if (a.target === 'road') return 'access';
     if (a.target === 'power_plant') return 'power';
     if (a.target === 'water_pump') return 'water';
-    if (a.target === 'road') return 'access';
+    if (p.service) return p.service;
+    if (p.code.startsWith('waste_') || p.code === 'landfill_filling') return 'waste';
     return null;
   }
 
@@ -84,9 +87,12 @@
     onclose();
   }
 
+  /** Causes whose penalties the shortage factor scales (services and the transition note). */
+  const SCALED: readonly CityProblem['code'][] = ['service_over_capacity', 'service_out_of_range', 'service_missing', 'facility_not_working'];
+
   /** The penalty factor matters for service problems and the transition note. */
   function scaledNote(p: CityProblem): string | null {
-    if (p.code !== 'service_over_capacity' && p.code !== 'service_out_of_range' && p.code !== 'facility_not_working') return null;
+    if (!SCALED.includes(p.code)) return null;
     return t.shortage(shortage);
   }
 </script>

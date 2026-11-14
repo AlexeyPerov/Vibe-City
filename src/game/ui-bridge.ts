@@ -113,6 +113,9 @@ export class UiBridge {
   #lastUpdate = Number.NEGATIVE_INFINITY;
   #seen = '';
   #resumeSpeed: Speed;
+  /** System dialogs holding the clock (`holdClock`), and the speed it had when the first one opened. */
+  #holds = 0;
+  #heldSpeed: Speed = 0;
   /** Open windows by kind (a count: a window may be mounted twice during a transition). */
   readonly #watching: Record<ManagementWindow, number> = { budget: 0, services: 0, issues: 0 };
   /** The mass report of the last month close (the state does not keep it, P2-D21). */
@@ -311,6 +314,28 @@ export class UiBridge {
   /** Pause, or resume at the last running speed. */
   togglePause(): void {
     this.setSpeed(this.#session.speed === 0 ? this.#resumeSpeed : 0);
+  }
+
+  /**
+   * A system dialog that replaces or keeps the city is open (New City, Save / Load, P2-D44): the clock
+   * stops until the returned function is called, then runs again at the speed it had — after a cancel and
+   * after a new or loaded city alike (a new city has always started at the speed of the one it replaces).
+   * A speed set while the dialog was open (the debug API) is left as it is. Management windows (budget,
+   * services, city issues) do not hold the clock: the player watches funding changes take effect.
+   */
+  holdClock(): Unsubscribe {
+    if (this.#holds === 0) {
+      this.#heldSpeed = this.#session.speed;
+      if (this.#heldSpeed !== 0) this.setSpeed(0);
+    }
+    this.#holds += 1;
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      this.#holds -= 1;
+      if (this.#holds === 0 && this.#session.speed === 0 && this.#heldSpeed !== 0) this.setSpeed(this.#heldSpeed);
+    };
   }
 
   /** Graphics settings (T18); `null` without the renderer. Not part of the snapshot: a client setting. */

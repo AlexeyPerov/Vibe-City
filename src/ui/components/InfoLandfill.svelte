@@ -17,7 +17,7 @@
     <dt>{t.intake}</dt>
     <dd class={['num', { bad: landfill.intakeStop !== null }]} data-testid="info-landfill-intake">{t.intakeValue(landfill)}</dd>
     <dt>{t.decay}</dt>
-    <dd class="num">{t.decayValue(landfill)}</dd>
+    <dd class="num" data-testid="info-landfill-decay">{t.decayValue(landfill)}</dd>
   </dl>
   <p class={['dezone', landfill.canDezone ? 'good' : 'warn']} data-testid="info-landfill-dezone">
     <strong>{t.dezone}:</strong> {t.dezoneValue(landfill)}

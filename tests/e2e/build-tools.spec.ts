@@ -106,6 +106,17 @@ test('services, parks and waste plants: palettes and keys, the preview at the cu
   expect(await tileInfo(page, at(30, 1))).toMatchObject({ zone: 1, density: 2 });
   await page.keyboard.press('-');
   await expect(page.getByTestId('zone-density-low')).toHaveAttribute('aria-pressed', 'true');
+  // A synthetic key event without `code` (some automation tools send only `key`): the key decides (P2-D42).
+  const keyOnly = (key: string) => page.evaluate((k) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })), key);
+  await keyOnly('=');
+  await expect(page.getByTestId('zone-density-medium')).toHaveAttribute('aria-pressed', 'true');
+  await keyOnly('+');
+  await expect(page.getByTestId('zone-density-high')).toHaveAttribute('aria-pressed', 'true');
+  await keyOnly('-');
+  await expect(page.getByTestId('zone-density-medium')).toHaveAttribute('aria-pressed', 'true');
+  await keyOnly('-');
+  await expect(page.getByTestId('zone-density-low')).toHaveAttribute('aria-pressed', 'true');
+  expect((await snapshot(page)).tool).toBe('zone-r');
   expect(errors).toEqual([]);
 });
 

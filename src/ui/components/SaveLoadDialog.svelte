@@ -12,8 +12,11 @@
 
   let { saves, onclose }: { saves: SaveManager; onclose: () => void } = $props();
 
-  const { snapshot } = getHud();
+  const { bridge, snapshot } = getHud();
   const t = en.saves;
+
+  // Saving, loading or importing: the city waits; its speed comes back when the dialog closes (P2-D44).
+  onMount(() => bridge.holdClock());
 
   interface Status {
     ok: boolean;

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { isTypingTarget, stepSpeed } from './input.ts';
+import { isTypingTarget, keyCodeOf, stepSpeed } from './input.ts';
+import { DENSITY_DOWN_CODES, DENSITY_UP_CODES, ESCAPE_CODE, TOOL_DEFS, TOOL_FAMILIES } from './tools/registry.ts';
+
+/** A keyboard event as a test (or an automation tool) builds it. */
+const key = (key: string, code = '', location = 0) => ({ key, code, location });
 
 describe('input helpers', () => {
   it('steps the speed with [ and ] without pausing', () => {
@@ -17,5 +21,63 @@ describe('input helpers', () => {
     expect(isTypingTarget({ tagName: 'DIV', isContentEditable: true } as unknown as EventTarget)).toBe(true);
     expect(isTypingTarget({ tagName: 'CANVAS', isContentEditable: false } as unknown as EventTarget)).toBe(false);
     expect(isTypingTarget(null)).toBe(false);
+  });
+});
+
+describe('keyCodeOf: the code first, the key when an event has no code (playtest observation 1)', () => {
+  it('a real keyboard: the code, whatever the layout puts on the key', () => {
+    expect(keyCodeOf(key('ß', 'Minus'))).toBe('Minus'); // German layout
+    expect(keyCodeOf(key('´', 'Equal'))).toBe('Equal');
+    expect(keyCodeOf(key('-', 'Slash'))).toBe('Slash'); // German "-" is not the density key: the code wins
+    expect(keyCodeOf(key('й', 'KeyQ'))).toBe('KeyQ'); // Russian layout
+    expect(keyCodeOf(key('+', 'NumpadAdd', 3))).toBe('NumpadAdd');
+  });
+
+  it('no code: - and = (and +, _) by their key, the keypad by its location', () => {
+    for (const code of ['', 'Unidentified']) {
+      expect(keyCodeOf(key('-', code))).toBe('Minus');
+      expect(keyCodeOf(key('_', code))).toBe('Minus');
+      expect(keyCodeOf(key('=', code))).toBe('Equal');
+      expect(keyCodeOf(key('+', code))).toBe('Equal');
+      expect(keyCodeOf(key('-', code, 3))).toBe('NumpadSubtract');
+      expect(keyCodeOf(key('+', code, 3))).toBe('NumpadAdd');
+    }
+    for (const k of ['-', '_']) expect(DENSITY_DOWN_CODES).toContain(keyCodeOf(key(k)));
+    for (const k of ['=', '+']) expect(DENSITY_UP_CODES).toContain(keyCodeOf(key(k)));
+    expect(DENSITY_DOWN_CODES).toContain(keyCodeOf(key('-', '', 3)));
+    expect(DENSITY_UP_CODES).toContain(keyCodeOf(key('+', '', 3)));
+  });
+
+  it('no code: the other hotkeys too — letters, digits, Space, [ ], arrows, Esc, F-keys', () => {
+    expect(keyCodeOf(key('q'))).toBe('KeyQ');
+    expect(keyCodeOf(key('Q'))).toBe('KeyQ');
+    expect(keyCodeOf(key('5'))).toBe('Digit5');
+    expect(keyCodeOf(key('5', '', 3))).toBe('Numpad5');
+    expect(keyCodeOf(key(' '))).toBe('Space');
+    expect(keyCodeOf(key('['))).toBe('BracketLeft');
+    expect(keyCodeOf(key(']'))).toBe('BracketRight');
+    expect(keyCodeOf(key('ArrowUp'))).toBe('ArrowUp');
+    expect(keyCodeOf(key('Left'))).toBe('ArrowLeft');
+    expect(keyCodeOf(key('Escape'))).toBe(ESCAPE_CODE);
+    expect(keyCodeOf(key('F3'))).toBe('F3');
+    for (const k of ['', 'Shift', 'Enter', 'Tab', 'ü', '/', 'F13', 'Dead']) expect(keyCodeOf(key(k)), k).toBeNull();
+  });
+
+  it('no key of a US keyboard reaches the density codes but - _ = +, and none of those reaches another binding', () => {
+    const printable = [...'abcdefghijklmnopqrstuvwxyz0123456789`~!@#$%^&*()-_=+[]{}\\|;:\'",.<>/? '];
+    const density = new Set([...DENSITY_DOWN_CODES, ...DENSITY_UP_CODES]);
+    const others = new Set([
+      ...TOOL_DEFS.flatMap((d) => d.codes),
+      ...TOOL_FAMILIES.flatMap((f) => f.codes),
+      ESCAPE_CODE,
+      // input.ts: camera and game keys
+      ...['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'BracketLeft', 'BracketRight', 'KeyG', 'KeyO'],
+    ]);
+    for (const k of printable) {
+      const code = keyCodeOf(key(k));
+      const isDensityKey = '-_=+'.includes(k);
+      expect(code !== null && density.has(code), k).toBe(isDensityKey);
+      if (isDensityKey) expect(others.has(code!), k).toBe(false);
+    }
   });
 });

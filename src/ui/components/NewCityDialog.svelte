@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { BALANCE } from '../../core/config/balance.ts';
   import type { MapSize } from '../../core/types.ts';
   import { randomSeed } from '../../game/ui-bridge.ts';
@@ -11,6 +12,10 @@
 
   const { bridge } = getHud();
   const t = en.newCity;
+
+  // The old city does not run on behind the dialog; its speed comes back when it closes (P2-D44).
+  onMount(() => bridge.holdClock());
+
   const SIZES = BALANCE.map.sizes;
   const MAX_SEED = 0xffff_ffff;
 

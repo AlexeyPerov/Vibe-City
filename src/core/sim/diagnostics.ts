@@ -390,8 +390,12 @@ export interface LandfillDiagnostics {
   /** Most it may take this month (`landfillIntakes`): 0 without road, funding or room. */
   intakeLimit: number;
   intakeStop: IntakeStop | null;
-  /** Units the next month's decomposition takes (`landfillDecay`: `decayPermille` of the contents, at least `decayMin`). */
-  decayNextMonth: number;
+  /**
+   * Units the next month's decomposition takes (`landfillDecay`, P2-D41): `decayTaking` in a month the tile
+   * takes waste (`decayPermille` of the contents), `decayIdle` in a month it takes none (at least `decayMin`).
+   */
+  decayTaking: number;
+  decayIdle: number;
   decayPermille: number;
   decayMin: number;
   /** Months until it is empty if it takes nothing more; `null` beyond `EMPTY_HORIZON_MONTHS`; 0 when empty. */
@@ -402,7 +406,10 @@ export interface LandfillDiagnostics {
   tiles: number;
 }
 
-/** Months of decomposition alone (`landfillDecay`, the rule of `decomposeLandfills`) until `stored` reaches 0. */
+/**
+ * Months of decomposition alone until `stored` reaches 0: the idle rule of `landfillDecay` (a tile that
+ * takes no waste, with the floor), as `wasteMonthly` and `decomposeLandfills` apply it.
+ */
 export function monthsToEmpty(stored: number, remainder: number, limit = EMPTY_HORIZON_MONTHS): number | null {
   let s = stored;
   let rem = remainder;
@@ -440,7 +447,8 @@ export function landfillDiagnostics(state: GameState, tile: TileIndex): Landfill
     funding,
     intakeLimit,
     intakeStop,
-    decayNextMonth: landfillDecay(stored, cell?.remainder ?? 0).units,
+    decayTaking: landfillDecay(stored, cell?.remainder ?? 0, true).units,
+    decayIdle: landfillDecay(stored, cell?.remainder ?? 0).units,
     decayPermille,
     decayMin: decayMinPerTile,
     monthsToEmpty: monthsToEmpty(stored, cell?.remainder ?? 0),

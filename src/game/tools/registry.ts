@@ -2,9 +2,10 @@
 // order; the civic and landfill tools come in families (`TOOL_FAMILIES`): one toolbar button and one
 // hotkey per family, a palette of its kinds above the toolbar while one of them is in use.
 //
-// Keys (KeyboardEvent.code, layout-independent). The camera and game keys of input.ts are W A S D,
-// the arrows, Space, [ ], G, O and F3; the tools take Q R X 1–5 P U, the families K E B, and the zone
-// density - and = (Esc cancels a drag, then returns to Inspect).
+// Keys (KeyboardEvent.code, layout-independent; an event without a code is matched by its key, as on a
+// US layout — `keyCodeOf` in input.ts). The camera and game keys of input.ts are W A S D, the arrows,
+// Space, [ ], G, O and F3; the tools take Q R X 1–5 P U, the families K E B, and the zone density - and =
+// (Esc cancels a drag, then returns to Inspect).
 
 import { bulldozeTool } from './bulldoze.ts';
 import { densityTool } from './density.ts';

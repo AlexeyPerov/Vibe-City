@@ -137,7 +137,7 @@ test('the city summary ranks causes, jumps to the worst place and offers the fix
   await expect.poll(async () => (await view(page)).target).toEqual({ x: x + 0.5, y: y + 0.5 });
   // The inspector says the same cause for that building.
   const service = (await snapshot(page)).selected!.building!.zoneInfo!.services.find((v) => v.service === first.service)!;
-  expect(service.gap).toBe(first.code === 'service_out_of_range' ? 'out_of_range' : 'over_capacity');
+  expect(service.gap).toBe(first.code === 'service_over_capacity' ? 'over_capacity' : 'out_of_range'); // out of reach, or none yet
 
   // The fix: the building tool of that service, with its coverage map.
   await issue.getByTestId('issue-action').first().click();

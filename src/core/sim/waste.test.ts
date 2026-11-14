@@ -261,6 +261,64 @@ describe('the month: mass balance and queues (GAME_DESIGN §5.2)', () => {
     expect(decomposed).toBe(full);
     expect(months).toBe(94);
   });
+
+  it('a tile that takes waste loses only its share; the floor is for the tiles that take none (P2-D41)', () => {
+    const state = blankGame({ funds: 1_000_000 });
+    zoneLandfill(state, 10, LANDFILL_ROW, 2);
+    const first = idx(state.world, 10, LANDFILL_ROW);
+    const second = first + 1;
+    state.waste.landfill = [
+      { tile: first, stored: 600, remainder: 300 },
+      { tile: second, stored: 400, remainder: 700 },
+    ];
+    // 14 units reach the first tile in tile order; the second takes nothing this month.
+    const b = bigI(state, 0);
+    b.waste = 0;
+    b.wasteRemainder = 0;
+    const r = month(state);
+    expect(r.landfilled).toBe(14);
+    // First: 600 · 15 + 300 = 9 300 milli → 9 units, 300 carried. Second: 400 · 15 + 700 = 6 700 milli
+    // → 6, under the floor: 25 units and nothing carried.
+    expect(r.decomposed).toBe(9 + W.landfill.decayMinPerTile);
+    expect(state.waste.landfill).toEqual([
+      { tile: first, stored: 600 - 9 + 14, remainder: 300 },
+      { tile: second, stored: 400 - W.landfill.decayMinPerTile, remainder: 0 },
+    ]);
+    // The report's free room is that of the tiles after the month, the idle tile's floor included.
+    expect(r.landfillFree).toBe(2 * W.landfill.capacityPerTile - (605 + 375));
+  });
+
+  it('a working landfill fills by its intake less the share: 50 a month into an empty tile', () => {
+    const state = blankGame({ funds: 1_000_000 });
+    zoneLandfill(state, 10, LANDFILL_ROW, 1);
+    const tile = idx(state.world, 10, LANDFILL_ROW);
+    const sources = [0, 2, 4, 6].map((x) => bigI(state, x)); // 57.6 a month, more than the tile takes
+    const fill: number[] = [];
+    for (let m = 0; m < 24; m++) {
+      for (const s of sources) s.waste = 0; // the street stays empty: only the landfill matters here
+      month(state);
+      fill.push(state.waste.landfill.find((c) => c.tile === tile)?.stored ?? 0);
+    }
+    // Every month the tile takes its 50 and loses 1.5% of what it held: no floor eats the intake.
+    for (let m = 1; m < fill.length; m++) {
+      const share = Math.floor((fill[m - 1]! * W.landfill.decayPermille) / 1000);
+      expect(fill[m]! - fill[m - 1]!).toBeGreaterThanOrEqual(W.landfill.intakePerTile - share - 1);
+    }
+    // Two years of the old floor (25 a month while under 1 667) would have left it at 600 at most.
+    expect(fill.at(-1)).toBeGreaterThan(1000);
+  });
+
+  it('decomposeLandfills: the tiles given as taking waste lose the share, the others the idle rule', () => {
+    const state = blankGame({ funds: 1_000_000 });
+    zoneLandfill(state, 10, LANDFILL_ROW, 2);
+    const a = idx(state.world, 10, LANDFILL_ROW);
+    state.waste.landfill = [
+      { tile: a, stored: 1000, remainder: 0 },
+      { tile: a + 1, stored: 1000, remainder: 0 },
+    ];
+    expect(decomposeLandfills(state, undefined, new Set([a]))).toBe(15 + W.landfill.decayMinPerTile);
+    expect(state.waste.landfill.map((c) => c.stored)).toEqual([985, 1000 - W.landfill.decayMinPerTile]);
+  });
 });
 
 describe('overload and recovery (GAME_DESIGN §5.2, A13–A14)', () => {

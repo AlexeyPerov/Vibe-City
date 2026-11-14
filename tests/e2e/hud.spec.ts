@@ -155,6 +155,59 @@ test('info panel shows the inspected tile; notifications toast, focus the camera
   expect(errors).toEqual([]);
 });
 
+test('New City and Save / Load stop the clock and give the speed back; the budget window does not (P2-D44)', async ({ page }) => {
+  const errors = await boot(page);
+  const tick = async () => (await snapshot(page)).tick;
+  /** The clock stands while the frames go on (10 of them, however long they take). */
+  const standsStill = async () => {
+    const at = await tick();
+    const frames = await page.evaluate(() => window.__city!.perf().frames);
+    await expect.poll(() => page.evaluate(() => window.__city!.perf().frames)).toBeGreaterThan(frames + 10);
+    expect(await tick()).toBe(at);
+  };
+  await page.getByTestId('speed-3').click();
+  await expect.poll(tick).toBeGreaterThan(5);
+
+  // New City, cancelled: paused behind the dialog, back at 3x after it.
+  await page.getByTestId('open-new-city').click();
+  const newCity = page.getByTestId('new-city-dialog');
+  await expect(newCity).toBeVisible();
+  expect((await snapshot(page)).speed).toBe(0);
+  await standsStill();
+  await newCity.getByRole('button', { name: 'Cancel' }).click();
+  await expect(newCity).toHaveCount(0);
+  expect((await snapshot(page)).speed).toBe(3);
+  await expect(page.getByTestId('speed-3')).toHaveAttribute('aria-pressed', 'true');
+  const before = await tick();
+  await expect.poll(tick).toBeGreaterThan(before);
+
+  // Save / Load, closed with Esc: the same.
+  await page.getByTestId('open-save-load').click();
+  await expect(page.getByTestId('save-load-dialog')).toBeVisible();
+  expect((await snapshot(page)).speed).toBe(0);
+  await standsStill();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
+  expect((await snapshot(page)).speed).toBe(3);
+
+  // The budget window is for watching funding work: the city runs on.
+  await page.getByTestId('open-budget').click();
+  await expect(page.getByTestId('budget-panel')).toBeVisible();
+  expect((await snapshot(page)).speed).toBe(3);
+  const open = await tick();
+  await expect.poll(tick).toBeGreaterThan(open);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('budget-panel')).toHaveCount(0);
+
+  // A new city made from the dialog runs at the speed the old one had.
+  await page.getByTestId('open-new-city').click();
+  await page.getByTestId('new-city-create').click();
+  await expect(newCity).toHaveCount(0);
+  expect((await snapshot(page)).speed).toBe(3);
+  await page.getByTestId('speed-0').click();
+  expect(errors).toEqual([]);
+});
+
 test('new city dialog and renaming in the top bar', async ({ page }) => {
   const errors = await boot(page);
   await page.getByTestId('city-name').click();

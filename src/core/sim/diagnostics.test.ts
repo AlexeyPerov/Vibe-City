@@ -160,8 +160,9 @@ describe('landfillDiagnostics (P2-11)', () => {
       access: true,
       intakeLimit: W.landfill.intakePerTile,
       intakeStop: null,
-      // 1.5% of 1000 is 15, under the floor of 25 a month (P2-D30).
-      decayNextMonth: W.landfill.decayMinPerTile,
+      // 1.5% of 1000 is 15 in a month it takes waste; in a month it takes none, the floor of 25 (P2-D30, P2-D41).
+      decayTaking: 15,
+      decayIdle: W.landfill.decayMinPerTile,
       decayPermille: W.landfill.decayPermille,
       decayMin: W.landfill.decayMinPerTile,
       canDezone: false,

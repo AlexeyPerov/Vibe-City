@@ -69,11 +69,10 @@ async function closeServices(page: Page): Promise<void> {
   await expect(page.getByTestId('services-panel')).toHaveCount(0);
 }
 
-test('resource outage: a bulldozed water pump stops civic buildings; the summary leads to a new pump and they work again', async ({ page }) => {
+test('resource outage: bulldozed water pumps stop civic buildings; the summary leads to new pumps and they work again', async ({ page }) => {
   const errors = await boot(page, 'demo-64');
   const pumps = await buildingsOfKind(page, 'water_pump');
   expect(pumps.length).toBeGreaterThan(1);
-  const pump = pumps.at(-1)!;
   const civic = (await Promise.all(CIVIC.map((k) => buildingsOfKind(page, k)))).flat();
   /** Civic buildings without water on their tile (the network's answer, which `facilityStatus` reads). */
   const dry = async (): Promise<Placed[]> => {
@@ -84,14 +83,22 @@ test('resource outage: a bulldozed water pump stops civic buildings; the summary
   expect(await dry()).toEqual([]);
   const before = await snapshot(page);
 
-  // The bulldozer over one pump: the price in the tooltip; the water supply drops below the demand.
-  await aimAt(page, pump);
+  // The bulldozer over pumps, the last first, until the water supply drops below the demand (demo-64 has
+  // more than it needs: one pump less may not be enough); the price is the one in the tooltip.
   await selectTool(page, 'bulldoze');
-  await hoverTile(page, pump);
-  await expect.poll(async () => (await preview(page))?.result.cost ?? 0).toBeGreaterThan(0);
-  const cost = await tooltipCost(page);
-  expect(await applyAt(page, pump)).toBe(cost);
-  expect((await tileInfo(page, pump)).buildingInfo).toBeNull();
+  const removed: Placed[] = [];
+  for (const pump of [...pumps].reverse()) {
+    await aimAt(page, pump);
+    await hoverTile(page, pump);
+    await expect.poll(async () => (await preview(page))?.result.cost ?? 0).toBeGreaterThan(0);
+    const cost = await tooltipCost(page);
+    expect(await applyAt(page, pump)).toBe(cost);
+    expect((await tileInfo(page, pump)).buildingInfo).toBeNull();
+    removed.push(pump);
+    const s = await snapshot(page);
+    if (s.water.demand > s.water.supply) break;
+  }
+  expect(removed.length).toBeLessThan(pumps.length);
   const cut = await snapshot(page);
   expect(cut.water.supply).toBeLessThan(before.water.supply);
   expect(cut.water.demand).toBeGreaterThan(cut.water.supply);
@@ -116,17 +123,30 @@ test('resource outage: a bulldozed water pump stops civic buildings; the summary
   await page.getByTestId('open-issues').click();
   const issue = page.getByTestId('issue').and(page.locator('[data-reason="no_water"]'));
   await expect(issue).toContainText('Civic buildings without water');
+  // Homes and shops left without water are a cause of their own, with the water map (playtest observation 3).
+  const shortage = page.getByTestId('issue').and(page.locator('[data-code="water_shortage"]'));
+  await expect(shortage).toContainText('Buildings without water');
+  const now = await snapshot(page);
+  const listed = now.issues!.find((p) => p.code === 'water_shortage')!;
+  expect(listed.detail).toMatchObject({ supply: now.water.supply, demand: now.water.demand });
+  expect(listed.detail.without).toBeGreaterThan(0);
+  await shortage.getByTestId('issue-action').click();
+  await expect(page.getByTestId('city-issues')).toHaveCount(0);
+  expect(await snapshot(page)).toMatchObject({ tool: 'place-water', overlay: 'water' });
+  await page.getByTestId('open-issues').click();
   await issue.getByTestId('issue-action').click();
   await expect(page.getByTestId('city-issues')).toHaveCount(0);
   expect((await snapshot(page)).tool).toBe('place-water');
 
-  // A new pump where the old one stood, for the previewed price: the buildings have water again.
-  await aimAt(page, pump);
-  await hoverTile(page, pump);
-  await expect.poll(async () => (await preview(page))?.severity).toBe('ok');
-  const pumpCost = await tooltipCost(page);
-  expect(await applyAt(page, pump)).toBe(pumpCost);
-  expect((await tileInfo(page, pump)).buildingInfo).toMatchObject({ kind: 'water_pump', state: 'active' });
+  // New pumps where the old ones stood, for the previewed price: the buildings have water again.
+  for (const pump of removed) {
+    await aimAt(page, pump);
+    await hoverTile(page, pump);
+    await expect.poll(async () => (await preview(page))?.severity).toBe('ok');
+    const pumpCost = await tooltipCost(page);
+    expect(await applyAt(page, pump)).toBe(pumpCost);
+    expect((await tileInfo(page, pump)).buildingInfo).toMatchObject({ kind: 'water_pump', state: 'active' });
+  }
   expect((await snapshot(page)).water.supply).toBe(before.water.supply);
   expect(await dry()).toEqual([]);
   await inspect(page, victim);
@@ -143,9 +163,52 @@ test('resource outage: a bulldozed water pump stops civic buildings; the summary
 test('service overload: hospitals at 50% funding run out of places; full funding gives them back', async ({ page }) => {
   const errors = await boot(page, 'demo-64');
   const health = async () => (await snapshot(page)).services!.services.find((s) => s.service === 'health')!;
+
+  // demo-64 starts a little short of hospital places: City issues points there, and its fix — a third
+  // hospital by the worst place, for the previewed price — gives the city room to spare. The city then
+  // grows into it for nine months, past the alerts' cooldown, so that a new overload is news again.
+  expect((await health()).unserved.over_capacity).toBeGreaterThan(0);
+  await page.getByTestId('open-issues').click();
+  const short = page.locator('[data-testid="issue"][data-code="service_over_capacity"][data-service="health"]');
+  await expect(short).toContainText('Hospitals: no places left');
+  const worst = (await snapshot(page)).issues!.find((p) => p.code === 'service_over_capacity' && p.service === 'health')!.exampleTile!;
+  await short.getByTestId('issue-action').last().click();
+  expect(await snapshot(page)).toMatchObject({ tool: 'place-hospital', overlay: 'health', overlayView: 'coverage' });
+  // The nearest free, unzoned 2×2 with a road in reach (reading the map only to aim the mouse).
+  const spot = await page.evaluate((tile) => {
+    const c = window.__city!;
+    const n = c.getSnapshot().mapSize;
+    const ex = { x: tile % n, y: Math.floor(tile / n) };
+    let best: { x: number; y: number; d: number } | null = null;
+    for (let y = 0; y < n - 1; y++) {
+      for (let x = 0; x < n - 1; x++) {
+        let free = true;
+        let road = false;
+        for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+          const t = c.getTile(x + dx, y + dy)!;
+          if (t.zone !== 0 || t.road !== 0 || t.building !== 0) free = false;
+          if (t.access === 1) road = true;
+        }
+        const d = Math.max(Math.abs(x - ex.x), Math.abs(y - ex.y));
+        if (free && road && (!best || d < best.d)) best = { x, y, d };
+      }
+    }
+    return best;
+  }, worst);
+  expect(spot, 'room for a hospital near the overloaded one').not.toBeNull();
+  const site: Tile = { x: spot!.x, y: spot!.y };
+  await aimAt(page, site);
+  await hoverTile(page, site);
+  await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'hospital', x: site.x, y: site.y });
+  expect((await preview(page))!.warnings).toEqual([]);
+  const hospitalCost = await tooltipCost(page);
+  expect(await applyAt(page, site)).toBe(hospitalCost);
+  // Month by month: the alerts look at the city once per batch of time, and the cooldown counts months.
+  for (let m = 0; m < 9; m++) await advance(page, 30);
+
   const base = await health();
   expect(base.capacity).toBe(base.nominal);
-  expect(base.unserved.over_capacity).toBeLessThan(0.02 * base.demand); // no overload alert at the start
+  expect(base.unserved.over_capacity).toBeLessThan(0.02 * base.demand); // no overload alert now
 
   // A hospital that has places to spare now (the inspector's overload marker is the core's rule).
   let calm: Placed | null = null;
@@ -261,6 +324,8 @@ test('a landfill tile holding waste refuses the dezone tool; once intake stops i
   await inspect(page, tile);
   await expect(page.getByTestId('info-landfill-stored')).toContainText(`${count(cell.stored)} of`);
   await expect(page.getByTestId('info-landfill-dezone')).toContainText('Only once empty');
+  // While it can take waste it loses only its share; the floor is for months it takes none (P2-D41).
+  await expect(page.getByTestId('info-landfill-decay')).toContainText('in a month it takes no waste');
 
   // Dezone over it: refused with the reason, nothing paid, the waste stays.
   await selectTool(page, 'dezone');
@@ -275,7 +340,11 @@ test('a landfill tile holding waste refuses the dezone tool; once intake stops i
   await setFundingInBudget(page, 'waste', 0);
   await inspect(page, tile);
   await expect(page.getByTestId('info-landfill-intake')).toHaveText('Takes nothing: waste funding is 0%');
-  const promised = (await snapshot(page)).selected!.landfill!.monthsToEmpty!;
+  const landfill = (await snapshot(page)).selected!.landfill!;
+  await expect(page.getByTestId('info-landfill-decay')).toHaveText(
+    `${count(landfill.decayIdle)} units next month: 1.5% of its contents, at least 25 while it takes no waste`,
+  );
+  const promised = landfill.monthsToEmpty!;
   expect(promised).toBeGreaterThan(0);
   await expect(page.getByTestId('info-landfill-dezone')).toContainText(`empties in ~${promised} month`);
 

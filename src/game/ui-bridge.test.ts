@@ -161,6 +161,44 @@ describe('UiBridge updates', () => {
     expect(session.speed).toBe(3);
   });
 
+  it('a system dialog holds the clock and gives its speed back when it closes (P2-D44)', () => {
+    const { session, bridge, published } = setup(3);
+    const release = bridge.holdClock();
+    expect(session.speed).toBe(0);
+    expect(published.at(-1)!.speed).toBe(0); // the speed control shows the pause at once
+    expect(session.advance(10_000)).toBe(0); // no day passes behind the dialog
+    release();
+    expect(session.speed).toBe(3);
+    release(); // twice is harmless
+    expect(session.speed).toBe(3);
+
+    // A new city made while the clock is held runs at the old city's speed, as before.
+    const again = bridge.holdClock();
+    bridge.newCity({ name: 'Next', seed: 2, size: 32 });
+    expect(session.speed).toBe(0);
+    again();
+    expect(session.state.meta.name).toBe('Next');
+    expect(session.speed).toBe(3);
+
+    // Nested holds: the speed comes back with the last one. A paused game stays paused.
+    const a = bridge.holdClock();
+    const b = bridge.holdClock();
+    a();
+    expect(session.speed).toBe(0);
+    b();
+    expect(session.speed).toBe(3);
+    bridge.setSpeed(0);
+    bridge.holdClock()();
+    expect(session.speed).toBe(0);
+
+    // A speed set while the dialog is open (the debug API) is not overridden.
+    bridge.setSpeed(2);
+    const held = bridge.holdClock();
+    session.setSpeed(1);
+    held();
+    expect(session.speed).toBe(1);
+  });
+
   it('drops the selection when a build tool is picked', () => {
     const session = new GameSession(createNewGame({ seed: 5 }), { speed: 0 });
     const tools = fakeTools();

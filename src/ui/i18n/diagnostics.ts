@@ -259,8 +259,13 @@ export const inspectorTexts = {
     : l.intakeStop === 'full' ? 'Full: takes nothing more'
     : `Up to ${formatCount(l.intakeLimit)} units this month`,
   decay: 'Decomposes',
-  decayValue: (l: LandfillDiagnostics): string =>
-    `${(l.decayPermille / 10).toLocaleString('en-US')}% of its contents a month, at least ${formatCount(l.decayMin)} units (${formatCount(l.decayNextMonth)} next month)`,
+  decayValue: (l: LandfillDiagnostics): string => {
+    const share = `${(l.decayPermille / 10).toLocaleString('en-US')}% of its contents`;
+    // A tile without a road or funding takes nothing: the floor applies every month (P2-D41).
+    return l.intakeStop === 'no_road' || l.intakeStop === 'unfunded'
+      ? `${formatCount(l.decayIdle)} units next month: ${share}, at least ${formatCount(l.decayMin)} while it takes no waste`
+      : `${share} a month (${formatCount(l.decayTaking)} next month); at least ${formatCount(l.decayMin)} in a month it takes no waste`;
+  },
   dezone: 'Remove the zone',
   dezoneValue: (l: LandfillDiagnostics): string => {
     if (l.canDezone) return 'Empty: the zone can be removed with Dezone';
@@ -309,6 +314,48 @@ const stoppedTitles: Record<StoppedReason, string> = {
   unfunded: 'Civic buildings unfunded',
 };
 
+/** "A power plant", "Water pumps", "Power plants and water pumps": what `utility_not_working` is about. */
+function utilityNames(d: CityProblem['detail']): string {
+  const plants = d.plants ?? 0;
+  const pumps = d.pumps ?? 0;
+  if (plants > 0 && pumps > 0) return 'Power plants and water pumps';
+  if (plants > 0) return plants === 1 ? 'A power plant' : 'Power plants';
+  return pumps === 1 ? 'A water pump' : 'Water pumps';
+}
+
+/** What the stopped utilities would give. */
+function utilityResources(d: CityProblem['detail']): string {
+  const plants = (d.plants ?? 0) > 0;
+  const pumps = (d.pumps ?? 0) > 0;
+  return plants && pumps ? 'power and water' : plants ? 'power' : 'water';
+}
+
+/** "1 power plant and 2 water pumps": the stopped utilities, counted. */
+function utilityCount(d: CityProblem['detail']): string {
+  const parts: string[] = [];
+  if ((d.plants ?? 0) > 0) parts.push(plural(d.plants ?? 0, 'power plant', 'power plants'));
+  if ((d.pumps ?? 0) > 0) parts.push(plural(d.pumps ?? 0, 'water pump', 'water pumps'));
+  return parts.join(' and ') || 'utilities';
+}
+
+/** `power_shortage` / `water_shortage`: who is without, who waits to grow, and the network's numbers. */
+function shortageBody(p: CityProblem, what: 'power' | 'water'): string {
+  const d = p.detail;
+  const without = d.without ?? 0;
+  const waiting = d.waiting ?? 0;
+  const parts: string[] = [];
+  if (without > 0) parts.push(`${plural(without, 'building has', 'buildings have')} no ${what} for ${without === 1 ? 'its' : 'their'} stage and will lose it`);
+  if (waiting > 0) parts.push(`${plural(waiting, 'building', 'buildings')} would grow but wait for ${what}`);
+  const who = parts.length > 0 ? `${parts.join('; ')}.` : `Buildings lack ${what}.`;
+  const producer = what === 'power' ? 'power plant' : 'water pump';
+  const supply = d.supply ?? 0;
+  const network =
+    supply === 0
+      ? `There is no working ${producer} on the roads${what === 'water' ? ' (pumps need power)' : ''}.`
+      : `${what === 'power' ? 'Plants' : 'Pumps'} supply ${formatCount(supply)}; buildings use ${formatCount(d.demand ?? 0)}.`;
+  return `${who.charAt(0).toUpperCase()}${who.slice(1)} ${network}`;
+}
+
 function problemTitle(p: CityProblem): string {
   const d = p.detail;
   switch (p.code) {
@@ -322,10 +369,18 @@ function problemTitle(p: CityProblem): string {
       return `${serviceNames[p.service ?? 'police']}: no places left`;
     case 'service_out_of_range':
       return `${serviceNames[p.service ?? 'police']}: out of reach`;
+    case 'service_missing':
+      return `${serviceNames[p.service ?? 'police']}: no ${serviceBuilding[p.service ?? 'police'][0]} yet`;
     case 'facility_not_working':
       return stoppedTitles[p.reason ?? 'no_road'];
     case 'no_road_access':
       return 'Buildings without a road';
+    case 'power_shortage':
+      return (d.without ?? 0) > 0 ? 'Buildings without power' : 'Growth waits for power';
+    case 'water_shortage':
+      return (d.without ?? 0) > 0 ? 'Buildings without water' : 'Growth waits for water';
+    case 'utility_not_working':
+      return `${utilityNames(d)} without ${p.reason === 'no_power' ? 'power' : 'a road'}`;
     case 'waste_unfunded':
       return 'Waste not collected: no funding';
     case 'waste_no_handling':
@@ -333,7 +388,7 @@ function problemTitle(p: CityProblem): string {
     case 'waste_landfill_full':
       return 'Landfills are full';
     case 'waste_capacity':
-      return 'Waste collection falls short';
+      return (d.noRoad ?? 0) > 0 ? 'Waste collection falls short: landfill without a road' : 'Waste collection falls short';
     case 'landfill_filling':
       return (d.months ?? 0) > 0 ? `Landfills full in ~${months(d.months ?? 0)}` : 'Landfills are full';
     case 'density_limit':
@@ -356,20 +411,36 @@ function problemBody(p: CityProblem): string {
       return `${formatCount(p.amount)} ${unit} go unserved within reach of a working ${one}: nearer buildings took all its places. More funding or another ${one} adds places.`;
     case 'service_out_of_range':
       return `${formatCount(p.amount)} ${unit} have no ${one} within reach — ${many} elsewhere do not help them. Build one closer.`;
+    case 'service_missing':
+      return `${formatCount(p.amount)} ${unit} need a ${one}, and the city has none yet. Build the first one among them.`;
     case 'facility_not_working':
       return `${plural(p.count, 'building does', 'buildings do')} not work: ${stopReasons[p.reason ?? 'no_road']}. Upkeep is still paid.`;
     case 'no_road_access':
       return 'No road to the highway within reach: no service reaches them and their waste is not collected.';
+    case 'power_shortage':
+      return shortageBody(p, 'power');
+    case 'water_shortage':
+      return shortageBody(p, 'water');
+    case 'utility_not_working':
+      return `${utilityCount(d)} ${p.count === 1 ? 'does' : 'do'} not work: ${stopReasons[p.reason ?? 'no_road']}. Upkeep is still paid.`;
     case 'waste_unfunded':
       return 'Waste funding is 0%: landfills take nothing and plants stand still. Waste piles up by homes and shops.';
     case 'waste_no_handling':
       return 'There is no landfill and no working recycling center or incinerator. Zone a landfill next to a road.';
     case 'waste_landfill_full':
       return `All ${plural(d.tiles ?? 0, 'landfill tile is', 'landfill tiles are')} full. Zone more landfill or burn waste.`;
-    case 'waste_capacity':
-      return (d.capacity ?? 0) >= (d.generation ?? 0)
-        ? `The city can take ${formatCount(d.capacity ?? 0)} units a month of the ${formatCount(d.generation ?? 0)} it makes: the backlog shrinks slowly.`
-        : `The city can take ${formatCount(d.capacity ?? 0)} units a month but makes ${formatCount(d.generation ?? 0)}: more landfill intake or plants needed.`;
+    case 'waste_capacity': {
+      const enough = (d.capacity ?? 0) >= (d.generation ?? 0);
+      const flow = enough
+        ? `The city can take ${formatCount(d.capacity ?? 0)} units a month of the ${formatCount(d.generation ?? 0)} it makes`
+        : `The city can take ${formatCount(d.capacity ?? 0)} units a month but makes ${formatCount(d.generation ?? 0)}`;
+      const noRoad = d.noRoad ?? 0;
+      if (noRoad === 0) return enough ? `${flow}: the backlog shrinks slowly.` : `${flow}: more landfill intake or plants needed.`;
+      // The tool tooltip and the tile inspector name this cause; so does the summary (P2-D43).
+      const intake = d.noRoadIntake ?? 0;
+      const gain = intake > 0 ? `: a road next to ${noRoad === 1 ? 'it' : 'them'} adds up to ${formatCount(intake)} a month` : '';
+      return `${flow}. ${plural(noRoad, 'landfill tile has', 'landfill tiles have')} no road to the highway and ${noRoad === 1 ? 'takes' : 'take'} nothing${gain}.`;
+    }
     case 'landfill_filling':
       return `${formatCount(p.amount)} units of room left at the current flow. Zone more before waste piles up on the streets.`;
     case 'density_limit':
@@ -395,9 +466,11 @@ export const problemTexts = {
   affected: (p: CityProblem): string =>
     p.code === 'facility_not_working'
       ? `${plural(p.count, 'building', 'buildings')} · ${formatCount(p.affected)} residents and jobs left without service`
-      : p.code === 'landfill_filling'
-        ? plural(p.count, 'landfill tile', 'landfill tiles')
-        : `${formatCount(p.affected)} residents and jobs · ${plural(p.count, 'building', 'buildings')}`,
+      : p.code === 'utility_not_working'
+        ? `${plural(p.count, 'building', 'buildings')}${p.affected > 0 ? ` · ${formatCount(p.affected)} residents and jobs short of ${utilityResources(p.detail)}` : ''}`
+        : p.code === 'landfill_filling'
+          ? plural(p.count, 'landfill tile', 'landfill tiles')
+          : `${formatCount(p.affected)} residents and jobs · ${plural(p.count, 'building', 'buildings')}`,
   shortage: (s: ShortageView): string | null =>
     s.factor >= 1 ? null : `Service shortage penalties now at ${formatShare(s.factor)}${s.adaptation < 1 ? ` (transition ${formatShare(s.adaptation)})` : ''}`,
   show: 'Show',

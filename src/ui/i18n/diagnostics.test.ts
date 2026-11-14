@@ -49,6 +49,56 @@ describe('diagnostics texts (P2-11)', () => {
     for (const code of CITY_PROBLEM_CODES) expect(t.problemBody({ ...base, code })).not.toMatch(/undefined|NaN/);
   });
 
+  it('playtest fixes: "none yet" differs from "out of reach"; power, water, utilities and a landfill without a road read as such', () => {
+    const base: CityProblem = {
+      code: 'service_missing',
+      severity: 'warning',
+      cityWide: false,
+      service: 'police',
+      reason: null,
+      affected: 450,
+      count: 10,
+      amount: 450,
+      exampleTile: 0,
+      actions: [],
+      detail: {},
+    };
+    expect(t.problemTitle(base)).toBe('Police: no police station yet');
+    expect(t.problemBody(base)).toBe('450 residents need a police station, and the city has none yet. Build the first one among them.');
+    const range = { ...base, code: 'service_out_of_range' as const };
+    expect(t.problemTitle(range)).toBe('Police: out of reach');
+    expect(t.problemBody(range)).toContain('police stations elsewhere do not help them. Build one closer.');
+    expect(t.problemBody(base)).not.toContain('elsewhere');
+
+    const power = { ...base, code: 'power_shortage' as const, service: null, detail: { without: 3, waiting: 12, supply: 500, demand: 520 } };
+    expect(t.problemTitle(power)).toBe('Buildings without power');
+    expect(t.problemBody(power)).toBe('3 buildings have no power for their stage and will lose it; 12 buildings would grow but wait for power. Plants supply 500; buildings use 520.');
+    const waiting = { ...power, detail: { without: 0, waiting: 1, supply: 0, demand: 0 } };
+    expect(t.problemTitle(waiting)).toBe('Growth waits for power');
+    expect(t.problemBody(waiting)).toBe('1 building would grow but wait for power. There is no working power plant on the roads.');
+    const water = { ...power, code: 'water_shortage' as const, detail: { without: 0, waiting: 4, supply: 0, demand: 0 } };
+    expect(t.problemTitle(water)).toBe('Growth waits for water');
+    expect(t.problemBody(water)).toContain('There is no working water pump on the roads (pumps need power).');
+
+    const plant = { ...base, code: 'utility_not_working' as const, service: null, reason: 'no_road' as const, count: 1, detail: { plants: 1, pumps: 0 } };
+    expect(t.problemTitle(plant)).toBe('A power plant without a road');
+    expect(t.problemBody(plant)).toBe('1 power plant does not work: no road to the highway within reach. Upkeep is still paid.');
+    expect(t.affected(plant)).toBe('1 building · 450 residents and jobs short of power');
+    expect(t.affected({ ...plant, affected: 0 })).toBe('1 building'); // no shortage: nobody waits for it
+    const pumps = { ...plant, reason: 'no_power' as const, count: 2, detail: { plants: 0, pumps: 2 } };
+    expect(t.problemTitle(pumps)).toBe('Water pumps without power');
+    expect(t.problemBody(pumps)).toMatch(/^2 water pumps do not work: no power/);
+
+    const waste = { ...base, code: 'waste_capacity' as const, service: null, detail: { capacity: 295, generation: 363, noRoad: 27, noRoadIntake: 1350 } };
+    expect(t.problemTitle(waste)).toBe('Waste collection falls short: landfill without a road');
+    expect(t.problemBody(waste)).toBe(
+      'The city can take 295 units a month but makes 363. 27 landfill tiles have no road to the highway and take nothing: a road next to them adds up to 1,350 a month.',
+    );
+    const roads = { ...waste, detail: { capacity: 295, generation: 363, noRoad: 0, noRoadIntake: 0 } };
+    expect(t.problemTitle(roads)).toBe('Waste collection falls short');
+    expect(t.problemBody(roads)).toBe('The city can take 295 units a month but makes 363: more landfill intake or plants needed.');
+  });
+
   it('recoveries name what came back', () => {
     const text = en.notifications.texts.recovered({ items: 'overload:police,stopped:no_power,street_waste,landfill,risk:fire,forecast' });
     expect(text.body).toBe('Resolved: police places, power for civic buildings, waste collection, landfill room, fire risk, the budget forecast.');

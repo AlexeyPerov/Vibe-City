@@ -60,9 +60,11 @@ port and prints it.
    a whole — click it, or include all four tiles; tiles of one only partly covered stay red and the
    building is outlined.
 3. Start the clock (`Space`, or 1x / 2x / 3x in the top bar; a game day passes 4, 10 or 30 times a
-   second, so at 3x a month takes about a second). Windows and dialogs do not pause the clock — press
-   `Space` first if you want to think. Builders arrive when there is demand (bars in the bottom-left
-   corner): homes want jobs, jobs want workers, shops want customers.
+   second, so at 3x a month takes about a second). **New City** and **Save / Load** pause the clock
+   while they are open and give the speed back when they close; the Budget, Services and City issues
+   windows do not — the city runs on so you can watch a funding change work (press `Space` to think).
+   Builders arrive when there is demand (bars in the bottom-left corner): homes want jobs, jobs want
+   workers, shops want customers.
 4. Build a **power plant** (`P`) and a **water pump** (`U`) by a connected road. Power and water
    travel along the road network. Without power a building cannot reach stage 2, without water it
    cannot reach stage 3; a town with no power at all stays at about a thousand people.
@@ -124,11 +126,13 @@ port and prints it.
      burn) and **landfills**; incinerators and landfills also take the old backlog, which is how a city
      recovers after an overload. **Landfills** are dragged as rectangles; every tile needs a road
      connected to the highway within 3 tiles (the tooltip counts the tiles without one), holds 2,500
-     units, takes up to 50 a month and decomposes 1.5 % of what it holds a month (at least 25 units). A
-     landfill is a nuisance to homes and shops within 3 tiles, and the fuller it is, the more it
-     pollutes. A landfill that still holds waste cannot be bulldozed, dezoned, rezoned, paved or built
-     over — no tool gets around it; once its waste has decomposed (a full tile takes about eight game
-     years after it stops taking waste) the zone can be removed.
+     units and takes up to 50 a month. A tile decomposes 1.5 % of what it holds a month, so a working
+     landfill fills up; in a month it takes no waste (no road, waste funding at 0 %, or the city's
+     waste goes to other tiles first) it loses at least 25 units. A landfill is a nuisance to homes and
+     shops within 3 tiles, and the fuller it is, the more it pollutes. A landfill that still holds waste
+     cannot be bulldozed, dezoned, rezoned, paved or built over — no tool gets around it; once its waste
+     has decomposed (a full tile takes about eight game years after it stops taking waste) the zone can
+     be removed.
 9. Things go wrong? **Overlays** (bottom left, `O` cycles them) show road access, power, water,
    pollution, desirability and zone density, and — in the second row — the city maps: **parks** (the
    lift they give each lot), **police**, **fire**, **schools** and **hospitals**, and **waste**. A
@@ -149,8 +153,10 @@ port and prints it.
    A pin over a public building says it does not work (no road, power, water or funding) or is
    overloaded; a landfill fills up visibly, uncollected waste piles up by the houses.
 10. **City issues** (the warning icon in the top bar, with a count) lists the causes holding the city
-   back — a service with no places left or out of reach, buildings stopped for lack of road, power,
-   water or funding, waste with nowhere to go, full landfills, density limits, a coming deficit — the
+   back — a service with no places left, out of reach or not built yet, buildings stopped for lack of
+   road, power, water or funding, homes and workplaces without power or water (or whose growth waits
+   for it), power plants and pumps that do not work (no road, a pump without power), waste with nowhere
+   to go or landfill tiles without a road, full landfills, density limits, a coming deficit — the
    most residents and jobs affected first. *Show* flies the camera to the worst place and inspects it;
    the action button picks the right tool (with the matching map) or opens the budget on Funding.
 11. **Bulldoze** (`X`) removes roads, trees and buildings (the zone stays; the highway cannot be
@@ -209,7 +215,7 @@ about $0.56–0.70 a month each.
 | `1` / `2` / `3` | Residential / commercial / industrial zone |
 | `4` | Dezone |
 | `5` | Density brush |
-| `-` / `=` | Lower / higher zone density (while a zone tool or the density brush is active) |
+| `-` / `=` (also numpad `-` / `+`) | Lower / higher zone density (while a zone tool or the density brush is active) |
 | `X` | Bulldoze |
 | `P` | Power plant |
 | `U` | Water pump |
@@ -330,17 +336,14 @@ owner: a frame-rate check on the target machine class and a human playtest).
 - Alerts about changes of the city remember what they announced only for the open session: after a
   load the city as it is becomes the baseline, and what was already wrong shows in City issues, not as
   a toast.
-- City issues lists services, stopped public buildings, roads, waste, landfills, density limits, money
-  and the v1 transition; a shortage of power or water is announced by a notification and explained by
-  the inspector ("Why isn't it growing?"), but not listed there.
 - Pacing and economy: services, their upkeep and the loan take a large share of the taxes, so the
   operating result of a grown city is a modest surplus, not a pile of money; at 3x a month passes in
   about a second, and a reasonably played 64×64 city reaches 5,000 residents in roughly 6–7 game years
   — under two minutes of running at 3x; the rest of a session is the time spent paused, deciding. The
   numbers are tuned against an autoplayer; so far the game has had an agent's playtest through the
   browser, not a human one.
-- Landfills decompose at least 25 units a tile a month, so a landfill big enough for the city's waste
-  hardly ever fills up; the limit shows when the city outgrows its landfills or stops collecting.
+- A landfill tile decomposes 1.5 % of its contents a month, so a full tile still takes about 37 units a
+  month: a landfill much bigger than the city's waste settles part-full instead of filling to the brim.
 - Performance was measured on an Apple M2 Max; the target machine (M1 / Iris Xe integrated graphics)
   has not been measured. 128×128 maps are supported; there is no level of detail for larger ones.
 

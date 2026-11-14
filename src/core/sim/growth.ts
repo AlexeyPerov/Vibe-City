@@ -31,6 +31,7 @@ import {
   isZoneBuilding,
   spawnChance,
   upgradeChance,
+  waitingOnlyFor,
   type GrowthBlock,
   type ZoneBuilding,
 } from './growth-rules.ts';
@@ -70,14 +71,11 @@ function evaluateLot(state: GameState, ctx: ApplyContext, i: TileIndex): void {
   }
 }
 
-function only(blocks: readonly GrowthBlock[], codes: readonly string[]): boolean {
-  return blocks.length > 0 && blocks.every((b) => codes.includes(b.code));
-}
-
 /** Counts buildings held back by power (stage 1) or water (stage 2) alone, for the monthly hints. */
 function countWaiting(state: GameState, b: ZoneBuilding, blocks: readonly GrowthBlock[]): void {
-  if (b.level === 1 && only(blocks, ['no_power', 'power_shortage'])) state.growth.waitingForPower += 1;
-  else if (b.level === 2 && only(blocks, ['no_water', 'water_shortage'])) state.growth.waitingForWater += 1;
+  const resource = waitingOnlyFor(b, blocks);
+  if (resource === 'power') state.growth.waitingForPower += 1;
+  else if (resource === 'water') state.growth.waitingForWater += 1;
 }
 
 /**

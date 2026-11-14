@@ -1,22 +1,24 @@
 // The city summary (GAME_DESIGN proto-2 §7, P2-11): the causes that hold districts back, one entry per
 // cause, ranked by the residents and jobs they touch, with the worst place and what fixes it. Built from
 // the same derived data the month close uses — the service allocation and its `CoverageGap`s, facility
-// statuses, street backlogs over `freePerBuilding`, the waste capacities, the density rule, the forecast
-// — and nothing else, so its counts are the ones the maps and the inspector show. Pure, never saved.
+// statuses, the power and water layers and the growth rules (`checkRequirements`, `canUpgrade`), street
+// backlogs over `freePerBuilding`, the waste capacities, the density rule, the forecast — and nothing
+// else, so its counts are the ones the maps, the inspector and the toasts show. Pure, never saved.
 
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec, serviceBuildingKind } from '../config/civic.ts';
-import type { CityProblem, CityProblemCode, ProblemAction, StoppedReason } from '../contracts.ts';
+import type { BuildTarget, CityProblem, CityProblemCode, ProblemAction, StoppedReason } from '../contracts.ts';
 import type { GameState } from '../state.ts';
 import { isCivicKind, isZoneKey, SERVICE_KINDS, type CivicKind, type Department, type ServiceKind, type TileIndex } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { adaptationActive, adaptationMonthsLeft, adaptationScale } from './adaptation.ts';
 import { peopleOf, type DiagnosticsContext } from './diagnostics.ts';
 import { forecast } from './forecast.ts';
-import { densityBlock, hasRoadAccess } from './growth-rules.ts';
+import { canUpgrade, checkRequirements, densityBlock, extraConsumption, hasRoadAccess, waitingOnlyFor, type GrowthBlockCode } from './growth-rules.ts';
 import { footprintsDistance } from './service-allocation.ts';
 import { facilityStatus } from './services.ts';
 import { shortageFactor } from './social-field.ts';
+import { hasResource, inNetwork, spareCapacity, type Resource } from './utilities.ts';
 import { cityGenerationMilli, wasteCapacities, wastePlants } from './waste.ts';
 
 const FREE = BALANCE.waste.street.freePerBuilding;
@@ -154,7 +156,11 @@ function serviceProblems(state: GameState, ctx: DiagnosticsContext, stopped: rea
       const fund: ProblemAction[] = state.economy.funding[service] < 100 ? [{ kind: 'funding', department: service }] : [];
       out.push(problem({ code: 'service_over_capacity', severity, service, tally: over, actions: [...fund, { kind: 'build', target: kind }] }));
     }
-    if (range.count > 0) out.push(problem({ code: 'service_out_of_range', severity, service, tally: range, actions: [{ kind: 'build', target: kind }] }));
+    if (range.count > 0) {
+      // No facility of the service at all (built or being built): "build one", not "build one closer".
+      const code: CityProblemCode = a.facilities.length > 0 ? 'service_out_of_range' : 'service_missing';
+      out.push(problem({ code, severity, service, tally: range, actions: [{ kind: 'build', target: kind }] }));
+    }
   }
   return out;
 }
@@ -183,6 +189,100 @@ function stoppedProblems(state: GameState, stopped: readonly Stopped[], byReason
   return out;
 }
 
+/** The resource a growth block is about, if any. */
+function resourceOfBlock(code: GrowthBlockCode): Resource | null {
+  if (code === 'no_power' || code === 'power_shortage') return 'power';
+  if (code === 'no_water' || code === 'water_shortage') return 'water';
+  return null;
+}
+
+/**
+ * Whether a 1×1 at stage 1 (2) may wait for power (water): the resource of its next stage is missing on its
+ * tile, or the network has less to spare than the stage adds — the two checks of `canUpgrade` that give the
+ * blocks `waitingOnlyFor` looks for. Cheap, so `canUpgrade` runs only for these (P2-13: ~2 ms on 128×128).
+ */
+function nextStageLacks(state: GameState, b: Building): boolean {
+  const r: Resource = b.level === 1 ? 'power' : 'water';
+  if (state.world[r][b.y * state.world.width + b.x] !== 1) return true;
+  return spareCapacity(state, r) < extraConsumption([b], { ...b, level: b.level === 1 ? 2 : 3 }, r);
+}
+
+const RESOURCES: readonly Resource[] = ['power', 'water'];
+const PRODUCER: Record<Resource, BuildTarget> = { power: 'power_plant', water: 'water_pump' };
+
+/**
+ * Power and water (P2-D43). For each resource: R/C/I on the road network left without what their stage
+ * needs (`checkRequirements`: the rule that takes their stage away after a few months) and 1×1 buildings
+ * whose upgrade waits for it alone (`waitingOnlyFor`: the monthly "Buildings need power" hint) — one entry,
+ * a warning when somebody is without, a note when only growth waits. Then the power plants and pumps that do
+ * not work: off the network (`inNetwork`, the rule of `recomputeUtilities`) or, for a pump, without power.
+ * Civic buildings without power or water are `facility_not_working`; buildings without a road `no_road_access`.
+ */
+function utilityProblems(state: GameState): CityProblem[] {
+  const without: Record<Resource, Tally> = { power: new Tally(), water: new Tally() };
+  const waiting: Record<Resource, Tally> = { power: new Tally(), water: new Tally() };
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || !isZoneKey(b.kind) || !hasRoadAccess(state, b)) continue;
+    // Stage 1 needs neither power nor water.
+    if (b.level > 1 || b.w > 1) {
+      for (const block of checkRequirements(state, b)) {
+        const r = resourceOfBlock(block.code);
+        if (r) without[r].add(state, b, 0, peopleOf(b));
+      }
+    }
+    if (b.w === 1 && b.level < 3 && nextStageLacks(state, b)) {
+      const r = waitingOnlyFor(b, canUpgrade(state, b));
+      if (r) waiting[r].add(state, b, 0, peopleOf(b));
+    }
+  }
+  const out: CityProblem[] = [];
+  const people: Record<Resource, number> = { power: 0, water: 0 };
+  const { stats } = state;
+  for (const r of RESOURCES) {
+    const off = without[r];
+    const wait = waiting[r];
+    if (off.count === 0 && wait.count === 0) continue;
+    const supply = r === 'power' ? stats.powerSupply : stats.waterSupply;
+    const demand = r === 'power' ? stats.powerDemand : stats.waterDemand;
+    const tally = new Tally();
+    tally.affected = off.affected + wait.affected;
+    tally.count = off.count + wait.count;
+    tally.amount = Math.max(0, demand - supply);
+    tally.example = off.example ?? wait.example;
+    people[r] = tally.affected;
+    out.push(
+      problem({
+        code: r === 'power' ? 'power_shortage' : 'water_shortage',
+        severity: off.count > 0 ? 'warning' : 'info',
+        tally,
+        actions: [{ kind: 'build', target: PRODUCER[r] }],
+        detail: { without: off.count, waiting: wait.count, supply, demand },
+      }),
+    );
+  }
+
+  const stopped: Record<'no_road' | 'no_power', Building[]> = { no_road: [], no_power: [] };
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || (b.kind !== 'power_plant' && b.kind !== 'water_pump')) continue;
+    if (!inNetwork(state.world, b)) stopped.no_road.push(b);
+    else if (b.kind === 'water_pump' && !hasResource(state.world, b, 'power')) stopped.no_power.push(b);
+  }
+  for (const reason of ['no_road', 'no_power'] as const) {
+    const list = stopped[reason];
+    if (list.length === 0) continue;
+    const plants = list.filter((b) => b.kind === 'power_plant').length;
+    const pumps = list.length - plants;
+    const tally = new Tally();
+    // The people short of what these would give: power for plants, water for pumps.
+    tally.affected = (plants > 0 ? people.power : 0) + (pumps > 0 ? people.water : 0);
+    tally.count = list.length;
+    tally.example = list[0]!.y * state.world.width + list[0]!.x;
+    const actions: ProblemAction[] = [{ kind: 'build', target: reason === 'no_road' ? 'road' : 'power_plant' }];
+    out.push(problem({ code: 'utility_not_working', severity: 'warning', reason, tally, actions, detail: { plants, pumps } }));
+  }
+  return out;
+}
+
 function wasteProblems(state: GameState): CityProblem[] {
   const caps = wasteCapacities(state);
   const generation = cityGenerationMilli(state, adaptationScale(state)) / BALANCE.waste.fixedPoint;
@@ -195,7 +295,14 @@ function wasteProblems(state: GameState): CityProblem[] {
     street.add(state, b, b.waste, b.waste);
   }
   for (const pile of state.waste.street) if (pile.amount > FREE && state.world.access[pile.tile] === 1) street.amount += pile.amount;
-  const detail = { capacity, generation: Math.round(generation), tiles: caps.landfillTiles, free: caps.landfillFree };
+  const detail = {
+    capacity,
+    generation: Math.round(generation),
+    tiles: caps.landfillTiles,
+    free: caps.landfillFree,
+    noRoad: caps.landfillNoRoad,
+    noRoadIntake: caps.landfillNoRoadIntake,
+  };
   const out: CityProblem[] = [];
   if (street.count > 0 || street.amount > 0) {
     const landfill: ProblemAction = { kind: 'build', target: 'landfill' };
@@ -215,7 +322,9 @@ function wasteProblems(state: GameState): CityProblem[] {
       actions = [landfill, burn];
     } else {
       code = 'waste_capacity';
-      actions = [...(funding < 100 ? [{ kind: 'funding', department: 'waste' } as const] : []), landfill, burn, recycle];
+      // Landfill tiles without a road take nothing: a road to them is the cheapest intake (P2-D43).
+      const road: ProblemAction[] = caps.landfillNoRoad > 0 ? [{ kind: 'build', target: 'road' }] : [];
+      actions = [...road, ...(funding < 100 ? [{ kind: 'funding', department: 'waste' } as const] : []), landfill, burn, recycle];
     }
     out.push(problem({ code, severity: 'warning', tally: street, actions, detail }));
   } else if (caps.landfillTiles > 0) {
@@ -266,8 +375,12 @@ function codeRank(code: CityProblemCode): number {
     'forecast_deficit',
     'adaptation',
     'facility_not_working',
+    'utility_not_working',
+    'power_shortage',
+    'water_shortage',
     'service_over_capacity',
     'service_out_of_range',
+    'service_missing',
     'no_road_access',
     'waste_unfunded',
     'waste_no_handling',
@@ -294,6 +407,7 @@ export function cityProblems(state: GameState, ctx: DiagnosticsContext): CityPro
   const districts = [
     ...serviceProblems(state, ctx, stopped, byReason),
     ...stoppedProblems(state, stopped, byReason),
+    ...utilityProblems(state),
     ...wasteProblems(state),
   ];
   const density = densityProblem(state);

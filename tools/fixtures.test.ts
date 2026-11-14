@@ -25,16 +25,17 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * Each fixture: the save version of the file, `hashState` of the loaded city (what `__city.hash()` and
  * the console run print) and of its v1 projection (`v1Projection`). The autoplayer cities were regrown
  * when P2-01 limited growth by density (the strategies zone `high`), when P2-06 wired services, waste
- * and fires into the month, and by P2-12 (balance, the proto-2 planner, the `demo` strategy with all
- * five systems); P2-07 re-saved them as v2. e2e-town-32 is still the v1 file of the first prototype:
+ * and fires into the month, by P2-12 (balance, the proto-2 planner, the `demo` strategy with all
+ * five systems) and after the playtest (P2-D41: the landfill floor only for tiles that take no waste);
+ * P2-07 re-saved them as v2. e2e-town-32 is still the v1 file of the first prototype:
  * migrated on load, with the 24-month adaptation.
  */
 const FIXTURES: Record<string, { version: 1 | 2; hash: string; v1: string; adaptation: boolean }> = {
-  'demo-64': { version: 2, hash: '6b8e6eae6bd55f7c', v1: '93afff0535da7150', adaptation: false },
-  'stress-64': { version: 2, hash: '5b2b62f692d372ee', v1: '09cc8928737aeed0', adaptation: false },
-  'stress-128': { version: 2, hash: '87093f5fa19587d7', v1: '905c43560fe2d8f3', adaptation: false },
-  'e2e-start': { version: 2, hash: 'ff51fec51443cfe9', v1: '42bd345d948e2d71', adaptation: false },
-  'e2e-fire': { version: 2, hash: '635fa277ab82d75b', v1: '7faf67b06e4e7d61', adaptation: false },
+  'demo-64': { version: 2, hash: '756cf6560db9b938', v1: 'e327ffe8db0ad116', adaptation: false },
+  'stress-64': { version: 2, hash: 'f1448dcf3948a57b', v1: '09cc8928737aeed0', adaptation: false },
+  'stress-128': { version: 2, hash: '30f40a69fe08fcc7', v1: 'caa9b1e801ea9c2e', adaptation: false },
+  'e2e-start': { version: 2, hash: 'f2d3715c261173a0', v1: 'b812dcbc4860673f', adaptation: false },
+  'e2e-fire': { version: 2, hash: 'f2400f1aa95c4afa', v1: 'b95534b239995bb2', adaptation: false },
   'e2e-town-32': { version: 1, hash: '3884ef2266a1d866', v1: '75d24eb8f8d3727e', adaptation: true },
 };
 

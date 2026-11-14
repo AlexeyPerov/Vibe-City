@@ -3,7 +3,8 @@
 // Buttons: LMB is the tools' (tileDown → tileDrag* → tileUp); RMB/MMB drag pans; an RMB press
 // released without moving more than DRAG_THRESHOLD_PX is a `rightClick` (cancels a tool drag).
 // Wheel zooms at the cursor (smoothed); WASD/arrows pan at a constant screen speed.
-// Keys are matched by `KeyboardEvent.code`, so they work on any keyboard layout.
+// Keys are matched by `KeyboardEvent.code`, so they work on any keyboard layout; an event without a
+// code (some automation tools send only `key`) falls back to the key's US-layout code (`keyCodeOf`).
 
 import type { Renderer } from '../render/renderer.ts';
 import { createEmitter, type GameInput, type TilePointerEvent } from './input-events.ts';
@@ -35,6 +36,49 @@ const PAN_KEYS: Record<string, readonly [number, number]> = {
 export function stepSpeed(speed: Speed, direction: -1 | 1): Speed {
   if (direction < 0) return speed === 0 ? 0 : (Math.max(1, speed - 1) as Speed);
   return Math.min(3, speed + 1) as Speed;
+}
+
+/** `KeyboardEvent.location` of the numeric keypad. */
+const NUMPAD_LOCATION = 3;
+
+/** `KeyboardEvent.key` values (other than letters and digits) and the US-layout code they stand for. */
+const KEY_CODES: Readonly<Record<string, string>> = {
+  ' ': 'Space',
+  Spacebar: 'Space',
+  '[': 'BracketLeft',
+  '{': 'BracketLeft',
+  ']': 'BracketRight',
+  '}': 'BracketRight',
+  '-': 'Minus',
+  _: 'Minus',
+  '=': 'Equal',
+  '+': 'Equal', // Shift+= on a US layout
+  Escape: 'Escape',
+  Esc: 'Escape',
+  Up: 'ArrowUp',
+  Down: 'ArrowDown',
+  Left: 'ArrowLeft',
+  Right: 'ArrowRight',
+};
+
+/** Keys of the numeric keypad by `key`. */
+const NUMPAD_CODES: Readonly<Record<string, string>> = { '-': 'NumpadSubtract', '+': 'NumpadAdd' };
+
+/**
+ * The layout-independent key of a keyboard event: its `code` when the browser gives one (a real
+ * keyboard always does), else — for a synthetic event with an empty or `Unidentified` code — the code
+ * its `key` has on a US layout: letters, digits (numpad ones by `location`), `-` `=` `+`, Space, `[` `]`,
+ * the arrows, Esc and F-keys. `null` when neither says which key it is.
+ */
+export function keyCodeOf(e: Pick<KeyboardEvent, 'code' | 'key' | 'location'>): string | null {
+  if (e.code && e.code !== 'Unidentified') return e.code;
+  const key = e.key ?? '';
+  const numpad = e.location === NUMPAD_LOCATION;
+  if (/^[a-z]$/i.test(key)) return `Key${key.toUpperCase()}`;
+  if (/^[0-9]$/.test(key)) return numpad ? `Numpad${key}` : `Digit${key}`;
+  if (numpad && key in NUMPAD_CODES) return NUMPAD_CODES[key]!;
+  if (/^(Arrow(Up|Down|Left|Right)|F([1-9]|1[0-2]))$/.test(key)) return key;
+  return KEY_CODES[key] ?? null;
 }
 
 /** Keys typed into form fields or editable content are not game hotkeys. */
@@ -204,18 +248,21 @@ export function createInput(canvas: HTMLCanvasElement, session: GameSession, ren
       if (hit) emit('tileDrag', (dragTile = hit));
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return; // browser shortcuts stay the browser's
-    if (e.code in PAN_KEYS) {
-      held.add(e.code);
+    const code = keyCodeOf(e);
+    if (code === null) return;
+    if (code in PAN_KEYS) {
+      held.add(code);
       e.preventDefault();
       return;
     }
-    const action = builtinKeys[e.code] ?? keyBindings.get(e.code);
+    const action = builtinKeys[code] ?? keyBindings.get(code);
     if (!action) return;
     e.preventDefault();
     if (!e.repeat) action(e);
   };
   const onKeyUp = (e: KeyboardEvent): void => {
-    held.delete(e.code);
+    const code = keyCodeOf(e);
+    if (code !== null) held.delete(code);
     if (syncMods(e) && dragTile) {
       const hit = pick();
       if (hit) emit('tileDrag', (dragTile = hit));

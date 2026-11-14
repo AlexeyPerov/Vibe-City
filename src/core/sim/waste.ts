@@ -156,6 +156,9 @@ export interface WasteCapacities {
   landfillCapacity: number;
   landfillStored: number;
   landfillFree: number;
+  /** Landfill tiles without road access (they take nothing), and what they would take a month with one. */
+  landfillNoRoad: number;
+  landfillNoRoadIntake: number;
 }
 
 /** Recycling centers and incinerators with their status and effective capacity, in id order. */
@@ -200,13 +203,19 @@ export function wasteCapacities(state: GameState): WasteCapacities {
     else incineration += p.effective;
   }
   const tiles = landfillIntakes(state);
+  const perTile = effectiveCapacity(W.landfill.intakePerTile, state.economy.funding.waste);
   let intake = 0;
   let stored = 0;
   let free = 0;
+  let noRoad = 0;
+  let noRoadIntake = 0;
   for (const t of tiles) {
     intake += t.limit;
     stored += t.stored;
     free += t.free;
+    if (state.world.access[t.tile] === 1) continue;
+    noRoad += 1;
+    noRoadIntake += Math.min(t.free, perTile);
   }
   return {
     recycling,
@@ -216,6 +225,8 @@ export function wasteCapacities(state: GameState): WasteCapacities {
     landfillCapacity: tiles.length * W.landfill.capacityPerTile,
     landfillStored: stored,
     landfillFree: free,
+    landfillNoRoad: noRoad,
+    landfillNoRoadIntake: noRoadIntake,
   };
 }
 
@@ -223,35 +234,80 @@ export function wasteCapacities(state: GameState): WasteCapacities {
 
 /**
  * One month of decomposition of one landfill tile holding `stored` units with `remainder` milli-units
- * carried over: `decayPermille` of the contents in milli-units plus the remainder, whole units leave,
- * but at least `decayMinPerTile` units (P2-D30) — then nothing is carried. Never more than `stored`.
+ * carried over: `decayPermille` of the contents in milli-units plus the remainder, whole units leave.
+ * A tile that takes no waste this month (`taking` false: closed, or the flow does not reach it) loses at
+ * least `decayMinPerTile` units (P2-D30, P2-D41) — then nothing is carried; a tile that takes waste loses
+ * the share alone, so a working landfill fills. Never more than `stored`.
  */
-export function landfillDecay(stored: number, remainder: number): { units: number; remainder: number } {
+export function landfillDecay(stored: number, remainder: number, taking = false): { units: number; remainder: number } {
   const milli = stored * W.landfill.decayPermille + remainder;
   const share = Math.floor(milli / FIXED);
-  if (share >= W.landfill.decayMinPerTile) return { units: Math.min(stored, share), remainder: milli - share * FIXED };
+  if (taking || share >= W.landfill.decayMinPerTile) return { units: Math.min(stored, share), remainder: milli - share * FIXED };
   return { units: Math.min(stored, W.landfill.decayMinPerTile), remainder: 0 };
 }
 
+/** A landfill tile at the start of the month's decomposition and the share it has lost. */
+interface TileDecay {
+  cell: LandfillCell;
+  stored: number;
+  remainder: number;
+  share: number;
+}
+
 /**
- * One month of decomposition of what the landfills already hold (before this month's intake, §5.2):
- * `landfillDecay` of every tile. A tile with no access or funding decomposes all the same. Emptied
- * tiles leave the list. Returns the units.
+ * The first half of a month's decomposition (before the intake, §5.2): every tile loses its share, as a
+ * tile that takes waste does (`landfillDecay` with `taking`). Emptied tiles leave the list.
  */
-export function decomposeLandfills(state: GameState, dirty?: DirtySet): number {
-  const { landfill } = state.waste;
-  let total = 0;
+function decayShares(state: GameState, dirty: DirtySet | undefined): { units: number; tiles: TileDecay[] } {
+  const tiles: TileDecay[] = [];
   const kept: LandfillCell[] = [];
-  for (const cell of landfill) {
-    const { units, remainder } = landfillDecay(cell.stored, cell.remainder);
-    cell.remainder = remainder;
-    cell.stored -= units;
-    total += units;
-    if (units > 0 && dirty) markTileDirty(dirty, state.world, 'waste', cell.tile);
+  let units = 0;
+  for (const cell of state.waste.landfill) {
+    const step = landfillDecay(cell.stored, cell.remainder, true);
+    tiles.push({ cell, stored: cell.stored, remainder: cell.remainder, share: step.units });
+    cell.remainder = step.remainder;
+    cell.stored -= step.units;
+    units += step.units;
+    if (step.units > 0 && dirty) markTileDirty(dirty, state.world, 'waste', cell.tile);
     if (cell.stored > 0) kept.push(cell);
   }
   state.waste.landfill = kept;
-  return total;
+  return { units, tiles };
+}
+
+/**
+ * The second half (after the intake): a tile that took no waste this month decomposes by the idle rule
+ * instead — `landfillDecay` of its contents at the start of the month without `taking`, so it loses the
+ * rest up to the floor. Its new contents only came from that start (it took nothing), so the result is
+ * one month of the idle rule. Emptied tiles leave the list. Returns the extra units.
+ */
+function decayIdleTiles(state: GameState, tiles: readonly TileDecay[], took: ReadonlySet<TileIndex>, dirty: DirtySet | undefined): number {
+  let extra = 0;
+  for (const t of tiles) {
+    if (took.has(t.cell.tile) || t.cell.stored === 0) continue;
+    const idle = landfillDecay(t.stored, t.remainder);
+    const more = idle.units - t.share;
+    t.cell.remainder = idle.remainder;
+    if (more === 0) continue;
+    t.cell.stored -= more;
+    extra += more;
+    if (dirty) markTileDirty(dirty, state.world, 'waste', t.cell.tile);
+  }
+  if (extra > 0) state.waste.landfill = state.waste.landfill.filter((c) => c.stored > 0);
+  return extra;
+}
+
+const NO_TILES: ReadonlySet<TileIndex> = new Set();
+
+/**
+ * One month of decomposition of what the landfills already hold, with no intake in between: the tiles in
+ * `taking` lose their share, every other tile follows the idle rule with the floor (`landfillDecay`). A
+ * tile with no access or funding decomposes all the same. Emptied tiles leave the list. Returns the
+ * units. The month step splits it around the intake (`wasteMonthly`).
+ */
+export function decomposeLandfills(state: GameState, dirty?: DirtySet, taking: ReadonlySet<TileIndex> = NO_TILES): number {
+  const { units, tiles } = decayShares(state, dirty);
+  return units + decayIdleTiles(state, tiles, taking, dirty);
 }
 
 // ---------------------------------------------------------------- the month
@@ -298,7 +354,8 @@ function markFootprint(state: GameState, dirty: DirtySet | undefined, b: Buildin
 
 /**
  * The waste step of the month close (ARCHITECTURE §4, step 4; GAME_DESIGN §5.2):
- * 1. landfills decompose what they held before;
+ * 1. landfills decompose what they held before — the share of the contents; a tile that ends up taking
+ *    no waste this month loses at least the floor (`landfillDecay`, P2-D41), applied after step 5;
  * 2. active R/C/I generate into their backlogs;
  * 3. working recycling centers take new waste of reachable sources, at most `recycling.maxShare` of it
  *    and their effective capacity;
@@ -311,7 +368,8 @@ export function wasteMonthly(state: GameState, ctx?: ApplyContext, options: Wast
   const dirty = ctx?.changes.dirty;
   const scale = options.generationScale ?? 1;
   const storedStart = totalStoredMass(state.buildings, state.waste);
-  const decomposed = decomposeLandfills(state, dirty);
+  // Decomposition before the intake: the shares now, the idle tiles' floor once the intake is known.
+  const decay = decayShares(state, dirty);
 
   const sources: Source[] = [];
   let generated = 0;
@@ -334,7 +392,9 @@ export function wasteMonthly(state: GameState, ctx?: ApplyContext, options: Wast
   let intakeCapacity = 0;
   for (const t of intakes) intakeCapacity += t.limit;
   const landfilled = takeQueue(sources, intakeCapacity);
-  buryInLandfills(state, intakes, landfilled, dirty);
+  const took = buryInLandfills(state, intakes, landfilled, dirty);
+  const idleExtra = decayIdleTiles(state, decay.tiles, took, dirty);
+  const decomposed = decay.units + idleExtra;
 
   let unprocessed = 0;
   let unreachable = 0;
@@ -366,7 +426,8 @@ export function wasteMonthly(state: GameState, ctx?: ApplyContext, options: Wast
     street: unprocessed + unreachable,
     landfill,
     landfilled,
-    landfillFree: landfillFree - landfilled,
+    // The idle tiles' floor came after the limits were read: their room grew by it.
+    landfillFree: landfillFree - landfilled + idleExtra,
     intakeCapacity,
     recyclingCapacity: caps.recycling,
     incinerationCapacity: caps.incineration,
@@ -375,9 +436,13 @@ export function wasteMonthly(state: GameState, ctx?: ApplyContext, options: Wast
   };
 }
 
-/** Puts `amount` (≤ the sum of limits) into the landfill tiles in tile order, each up to its limit. */
-function buryInLandfills(state: GameState, intakes: readonly LandfillIntake[], amount: number, dirty: DirtySet | undefined): void {
-  if (amount === 0) return;
+/**
+ * Puts `amount` (≤ the sum of limits) into the landfill tiles in tile order, each up to its limit.
+ * Returns the tiles that took some.
+ */
+function buryInLandfills(state: GameState, intakes: readonly LandfillIntake[], amount: number, dirty: DirtySet | undefined): Set<TileIndex> {
+  const took = new Set<TileIndex>();
+  if (amount === 0) return took;
   const cells = new Map(state.waste.landfill.map((c) => [c.tile, c]));
   let left = amount;
   for (const t of intakes) {
@@ -385,6 +450,7 @@ function buryInLandfills(state: GameState, intakes: readonly LandfillIntake[], a
     const put = Math.min(t.limit, left);
     if (put === 0) continue;
     left -= put;
+    took.add(t.tile);
     const cell = cells.get(t.tile);
     if (cell) cell.stored = addMass(cell.stored, put);
     else cells.set(t.tile, { tile: t.tile, stored: put, remainder: 0 });
@@ -392,6 +458,7 @@ function buryInLandfills(state: GameState, intakes: readonly LandfillIntake[], a
   }
   if (left !== 0) throw new Error(`buryInLandfills: ${left} units over the intake limits`);
   state.waste.landfill = [...cells.values()].sort((a, b) => a.tile - b.tile);
+  return took;
 }
 
 /**

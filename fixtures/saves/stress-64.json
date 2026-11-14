@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
   "version": 2,
-  "savedAt": "2026-11-14T06:42:18.822Z",
+  "savedAt": "2026-11-14T11:34:31.536Z",
   "name": "Stress Town",
   "summary": {
     "tick": 4320,
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Stress Town",
       "seed": 4,
-      "createdAt": "2026-11-14T06:42:17.203Z"
+      "createdAt": "2026-11-14T11:34:30.247Z"
     },
     "tick": 4320,
     "rng": [
@@ -315,152 +315,157 @@
         {
           "tile": 345,
           "stored": 2500,
-          "remainder": 385
+          "remainder": 910
         },
         {
           "tile": 346,
           "stored": 2500,
-          "remainder": 385
+          "remainder": 910
         },
         {
           "tile": 347,
           "stored": 2500,
-          "remainder": 385
+          "remainder": 910
         },
         {
           "tile": 348,
           "stored": 2500,
-          "remainder": 385
+          "remainder": 910
         },
         {
           "tile": 349,
           "stored": 2500,
-          "remainder": 880
+          "remainder": 715
         },
         {
           "tile": 350,
           "stored": 2500,
-          "remainder": 345
+          "remainder": 960
         },
         {
           "tile": 409,
           "stored": 2500,
-          "remainder": 370
+          "remainder": 385
         },
         {
           "tile": 410,
           "stored": 2500,
-          "remainder": 355
+          "remainder": 455
         },
         {
           "tile": 411,
-          "stored": 2490,
-          "remainder": 450
+          "stored": 2500,
+          "remainder": 970
         },
         {
           "tile": 412,
-          "stored": 2396,
-          "remainder": 75
+          "stored": 2500,
+          "remainder": 290
         },
         {
           "tile": 413,
-          "stored": 2311,
-          "remainder": 260
+          "stored": 2500,
+          "remainder": 285
         },
         {
           "tile": 414,
-          "stored": 2216,
-          "remainder": 300
+          "stored": 2500,
+          "remainder": 345
         },
         {
           "tile": 473,
-          "stored": 2022,
-          "remainder": 325
+          "stored": 2456,
+          "remainder": 580
         },
         {
           "tile": 474,
-          "stored": 1971,
-          "remainder": 255
+          "stored": 2384,
+          "remainder": 975
         },
         {
           "tile": 475,
-          "stored": 1925,
-          "remainder": 305
+          "stored": 2305,
+          "remainder": 90
         },
         {
           "tile": 476,
-          "stored": 1908,
-          "remainder": 435
+          "stored": 2277,
+          "remainder": 895
         },
         {
           "tile": 477,
-          "stored": 1864,
-          "remainder": 185
+          "stored": 2257,
+          "remainder": 395
         },
         {
           "tile": 478,
-          "stored": 1836,
-          "remainder": 850
+          "stored": 2233,
+          "remainder": 5
         },
         {
           "tile": 537,
-          "stored": 1819,
-          "remainder": 270
-        },
-        {
-          "tile": 538,
-          "stored": 1773,
+          "stored": 2211,
           "remainder": 735
         },
         {
+          "tile": 538,
+          "stored": 2180,
+          "remainder": 460
+        },
+        {
           "tile": 539,
-          "stored": 1749,
-          "remainder": 500
+          "stored": 2163,
+          "remainder": 970
         },
         {
           "tile": 540,
-          "stored": 1688,
-          "remainder": 0
+          "stored": 2133,
+          "remainder": 915
         },
         {
           "tile": 541,
-          "stored": 1675,
-          "remainder": 0
+          "stored": 2104,
+          "remainder": 280
         },
         {
           "tile": 542,
-          "stored": 1604,
-          "remainder": 0
+          "stored": 2070,
+          "remainder": 480
         },
         {
           "tile": 601,
-          "stored": 1582,
-          "remainder": 0
+          "stored": 2040,
+          "remainder": 360
         },
         {
           "tile": 602,
-          "stored": 1507,
-          "remainder": 0
+          "stored": 1997,
+          "remainder": 90
         },
         {
           "tile": 603,
-          "stored": 955,
-          "remainder": 0
+          "stored": 1731,
+          "remainder": 550
         },
         {
           "tile": 604,
-          "stored": 508,
-          "remainder": 0
+          "stored": 1515,
+          "remainder": 575
         },
         {
           "tile": 605,
-          "stored": 182,
-          "remainder": 0
+          "stored": 1182,
+          "remainder": 905
         },
         {
           "tile": 606,
-          "stored": 1,
-          "remainder": 0
+          "stored": 567,
+          "remainder": 960
+        },
+        {
+          "tile": 665,
+          "stored": 7,
+          "remainder": 30
         }
       ]
     },

@@ -228,6 +228,18 @@ export function canUpgrade(state: GameState, b: Building): GrowthBlock[] {
   return checkCapacity(state, [b], { ...b, level: next }, out);
 }
 
+/**
+ * The resource an upgrade waits for alone (`canUpgrade` blocks): stage 1 held back only by power, stage 2
+ * only by water, else `null`. The monthly `power_needed` / `water_needed` hints count these buildings, and
+ * the city summary lists them (P2-D43).
+ */
+export function waitingOnlyFor(b: Pick<Building, 'level'>, blocks: readonly GrowthBlock[]): Resource | null {
+  const only = (codes: readonly GrowthBlockCode[]): boolean => blocks.length > 0 && blocks.every((x) => codes.includes(x.code));
+  if (b.level === 1 && only(['no_power', 'power_shortage'])) return 'power';
+  if (b.level === 2 && only(['no_water', 'water_shortage'])) return 'water';
+  return null;
+}
+
 function clamp01(p: number): number {
   return Math.min(1, Math.max(0, p));
 }
