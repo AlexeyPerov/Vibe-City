@@ -5,9 +5,12 @@ industrial land, power and water the town, set taxes — and watch the city grow
 Real 3D with a fixed isometric orthographic camera; every building, tree and street lamp is generated
 procedurally from a seed. No backend: one static page.
 
-This is the **first playable prototype**: a short but real game. In one sitting you grow a town of
-several thousand people and see the chain of cause and effect — roads → access → buildings →
-population → demand → taxes → budget.
+This is the **second prototype** (proto-2). The first one was a short but real game about the chain
+roads → access → buildings → population → demand → taxes → budget. Proto-2 keeps that loop and makes a
+growing city ask for decisions after its first few thousand residents: where to allow **denser zoning**,
+which **public services** (police, fire, schools, hospitals) to build and how much to **fund** them, when
+to take a **loan**, how to lift a district with a **park**, and where the city's **waste** goes. Every
+choice has a visible price and an upkeep, and the budget no longer pays for everything on its own.
 
 ![Downtown of the demo city: offices and towers by the highway, residential blocks of every stage, industry in the corner](docs-assets/screenshot-downtown.jpg)
 
@@ -56,8 +59,10 @@ port and prints it.
    above the new limit simply stops growing (the tooltip says how many). A 2×2 building changes only as
    a whole — click it, or include all four tiles; tiles of one only partly covered stay red and the
    building is outlined.
-3. Start the clock (`Space`, or 1x / 2x / 3x in the top bar). Builders arrive when there is demand
-   (bars in the bottom-left corner): homes want jobs, jobs want workers, shops want customers.
+3. Start the clock (`Space`, or 1x / 2x / 3x in the top bar; a game day passes 4, 10 or 30 times a
+   second, so at 3x a month takes about a second). Windows and dialogs do not pause the clock — press
+   `Space` first if you want to think. Builders arrive when there is demand (bars in the bottom-left
+   corner): homes want jobs, jobs want workers, shops want customers.
 4. Build a **power plant** (`P`) and a **water pump** (`U`) by a connected road. Power and water
    travel along the road network. Without power a building cannot reach stage 2, without water it
    cannot reach stage 3; a town with no power at all stays at about a thousand people.
@@ -88,15 +93,42 @@ port and prints it.
 8. **Public buildings** come in three toolbar groups, each with a palette above the toolbar while it
    is in use: **Parks** (`K`: small park, plaza) lift nearby homes and shops; **Services** (`E`: police
    station, fire station, school, hospital) serve the residents within their radius up to their
-   capacity; **Waste** (`B`: landfill, recycling center, incinerator) takes the city's waste. Press the
-   key again for the next kind. At the cursor the tooltip shows the price, the upkeep at the current
-   funding, what the building can do and how far it reaches (a dashed frame), and warns — without
-   blocking — if it would stand idle: no road to the highway, no spare power or water, its department
-   funded at 0 %. Service buildings take 45–60 days to build. **Landfills** are dragged as rectangles
-   by a road; each tile holds a limited amount and takes some waste every month. A landfill that still
-   holds waste cannot be bulldozed, dezoned, rezoned, paved or built over — no tool gets around it;
-   once its waste has decomposed (a full tile takes about eight game years after it stops taking
-   waste) the zone can be removed.
+   capacity; **Waste** (`B`: landfill, recycling center, incinerator) takes the city's waste. The key
+   picks the kind of its group you used last (the first one at the start); pressed again, the next
+   kind — or click a kind in the palette. At the cursor the tooltip shows the price, the upkeep at the
+   current funding, what the building can do and how far it reaches (a dashed frame), and warns —
+   without blocking — if it would stand idle: no road to the highway within 3 tiles, no spare power or
+   water, its department funded at 0 %. Parks and public buildings go on unzoned land (dezone a lot
+   first). Service buildings take 45–60 days to build. Prices and upkeep are in the table below.
+   - **How services work.** Each building serves a limited number of people within its radius, nearest
+     first: a police station protects 2,500 residents within 12 tiles, a fire station covers 5,000
+     *risk points* within 12 (homes, shops and — most — factories carry fire risk), a school teaches
+     500 pupils within 14 (about one resident in five is a pupil), a hospital treats 4,000 residents
+     within 16. A building out of reach of every station is *out of reach* — spare places elsewhere do
+     not help it; one in reach of a station whose places are taken is *over capacity*. A
+     service building works only when it is built, has a road to the highway, power and water, and
+     its department's funding is above 0 %; its capacity follows the funding (50 % funding, half the
+     places). Police lowers crime, fire stations lower fire risk and make local fires rarer and less
+     damaging, schools raise education slowly (years) and hospitals raise health faster (months);
+     crime, fire risk, poor education and health and street waste lower a district's desirability,
+     good education and health raise it. Shortage penalties start at 1,000 residents and reach full
+     strength at 5,000, so a small town needs no services yet.
+   - **Local fires** (an option of **New**): at most one building a month may catch fire, more likely
+     where fire risk is high; it is put out, or the building burns out and stands abandoned until you
+     clear it. There is no fire spread and no trucks to send.
+   - **Waste.** Homes, shops and factories make waste every month (factories the most). A building
+     with a road to the highway has it collected; what the city cannot take piles up in the street
+     next to it, and more than 4 units a building lower desirability and health and raise fire risk.
+     Collection goes, in this order, to **recycling centers** (only new waste: at most 40 % of the
+     month's waste, up to 250 units each), **incinerators** (500 units each; they pollute while they
+     burn) and **landfills**; incinerators and landfills also take the old backlog, which is how a city
+     recovers after an overload. **Landfills** are dragged as rectangles; every tile needs a road
+     connected to the highway within 3 tiles (the tooltip counts the tiles without one), holds 2,500
+     units, takes up to 50 a month and decomposes 1.5 % of what it holds a month (at least 25 units). A
+     landfill is a nuisance to homes and shops within 3 tiles, and the fuller it is, the more it
+     pollutes. A landfill that still holds waste cannot be bulldozed, dezoned, rezoned, paved or built
+     over — no tool gets around it; once its waste has decomposed (a full tile takes about eight game
+     years after it stops taking waste) the zone can be removed.
 9. Things go wrong? **Overlays** (bottom left, `O` cycles them) show road access, power, water,
    pollution, desirability and zone density, and — in the second row — the city maps: **parks** (the
    lift they give each lot), **police**, **fire**, **schools** and **hospitals**, and **waste**. A
@@ -131,6 +163,35 @@ the loan repaid, the end of the transition — are announced once per cause (not
 repeated while they last unless they double, and their end is summed up in one "Back to normal". **Graphics** (sliders icon) switches between High (sun shadows) and Low quality
 and toggles a tilt-shift "miniature" look.
 
+![The demo city with the fire map in its Coverage view (green — served, red — out of reach of any fire station; pins mark public buildings that are overloaded or stopped) and the City issues panel listing the causes with Show and Build buttons](docs-assets/screenshot-city-issues.jpg)
+
+## Prices and upkeep
+
+The city starts with $20,000. Upkeep is per month at 100 % funding; a department's funding scales the
+upkeep and the capacity of its buildings (at 0 % they stop and cost 20 %). Bulldozing a public building,
+plant or pump costs 20 % of its price. The tooltip always shows the exact price before you pay.
+
+| What | Price | Upkeep / month | Does |
+|---|---|---|---|
+| Road | $10 a tile | $2 a tile | Connects lots (within 3 tiles) to the highway |
+| Zoning low / medium / high | $5 / $10 / $20 a tile | — | Lots grow up to stage 1 / 2 / 3 and 2×2 |
+| Power plant (2×2) | $5,000 | $300 | 500 power along connected roads |
+| Water pump | $1,500 | $100 | 250 water; needs 10 power |
+| Small park | $300 | $15 | Lifts homes and shops within 4 tiles, up to +8 |
+| Plaza (2×2) | $1,600 | $60 | Lifts homes and shops within 6 tiles, up to +12 |
+| Police station (2×2) | $2,500 | $200 | 2,500 residents within 12 tiles |
+| Fire station (2×2) | $2,500 | $200 | 5,000 risk points within 12 tiles |
+| School (2×2) | $3,000 | $270 | 500 pupils within 14 tiles |
+| Hospital (2×2) | $4,500 | $380 | 4,000 residents within 16 tiles |
+| Landfill | $40 a tile | $4 a tile | Holds 2,500 units, takes 50 a month |
+| Recycling center (2×2) | $5,000 | $320 | Up to 250 units of new waste a month |
+| Incinerator (2×2) | $6,500 | $380 | Burns 500 units a month; pollutes |
+| Loan | $10,000 once | ~$216 → $167 | 60 months at 0.5 % a month on what is still owed |
+
+All parks together add at most +15 to a lot (shops get three quarters, industry nothing). Taxes bring
+up to $8 a resident, $10 a shop job and $8 a factory job a month at 100 %; at the starting 7 % that is
+about $0.56–0.70 a month each.
+
 ## Controls
 
 | Input | Action |
@@ -152,9 +213,9 @@ and toggles a tilt-shift "miniature" look.
 | `X` | Bulldoze |
 | `P` | Power plant |
 | `U` | Water pump |
-| `K` | Parks: small park, plaza (again: the next one) |
-| `E` | Services: police station, fire station, school, hospital (again: the next one) |
-| `B` | Waste: landfill, recycling center, incinerator (again: the next one) |
+| `K` | Parks: small park, plaza (the kind used last; again: the next one) |
+| `E` | Services: police station, fire station, school, hospital (the kind used last; again: the next one) |
+| `B` | Waste: landfill, recycling center, incinerator (the kind used last; again: the next one) |
 | `G` | Grid on/off (always on while building) |
 | `O` | Cycle map overlays (12 maps; the legend switches a service map between coverage and result) |
 | `F3` | Performance overlay |
@@ -257,8 +318,9 @@ and the work journal of the first prototype remain in the local, ignored `specs/
 The [proto-2 plan and agent handoff](specs/proto-2/README.md), including working art references,
 are versioned in `specs/proto-2/`: density, parks, services, waste, the budget with a loan, saves v2,
 the build tools, the management windows and the diagnostics (maps, inspector, city issues, alerts) are
-in the game, the balance is tuned and the performance pass is done; the final e2e regression and
-acceptance are still ahead.
+in the game, the balance is tuned, the performance pass and the end-to-end regression are done, and the
+acceptance table A01–A22 is in `specs/proto-2/tasks/P2-15-acceptance.md` (two points still wait for the
+owner: a frame-rate check on the target machine class and a human playtest).
 
 ## Known limitations
 
@@ -268,8 +330,17 @@ acceptance are still ahead.
 - Alerts about changes of the city remember what they announced only for the open session: after a
   load the city as it is becomes the baseline, and what was already wrong shows in City issues, not as
   a toast.
-- Pacing and economy are tuned for a first playthrough: money piles up after the first few years, and
-  at 3x a city passes 5 000 people within a few minutes of play.
+- City issues lists services, stopped public buildings, roads, waste, landfills, density limits, money
+  and the v1 transition; a shortage of power or water is announced by a notification and explained by
+  the inspector ("Why isn't it growing?"), but not listed there.
+- Pacing and economy: services, their upkeep and the loan take a large share of the taxes, so the
+  operating result of a grown city is a modest surplus, not a pile of money; at 3x a month passes in
+  about a second, and a reasonably played 64×64 city reaches 5,000 residents in roughly 6–7 game years
+  — under two minutes of running at 3x; the rest of a session is the time spent paused, deciding. The
+  numbers are tuned against an autoplayer; so far the game has had an agent's playtest through the
+  browser, not a human one.
+- Landfills decompose at least 25 units a tile a month, so a landfill big enough for the city's waste
+  hardly ever fills up; the limit shows when the city outgrows its landfills or stops collecting.
 - Performance was measured on an Apple M2 Max; the target machine (M1 / Iris Xe integrated graphics)
   has not been measured. 128×128 maps are supported; there is no level of detail for larger ones.
 

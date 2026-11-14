@@ -103,6 +103,14 @@ Since P2-01 zoning without a density gives `low` lots that never pass stage 1, h
 `high` also costs more, so the recipe now grows a slightly different town. The e2e test checks the name,
 the map size, the date and that the town is populated, so that is fine.
 
+## Checking the v1 transition by hand
+
+`legacy/` is not served to the game. To play an old city under `npm run dev`, either **Import** the file in
+the Save / Load window, or copy it into the dev saves folder under another name and press **Load** there
+(P2-15 did this: `cp fixtures/saves/legacy/golden-v1.json saves/old-v1-city.json`). The game migrates the copy
+and writes v2 when you save over it; the original in `legacy/` stays untouched. Delete the copy and your other
+dev saves afterwards. `?load=fixture:e2e-town-32` opens the small v1 town without copying anything.
+
 ## When the format changes
 
 A new save version comes with a migration step (`src/persistence/migrations.ts`): fixtures keep loading
