@@ -12,7 +12,7 @@ import { civic, troubleTown } from './diagnostics-fixtures.ts';
 import { capacityOf } from './economy.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { lot, pinDemand, roadColumn, setDesirability } from './growth-fixtures.ts';
-import { cityProblems } from './problems.ts';
+import { cityProblems, isServiceNote } from './problems.ts';
 import { allocateServices } from './services.ts';
 import { consumptionOf, recomputeUtilities } from './utilities.ts';
 
@@ -301,7 +301,7 @@ describe('cityProblems (P2-11)', () => {
     expect(problems(state).some((x) => x.code === 'density_limit')).toBe(false);
   });
 
-  it('money and the transition come first; ranking by people affected; nothing changes the state', () => {
+  it('money and the transition come first; ranking by urgency, then people affected; nothing changes the state', () => {
     const { state } = troubleTown();
     state.economy.funds = -500;
     state.adaptation = { startTick: state.tick - 30, endTick: state.tick + 300 };
@@ -311,7 +311,25 @@ describe('cityProblems (P2-11)', () => {
     expect(list.slice(0, 2).map((p) => p.code)).toEqual(['funds_negative', 'adaptation']);
     expect(list[1]!.detail.scale).toBeCloseTo(30 / 330, 6);
     const districts = list.filter((p) => !p.cityWide);
-    for (let k = 1; k < districts.length; k++) expect(districts[k - 1]!.affected).toBeGreaterThanOrEqual(districts[k]!.affected);
+    const tier = (p: CityProblem): number => (p.severity === 'critical' ? 0 : p.severity === 'warning' ? 1 : isServiceNote(p) ? 3 : 2);
+    for (let k = 1; k < districts.length; k++) {
+      const [a, b] = [districts[k - 1]!, districts[k]!];
+      expect(tier(a)).toBeLessThanOrEqual(tier(b));
+      if (tier(a) === tier(b)) expect(a.affected).toBeGreaterThanOrEqual(b.affected);
+    }
+  });
+
+  it('below the penalty ramp the causes that hurt now lead and service gaps that cost nothing yet come last', () => {
+    const { state } = troubleTown();
+    state.stats.population = 900;
+    const districts = problems(state).filter((p) => !p.cityWide);
+    const notes = districts.filter(isServiceNote);
+    expect(notes.length).toBeGreaterThan(0);
+    const firstNote = districts.indexOf(notes[0]!);
+    // Every service note sits after every other cause, however many people it concerns.
+    expect(districts.slice(firstNote).every(isServiceNote)).toBe(true);
+    expect(districts.slice(0, firstNote).some((p) => p.severity === 'warning')).toBe(true);
+    expect(Math.max(...notes.map((p) => p.affected))).toBeGreaterThan(Math.min(...districts.slice(0, firstNote).map((p) => p.affected)));
   });
 
   it('below the penalty ramp (no services needed before 1 000 residents) service gaps are notes', () => {

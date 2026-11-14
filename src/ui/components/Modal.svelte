@@ -9,10 +9,12 @@
     onclose: () => void;
     testid: string;
     width?: number;
+    /** A fixed height (CSS length) for windows with tabs: switching tabs never moves the tabs; the body scrolls. */
+    height?: string | null;
     children: Snippet;
   }
 
-  let { title, onclose, testid, width = 440, children }: Props = $props();
+  let { title, onclose, testid, width = 440, height = null, children }: Props = $props();
 
   /** The press started on the backdrop (a drag that ends there, e.g. off a slider, does not close). */
   let pressedBackdrop = false;
@@ -65,10 +67,11 @@
 <svelte:window onkeydowncapture={strayKeys} />
 
 <dialog
-  class="modal"
+  class={['modal', { fixed: height !== null }]}
   aria-labelledby={`${testid}-title`}
   data-testid={testid}
   style:--modal-width={`${width}px`}
+  style:--modal-height={height}
   {@attach open}
   {onclose}
   onkeydown={keepKeys}
@@ -103,6 +106,19 @@
     line-height: 1.4;
     pointer-events: auto;
     overflow: hidden;
+  }
+
+  .modal.fixed {
+    height: min(var(--modal-height), calc(100vh - 48px));
+  }
+
+  .modal.fixed .frame {
+    height: 100%;
+  }
+
+  .modal.fixed .body {
+    flex: 1;
+    min-height: 0;
   }
 
   .modal::backdrop {

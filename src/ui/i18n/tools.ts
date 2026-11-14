@@ -141,6 +141,8 @@ export const toolTexts = {
     return t.capacity < t.nominal ? `${text} (${formatCount(t.nominal)} at 100%)` : text;
   },
   buildTime: (days: number): string | null => (days > 0 ? `Ready ${plural(days, 'day', 'days')} after placing` : null),
+  /** Last month's operating result (taxes minus upkeep and interest), and the same with the upkeep this adds. */
+  balance: (before: string, after: string): string => `Monthly result ${before} → ${after}`,
   /** Palette button: price, then upkeep at the current funding. */
   paletteUpkeep: (upkeep: number): string => `+${formatMoney(upkeep)}/mo`,
   paletteLabel: (name: string, t: PlaceableTerms, effect: string | null): string =>

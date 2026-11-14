@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { BuildTarget, CityProblem, ProblemAction } from '../../core/contracts.ts';
-  import type { ToolId } from '../../game/tools/index.ts';
+  import type { CityProblem, ProblemAction } from '../../core/contracts.ts';
+  import { isServiceNote } from '../../core/sim/problems.ts';
   import type { OverlayMode } from '../../render/overlay-modes.ts';
+  import { BUILD_TOOL, pickTool } from '../actions.ts';
   import type { BudgetTab } from '../i18n/management.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
@@ -22,27 +23,13 @@
   const snap = $derived(snapshot.current);
   const problems = $derived(snap.issues ?? []);
   const cityWide = $derived(problems.filter((p) => p.cityWide));
-  const districts = $derived(problems.filter((p) => !p.cityWide));
+  const districts = $derived(problems.filter((p) => !p.cityWide && !isServiceNote(p)));
+  /** Service gaps that cost nothing yet: last in the ranking, folded away (they are no reason to act now). */
+  const notes = $derived(problems.filter((p) => !p.cityWide && isServiceNote(p)));
   const shortage = $derived(snap.shortage);
 
   // While the panel is open every snapshot ranks the problems again (P2-11).
   onMount(() => bridge.watch('issues'));
-
-  const TOOL: Record<BuildTarget, ToolId> = {
-    power_plant: 'place-power',
-    water_pump: 'place-water',
-    park: 'place-park',
-    plaza: 'place-plaza',
-    police_station: 'place-police',
-    fire_station: 'place-fire',
-    school: 'place-school',
-    hospital: 'place-hospital',
-    recycling_center: 'place-recycling',
-    incinerator: 'place-incinerator',
-    landfill: 'landfill',
-    road: 'road',
-    density: 'density',
-  };
 
   const SEVERITY_ICON: Record<CityProblem['severity'], IconName> = { critical: 'critical', warning: 'warning', info: 'info' };
 
@@ -62,12 +49,7 @@
 
   function act(p: CityProblem, a: ProblemAction) {
     if (a.kind === 'build') {
-      tools.select(TOOL[a.target]);
-      const map = mapOf(p, a);
-      if (map) {
-        if (p.service) bridge.setOverlayView('coverage');
-        bridge.setOverlay(map);
-      }
+      pickTool({ bridge, tools }, BUILD_TOOL[a.target], mapOf(p, a), p.service !== null);
       onclose();
     } else if (a.kind === 'funding') onBudget('funding');
     else onBudget(a.tab);
@@ -101,7 +83,7 @@
 
 {#snippet item(p: CityProblem)}
   <li class={['problem', p.severity]} data-testid="issue" data-code={p.code} data-service={p.service} data-reason={p.reason}>
-    <span class="severity" title={t.severities[p.severity]}><Icon name={SEVERITY_ICON[p.severity]} size={17} /></span>
+    <span class="severity" data-tip={t.severities[p.severity]}><Icon name={SEVERITY_ICON[p.severity]} size={17} /></span>
     <div class="text">
       <strong>{t.problemTitle(p)}</strong>
       {#if !p.cityWide}<span class="affected num" data-testid="issue-affected">{t.affected(p)}</span>{/if}
@@ -110,12 +92,12 @@
       {#if p.exampleTile !== null || p.actions.length > 0}
         <div class="actions">
           {#if p.exampleTile !== null}
-            <button type="button" class="hud-button" title={t.showHint} data-testid="issue-show" onclick={() => show(p)}>
+            <button type="button" class="hud-button outlined" data-tip={t.showHint} data-testid="issue-show" onclick={() => show(p)}>
               <Icon name="target" size={14} />{t.show}
             </button>
           {/if}
           {#each p.actions as a, k (k)}
-            <button type="button" class="hud-button" data-testid="issue-action" data-action={a.kind} onclick={() => act(p, a)}>{t.actionLabel(a)}</button>
+            <button type="button" class="hud-button outlined" data-testid="issue-action" data-action={a.kind} onclick={() => act(p, a)}>{t.actionLabel(a)}</button>
           {/each}
         </div>
       {/if}
@@ -146,6 +128,15 @@
       <ol>
         {#each districts as p (`${p.code}:${p.service}:${p.reason}`)}{@render item(p)}{/each}
       </ol>
+    {/if}
+    {#if notes.length > 0}
+      <details class="later" data-testid="issues-later">
+        <summary>{t.later(notes.length)}</summary>
+        <p class="intro">{t.laterHint(shortage)}</p>
+        <ol>
+          {#each notes as p (`${p.code}:${p.service}`)}{@render item(p)}{/each}
+        </ol>
+      </details>
     {/if}
   </div>
 </section>
@@ -199,6 +190,24 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--hud-muted);
+  }
+
+  .later {
+    margin-top: 10px;
+  }
+
+  summary {
+    margin-bottom: 6px;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--hud-muted);
+    cursor: pointer;
+  }
+
+  summary:hover {
+    color: var(--hud-text);
   }
 
   ol {

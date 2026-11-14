@@ -229,6 +229,20 @@ describe('ToolController', () => {
     expect(t.tools.state.dragging).toBe(false);
   });
 
+  it('RMB click without a drag returns to inspect and keeps the selection', () => {
+    const t = setup();
+    t.emit('tileDown', pointer(4, 4));
+    t.emit('tileUp', pointer(4, 4));
+    expect(t.session.selectedTile).toEqual({ x: 4, y: 4 });
+    t.tools.select('place-power');
+    t.emit('rightClick', pointer(8, 10));
+    expect(t.tools.tool).toBe('inspect');
+    t.emit('rightClick', pointer(8, 10)); // in inspect: nothing more
+    expect(t.tools.tool).toBe('inspect');
+    expect(t.session.selectedTile).toEqual({ x: 4, y: 4 });
+    expect(t.session.commandLog).toHaveLength(0);
+  });
+
   it('Esc cancels the drag, then returns to inspect, then clears the selection', () => {
     const t = setup();
     t.tools.select('bulldoze');

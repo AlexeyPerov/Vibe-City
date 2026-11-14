@@ -3,7 +3,9 @@
   import type { UiBridge } from '../game/ui-bridge.ts';
   import BudgetPanel from './components/BudgetPanel.svelte';
   import CityIssuesPanel from './components/CityIssuesPanel.svelte';
+  import ControlsDialog from './components/ControlsDialog.svelte';
   import DemandBars from './components/DemandBars.svelte';
+  import HudTooltip from './components/HudTooltip.svelte';
   import InfoPanel from './components/InfoPanel.svelte';
   import NewCityDialog from './components/NewCityDialog.svelte';
   import Notifications from './components/Notifications.svelte';
@@ -14,6 +16,8 @@
   import Toolbar from './components/Toolbar.svelte';
   import ToolTooltip from './components/ToolTooltip.svelte';
   import TopBar from './components/TopBar.svelte';
+  import { showMap } from './actions.ts';
+  import { ContextMapFollower } from './context-map.ts';
   import { setHud, type HudContext } from './session-context.ts';
   import type { BudgetTab } from './i18n/management.ts';
   import { createSnapshotState } from './snapshot.svelte.ts';
@@ -31,6 +35,10 @@
   setHud({ bridge, snapshot, tools });
   onDestroy(() => snapshot.dispose());
 
+  // Picking a tool opens the map of what it builds; leaving it closes that map (the player's own stays).
+  const contextMaps = new ContextMapFollower();
+  onDestroy(tools.subscribe((s) => contextMaps.onTool(s.tool, bridge.overlay, (map) => showMap({ bridge }, map))));
+
   let budgetOpen = $state(false);
   /** The tab the budget window opens on (the city summary's fixes open Funding or Forecast). */
   let budgetTab: BudgetTab = $state('overview');
@@ -39,6 +47,7 @@
   // A save the page could not start from (`?load=`, a broken autosave): the dialog explains why.
   let saveLoadOpen = $state(bridge.saves?.startupError != null);
   let newCityOpen = $state(false);
+  let controlsOpen = $state(false);
   let logOpen = $state(false);
   /** Notifications up to this id have been seen in the log. */
   let lastRead = $state(0);
@@ -70,9 +79,21 @@
   function keepGameKeys(event: MouseEvent) {
     if (event.target instanceof Element && event.target.closest('button')) event.preventDefault();
   }
+
+  /** `?` or F1 opens the controls (not while typing, and not over another window). */
+  function helpKey(event: KeyboardEvent) {
+    if (event.key !== '?' && event.key !== 'F1' && event.code !== 'F1') return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select'))) return;
+    if (document.querySelector('dialog[open]')) return;
+    event.preventDefault(); // F1 is the browser's help otherwise
+    controlsOpen = true;
+  }
 </script>
 
 <svelte:document onmousedown={keepGameKeys} />
+<svelte:window onkeydown={helpKey} />
 
 <div class={['hud', { split: issuesOpen && selected !== null }]}>
   <div class="region top">
@@ -84,13 +105,14 @@
       onNewCity={() => (newCityOpen = true)}
       onLog={() => setLog(!logOpen)}
       onIssues={() => setIssues(!issuesOpen)}
+      onControls={() => (controlsOpen = true)}
     />
   </div>
   <div class="region notices">
     {#if issuesOpen}
       <CityIssuesPanel onclose={() => setIssues(false)} onBudget={openBudget} />
     {:else}
-      <Notifications {logOpen} onCloseLog={() => setLog(false)} />
+      <Notifications {logOpen} onCloseLog={() => setLog(false)} onBudget={openBudget} />
     {/if}
   </div>
   <div class="region bottom-left">
@@ -105,10 +127,12 @@
 </div>
 
 <ToolTooltip {tools} />
+<HudTooltip />
 
 {#if budgetOpen}<BudgetPanel tab={budgetTab} onclose={() => (budgetOpen = false)} />{/if}
-{#if servicesOpen}<ServicesPanel onclose={() => (servicesOpen = false)} />{/if}
+{#if servicesOpen}<ServicesPanel onclose={() => (servicesOpen = false)} onBudget={openBudget} />{/if}
 {#if newCityOpen}<NewCityDialog onclose={() => (newCityOpen = false)} />{/if}
+{#if controlsOpen}<ControlsDialog onclose={() => (controlsOpen = false)} />{/if}
 {#if saveLoadOpen && bridge.saves}<SaveLoadDialog saves={bridge.saves} onclose={() => (saveLoadOpen = false)} />{/if}
 
 <style>

@@ -22,14 +22,18 @@
       class={['hud-button', 'option', { active: value === density }]}
       aria-label={t.label(density)}
       aria-pressed={value === density}
-      title={`${t.label(density)}. ${t.keys}`}
+      data-tip={`${t.label(density)}. ${t.keys}`}
       data-testid={`zone-density-${density}`}
       onclick={() => onselect(density)}
     >
       <Icon name={ICON[density]} size={22} />
       <span class="text">
-        <span class="name">{t.names[density]}</span>
-        <span class="price num">{t.price(density)}</span>
+        <span class="name">
+          {t.names[density]}
+          {#if density !== 'low'}<span class="need power" aria-hidden="true"><Icon name="power" size={11} /></span>{/if}
+          {#if density === 'high'}<span class="need water" aria-hidden="true"><Icon name="water" size={11} /></span>{/if}
+        </span>
+        <span class="price num">{t.priceStage(density)}</span>
       </span>
     </button>
   {/each}
@@ -70,11 +74,28 @@
     flex-direction: column;
     align-items: flex-start;
     line-height: 1.15;
+    white-space: nowrap;
   }
 
   .name {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
     font-size: 12px;
     font-weight: 600;
+  }
+
+  /* What the stages need: power from stage 2 (medium, high), water for stage 3 (high). */
+  .need {
+    display: inline-flex;
+  }
+
+  .need.power {
+    color: var(--hud-warn);
+  }
+
+  .need.water {
+    color: var(--hud-info);
   }
 
   .price {

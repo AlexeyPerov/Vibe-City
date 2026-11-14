@@ -17,9 +17,11 @@
     onLog: () => void;
     /** The city summary (P2-11). */
     onIssues: () => void;
+    /** The controls window. */
+    onControls: () => void;
   }
 
-  let { unread, onBudget, onServices, onSaveLoad, onNewCity, onLog, onIssues }: Props = $props();
+  let { unread, onBudget, onServices, onSaveLoad, onNewCity, onLog, onIssues, onControls }: Props = $props();
 
   const { bridge, snapshot } = getHud();
   const snap = $derived(snapshot.current);
@@ -57,7 +59,7 @@
 <div class="top">
   <div class="card hud-panel left">
     {#if draft === null}
-      <button type="button" class="hud-button name" aria-label={h.rename} title={h.rename} data-testid="city-name" onclick={startRename}>
+      <button type="button" class="hud-button name" aria-label={h.rename} data-tip={h.rename} data-testid="city-name" onclick={startRename}>
         <span class="name-text">{snap.name}</span>
         <Icon name="pencil" size={13} />
       </button>
@@ -75,7 +77,7 @@
       />
     {/if}
     <span class="divider" aria-hidden="true"></span>
-    <span class="stat date num" title={h.date} data-testid="hud-date">
+    <span class="stat date num" data-tip={h.date} data-testid="hud-date">
       <Icon name="calendar" size={15} />{formatGameDate(snap.date)}
     </span>
     <span class="divider" aria-hidden="true"></span>
@@ -86,7 +88,7 @@
         class="stat adaptation num"
         role="note"
         aria-label={h.adaptation.label(adaptation.monthsLeft)}
-        title={h.adaptation.hint(adaptation.monthsLeft, adaptation.scale, formatMonthYear(adaptation.endDate))}
+        data-tip={h.adaptation.hint(adaptation.monthsLeft, adaptation.scale, formatMonthYear(adaptation.endDate))}
         data-testid="hud-adaptation"
       >
         <Icon name="clock" size={14} />{h.adaptation.chip(adaptation.monthsLeft)}
@@ -95,34 +97,34 @@
   </div>
 
   <div class="card hud-panel right">
-    <span class="stat money" title={h.funds}>
+    <span class="stat money" data-tip={h.funds}>
       <strong class={['num', { negative: snap.funds < 0 }]} data-testid="hud-funds">{formatMoney(snap.funds)}</strong>
       {#if snap.monthNet !== null}
         <small
           class={['num', 'delta', { up: snap.monthNet > 0, down: snap.monthNet < 0 }]}
-          title={h.monthNet(formatMoneyDelta(snap.monthNet), snap.fundsChange === null ? null : formatMoneyDelta(snap.fundsChange))}
+          data-tip={h.monthNet(formatMoneyDelta(snap.monthNet), snap.fundsChange === null ? null : formatMoneyDelta(snap.fundsChange))}
           data-testid="hud-month-net"
         >{formatMoneyDelta(snap.monthNet)}/mo</small>
       {:else}
-        <small class="delta" title={h.monthNetPending}>—</small>
+        <small class="delta" data-tip={h.monthNetPending}>—</small>
       {/if}
     </span>
     <span class="divider" aria-hidden="true"></span>
-    <span class="stat" title={`${h.population} · ${h.jobs}: ${formatCount(snap.jobs)}`}>
+    <span class="stat" data-tip={`${h.population} · ${h.jobs}: ${formatCount(snap.jobs)}`}>
       <Icon name="people" size={16} />
       <strong class="num" data-testid="hud-population">{formatCount(snap.population)}</strong>
     </span>
     <span class="divider" aria-hidden="true"></span>
-    <button type="button" class="hud-button" title={h.budgetHint} data-testid="open-budget" onclick={onBudget}>
+    <button type="button" class="hud-button" data-tip={h.budgetHint} data-testid="open-budget" onclick={onBudget}>
       <Icon name="budget" size={17} /><span>{h.budget}</span>
     </button>
-    <button type="button" class="hud-button" title={h.servicesHint} data-testid="open-services" onclick={onServices}>
+    <button type="button" class="hud-button" data-tip={h.servicesHint} data-testid="open-services" onclick={onServices}>
       <Icon name="services" size={17} /><span>{h.services}</span>
     </button>
-    <button type="button" class="hud-button" title={h.saveLoadHint} disabled={!onSaveLoad} data-testid="open-save-load" onclick={() => onSaveLoad?.()}>
+    <button type="button" class="hud-button" data-tip={h.saveLoadHint} disabled={!onSaveLoad} data-testid="open-save-load" onclick={() => onSaveLoad?.()}>
       <Icon name="save" size={17} /><span>{h.saveLoad}</span>
     </button>
-    <button type="button" class="hud-button" title={h.newCityHint} data-testid="open-new-city" onclick={onNewCity}>
+    <button type="button" class="hud-button" data-tip={h.newCityHint} data-testid="open-new-city" onclick={onNewCity}>
       <Icon name="newCity" size={17} /><span>{h.newCity}</span>
     </button>
     <GraphicsMenu />
@@ -130,16 +132,19 @@
       type="button"
       class={['hud-button', 'bell', 'issues', snap.issueSummary.worst]}
       aria-label={en.issues.open(snap.issueSummary.count)}
-      title={en.issues.open(snap.issueSummary.count)}
+      data-tip={en.issues.open(snap.issueSummary.count)}
       data-testid="open-issues"
       onclick={onIssues}
     >
       <Icon name="warning" size={17} />
       {#if snap.issueSummary.count > 0}<span class="badge num" data-testid="issues-count">{snap.issueSummary.count > 9 ? '9+' : snap.issueSummary.count}</span>{/if}
     </button>
-    <button type="button" class="hud-button bell" aria-label={h.logHint(unread)} title={h.logHint(unread)} data-testid="open-log" onclick={onLog}>
+    <button type="button" class="hud-button bell" aria-label={h.logHint(unread)} data-tip={h.logHint(unread)} data-testid="open-log" onclick={onLog}>
       <Icon name="bell" size={17} />
       {#if unread > 0}<span class="badge num" data-testid="unread">{unread > 9 ? '9+' : unread}</span>{/if}
+    </button>
+    <button type="button" class="hud-button bell help" aria-label={en.controls.open} data-tip={en.controls.open} data-testid="open-controls" onclick={onControls}>
+      <span aria-hidden="true">?</span>
     </button>
   </div>
 </div>
@@ -256,6 +261,13 @@
 
   .bell {
     position: relative;
+  }
+
+  .help {
+    min-width: 30px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--hud-muted);
   }
 
   .badge {

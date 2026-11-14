@@ -209,7 +209,12 @@ export const budgetTexts = {
 
 export const servicesTexts = {
   title: 'City services',
-  intro: 'Coverage is weighted by need, not by buildings. Change funding in the Budget window.',
+  intro: 'Coverage is weighted by need, not by buildings.',
+  build: 'Build',
+  showMap: 'Show map',
+  showMapHint: 'Close this window and show the map of what each building gets',
+  fundingButton: 'Funding',
+  fundingHint: 'Open the funding of the departments in the budget',
   names: serviceNames,
   buildings: (service: ServiceKind, n: number): string => plural(n, ...serviceBuildings[service]),
   noBuildings: (service: ServiceKind): string => `No ${serviceBuildings[service][0]} yet`,

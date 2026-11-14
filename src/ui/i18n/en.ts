@@ -69,8 +69,14 @@ const densityNames: Record<ZoneDensity, string> = { low: 'Low', medium: 'Medium'
 /** What a density allows, as the end of a sentence. */
 const densityHints: Record<ZoneDensity, string> = {
   low: `grows up to stage ${maxStage.low}`,
-  medium: `grows up to stage ${maxStage.medium}`,
-  high: `grows up to stage ${maxStage.high}, four neighbours can merge into 2×2`,
+  medium: `grows up to stage ${maxStage.medium} (stage 2 needs power)`,
+  high: `grows up to stage ${maxStage.high}, four neighbours can merge into 2×2 (stage 2 needs power, stage 3 water)`,
+};
+/** The picker button's second line: price and the stage it allows. */
+const densityStages: Record<ZoneDensity, string> = {
+  low: `stage ${maxStage.low}`,
+  medium: `stage ${maxStage.medium}`,
+  high: `stage ${maxStage.high}, 2×2`,
 };
 
 /** Why a tool action cannot (fully) happen, by validation issue code. */
@@ -154,6 +160,8 @@ export const en = {
     hints: densityHints,
     /** Price per changed tile, short (the picker button). */
     price: (d: ZoneDensity): string => formatMoney(zoneCost[d]),
+    /** Price and the stage lots may grow to (the picker button's second line). */
+    priceStage: (d: ZoneDensity): string => `${formatMoney(zoneCost[d])} · ${densityStages[d]}`,
     /** Accessible name of a picker button: what it is, what it allows, what it costs. */
     label: (d: ZoneDensity): string => `${densityNames[d]} density: ${densityHints[d]}; ${perTile(zoneCost[d])}`,
     /** The keys that step the density while the picker is shown. */
@@ -237,6 +245,10 @@ export const en = {
     title: 'Tile',
     close: 'Close tile info',
     coords: (x: number, y: number): string => `Tile ${x}, ${y}`,
+    /** Title of an unbuilt tile: a zoned lot, trees or open land. */
+    lot: (zone: string): string => `${zone} lot`,
+    trees: 'Trees',
+    openLand: 'Open land',
     zone: 'Zone',
     noZone: 'None',
     road: 'Road',
@@ -276,6 +288,31 @@ export const en = {
   inspect: inspectorTexts,
   maps: mapTexts,
   issues: problemTexts,
+  /** The controls window (`?` or F1, the keyboard button of the top bar). */
+  controls: {
+    title: 'Controls',
+    open: 'Controls and hotkeys (? or F1)',
+    mouse: 'Mouse',
+    camera: 'Camera and time',
+    tools: 'Build tools',
+    rows: {
+      left: ['Left button', 'Use the tool: click, or drag a road, a zone or an area'],
+      pan: ['Right or middle drag', 'Pan the camera'],
+      right: ['Right click', 'Cancel the drag; otherwise back to Inspect'],
+      wheel: ['Wheel', 'Zoom to the cursor'],
+      keys: ['W A S D / arrows', 'Pan the camera'],
+      space: ['Space', 'Pause / resume'],
+      speed: ['[ / ]', 'Slower / faster'],
+      escape: ['Esc', 'Cancel the drag, then back to Inspect, then clear the selection'],
+      grid: ['G', 'Grid on / off (always on while building)'],
+      maps: ['O', 'Cycle the maps'],
+      perf: ['F3', 'Performance overlay'],
+      help: ['? or F1', 'This window'],
+      density: ['- / =', 'Lower / higher zone density (zone tools and the density brush)'],
+      shift: ['Shift while dragging a road', 'The other bend'],
+    } as const satisfies Record<string, readonly [string, string]>,
+    family: (kinds: string): string => `${kinds}; press again for the next`,
+  },
   notifications: {
     /** The simulation's notifications and the session's alerts (P2-11). */
     texts: { ...notificationTexts, ...alertTexts } as Record<UiNotificationKey, (p: NotificationParams) => NotificationText>,
@@ -285,6 +322,14 @@ export const en = {
     empty: 'Nothing yet. News and warnings about the city appear here.',
     showOnMap: 'Show on the map',
     clear: 'Mark all read',
+    /** Fix buttons of notifications that are not a build target of the city summary. */
+    fixes: {
+      overview: 'Open the budget',
+      forecast: 'Open the forecast',
+      funding: 'Open funding',
+      housing: 'Zone housing',
+      bulldoze: 'Bulldoze it',
+    },
   },
   saves: {
     title: 'Save / Load',

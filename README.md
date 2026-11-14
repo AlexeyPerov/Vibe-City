@@ -54,14 +54,15 @@ port and prints it.
 2. Drag **zones** next to the roads: residential (`1`), commercial (`2`), industrial (`3`). A lot
    develops only within **3 tiles** of a connected road. While a zone tool is active, pick the
    **density** above the toolbar (or step it with `-` and `=`): low lets buildings reach stage 1,
-   medium stage 2, high stage 3 and 2×2 merges; denser zoning costs more per tile. The **density brush**
+   medium stage 2, high stage 3 and 2×2 merges; denser zoning costs more per tile. Each button shows its
+   price and stage, and a power or water mark where those stages need them. The **density brush**
    (`5`) repaints the density of zoned lots, built or not: buildings stay as they are, one
    above the new limit simply stops growing (the tooltip says how many). A 2×2 building changes only as
    a whole — click it, or include all four tiles; tiles of one only partly covered stay red and the
    building is outlined.
 3. Start the clock (`Space`, or 1x / 2x / 3x in the top bar; a game day passes 4, 10 or 30 times a
-   second, so at 3x a month takes about a second). **New City** and **Save / Load** pause the clock
-   while they are open and give the speed back when they close; the Budget, Services and City issues
+   second, so at 3x a month takes about a second). **New City**, **Save / Load** and **Controls** pause the
+   clock while they are open and give the speed back when they close; the Budget, Services and City issues
    windows do not — the city runs on so you can watch a funding change work (press `Space` to think).
    Builders arrive when there is demand (bars in the bottom-left corner): homes want jobs, jobs want
    workers, shops want customers.
@@ -91,14 +92,19 @@ port and prints it.
 7. **Services** (top bar) shows each city service — need, people served, capacity, load and why the
    rest is not served (out of reach, over capacity, buildings that do not work, no road) — plus waste
    (made a month, recycling, incineration and landfill intake, landfill room, waste on the street) and
-   the lift that parks give nearby homes and shops.
+   the lift that parks give nearby homes and shops. Every card has **Build** (its building tool with
+   its map), **Show map** and **Funding** (the budget on Funding).
 8. **Public buildings** come in three toolbar groups, each with a palette above the toolbar while it
    is in use: **Parks** (`K`: small park, plaza) lift nearby homes and shops; **Services** (`E`: police
    station, fire station, school, hospital) serve the residents within their radius up to their
    capacity; **Waste** (`B`: landfill, recycling center, incinerator) takes the city's waste. The key
    picks the kind of its group you used last (the first one at the start); pressed again, the next
-   kind — or click a kind in the palette. At the cursor the tooltip shows the price, the upkeep at the
-   current funding, what the building can do and how far it reaches (a dashed frame), and warns —
+   kind — or click a kind in the palette. Picking a building tool opens the map of what it builds —
+   power for a plant, water for a pump, a service's coverage for its station, parks, waste (and road
+   access for roads) — and leaving the tool closes it again; a map you opened yourself stays as it is.
+   At the cursor the tooltip shows the price, the upkeep at the current funding, the monthly result
+   with it (last month's taxes minus upkeep and interest, red when it goes below zero), what the
+   building can do and how far it reaches (a dashed frame), and warns —
    without blocking — if it would stand idle: no road to the highway within 3 tiles, no spare power or
    water, its department funded at 0 %. Parks and public buildings go on unzoned land (dezone a lot
    first). Service buildings take 45–60 days to build. Prices and upkeep are in the table below.
@@ -144,10 +150,12 @@ port and prints it.
    **Inspect** (`Q`) a tile: the info panel answers *"Why isn't it growing?"* — no road, no demand, no
    power, low desirability, too young, the density limit and so on — and shows the lot's density and the
    stage it allows. For a home or a workplace it lists each service (served, no places left, out of
-   reach…), crime, fire risk, education and health (now → where they are heading) and its street waste;
+   reach…; muted, with a note, while a missing service costs nothing yet — below 1,000 residents),
+   crime, fire risk, education and health (now → where they are heading) and its street waste;
    *Why this value?* breaks desirability down into every term, with service penalties marked by the
    share they count at (small towns and cities in the v1 transition pay less). A public building shows
-   whether it works and why not, its funding, capacity and how much of the need in its reach it serves,
+   whether it works and why not, its funding, capacity, how much of the need in its reach it serves —
+   and how much of the rest other buildings of the service serve and how much is left without a place —
    and its upkeep; a park, how much it adds to the lots around it; a landfill tile, how much it holds,
    what it takes and decomposes a month, and when its zone can be removed.
    A pin over a public building says it does not work (no road, power, water or funding) or is
@@ -157,13 +165,18 @@ port and prints it.
    road, power, water or funding, homes and workplaces without power or water (or whose growth waits
    for it), power plants and pumps that do not work (no road, a pump without power), waste with nowhere
    to go or landfill tiles without a road, full landfills, density limits, a coming deficit — the
-   most residents and jobs affected first. *Show* flies the camera to the worst place and inspects it;
-   the action button picks the right tool (with the matching map) or opens the budget on Funding.
+   most urgent first (warnings, then notes), within that the most residents and jobs affected first.
+   Service gaps of a town that does not pay for them yet (below 1,000 residents, or early in the v1
+   transition) are folded into *Not needed yet* at the end. *Show* flies the camera to the worst place
+   and inspects it; the action button picks the right tool (with the matching map) or opens the budget
+   on Funding.
 11. **Bulldoze** (`X`) removes roads, trees and buildings (the zone stays; the highway cannot be
    demolished). **Dezone** (`4`) clears zoning from empty lots and empty landfill.
 
 Notifications (top right, and the bell for the log) point at problems as they appear; click one to
-fly the camera there. Changes of the city — a service running out of places, buildings stopping, waste
+fly the camera there. Most have a fix button — build a road, a power plant, a landfill, the station of
+a service short of places, open the budget or its funding — that picks the tool and its map at the
+place. A newer notice of the same cause replaces its toast. Changes of the city — a service running out of places, buildings stopping, waste
 piling up, landfills filling, high crime or fire risk, a deficit ahead, a fire, funds back above zero,
 the loan repaid, the end of the transition — are announced once per cause (not once per house), not
 repeated while they last unless they double, and their end is summed up in one "Back to normal". **Graphics** (sliders icon) switches between High (sun shadows) and Low quality
@@ -204,7 +217,7 @@ about $0.56–0.70 a month each.
 |---|---|
 | Left mouse | Use the tool (click, or drag) |
 | Right / middle mouse drag | Pan the camera |
-| Right click while dragging | Cancel the drag |
+| Right click (without moving) | Cancel the drag; otherwise back to Inspect (the selection stays) |
 | Mouse wheel | Zoom to the cursor |
 | `W` `A` `S` `D` / arrow keys | Pan the camera |
 | `Space` | Pause / resume (at the last speed) |
@@ -225,6 +238,7 @@ about $0.56–0.70 a month each.
 | `G` | Grid on/off (always on while building) |
 | `O` | Cycle map overlays (12 maps; the legend switches a service map between coverage and result) |
 | `F3` | Performance overlay |
+| `?` or `F1` (or the `?` button in the top bar) | Controls: every mouse action and key, the build tools from the toolbar (pauses the clock) |
 
 Dragging: a **road** follows an L-shaped path from where you pressed to the cursor, along the longer
 axis first (`Shift` swaps the bend); **zones, the density brush, landfills, dezoning and bulldozing**

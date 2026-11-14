@@ -45,7 +45,7 @@
           role="radio"
           class={['hud-button', { active: view === v }]}
           aria-checked={view === v}
-          title={m.viewHints[v]}
+          data-tip={m.viewHints[v]}
           data-testid={`legend-view-${v}`}
           onclick={() => bridge.setOverlayView(v)}
         >{viewLabel(v)}</button>

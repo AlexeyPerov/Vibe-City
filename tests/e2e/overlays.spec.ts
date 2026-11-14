@@ -39,7 +39,7 @@ const perf = (page: Page) => page.evaluate(() => window.__city!.perf());
 
 async function clickTile(page: Page, x: number, y: number): Promise<void> {
   await clickAt(page, { x, y });
-  await expect(page.getByTestId('info-title')).toHaveText(`Tile ${x}, ${y}`);
+  await expect(page.getByTestId('info-coords')).toHaveText(`Tile ${x}, ${y}`);
 }
 
 /** The reasons the inspector lists for a tile, checked against the debug API. */

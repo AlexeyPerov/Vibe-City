@@ -56,7 +56,7 @@ test('golden v1: the transition shows in the top bar, counts down, survives a sa
   const chip = page.getByTestId('hud-adaptation');
   await expect(chip).toHaveText('24 mo');
   await expect(chip).toHaveAccessibleName('Transition to the new rules: 24 months left');
-  await expect(chip).toHaveAttribute('title', /Until Jan 2011 \(24 months\).* at 0% of full strength.*no local fires until then/);
+  await expect(chip).toHaveAttribute('data-tip', /Until Jan 2011 \(24 months\).* at 0% of full strength.*no local fires until then/);
   // The city summary lists it too (city-wide, no action).
   await page.getByTestId('open-issues').click();
   await expect(page.getByTestId('issue').and(page.locator('[data-code="adaptation"]'))).toBeVisible();
@@ -68,7 +68,7 @@ test('golden v1: the transition shows in the top bar, counts down, survives a sa
   await expect(chip).toHaveText('21 mo');
   const share = Math.round((await sim(page)).adaptationScale * 100);
   expect(share).toBeGreaterThan(0);
-  await expect(chip).toHaveAttribute('title', new RegExp(`Until Jan 2011 \\(21 months\\).* at ${share}% of full strength`));
+  await expect(chip).toHaveAttribute('data-tip', new RegExp(`Until Jan 2011 \\(21 months\\).* at ${share}% of full strength`));
 
   // Saved (as v2), the page reloaded into another city, the save loaded: the same transition, not a new one.
   const slot = `transition-${test.info().workerIndex}-${Date.now().toString(36)}`;
@@ -81,7 +81,7 @@ test('golden v1: the transition shows in the top bar, counts down, survives a sa
   expect(await hash(page)).toBe(expected);
   expect(await sim(page)).toMatchObject({ adaptation, adaptationMonthsLeft: 21, firesAllowed: false });
   await expect(chip).toHaveText('21 mo');
-  await expect(chip).toHaveAttribute('title', /Until Jan 2011 \(21 months\)/);
+  await expect(chip).toHaveAttribute('data-tip', /Until Jan 2011 \(21 months\)/);
 
   // To its end: one warning a month before, then the chip goes and fires are possible.
   await advance(page, 20 * 30);

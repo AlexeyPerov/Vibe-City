@@ -278,7 +278,7 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
     expect(await buildingsOn(page, loneZone)).toBe(0);
     const lot = loneZone[3]!;
     await clickTile(page, lot);
-    await expect(page.getByTestId('info-title')).toHaveText(`Tile ${lot.x}, ${lot.y}`);
+    await expect(page.getByTestId('info-coords')).toHaveText(`Tile ${lot.x}, ${lot.y}`);
     await expect(page.getByTestId('growth-reason')).toHaveAttribute('data-code', 'road_not_connected');
     await expect(page.getByTestId('growth-blockers')).toContainText('not connected to the highway');
     await page.keyboard.press('Escape');

@@ -3,8 +3,11 @@
   import type { NotificationSeverity } from '../../core/events.ts';
   import { dateOf } from '../../core/sim/clock.ts';
   import type { UiNotification, UiSnapshot } from '../../game/ui-bridge.ts';
+  import { pickTool } from '../actions.ts';
   import { formatMonthYear } from '../format.ts';
   import { en } from '../i18n/en.ts';
+  import type { BudgetTab } from '../i18n/management.ts';
+  import { notificationFix, sameCause, type NotificationFix } from '../notification-actions.ts';
   import { getHud } from '../session-context.ts';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons.ts';
@@ -13,9 +16,11 @@
     /** The log of the latest notifications is open. */
     logOpen: boolean;
     onCloseLog: () => void;
+    /** Opens the budget window on a tab (a money notice's fix). */
+    onBudget: (tab: BudgetTab) => void;
   }
 
-  let { logOpen, onCloseLog }: Props = $props();
+  let { logOpen, onCloseLog, onBudget }: Props = $props();
 
   /** Toasts on screen at once; how long a non-critical one stays. */
   const MAX_TOASTS = 3;
@@ -30,7 +35,7 @@
     critical: 'critical',
   };
 
-  const { bridge, snapshot } = getHud();
+  const { bridge, snapshot, tools } = getHud();
   const list = $derived(snapshot.current.notifications);
   const newestFirst = $derived([...list].reverse());
 
@@ -97,10 +102,18 @@
     const fresh = s.notifications.filter((n) => n.id > seen);
     if (fresh.length === 0) return;
     seen = fresh.at(-1)!.id;
-    const next = [...toastIds, ...fresh.map((n) => n.id)];
+    // A newer notice of a cause on screen (it doubled, the deficit went on) replaces its toast: one toast
+    // a cause, with the latest numbers. Of several fresh ones of a cause, the newest shows.
+    const byId = new Map(s.notifications.map((n) => [n.id, n]));
+    for (const id of toastIds) {
+      const old = byId.get(id);
+      if (old && fresh.some((n) => sameCause(old, n))) dismiss(id);
+    }
+    const shown = fresh.filter((n, k) => !fresh.slice(k + 1).some((m) => sameCause(n, m)));
+    const next = [...toastIds, ...shown.map((n) => n.id)];
     for (const id of next.slice(0, Math.max(0, next.length - MAX_TOASTS))) dismiss(id);
     toastIds = next.slice(-MAX_TOASTS);
-    for (const n of fresh) {
+    for (const n of shown) {
       if (n.severity !== 'critical' && toastIds.includes(n.id)) {
         timers[n.id] = { handle: undefined, left: TOAST_MS, since: 0 };
         arm(n.id);
@@ -122,6 +135,18 @@
     if (n.tile) bridge.focusTile(n.tile);
   }
 
+  /** The notice's fix: its build tool and map (at its place, if it has one), or the budget on a tab. */
+  function fix(n: UiNotification, f: NotificationFix) {
+    dismiss(n.id);
+    if (f.kind === 'budget') {
+      onBudget(f.tab);
+      return;
+    }
+    pickTool({ bridge, tools }, f.tool, f.map);
+    if (n.tile) bridge.focusTile(n.tile);
+    if (logOpen) onCloseLog();
+  }
+
   function closeLogOnEsc(event: KeyboardEvent) {
     if (!logOpen || event.key !== 'Escape') return;
     event.stopPropagation(); // the log closes; the tool and the selection stay
@@ -131,14 +156,17 @@
 
 <svelte:window onkeydowncapture={closeLogOnEsc} />
 
-{#snippet entry(n: UiNotification)}
+{#snippet entry(n: UiNotification, f: NotificationFix | null)}
   {@const text = en.notifications.texts[n.key](n.params)}
-  <span class={['severity', n.severity]} title={en.notifications.severities[n.severity]}>
+  <span class={['severity', n.severity]} data-tip={en.notifications.severities[n.severity]}>
     <Icon name={SEVERITY_ICON[n.severity]} size={18} />
   </span>
   <span class="text">
     <strong>{text.title}</strong>
     <span class="body">{text.body}</span>
+    {#if f}
+      <button type="button" class="hud-button outlined fix" data-testid="notification-fix" onclick={() => fix(n, f)}>{f.label}</button>
+    {/if}
   </span>
 {/snippet}
 
@@ -156,11 +184,11 @@
       <ol>
         {#each newestFirst as n (n.id)}
           <li class="item" data-testid="notification-entry">
-            {@render entry(n)}
+            {@render entry(n, notificationFix(n))}
             <span class="meta">
               <span class="date num">{formatMonthYear(dateOf(n.tick))}</span>
               {#if n.tile}
-                <button type="button" class="hud-button locate" aria-label={en.notifications.showOnMap} title={en.notifications.showOnMap} onclick={() => show(n)}>
+                <button type="button" class="hud-button locate" aria-label={en.notifications.showOnMap} data-tip={en.notifications.showOnMap} onclick={() => show(n)}>
                   <Icon name="target" size={15} />
                 </button>
               {/if}
@@ -173,17 +201,25 @@
 {:else}
   <ol class="toasts" aria-live="polite" data-testid="toasts" {@attach holdOnHover}>
     {#each toasts as n (n.id)}
+      {@const f = notificationFix(n)}
       <li class={['toast', 'hud-panel', n.severity]} data-testid="toast" data-key={n.key}>
-        {#if n.tile}
-          <button type="button" class="toast-main" title={en.notifications.showOnMap} onclick={() => show(n)}>
-            {@render entry(n)}
+        <div class="toast-row">
+          {#if n.tile}
+            <button type="button" class="toast-main" data-tip={en.notifications.showOnMap} onclick={() => show(n)}>
+              {@render entry(n, null)}
+            </button>
+          {:else}
+            <div class="toast-main">{@render entry(n, null)}</div>
+          {/if}
+          <button type="button" class="hud-button close" aria-label={en.notifications.dismiss} onclick={() => dismiss(n.id)}>
+            <Icon name="close" size={14} />
           </button>
-        {:else}
-          <div class="toast-main">{@render entry(n)}</div>
+        </div>
+        {#if f}
+          <div class="toast-fix">
+            <button type="button" class="hud-button outlined fix" data-testid="toast-fix" onclick={() => fix(n, f)}>{f.label}</button>
+          </div>
         {/if}
-        <button type="button" class="hud-button close" aria-label={en.notifications.dismiss} onclick={() => dismiss(n.id)}>
-          <Icon name="close" size={14} />
-        </button>
       </li>
     {/each}
   </ol>
@@ -205,10 +241,33 @@
 
   .toast {
     display: flex;
-    align-items: flex-start;
+    flex-direction: column;
     width: 320px;
     border-left: 3px solid var(--tone);
     animation: slide-in 0.22s ease-out;
+  }
+
+  .toast-row {
+    display: flex;
+    align-items: flex-start;
+  }
+
+  /* Under the text: the severity icon (18 px) and its gap (9 px) after the toast's padding (10 px). */
+  .toast-fix {
+    padding: 0 10px 9px 37px;
+    margin-top: -3px;
+  }
+
+  .fix {
+    align-self: flex-start;
+    height: 24px;
+    margin-top: 4px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+
+  .toast-fix .fix {
+    margin-top: 0;
   }
 
   .toast-main {

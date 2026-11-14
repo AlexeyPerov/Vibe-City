@@ -1,10 +1,14 @@
 <script lang="ts">
+  import { BALANCE } from '../../core/config/balance.ts';
   import type { PreviewInfo, ToolStateStore, ToolUiState } from '../../game/tools/index.ts';
-  import { isBenignIssue } from '../../game/tools/preview-model.ts';
-  import { formatMoney } from '../format.ts';
+  import { isBenignIssue, type ToolPreview } from '../../game/tools/preview-model.ts';
+  import { formatMoney, formatMoneyDelta } from '../format.ts';
   import { en } from '../i18n/en.ts';
+  import { getHud } from '../session-context.ts';
 
   let { tools }: { tools: ToolStateStore } = $props();
+
+  const { snapshot } = getHud();
 
   type Tone = 'ok' | 'partial' | 'error' | 'muted';
 
@@ -20,6 +24,8 @@
     more: string[];
     /** What it would lack to work: shown in the warning colour, never a refusal. */
     warnings: string[];
+    /** Last month's operating result and the same with the upkeep this adds (`null`: no upkeep, or no month yet). */
+    balance: { text: string; negative: boolean } | null;
     tone: Tone;
   }
 
@@ -50,11 +56,26 @@
     return { lines: t.densityLines(info.change), warnings: [] };
   }
 
-  function describe(s: ToolUiState): TooltipView | null {
+  /** Monthly upkeep the previewed action adds: a building or landfill at today's funding, roads per tile. */
+  function addedUpkeep(p: ToolPreview): number {
+    if (p.result.affected.length === 0) return 0;
+    if (p.info?.type === 'placement' || p.info?.type === 'landfill') return p.info.outlook.upkeep;
+    if (p.tool === 'road') return p.result.affected.length * BALANCE.economy.roadUpkeep;
+    return 0;
+  }
+
+  function balanceOf(p: ToolPreview, net: number | null): TooltipView['balance'] {
+    const upkeep = addedUpkeep(p);
+    if (net === null || upkeep <= 0) return null;
+    const after = net - upkeep;
+    return { text: en.tools.balance(formatMoneyDelta(net), formatMoneyDelta(after)), negative: after < 0 };
+  }
+
+  function describe(s: ToolUiState, net: number | null): TooltipView | null {
     if (s.notice) {
       const { issue, at } = s.notice;
       const tone = isBenignIssue(issue) ? 'muted' : 'error';
-      return { x: at.x, y: at.y, cost: null, tiles: null, lines: [], reason: en.tools.issues[issue], more: [], warnings: [], tone };
+      return { x: at.x, y: at.y, cost: null, tiles: null, lines: [], reason: en.tools.issues[issue], more: [], warnings: [], balance: null, tone };
     }
     const p = s.preview;
     if (!p || !s.cursor) return null;
@@ -80,11 +101,12 @@
       reason: p.issue ? en.tools.issues[p.issue] : null,
       more: p.reasons.slice(1, 3).map((code) => en.tools.issues[code]),
       warnings,
+      balance: p.severity === 'blocked' ? null : balanceOf(p, net),
       tone,
     };
   }
 
-  const view = $derived(describe($tools));
+  const view = $derived(describe($tools, snapshot.current.monthNet));
   const flipX = $derived(view !== null && view.x > innerWidth - EDGE);
   const flipY = $derived(view !== null && view.y > innerHeight - EDGE / 2);
 </script>
@@ -108,6 +130,9 @@
     {#each view.lines as line (line)}
       <div class="line" data-testid="tool-info">{line}</div>
     {/each}
+    {#if view.balance}
+      <div class={['line', 'balance', { negative: view.balance.negative }]} data-testid="tool-balance">{view.balance.text}</div>
+    {/if}
     {#if view.reason}
       <div class="reason" data-testid="tool-reason">{view.reason}</div>
     {/if}
@@ -178,6 +203,14 @@
 
   .warning {
     color: #ffd27a;
+  }
+
+  .balance {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .balance.negative {
+    color: #ff9d8f;
   }
 
   [data-tone='partial'] .reason {

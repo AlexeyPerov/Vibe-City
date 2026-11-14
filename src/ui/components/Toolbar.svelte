@@ -151,6 +151,8 @@
     position: absolute;
     left: 50%;
     bottom: calc(100% + 8px);
+    /* Its own width, not the half of the toolbar that `left: 50%` leaves for shrink-to-fit. */
+    width: max-content;
     transform: translateX(-50%);
   }
 

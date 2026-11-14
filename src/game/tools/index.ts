@@ -162,7 +162,7 @@ export class ToolController implements ToolStateStore {
       input.on('tileDown', (e) => this.#down(e)),
       input.on('tileDrag', (e) => this.#move(e)),
       input.on('tileUp', (e) => this.#up(e)),
-      input.on('rightClick', () => this.cancel()),
+      input.on('rightClick', () => this.backOut()),
       input.on('dragCancel', () => this.cancel()),
       session.onChange((change) => {
         if (change.full) this.#drag = null; // new game or load: the gesture belongs to the old map
@@ -264,6 +264,15 @@ export class ToolController implements ToolStateStore {
     this.#drag = null;
     this.#dirty = true;
     return true;
+  }
+
+  /**
+   * A right click (RMB released without panning): cancel the drag; otherwise back to inspect. Unlike Esc
+   * it keeps the selection: a short right click may just be a pan that did not start.
+   */
+  backOut(): void {
+    if (this.cancel()) return;
+    if (this.#tool !== 'inspect') this.select('inspect');
   }
 
   /** Esc: cancel the drag; otherwise back to inspect; in inspect, clear the selection. */

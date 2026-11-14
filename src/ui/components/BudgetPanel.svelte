@@ -79,7 +79,7 @@
   }
 </script>
 
-<Modal title={t.title} {onclose} testid="budget-panel" width={660}>
+<Modal title={t.title} {onclose} testid="budget-panel" width={660} height="760px">
   <div class="tabs" role="tablist" aria-label={t.tablist} tabindex="-1" onkeydown={tabKeys}>
     {#each BUDGET_TABS as id (id)}
       <button
@@ -153,13 +153,19 @@
 </Modal>
 
 <style>
+  /* The window has a fixed height and its body scrolls: the tabs stay on top of the scrolled content. */
   .tabs {
+    position: sticky;
+    top: 0;
+    z-index: 2;
     display: flex;
     gap: 2px;
     margin: -4px 0 14px;
     padding: 3px;
     border-radius: var(--hud-radius-sm);
-    background: rgb(0 0 0 / 0.22);
+    /* Opaque (the panel colour without its alpha), and covering the body's top padding above it. */
+    background: linear-gradient(rgb(0 0 0 / 0.22), rgb(0 0 0 / 0.22)), rgb(20 26 33);
+    box-shadow: 0 -14px 0 4px rgb(20 26 33);
     outline: none;
   }
 
@@ -187,10 +193,6 @@
     color: var(--hud-text);
   }
 
-  /* Every tab takes the same room, so the tabs stay put when switching. */
-  .panel {
-    min-height: min(560px, calc(100vh - 190px));
-  }
 
   .panel :global(section + section) {
     margin-top: 16px;

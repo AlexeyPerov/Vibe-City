@@ -133,7 +133,7 @@ test('the city summary ranks causes, jumps to the worst place and offers the fix
   await issue.getByTestId('issue-show').click();
   const x = first.exampleTile! % s.mapSize;
   const y = Math.floor(first.exampleTile! / s.mapSize);
-  await expect(page.getByTestId('info-title')).toHaveText(`Tile ${x}, ${y}`);
+  await expect(page.getByTestId('info-coords')).toHaveText(`Tile ${x}, ${y}`);
   await expect.poll(async () => (await view(page)).target).toEqual({ x: x + 0.5, y: y + 0.5 });
   // The inspector says the same cause for that building.
   const service = (await snapshot(page)).selected!.building!.zoneInfo!.services.find((v) => v.service === first.service)!;

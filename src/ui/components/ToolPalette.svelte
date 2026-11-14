@@ -55,7 +55,7 @@
       class={['hud-button', 'option', { active: active === it.id }]}
       aria-label={it.label}
       aria-pressed={active === it.id}
-      title={it.label}
+      data-tip={it.label}
       data-testid={`tool-${it.id}`}
       onclick={() => onselect(it.id)}
     >

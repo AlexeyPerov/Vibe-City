@@ -121,12 +121,13 @@ test('info panel shows the inspected tile; notifications toast, focus the camera
   await clickTile(page, 30, 30);
   const info = page.getByTestId('info-panel');
   await expect(info).toBeVisible();
-  await expect(page.getByTestId('info-title')).toHaveText('Tile 30, 30');
-  await expect(info).toContainText('Commercial building');
+  await expect(page.getByTestId('info-coords')).toHaveText('Tile 30, 30');
+  await expect(page.getByTestId('info-title')).toHaveText('Commercial building');
   await expect(info).toContainText('Stage 3');
   await expect(page.getByTestId('info-capacity')).toHaveText('22');
   await clickTile(page, 21, 3);
-  await expect(page.getByTestId('info-title')).toHaveText('Tile 21, 3');
+  await expect(page.getByTestId('info-coords')).toHaveText('Tile 21, 3');
+  await expect(page.getByTestId('info-title')).toHaveText('Industrial lot');
   await expect(page.getByTestId('info-access')).toHaveText('No');
   await page.keyboard.press('Escape');
   await expect(info).toHaveCount(0);
@@ -146,6 +147,11 @@ test('info panel shows the inspected tile; notifications toast, focus the camera
   const view = await page.evaluate(() => window.__city!.view());
   expect(view.target).toEqual({ x: 20.5, y: 2.5 });
   expect(view.zoom).toBeLessThanOrEqual(28.001);
+  // Its fix button: the road tool with the road access map; the toast goes.
+  await toast.getByTestId('toast-fix').click();
+  await expect.poll(async () => (await snapshot(page)).tool).toBe('road');
+  expect((await snapshot(page)).overlay).toBe('access');
+  await expect(toast).toHaveCount(0);
 
   await page.getByTestId('open-log').click();
   await expect(page.getByTestId('notification-entry')).toHaveCount(notifications.length);

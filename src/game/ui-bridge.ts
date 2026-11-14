@@ -365,6 +365,11 @@ export class UiBridge {
     this.refresh();
   }
 
+  /** The overlay on screen now (the snapshot's `overlay` may be up to one publish behind). */
+  get overlay(): OverlayMode {
+    return this.#options.overlays?.mode ?? 'none';
+  }
+
   /** Shows a data overlay (`none` hides it); the snapshot follows through the subscription. */
   setOverlay(mode: OverlayMode): void {
     this.#options.overlays?.setMode(mode);

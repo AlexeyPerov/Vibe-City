@@ -45,7 +45,7 @@
       type="button"
       class={['hud-button', { active: open }]}
       aria-label={t.open}
-      title={t.open}
+      data-tip={t.open}
       aria-expanded={open}
       aria-controls="graphics-menu"
       data-testid="open-graphics"

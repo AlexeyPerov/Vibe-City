@@ -392,9 +392,27 @@ function codeRank(code: CityProblemCode): number {
   return order.indexOf(code);
 }
 
+const SERVICE_GAP_CODES: readonly CityProblemCode[] = ['service_over_capacity', 'service_out_of_range', 'service_missing'];
+
+/**
+ * A service gap of a town below the penalty ramp (or at the start of the v1 transition): it costs
+ * nothing yet, so the summary lists it last, apart from the causes that hold the city back now.
+ */
+export function isServiceNote(p: Pick<CityProblem, 'code' | 'severity'>): boolean {
+  return p.severity === 'info' && SERVICE_GAP_CODES.includes(p.code);
+}
+
+/** Urgency tier of a district cause: critical, warning, other notes (they hold growth back), service notes. */
+function tierOf(p: CityProblem): number {
+  if (p.severity === 'critical') return 0;
+  if (p.severity === 'warning') return 1;
+  return isServiceNote(p) ? 3 : 2;
+}
+
 /**
  * Every current problem of the city: city-wide first (funds, forecast, transition), then the district
- * causes by residents and jobs affected, then by buildings, then by a fixed code order and service.
+ * causes by urgency (critical, warning, notes, service gaps that cost nothing yet), within a tier by
+ * residents and jobs affected, then by buildings, then by a fixed code order and service.
  */
 export function cityProblems(state: GameState, ctx: DiagnosticsContext): CityProblem[] {
   const stopped: Stopped[] = [];
@@ -416,6 +434,7 @@ export function cityProblems(state: GameState, ctx: DiagnosticsContext): CityPro
   if (road) districts.push(road);
   districts.sort(
     (a, b) =>
+      tierOf(a) - tierOf(b) ||
       b.affected - a.affected ||
       b.count - a.count ||
       codeRank(a.code) - codeRank(b.code) ||

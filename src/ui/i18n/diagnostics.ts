@@ -189,6 +189,11 @@ export const inspectorTexts = {
   serviceNames,
   serviceLine,
   serviceGood: (s: BuildingService): boolean => s.gap === 'none' || (s.gap === 'not_needed' && s.reached),
+  /** Under the services while a missing one costs nothing (below the penalty ramp, early in the transition). */
+  servicesLater: (s: ShortageView): string =>
+    s.ramp === 0
+      ? `No penalty yet: services start to count from ${formatCount(RAMP.from)} residents`
+      : 'No penalty yet: service shortages are off while the city adapts to the new rules',
   indicators: 'Indicators',
   crime: 'Crime',
   fireRisk: 'Fire risk',
@@ -226,8 +231,15 @@ export const inspectorTexts = {
     effective === nominal ? `${formatCount(nominal)} ${unit}` : `${formatCount(effective)} of ${formatCount(nominal)} ${unit}`,
   serves: 'Serves',
   servesValue: (served: number, demand: number, unit: string): string => `${formatCount(served)} of ${formatCount(demand)} ${unit} needed in reach`,
+  /** The rest of the need in reach that other buildings of the service take (so the numbers add up). */
+  others: (n: number, unit: string, service: ServiceKind): string =>
+    `${formatCount(n)} more ${unit} in reach are served by other ${serviceBuilding[service][1]}`,
   short: (n: number, unit: string): string => `${formatCount(n)} ${unit} in reach go unserved`,
-  overloaded: 'At its limit: people in reach go short. Raise funding or build another one nearby',
+  /** Raising funding is advice only below 100%. */
+  overloaded: (funding: number): string =>
+    funding < 100
+      ? 'At its limit: people in reach go short. Raise funding or build another one nearby'
+      : 'At its limit: people in reach go short. Build another one nearby',
   wasteOverloaded: 'Ran at its limit last month while waste stayed on the streets',
   reach: (radius: number): string => `Reach: ${radius} tiles`,
   wasteUnits: 'units a month',
@@ -408,7 +420,9 @@ function problemBody(p: CityProblem): string {
     case 'adaptation':
       return `This city was saved by an earlier version. Service shortage penalties and waste run at ${formatShare(d.scale ?? 0)} of full strength and rise every month; no local fires until the end.`;
     case 'service_over_capacity':
-      return `${formatCount(p.amount)} ${unit} go unserved within reach of a working ${one}: nearer buildings took all its places. More funding or another ${one} adds places.`;
+      return `${formatCount(p.amount)} ${unit} go unserved within reach of a working ${one}: nearer buildings took all its places. ${
+        p.actions.some((a) => a.kind === 'funding') ? `More funding or another ${one} adds places.` : `Funding is at 100%: another ${one} adds places.`
+      }`;
     case 'service_out_of_range':
       return `${formatCount(p.amount)} ${unit} have no ${one} within reach — ${many} elsewhere do not help them. Build one closer.`;
     case 'service_missing':
@@ -457,7 +471,13 @@ function actionLabel(a: ProblemAction): string {
 export const problemTexts = {
   title: 'City issues',
   open: (count: number): string => (count > 0 ? `City issues (${formatCount(count)})` : 'City issues: none'),
-  intro: 'Causes that hold the city back, the most people affected first.',
+  intro: 'Causes that hold the city back: the most urgent first, then the most people affected.',
+  /** The group of service gaps that cost nothing yet (below the penalty ramp or early in the transition). */
+  later: (n: number): string => `Not needed yet (${formatCount(n)})`,
+  laterHint: (s: ShortageView): string =>
+    s.ramp === 0
+      ? `Services start to count from ${formatCount(RAMP.from)} residents; until then a missing one costs nothing.`
+      : 'Service shortage penalties are off while the city adapts to the new rules.',
   cityWide: 'Whole city',
   districts: 'Districts',
   none: 'No problems right now: services, waste and money are in order.',

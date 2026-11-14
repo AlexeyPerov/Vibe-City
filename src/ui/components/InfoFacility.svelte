@@ -13,6 +13,10 @@
   const department = $derived(f?.department ?? (park ? 'parks' : null));
   const fix = $derived(t.fix(status));
   const unit = $derived(f?.service ? units[f.service] : t.wasteUnits);
+  /** Need in its reach that other buildings of the service serve: served here + there + unserved = in reach. */
+  const others = $derived(
+    f && f.served !== null && f.demandInReach !== null ? Math.max(0, f.demandInReach - f.served - (f.unservedInReach ?? 0)) : 0,
+  );
 </script>
 
 <section aria-label={t.status} data-testid="info-facility" data-status={status}>
@@ -38,11 +42,14 @@
   </dl>
   {#if f && f.radius > 0}<p class="small">{t.reach(f.radius)}</p>{/if}
   {#if f && building.kind === 'recycling_center'}<p class="small">{t.recyclingNote}</p>{/if}
+  {#if f?.service && others > 0}
+    <p class="small" data-testid="info-others">{t.others(others, unit, f.service)}</p>
+  {/if}
   {#if f && (f.unservedInReach ?? 0) > 0}
     <p class="small warn" data-testid="info-short">{t.short(f.unservedInReach ?? 0, unit)}</p>
   {/if}
   {#if f?.overloaded}
-    <p class="small warn" data-testid="info-overloaded">{f.service ? t.overloaded : t.wasteOverloaded}</p>
+    <p class="small warn" data-testid="info-overloaded">{f.service ? t.overloaded(f.funding) : t.wasteOverloaded}</p>
   {/if}
   {#if park}
     <div class="park" data-testid="info-park">

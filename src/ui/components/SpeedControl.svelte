@@ -10,7 +10,7 @@
   const RUNNING: readonly Speed[] = [1, 2, 3];
 </script>
 
-<div class="speed" role="group" aria-label={en.speed.group} title={en.speed.hotkeys}>
+<div class="speed" role="group" aria-label={en.speed.group} data-tip={en.speed.hotkeys}>
   <button
     type="button"
     class={['hud-button', { active: speed === 0 }]}

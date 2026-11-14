@@ -3,17 +3,23 @@
   import type { FacilityStatus } from '../../core/contracts.ts';
   import type { ServiceKind } from '../../core/types.ts';
   import { FACILITY_STATUSES, type FacilityCount, type ServiceView, type UnservedReason } from '../../game/ui-management.ts';
+  import type { ToolId } from '../../game/tools/index.ts';
+  import type { OverlayMode } from '../../render/overlay-modes.ts';
+  import { CONTEXT_MAP, pickTool, SERVICE_TOOL, showMap } from '../actions.ts';
   import { formatCount, formatShare } from '../format.ts';
   import { en } from '../i18n/en.ts';
+  import type { BudgetTab } from '../i18n/management.ts';
   import { getHud } from '../session-context.ts';
+  import CardActions from './CardActions.svelte';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons.ts';
   import Modal from './Modal.svelte';
   import ServicesWaste from './ServicesWaste.svelte';
 
-  let { onclose }: { onclose: () => void } = $props();
+  /** `onBudget`: opens the budget window on a tab (a card's Funding button). */
+  let { onclose, onBudget }: { onclose: () => void; onBudget: (tab: BudgetTab) => void } = $props();
 
-  const { bridge, snapshot } = getHud();
+  const { bridge, snapshot, tools } = getHud();
   const view = $derived(snapshot.current.services);
   const t = en.services;
 
@@ -31,6 +37,22 @@
 
   function unit(s: ServiceView): string {
     return t.unitNames[s.service];
+  }
+
+  /** A card's actions close the window: the map and the tool belong to the city behind it. */
+  function build(tool: ToolId) {
+    pickTool({ bridge, tools }, tool, CONTEXT_MAP[tool] ?? null);
+    onclose();
+  }
+
+  function map(mode: OverlayMode) {
+    showMap({ bridge }, mode);
+    onclose();
+  }
+
+  function funding() {
+    onclose();
+    onBudget('funding');
   }
 </script>
 
@@ -85,10 +107,17 @@
           {:else if s.demand > 0}
             <p class="ok">{t.allServed}</p>
           {/if}
+          <CardActions
+            id={`service-${s.service}`}
+            buildHint={en.tools.names[SERVICE_TOOL[s.service]]}
+            onbuild={() => build(SERVICE_TOOL[s.service])}
+            onmap={() => map(s.service)}
+            onfunding={funding}
+          />
         </section>
       {/each}
     </div>
-    <ServicesWaste waste={view.waste} parks={view.parks} {statusText} />
+    <ServicesWaste waste={view.waste} parks={view.parks} {statusText} onbuild={build} onmap={map} onfunding={funding} />
   {/if}
 </Modal>
 

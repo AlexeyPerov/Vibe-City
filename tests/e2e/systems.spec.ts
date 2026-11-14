@@ -61,7 +61,7 @@ async function inspect(page: Page, t: Tile): Promise<void> {
   await selectTool(page, 'inspect');
   await aimAt(page, t);
   await clickTile(page, t);
-  await expect(page.getByTestId('info-title')).toHaveText(`Tile ${t.x}, ${t.y}`);
+  await expect(page.getByTestId('info-coords')).toHaveText(`Tile ${t.x}, ${t.y}`);
 }
 
 async function closeServices(page: Page): Promise<void> {
@@ -439,7 +439,7 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
 
   // The inspector of the house: burnt out, abandoned, nobody lives there.
   await clickTile(page, house);
-  await expect(page.getByTestId('info-title')).toHaveText(`Tile ${house.x}, ${house.y}`);
+  await expect(page.getByTestId('info-coords')).toHaveText(`Tile ${house.x}, ${house.y}`);
   const info = page.getByTestId('info-building');
   await expect(info).toContainText('Burnt out in a local fire');
   await expect(info).toContainText('Abandoned');

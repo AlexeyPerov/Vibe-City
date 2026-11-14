@@ -1,7 +1,10 @@
 <script lang="ts">
+  import type { ToolId } from '../../game/tools/index.ts';
   import type { FacilityCount, ParksView, WasteView } from '../../game/ui-management.ts';
+  import type { OverlayMode } from '../../render/overlay-modes.ts';
   import { formatCount, formatShare } from '../format.ts';
   import { en } from '../i18n/en.ts';
+  import CardActions from './CardActions.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -9,9 +12,13 @@
     parks: ParksView;
     /** "1 working, 1 no power". */
     statusText: (statuses: FacilityCount['statuses']) => string;
+    /** The cards' actions (the services window closes and does them). */
+    onbuild: (tool: ToolId) => void;
+    onmap: (map: OverlayMode) => void;
+    onfunding: () => void;
   }
 
-  let { waste, parks, statusText }: Props = $props();
+  let { waste, parks, statusText, onbuild, onmap, onfunding }: Props = $props();
 
   const t = en.services;
   const caps = $derived(waste.capacities);
@@ -73,6 +80,7 @@
         {/if}
       </dd>
     </dl>
+    <CardActions id="services-waste" buildHint={en.tools.names.landfill} onbuild={() => onbuild('landfill')} onmap={() => onmap('waste')} {onfunding} />
   </section>
 
   <section class="card" aria-labelledby="services-parks" data-testid="services-parks">
@@ -96,6 +104,7 @@
       </dd>
     </dl>
     <p class="note">{t.liftCap(parks.cap)}</p>
+    <CardActions id="services-parks" buildHint={en.tools.names['place-park']} onbuild={() => onbuild('place-park')} onmap={() => onmap('parks')} {onfunding} />
   </section>
 </div>
 

@@ -1,17 +1,30 @@
 <script lang="ts">
   import type { ServiceKind } from '../../core/types.ts';
-  import type { ZoneDiagnostics } from '../../core/sim/diagnostics.ts';
+  import type { BuildingService, ShortageView, ZoneDiagnostics } from '../../core/sim/diagnostics.ts';
   import { en } from '../i18n/en.ts';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons.ts';
 
-  /** Services, indicators and street waste of a home or workplace (P2-11). */
-  let { info }: { info: ZoneDiagnostics } = $props();
+  /**
+   * Services, indicators and street waste of a home or workplace (P2-11). `shortage`: while the penalty
+   * factor is 0 a missing service costs nothing, so its gap is shown muted, not as an alarm.
+   */
+  let { info, shortage }: { info: ZoneDiagnostics; shortage: ShortageView } = $props();
 
   const t = en.inspect;
   const ICONS: Record<ServiceKind, IconName> = { police: 'police', fire: 'fire', education: 'school', health: 'hospital' };
   const backlog = $derived(info.backlog);
   const over = $derived(backlog.units > backlog.free);
+  const free = $derived(shortage.factor === 0);
+  /** A gap the building has now (it needs the service and does not get all of it). */
+  const isGap = (s: BuildingService): boolean => s.gap !== 'none' && s.gap !== 'not_needed';
+  const gaps = $derived(info.services.some(isGap));
+
+  function tone(s: BuildingService): string {
+    if (t.serviceGood(s)) return 'good';
+    if (s.gap === 'not_needed' || free) return 'muted';
+    return s.gap === 'over_capacity' ? 'warn' : 'bad';
+  }
 </script>
 
 {#if info.services.length > 0}
@@ -20,7 +33,7 @@
     <ul>
       {#each info.services as s (s.service)}
         <li
-          class={[t.serviceGood(s) ? 'good' : s.gap === 'not_needed' ? 'muted' : s.gap === 'over_capacity' ? 'warn' : 'bad']}
+          class={[tone(s)]}
           data-testid="info-service"
           data-service={s.service}
           data-gap={s.gap}
@@ -30,13 +43,14 @@
         </li>
       {/each}
     </ul>
+    {#if free && gaps}<p class="small" data-testid="info-services-later">{t.servicesLater(shortage)}</p>{/if}
   </section>
 {/if}
 
 {#if info.crime !== null || info.education !== null}
   <section aria-label={t.indicators} data-testid="info-indicators">
     <h3>{t.indicators}</h3>
-    <dl title={t.towardsHint}>
+    <dl data-tip={t.towardsHint}>
       {#if info.crime !== null}
         <dt>{t.crime}</dt>
         <dd class="num" data-testid="info-crime">{info.crime}</dd>
@@ -118,6 +132,7 @@
 
   .muted {
     --tone: var(--hud-muted);
+    color: var(--hud-muted);
   }
 
   dl {

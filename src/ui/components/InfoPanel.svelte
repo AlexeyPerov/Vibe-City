@@ -22,11 +22,23 @@
   const kindColor = $derived(
     b && (b.kind === 'R' || b.kind === 'C' || b.kind === 'I') ? `var(--zone-${b.kind.toLowerCase()})` : 'var(--hud-accent)',
   );
+  /** What stands on the tile: the building, the landfill, the road, the lot, trees or open land. */
+  const name = $derived(
+    b ? t.buildings[b.kind]
+    : tile.landfill ? d.landfill
+    : tile.road ? t.roads[tile.road]
+    : tile.zone ? t.lot(en.zones[tile.zone])
+    : tile.tree ? t.trees
+    : t.openLand,
+  );
 </script>
 
 <aside class="info hud-panel" aria-label={t.title} data-testid="info-panel">
-  <header>
-    <h2 data-testid="info-title">{t.coords(tile.x, tile.y)}</h2>
+  <header style:--kind={b ? kindColor : 'var(--hud-text)'}>
+    <h2>
+      <span class="name" data-testid="info-title">{name}</span>
+      <span class="coords num" data-testid="info-coords">{t.coords(tile.x, tile.y)}</span>
+    </h2>
     <button type="button" class="hud-button" aria-label={t.close} onclick={() => bridge.clearSelection()}>
       <Icon name="close" size={16} />
     </button>
@@ -61,8 +73,7 @@
   {#if tile.landfill}<InfoLandfill landfill={tile.landfill} />{/if}
 
   {#if b}
-    <section class="building" style:--kind={kindColor} data-testid="info-building">
-      <h3>{t.buildings[b.kind]}</h3>
+    <section class="building" data-testid="info-building">
       <div class="badges">
         {#if b.stage !== null}<span class="badge">{t.stage(b.stage)}</span>{/if}
         <span class={['badge', b.state]}>{t.states[b.state]}</span>
@@ -101,7 +112,7 @@
         {/if}
       </dl>
       {#if b.class === 'civic'}<InfoFacility building={b} />{/if}
-      {#if b.zoneInfo}<InfoZone info={b.zoneInfo} />{/if}
+      {#if b.zoneInfo}<InfoZone info={b.zoneInfo} shortage={tile.shortage} />{/if}
     </section>
   {/if}
 
@@ -134,8 +145,9 @@
 
 <style>
   .info {
-    width: 290px;
-    /* Set by the HUD: below the notices, shorter while the city summary is open. */
+    box-sizing: border-box;
+    width: 316px; /* 290 px of content, as before, plus padding and border */
+    /* Set by the HUD: below the notices, shorter while the city summary is open (padding included). */
     max-height: var(--info-max, calc(100vh - 150px));
     overflow-y: auto;
     padding: 10px 12px 12px;
@@ -152,22 +164,29 @@
 
   header {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
-    margin: -2px -4px 4px 0;
+    margin: -2px -4px 6px 0;
   }
 
   h2 {
+    display: flex;
+    flex-direction: column;
     margin: 0;
+    min-width: 0;
     font-size: 14px;
     font-weight: 650;
+    line-height: 1.25;
   }
 
-  h3 {
-    margin: 0;
-    font-size: 13px;
-    font-weight: 650;
+  .name {
     color: var(--kind);
+  }
+
+  .coords {
+    color: var(--hud-faint);
+    font-size: 11px;
+    font-weight: 500;
   }
 
   .hud-button {
@@ -213,7 +232,7 @@
   .badges {
     display: flex;
     gap: 5px;
-    margin: 5px 0 7px;
+    margin: 0 0 7px;
   }
 
   .badge {

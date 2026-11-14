@@ -78,6 +78,16 @@
   background: var(--hud-pressed);
 }
 
+/* A small action that must read as a button among text: fixes in notices, the summary and the windows. */
+:where(#ui) .hud-button.outlined {
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 0 0 1px var(--hud-border);
+}
+
+:where(#ui) .hud-button.outlined:hover:not(:disabled) {
+  background: var(--hud-hover);
+}
+
 :where(#ui) .hud-button:disabled {
   color: var(--hud-faint);
   cursor: default;
