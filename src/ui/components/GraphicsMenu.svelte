@@ -32,12 +32,18 @@
     if (open && root && event.target instanceof Node && !root.contains(event.target)) open = false;
   }
 
+  /**
+   * Esc closes the open menu and only it: the side panel or City issues under it stay, and so does the
+   * tool. Captured first (the top bar mounts before any panel), so the other Esc listeners never run.
+   */
   function closeOnEscape(event: KeyboardEvent) {
-    if (open && event.key === 'Escape') open = false;
+    if (!open || event.key !== 'Escape') return;
+    event.stopImmediatePropagation();
+    open = false;
   }
 </script>
 
-<svelte:window onpointerdown={closeOutside} onkeydown={closeOnEscape} />
+<svelte:window onpointerdown={closeOutside} onkeydowncapture={closeOnEscape} />
 
 {#if graphics && settings}
   <div class="graphics" bind:this={root}>

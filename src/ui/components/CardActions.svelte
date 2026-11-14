@@ -1,7 +1,7 @@
 <script lang="ts">
   import { en } from '../i18n/en.ts';
 
-  /** The actions of a services window card: build one, show its map, open its funding. */
+  /** The actions of a Services panel card: build one, show its map, open its funding. */
   interface Props {
     /** Test id prefix (`service-police`, `services-waste`, …). */
     id: string;
@@ -18,9 +18,9 @@
 </script>
 
 <div class="actions">
-  <button type="button" class="hud-button outlined" aria-label={buildHint} title={buildHint} data-testid={`${id}-build`} onclick={onbuild}>{t.build}</button>
-  <button type="button" class="hud-button outlined" title={t.showMapHint} data-testid={`${id}-map`} onclick={onmap}>{t.showMap}</button>
-  <button type="button" class="hud-button outlined" title={t.fundingHint} data-testid={`${id}-funding`} onclick={onfunding}>{t.fundingButton}</button>
+  <button type="button" class="hud-button outlined" aria-label={buildHint} data-tip={buildHint} data-testid={`${id}-build`} onclick={onbuild}>{t.build}</button>
+  <button type="button" class="hud-button outlined" data-tip={t.showMapHint} data-testid={`${id}-map`} onclick={onmap}>{t.showMap}</button>
+  <button type="button" class="hud-button outlined" data-tip={t.fundingHint} data-testid={`${id}-funding`} onclick={onfunding}>{t.fundingButton}</button>
 </div>
 
 <style>

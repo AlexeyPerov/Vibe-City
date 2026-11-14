@@ -73,7 +73,7 @@
       class="take"
       disabled={!loan.available}
       aria-describedby={loan.available ? undefined : 'loan-reason'}
-      title={t.takeLoanHint}
+      data-tip={t.takeLoanHint}
       data-testid="take-loan"
       onclick={take}
     >
@@ -188,6 +188,7 @@
     overflow: auto;
     border: 1px solid var(--hud-divider);
     border-radius: var(--hud-radius-sm);
+    isolation: isolate; /* its sticky cells stay under the panel's sticky tabs */
   }
 
   table {
@@ -198,6 +199,7 @@
   thead th {
     position: sticky;
     top: 0;
+    z-index: 2;
     padding: 5px 8px;
     background: var(--hud-panel-strong);
     color: var(--hud-muted);
@@ -221,5 +223,37 @@
     padding: 2px 8px;
     text-align: right;
     white-space: nowrap;
+  }
+
+  /* In the side panel (P2-D54) the headers wrap and the cells pack closer to fit its width. */
+  @container side-panel (max-width: 520px) {
+    table {
+      font-size: 12px;
+    }
+
+    th,
+    td,
+    thead th,
+    tbody th {
+      padding-inline: 6px;
+    }
+
+    thead th {
+      white-space: normal;
+      vertical-align: bottom;
+    }
+
+    /* Where the columns still do not fit, the table scrolls sideways under its month column. */
+    thead th:first-child,
+    tbody th {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      background: rgb(20 26 33);
+    }
+
+    thead th:first-child {
+      z-index: 3;
+    }
   }
 </style>

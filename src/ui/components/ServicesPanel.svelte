@@ -13,17 +13,17 @@
   import CardActions from './CardActions.svelte';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons.ts';
-  import Modal from './Modal.svelte';
   import ServicesWaste from './ServicesWaste.svelte';
+  import SidePanel from './SidePanel.svelte';
 
-  /** `onBudget`: opens the budget window on a tab (a card's Funding button). */
+  /** `onBudget`: opens the budget on a tab in place of this panel (a card's Funding button). */
   let { onclose, onBudget }: { onclose: () => void; onBudget: (tab: BudgetTab) => void } = $props();
 
   const { bridge, snapshot, tools } = getHud();
   const view = $derived(snapshot.current.services);
   const t = en.services;
 
-  // While the window is open every snapshot carries its data (P2-10).
+  // While the panel is open every snapshot carries its data (P2-10).
   onMount(() => bridge.watch('services'));
 
   const ICONS: Record<ServiceKind, IconName> = { police: 'police', fire: 'fire', education: 'school', health: 'hospital' };
@@ -39,7 +39,10 @@
     return t.unitNames[s.service];
   }
 
-  /** A card's actions close the window: the map and the tool belong to the city behind it. */
+  /**
+   * Build picks the tool with its map and closes the panel: placing wants the whole map. Show map keeps
+   * the panel open beside the map, so the card's numbers and the map are read together (P2-D54).
+   */
   function build(tool: ToolId) {
     pickTool({ bridge, tools }, tool, CONTEXT_MAP[tool] ?? null);
     onclose();
@@ -47,11 +50,10 @@
 
   function map(mode: OverlayMode) {
     showMap({ bridge }, mode);
-    onclose();
   }
 
+  /** The budget takes this panel's place, on its Funding tab. */
   function funding() {
-    onclose();
     onBudget('funding');
   }
 </script>
@@ -60,7 +62,7 @@
   <span class={['bar', kind]} aria-hidden="true"><span style:width={`${Math.min(1, share) * 100}%`}></span></span>
 {/snippet}
 
-<Modal title={t.title} {onclose} testid="services-panel" width={680}>
+<SidePanel title={t.title} {onclose} testid="services-panel">
   <p class="intro">{t.intro}</p>
   {#if view}
     <div class="grid">
@@ -100,7 +102,7 @@
             <ul class="unserved" data-testid={`service-${s.service}-unserved`}>
               {#each REASONS as r (r)}
                 {#if s.unserved[r] > 0}
-                  <li title={t.unservedHints[r]} data-reason={r}><span class="num">{formatCount(s.unserved[r])}</span> {t.unserved[r]}</li>
+                  <li data-tip={t.unservedHints[r]} data-reason={r}><span class="num">{formatCount(s.unserved[r])}</span> {t.unserved[r]}</li>
                 {/if}
               {/each}
             </ul>
@@ -119,7 +121,7 @@
     </div>
     <ServicesWaste waste={view.waste} parks={view.parks} {statusText} onbuild={build} onmap={map} onfunding={funding} />
   {/if}
-</Modal>
+</SidePanel>
 
 <style>
   .intro {

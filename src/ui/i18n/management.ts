@@ -212,7 +212,7 @@ export const servicesTexts = {
   intro: 'Coverage is weighted by need, not by buildings.',
   build: 'Build',
   showMap: 'Show map',
-  showMapHint: 'Close this window and show the map of what each building gets',
+  showMapHint: 'Show the map of what each building gets beside this panel',
   fundingButton: 'Funding',
   fundingHint: 'Open the funding of the departments in the budget',
   names: serviceNames,

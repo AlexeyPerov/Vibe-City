@@ -82,7 +82,7 @@ test('budget: the tax slider sets the rate, the next month earns at it, Esc clos
   expect((await snapshot(page)).taxRates.R).toBe(15);
   await expect(panel).toContainText('Demand -42');
 
-  // Keys inside the dialog stay there: arrows move the focused slider, letters select no tool.
+  // Keys inside the panel stay there: arrows move the focused slider, letters select no tool.
   await page.getByTestId('tax-I').focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
@@ -196,7 +196,7 @@ test('New City and Save / Load stop the clock and give the speed back; the budge
   await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
   expect((await snapshot(page)).speed).toBe(3);
 
-  // The budget window is for watching funding work: the city runs on.
+  // The budget panel is for watching funding work: the city runs on.
   await page.getByTestId('open-budget').click();
   await expect(page.getByTestId('budget-panel')).toBeVisible();
   expect((await snapshot(page)).speed).toBe(3);

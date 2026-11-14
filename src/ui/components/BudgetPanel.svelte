@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { BALANCE } from '../../core/config/balance.ts';
   import { taxMod } from '../../core/sim/economy.ts';
   import { ZONE_KEYS, type ZoneKey } from '../../core/types.ts';
@@ -12,10 +12,13 @@
   import BudgetHistory from './BudgetHistory.svelte';
   import BudgetLoan from './BudgetLoan.svelte';
   import BudgetStatement from './BudgetStatement.svelte';
-  import Modal from './Modal.svelte';
+  import SidePanel from './SidePanel.svelte';
 
-  /** `tab`: the tab to open on (the city summary opens Funding or Forecast, P2-11). */
-  let { onclose, tab: initialTab = 'overview' }: { onclose: () => void; tab?: BudgetTab } = $props();
+  /**
+   * `tab`: the tab shown, bound to the HUD — the city summary's and the notifications' fixes switch it
+   * (Funding, Forecast) while the panel is open too (P2-11, P2-D54).
+   */
+  let { onclose, tab = $bindable('overview') }: { onclose: () => void; tab?: BudgetTab } = $props();
 
   const { bridge, snapshot } = getHud();
   const snap = $derived(snapshot.current);
@@ -23,11 +26,8 @@
   const t = en.budget;
   const { min, max } = BALANCE.economy.tax;
 
-  // While the window is open every snapshot carries its data (P2-10); opening it charges nothing.
+  // While the panel is open every snapshot carries its data (P2-10); opening it charges nothing.
   onMount(() => bridge.watch('budget'));
-
-  // The window opens on `initialTab`; from then on the player picks the tab.
-  let tab: BudgetTab = $state(untrack(() => initialTab));
 
   /** Opens a tab from a link inside another one: the focus goes to the tab, not to the page. */
   async function showTab(id: BudgetTab) {
@@ -79,7 +79,7 @@
   }
 </script>
 
-<Modal title={t.title} {onclose} testid="budget-panel" width={660} height="760px">
+<SidePanel title={t.title} {onclose} testid="budget-panel">
   <div class="tabs" role="tablist" aria-label={t.tablist} tabindex="-1" onkeydown={tabKeys}>
     {#each BUDGET_TABS as id (id)}
       <button
@@ -93,7 +93,7 @@
         data-testid={`budget-tab-${id}`}
         onclick={(e) => {
           tab = id;
-          e.currentTarget.focus(); // a click does not move the focus in the HUD; keep it in the window
+          e.currentTarget.focus(); // a click does not move the focus in the HUD; keep it in the panel
         }}
       >
         {t.tabs[id]}
@@ -124,12 +124,14 @@
               onchange={(e) => onChange(zone, e)}
             />
             <output class="rate num" for={`tax-${zone}`} data-testid={`tax-rate-${zone}`}>{rate}%</output>
-            <span class="effective num" title={t.effectiveHint} data-testid={`tax-effective-${zone}`}>
-              {formatPercent1(snap.effectiveTaxRates[zone])}
-              {t.effective}
-            </span>
-            <span class={['effect', 'num', { good: effect > 0, bad: effect < 0 }]}>
-              {t.taxEffect(effect, formatSigned(effect))}
+            <span class="notes">
+              <span class="effective num" data-tip={t.effectiveHint} data-testid={`tax-effective-${zone}`}>
+                {formatPercent1(snap.effectiveTaxRates[zone])}
+                {t.effective}
+              </span>
+              <span class={['effect', 'num', { good: effect > 0, bad: effect < 0 }]}>
+                {t.taxEffect(effect, formatSigned(effect))}
+              </span>
             </span>
           </div>
         {/each}
@@ -150,10 +152,10 @@
       {/if}
     {/if}
   </div>
-</Modal>
+</SidePanel>
 
 <style>
-  /* The window has a fixed height and its body scrolls: the tabs stay on top of the scrolled content. */
+  /* The panel has a fixed height and its body scrolls: the tabs stay on top of the scrolled content. */
   .tabs {
     position: sticky;
     top: 0;
@@ -169,16 +171,18 @@
     outline: none;
   }
 
+  /* Five tabs share the panel's width by their labels (the narrowest panel has ~290 px for them). */
   .tab {
-    flex: 1;
+    flex: 1 1 auto;
     min-width: 0;
     height: 30px;
-    padding: 0 8px;
+    padding: 0 6px;
     border: 0;
     border-radius: 6px;
     background: transparent;
     color: var(--hud-muted);
     font: inherit;
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
   }
@@ -223,12 +227,35 @@
     color: var(--hud-bad);
   }
 
+  /* A rate on one row; what it does (the effective rate, the demand effect) under the slider. */
   .tax {
     display: grid;
-    grid-template-columns: 96px minmax(80px, 1fr) 38px 82px 78px;
+    grid-template-columns: 96px minmax(0, 1fr) 38px;
+    grid-template-areas:
+      'label slider rate'
+      '. notes notes';
     align-items: center;
-    gap: 8px;
+    column-gap: 8px;
     margin-bottom: 6px;
+  }
+
+  .tax label {
+    grid-area: label;
+  }
+
+  .tax input {
+    grid-area: slider;
+  }
+
+  .tax .rate {
+    grid-area: rate;
+  }
+
+  .notes {
+    grid-area: notes;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
   }
 
   label {
@@ -270,16 +297,5 @@
 
   .effect.bad {
     color: var(--hud-bad);
-  }
-
-  @media (max-width: 560px) {
-    .tax {
-      grid-template-columns: 80px minmax(60px, 1fr) 38px;
-    }
-
-    .effective,
-    .effect {
-      display: none;
-    }
   }
 </style>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import { familyOf, usesZoneDensity } from '../game/tools/index.ts';
   import type { UiBridge } from '../game/ui-bridge.ts';
   import BudgetPanel from './components/BudgetPanel.svelte';
   import CityIssuesPanel from './components/CityIssuesPanel.svelte';
@@ -21,6 +22,7 @@
   import { ContextMapFollower } from './context-map.ts';
   import { createFirstSteps } from './first-steps.svelte.ts';
   import { setHud, type HudContext } from './session-context.ts';
+  import { togglePanel, type SidePanelId } from './side-panel.ts';
   import type { BudgetTab } from './i18n/management.ts';
   import { createSnapshotState } from './snapshot.svelte.ts';
 
@@ -44,11 +46,11 @@
   const contextMaps = new ContextMapFollower();
   onDestroy(tools.subscribe((s) => contextMaps.onTool(s.tool, bridge.overlay, (map) => showMap({ bridge }, map))));
 
-  let budgetOpen = $state(false);
-  /** The tab the budget window opens on (the city summary's fixes open Funding or Forecast). */
+  /** The Budget or Services panel docked at the right edge (P2-D54); one at a time. */
+  let panel: SidePanelId | null = $state(null);
+  /** The budget's tab: the top bar opens Overview, the fixes Funding or Forecast; then the player picks. */
   let budgetTab: BudgetTab = $state('overview');
   let issuesOpen = $state(false);
-  let servicesOpen = $state(false);
   // A save the page could not start from (`?load=`, a broken autosave): the dialog explains why.
   let saveLoadOpen = $state(bridge.saves?.startupError != null);
   let newCityOpen = $state(false);
@@ -64,8 +66,13 @@
   /** The info panel belongs to the inspect tool (build tools drop the selection). */
   const selected = $derived(snapshot.current.tool === 'inspect' ? snapshot.current.selected : null);
   const overlay = $derived(snapshot.current.overlay);
-  /** City issues and the log take the column's top while open: the checklist steps aside until they close. */
-  const stepsShown = $derived(firstSteps.shown && !issuesOpen && !logOpen);
+  /** A tool palette or the density picker stands above the toolbar: the side panel ends above it too. */
+  const raised = $derived(usesZoneDensity($tools.tool) || familyOf($tools.tool) !== null);
+  /**
+   * City issues and the log take the column's top while open, and a side panel pushes the column toward
+   * the middle of the map: the checklist steps aside until they close.
+   */
+  const stepsShown = $derived(firstSteps.shown && !issuesOpen && !logOpen && panel === null);
 
   function setLog(open: boolean) {
     logOpen = open;
@@ -83,13 +90,25 @@
   function showFirstSteps() {
     controlsOpen = false;
     issuesOpen = false;
+    panel = null;
     if (logOpen) setLog(false);
     firstSteps.reopen();
   }
 
+  /** A fix (City issues, a notification, a Services card) opens the budget on its tab, open or not. */
   function openBudget(tab: BudgetTab = 'overview') {
     budgetTab = tab;
-    budgetOpen = true;
+    panel = 'budget';
+  }
+
+  /** The top bar's Budget and Services buttons open their panel in place of the other one, or close it. */
+  function togglePanelOf(which: SidePanelId) {
+    if (which === 'budget' && panel !== 'budget') budgetTab = 'overview';
+    panel = togglePanel(panel, which);
+  }
+
+  function closePanel() {
+    panel = null;
   }
 
   /** HUD buttons do not keep the keyboard focus after a click: hotkeys (Space, R, 1…) stay the game's. */
@@ -112,12 +131,26 @@
 <svelte:document onmousedown={keepGameKeys} />
 <svelte:window onkeydown={helpKey} />
 
-<div class={['hud', { split: issuesOpen && selected !== null }]} style:--steps-h={stepsShown ? `${stepsHeight}px` : '0px'}>
+<div
+  class={['hud', { split: issuesOpen && selected !== null, docked: panel !== null, raised }]}
+  style:--steps-h={stepsShown ? `${stepsHeight}px` : '0px'}
+>
+  <!-- First in the HUD: menus and tips of the other panels draw over it. -->
+  {#if panel}
+    <div class="region side">
+      {#if panel === 'budget'}
+        <BudgetPanel bind:tab={budgetTab} onclose={closePanel} />
+      {:else}
+        <ServicesPanel onclose={closePanel} onBudget={openBudget} />
+      {/if}
+    </div>
+  {/if}
   <div class="region top">
     <TopBar
       {unread}
-      onBudget={() => openBudget()}
-      onServices={() => (servicesOpen = true)}
+      {panel}
+      onBudget={() => togglePanelOf('budget')}
+      onServices={() => togglePanelOf('services')}
       onSaveLoad={bridge.saves ? () => (saveLoadOpen = true) : null}
       onNewCity={() => (newCityOpen = true)}
       onLog={() => setLog(!logOpen)}
@@ -149,8 +182,6 @@
 <ToolTooltip {tools} />
 <HudTooltip />
 
-{#if budgetOpen}<BudgetPanel tab={budgetTab} onclose={() => (budgetOpen = false)} />{/if}
-{#if servicesOpen}<ServicesPanel onclose={() => (servicesOpen = false)} onBudget={openBudget} />{/if}
 {#if newCityOpen}<NewCityDialog onclose={() => (newCityOpen = false)} />{/if}
 {#if controlsOpen}<ControlsDialog onclose={() => (controlsOpen = false)} onFirstSteps={showFirstSteps} />{/if}
 {#if saveLoadOpen && bridge.saves}<SaveLoadDialog saves={bridge.saves} onclose={() => (saveLoadOpen = false)} />{/if}
@@ -165,11 +196,30 @@
   .hud {
     --notices-top: calc(var(--hud-edge) + 52px);
     --info-bottom: 30px;
+    /* The Budget or Services panel at the right edge (P2-D54); the right column moves left of it. */
+    --side-w: clamp(344px, 30vw, 420px);
+    --side-space: 0px;
+    /* Above the toolbar's row; above the palette or density picker over it while one is shown. */
+    --side-bottom: calc(var(--hud-edge) + 62px);
     /* `--steps-h`: the first steps panel at the top of the column, 0 while it is not shown (P2-D49). */
     --info-max: calc(100vh - var(--notices-top) - var(--steps-h, 0px) - var(--info-bottom) - 8px);
     position: absolute;
     inset: 0;
     pointer-events: none;
+  }
+
+  /*
+   * A side panel is open: it takes the right edge from under the top bar down to the toolbar's row, and
+   * the right column (the checklist, toasts, City issues, the info panel) stands left of it, the info
+   * panel above the toolbar's row (the toolbar reaches under it otherwise).
+   */
+  .hud.docked {
+    --side-space: calc(var(--side-w) + var(--hud-gap));
+    --info-bottom: calc(var(--hud-edge) + 62px);
+  }
+
+  .hud.raised {
+    --side-bottom: calc(var(--hud-edge) + 118px);
   }
 
   .hud.split {
@@ -187,9 +237,16 @@
     right: var(--hud-edge);
   }
 
-  .notices {
+  .side {
     top: var(--notices-top);
     right: var(--hud-edge);
+    bottom: var(--side-bottom);
+    width: var(--side-w);
+  }
+
+  .notices {
+    top: var(--notices-top);
+    right: calc(var(--hud-edge) + var(--side-space));
   }
 
   /* The checklist heads the column; toasts follow under it. */
@@ -213,7 +270,7 @@
   }
 
   .bottom-right {
-    right: var(--hud-edge);
+    right: calc(var(--hud-edge) + var(--side-space));
     bottom: var(--info-bottom);
   }
 

@@ -29,7 +29,7 @@
 </script>
 
 {#snippet money(value: number | null | undefined, kind: 'in' | 'out' | 'net' | 'funds', expected: boolean)}
-  <td class={['num', { expected, good: kind === 'net' && (value ?? 0) > 0, bad: kind === 'net' && (value ?? 0) < 0 }]} title={expected ? t.expected : undefined}>
+  <td class={['num', { expected, good: kind === 'net' && (value ?? 0) > 0, bad: kind === 'net' && (value ?? 0) < 0 }]} data-tip={expected ? t.expected : undefined}>
     {#if value === null || value === undefined}—
     {:else if kind === 'out'}{formatMoney(-value)}
     {:else if kind === 'net'}{formatMoneyDelta(value)}
@@ -44,7 +44,7 @@
       <thead>
         <tr>
           <td></td>
-          <th scope="col" title={t.thisMonthHint}>{t.thisMonth}<small>{month(open.monthStartTick)}</small></th>
+          <th scope="col" data-tip={t.thisMonthHint}>{t.thisMonth}<small>{month(open.monthStartTick)}</small></th>
           <th scope="col">{t.lastMonthColumn}<small>{last ? month(last.monthStartTick) : '—'}</small></th>
         </tr>
       </thead>
@@ -65,22 +65,22 @@
           {@render money(lastExpenses, 'out', false)}
         </tr>
         <tr class="total" data-testid="statement-operating">
-          <th scope="row" title={t.operatingNetHint}>{t.operatingNet}</th>
+          <th scope="row" data-tip={t.operatingNetHint}>{t.operatingNet}</th>
           {@render money(open.operatingNet, 'net', true)}
           {@render money(last?.operatingNet, 'net', false)}
         </tr>
         <tr data-testid="statement-draw">
-          <th scope="row" title={t.loanDrawHint}>{t.loanDraw}</th>
+          <th scope="row" data-tip={t.loanDrawHint}>{t.loanDraw}</th>
           {@render money(open.loanDraws, 'in', false)}
           {@render money(flow?.loanDraws, 'in', false)}
         </tr>
         <tr data-testid="statement-capital">
-          <th scope="row" title={t.capitalHint}>{t.capital}</th>
+          <th scope="row" data-tip={t.capitalHint}>{t.capital}</th>
           {@render money(open.capitalOutflows, 'out', false)}
           {@render money(flow?.capitalOutflows, 'out', false)}
         </tr>
         <tr data-testid="statement-principal">
-          <th scope="row" title={t.principalHint}>{t.principal}</th>
+          <th scope="row" data-tip={t.principalHint}>{t.principal}</th>
           {@render money(open.principal, 'out', true)}
           {@render money(flow?.principalPaid, 'out', false)}
         </tr>

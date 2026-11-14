@@ -109,17 +109,12 @@
 </div>
 
 <style>
+  /* Like the service cards: one column in the side panel, two where there is room. */
   .grid {
     display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
     gap: 12px;
     margin-top: 12px;
-  }
-
-  @media (max-width: 640px) {
-    .grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
   }
 
   .card {

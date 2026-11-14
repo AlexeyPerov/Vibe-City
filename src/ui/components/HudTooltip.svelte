@@ -3,7 +3,8 @@
 
   // One styled tooltip for the HUD: any element with `data-tip` shows its text after a short hover (or on
   // keyboard focus), next to the element. It replaces the browser's `title` there, which comes late and
-  // looks like another program. Windows (dialogs) keep `title`: the top layer would cover this tip.
+  // looks like another program. The Budget and Services side panels use it too (P2-D54); the modal
+  // dialogs (New City, Save / Load, Controls) keep `title`: the top layer would cover this tip.
 
   /** Hover time before the tip shows, ms. */
   const DELAY_MS = 300;

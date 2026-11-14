@@ -92,9 +92,9 @@
       <output class="level num" for={`funding-${d.department}`} data-testid={`funding-level-${d.department}`}>{level}%</output>
       <span class="upkeep num" data-testid={`funding-upkeep-${d.department}`}>
         {t.perMonth(formatMoney(d.upkeep))}
-        {#if preview}<span class="arrow" title={t.previewHint}>→ {t.perMonth(formatMoney(preview.upkeep))}</span>{/if}
+        {#if preview}<span class="arrow" data-tip={t.previewHint}>→ {t.perMonth(formatMoney(preview.upkeep))}</span>{/if}
       </span>
-      <p class="detail" title={t.capacityHints[d.department]} data-testid={`funding-capacity-${d.department}`}>
+      <p class="detail" data-tip={t.capacityHints[d.department]} data-testid={`funding-capacity-${d.department}`}>
         {#if d.buildings === 0 && !d.capacityAtFull}
           <span class="muted">{t.noBuildings}</span>
         {:else}
@@ -221,7 +221,8 @@
     color: var(--hud-text);
   }
 
-  @media (max-width: 560px) {
+  /* The side panel (P2-D54): the upkeep under the slider, the detail under it. */
+  @container side-panel (max-width: 520px) {
     .dept {
       grid-template-columns: 96px minmax(60px, 1fr) 42px;
       grid-template-areas:

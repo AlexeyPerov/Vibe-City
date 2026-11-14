@@ -58,7 +58,7 @@
                 <td class="num">{formatMoney(-m.cashflow.capitalOutflows)}</td>
                 <td class="num">{formatMoney(m.cashflow.loanDraws)} / {formatMoney(-m.cashflow.principalPaid)}</td>
               {:else}
-                <td class="legacy" colspan="2" title={t.legacyRow}>—</td>
+                <td class="legacy" colspan="2" data-tip={t.legacyRow}>—</td>
               {/if}
               <td class="num">{formatMoney(m.funds)}</td>
             </tr>
@@ -81,6 +81,7 @@
     overflow: auto;
     border: 1px solid var(--hud-divider);
     border-radius: var(--hud-radius-sm);
+    isolation: isolate; /* its sticky cells stay under the panel's sticky tabs */
   }
 
   table {
@@ -91,6 +92,7 @@
   thead th {
     position: sticky;
     top: 0;
+    z-index: 2;
     padding: 5px 8px;
     background: var(--hud-panel-strong);
     color: var(--hud-muted);
@@ -120,5 +122,37 @@
   .legacy {
     color: var(--hud-faint);
     text-align: center;
+  }
+
+  /* In the side panel (P2-D54) the headers wrap and the cells pack closer to fit its width. */
+  @container side-panel (max-width: 520px) {
+    table {
+      font-size: 12px;
+    }
+
+    th,
+    td,
+    thead th,
+    tbody th {
+      padding-inline: 4px;
+    }
+
+    thead th {
+      white-space: normal;
+      vertical-align: bottom;
+    }
+
+    /* Where the columns still do not fit, the table scrolls sideways under its month column. */
+    thead th:first-child,
+    tbody th {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      background: rgb(20 26 33);
+    }
+
+    thead th:first-child {
+      z-index: 3;
+    }
   }
 </style>

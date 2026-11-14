@@ -95,6 +95,7 @@
 
   .scroll {
     overflow-x: auto;
+    isolation: isolate; /* its sticky cells stay under the panel's sticky tabs */
   }
 
   table {
@@ -149,5 +150,37 @@
     margin-left: 6px;
     font-size: 11px;
     font-weight: 400;
+  }
+
+  /* In the side panel (P2-D54) the headers wrap and the cells pack closer to fit its width. */
+  @container side-panel (max-width: 520px) {
+    table {
+      font-size: 12px;
+    }
+
+    th,
+    td,
+    thead th,
+    tbody th {
+      padding-inline: 4px;
+    }
+
+    thead th {
+      white-space: normal;
+      vertical-align: bottom;
+    }
+
+    /* Where the columns still do not fit, the table scrolls sideways under its month column. */
+    thead th:first-child,
+    tbody th {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      background: rgb(20 26 33);
+    }
+
+    thead th:first-child {
+      z-index: 3;
+    }
   }
 </style>

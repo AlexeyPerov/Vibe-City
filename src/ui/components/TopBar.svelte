@@ -3,12 +3,15 @@
   import { formatCount, formatGameDate, formatMoney, formatMoneyDelta, formatMonthYear } from '../format.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
+  import type { SidePanelId } from '../side-panel.ts';
   import GraphicsMenu from './GraphicsMenu.svelte';
   import Icon from './Icon.svelte';
   import SpeedControl from './SpeedControl.svelte';
 
   interface Props {
     unread: number;
+    /** The side panel that is open (its button shows pressed; a second press closes it). */
+    panel: SidePanelId | null;
     onBudget: () => void;
     onServices: () => void;
     /** Absent when the page has no save storage. */
@@ -21,7 +24,7 @@
     onControls: () => void;
   }
 
-  let { unread, onBudget, onServices, onSaveLoad, onNewCity, onLog, onIssues, onControls }: Props = $props();
+  let { unread, panel, onBudget, onServices, onSaveLoad, onNewCity, onLog, onIssues, onControls }: Props = $props();
 
   const { bridge, snapshot } = getHud();
   const snap = $derived(snapshot.current);
@@ -115,10 +118,24 @@
       <strong class="num" data-testid="hud-population">{formatCount(snap.population)}</strong>
     </span>
     <span class="divider" aria-hidden="true"></span>
-    <button type="button" class="hud-button" data-tip={h.budgetHint} data-testid="open-budget" onclick={onBudget}>
+    <button
+      type="button"
+      class={['hud-button', { active: panel === 'budget' }]}
+      aria-pressed={panel === 'budget'}
+      data-tip={h.budgetHint}
+      data-testid="open-budget"
+      onclick={onBudget}
+    >
       <Icon name="budget" size={17} /><span>{h.budget}</span>
     </button>
-    <button type="button" class="hud-button" data-tip={h.servicesHint} data-testid="open-services" onclick={onServices}>
+    <button
+      type="button"
+      class={['hud-button', { active: panel === 'services' }]}
+      aria-pressed={panel === 'services'}
+      data-tip={h.servicesHint}
+      data-testid="open-services"
+      onclick={onServices}
+    >
       <Icon name="services" size={17} /><span>{h.services}</span>
     </button>
     <button type="button" class="hud-button" data-tip={h.saveLoadHint} disabled={!onSaveLoad} data-testid="open-save-load" onclick={() => onSaveLoad?.()}>
@@ -257,6 +274,11 @@
 
   .adaptation :global(.icon) {
     color: var(--hud-warn);
+  }
+
+  /* The Budget or Services button while its side panel is open. */
+  .hud-button.active {
+    background: var(--hud-pressed);
   }
 
   .bell {

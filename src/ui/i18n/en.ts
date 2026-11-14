@@ -226,6 +226,7 @@ export const en = {
   budget: {
     title: 'Budget',
     close: 'Close',
+    closeHint: 'Close (Esc)',
     taxes: 'Taxes',
     effective: 'effective',
     effectiveHint: 'Demand follows the effective rate, which catches up with the set rate in about 3 months',
@@ -312,7 +313,7 @@ export const en = {
       keys: ['W A S D / arrows', 'Pan the camera'],
       space: ['Space', 'Pause / resume'],
       speed: ['[ / ]', 'Slower / faster'],
-      escape: ['Esc', 'Cancel the drag, then back to Inspect, then clear the selection'],
+      escape: ['Esc', 'Close the Budget or Services panel, City issues or the log; else cancel the drag, then back to Inspect, then clear the selection'],
       grid: ['G', 'Grid on / off (always on while building)'],
       maps: ['O', 'Cycle the maps'],
       perf: ['F3', 'Performance overlay'],

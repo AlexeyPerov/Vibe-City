@@ -77,8 +77,9 @@ first steps** at the top of the Controls window (`?`) brings it back.
    building is outlined.
 3. Start the clock (`Space`, or 1x / 2x / 3x in the top bar; a game day passes 4, 10 or 30 times a
    second, so at 3x a month takes about a second). **New City**, **Save / Load** and **Controls** pause the
-   clock while they are open and give the speed back when they close; the Budget, Services and City issues
-   windows do not — the city runs on so you can watch a funding change work (press `Space` to think).
+   clock while they are open and give the speed back when they close; the Budget and Services panels and
+   City issues do not — the city runs on beside them so you can watch a funding change work (press
+   `Space` to think).
    Builders arrive when there is demand (bars in the bottom-left corner): homes want jobs, jobs want
    workers, shops want customers.
 4. Build a **power plant** (`P`) and a **water pump** (`U`) by a connected road. Power and water
@@ -91,7 +92,7 @@ first steps** at the top of the Controls window (`?`) brings it back.
 6. **Budget** sets the residential, commercial and industrial tax rates (0–20 %, 7 % to start).
    Income follows the rate at once, demand reacts over a few months; above ~12 % growth slows
    sharply. Roads, plants, pumps and public buildings cost upkeep every month. Running out of money
-   does not end the game, but you cannot build until the balance is positive again. The window's tabs:
+   does not end the game, but you cannot build until the balance is positive again. The panel's tabs:
    - **Overview** — taxes and the month statement: the operating result (taxes minus upkeep and
      interest) apart from loan money, building costs and loan repayments; this month shows what is
      booked so far and, in italics, what the end of the month would book.
@@ -108,7 +109,17 @@ first steps** at the top of the Controls window (`?`) brings it back.
    rest is not served (out of reach, over capacity, buildings that do not work, no road) — plus waste
    (made a month, recycling, incineration and landfill intake, landfill room, waste on the street) and
    the lift that parks give nearby homes and shops. Every card has **Build** (its building tool with
-   its map), **Show map** and **Funding** (the budget on Funding).
+   its map; the panel closes so the whole map is yours), **Show map** (the map beside the panel, which
+   stays open) and **Funding** (the budget on Funding, in the panel's place).
+
+   Budget and Services open as a **panel at the right edge**, under the top bar — one at a time; the top
+   bar button opens it in place of the other one and closes it when pressed again. Nothing dims or
+   covers the middle of the map: the clock runs, the open map and the markers change as you move a
+   slider, and the camera, clicks on the map (inspecting a building) and the tools work as usual. The
+   notifications, City issues and the inspector stand left of the panel (the first steps checklist
+   steps aside until it closes). Keys go where you last clicked: in the panel they move its sliders and
+   tabs and pick no tool; after a click on the map they are the game's again. `Esc` closes the panel from
+   anywhere — before City issues or the notification log, so a budget opened from a fix closes first.
 8. **Public buildings** come in three toolbar groups, each with a palette above the toolbar while it
    is in use: **Parks** (`K`: small park, plaza) lift nearby homes and shops; **Services** (`E`: police
    station, fire station, school, hospital) serve the residents within their radius up to their
@@ -256,7 +267,7 @@ about $0.56–0.70 a month each.
 | `W` `A` `S` `D` / arrow keys | Pan the camera |
 | `Space` | Pause / resume (at the last speed) |
 | `[` / `]` | Slower / faster |
-| `Esc` | Cancel the drag, then back to Inspect |
+| `Esc` | Close the Budget or Services panel, City issues or the notification log (in that order) if one is open; otherwise cancel the drag, then back to Inspect |
 | `Q` | Inspect |
 | `R` | Road |
 | `1` / `2` / `3` | Residential / commercial / industrial zone |
@@ -286,8 +297,8 @@ Hovering, previewing and cancelling never cost anything; without enough money yo
 tool, but the paid action is refused with the reason.
 
 **Undo.** After a build action an **Undo** button appears left of the toolbar, with the money it gives
-back (`+$5,000`); `Ctrl+Z` (`⌘Z` on a Mac) does the same, except while you type in a field or a window is
-open. It takes back the latest road, zoning, landfill, density change or building — the tiles get their
+back (`+$5,000`); `Ctrl+Z` (`⌘Z` on a Mac) does the same, except while you type in a field, while the
+keys are in the Budget or Services panel, or while a dialog is open. It takes back the latest road, zoning, landfill, density change or building — the tiles get their
 zones, density and trees back — and refunds exactly what the action cost; press again for the one
 before it (up to 20). Its tooltip says what, where, how much and until when. An undo is possible only
 while the month in which you built is still running (the month's end bills upkeep and counts the

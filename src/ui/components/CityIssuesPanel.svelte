@@ -7,6 +7,7 @@
   import type { BudgetTab } from '../i18n/management.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
+  import { ESC_FIRST_SELECTOR } from '../side-panel.ts';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons.ts';
 
@@ -63,8 +64,8 @@
   }
 
   function closeOnEsc(event: KeyboardEvent) {
-    // A window opened from here (the budget) closes first.
-    if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+    // A window opened from here (the budget panel) or a dialog closes first.
+    if (event.key !== 'Escape' || document.querySelector(ESC_FIRST_SELECTOR)) return;
     event.stopPropagation(); // the panel closes; the tool and the selection stay
     onclose();
   }

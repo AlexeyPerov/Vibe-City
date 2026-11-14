@@ -9,6 +9,7 @@
   import type { BudgetTab } from '../i18n/management.ts';
   import { notificationFix, sameCause, type NotificationFix } from '../notification-actions.ts';
   import { getHud } from '../session-context.ts';
+  import { ESC_FIRST_SELECTOR } from '../side-panel.ts';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons.ts';
 
@@ -148,7 +149,8 @@
   }
 
   function closeLogOnEsc(event: KeyboardEvent) {
-    if (!logOpen || event.key !== 'Escape') return;
+    // A window opened from here (the budget panel) or a dialog closes first.
+    if (!logOpen || event.key !== 'Escape' || document.querySelector(ESC_FIRST_SELECTOR)) return;
     event.stopPropagation(); // the log closes; the tool and the selection stay
     onCloseLog();
   }

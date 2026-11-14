@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { collectConsoleErrors, gotoGame, hash, snapshot } from './helpers.ts';
 
-// Budget and services windows (P2-10): department funding, the loan, the conditional forecast, the
+// Budget and Services panels (P2-10, side panels since P2-D54): department funding, the loan, the conditional forecast, the
 // month statement and history, the services' capacity and reasons, the v1 transition in the top bar.
 // Actions go through the HUD (sliders, tabs, buttons, keys); the debug API reads the snapshot (the same
 // data the windows show) and moves time. Paused game: commands apply at once.
@@ -42,7 +42,7 @@ test('budget: funding sliders preview and apply, the loan being repaid, forecast
   await expect(page.getByTestId('funding-upkeep-police')).toHaveText(`$${halfPolice.upkeep}/mo`);
   await expect(page.getByTestId('funding-capacity-police')).toContainText(`${halfPolice.capacity!.toLocaleString('en-US')} residents`);
 
-  // Keys stay in the window: an arrow moves the focused slider by one step, letters pick no tool.
+  // Keys stay in the panel: an arrow moves the focused slider by one step, letters pick no tool.
   await page.getByTestId('funding-education').focus();
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('x');
@@ -81,8 +81,9 @@ test('budget: funding sliders preview and apply, the loan being repaid, forecast
   await expect(page.getByTestId('spark-operating')).toBeVisible();
   await expect(page.getByTestId('history-table').locator('tbody tr').first()).toContainText(`$0 / -$${active.next.principal}`);
 
-  // Focus that falls out of the window onto the page (its element was removed) keeps the keys in the
-  // window: no tool is picked behind it, and Esc still closes it.
+  // Focus that falls out of the panel onto the page (its element was removed) keeps the keys in the
+  // panel: no tool is picked behind it, and Esc still closes it. (A click on the map hands them to the
+  // game: side-panels.spec.ts.)
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('x');
   expect((await snapshot(page)).tool).toBe('inspect');
