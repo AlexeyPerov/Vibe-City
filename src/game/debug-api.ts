@@ -67,7 +67,10 @@ export type TileInfo = { x: number; y: number } & Record<LayerName, number> & { 
 export interface SimInfo {
   tick: number;
   options: CityOptions;
-  /** Fires may break out at the next close (option on, no adaptation running). */
+  /**
+   * Fires are on at the next close (option on, no adaptation running); their chance also follows the
+   * population ramp, `shortageFactor` (0 below 1 000 residents, P2-D56).
+   */
   firesAllowed: boolean;
   /** The incident RNG stream (four uint32): moves only when a fire is drawn. */
   incidentRng: RngState;

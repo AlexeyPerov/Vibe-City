@@ -174,9 +174,11 @@ first steps** at the top of the Controls window (`?`) brings it back.
      crime, fire risk, poor education and health and street waste lower a district's desirability,
      good education and health raise it. Shortage penalties start at 1,000 residents and reach full
      strength at 5,000, so a small town needs no services yet.
-   - **Local fires** (an option of **New**): at most one building a month may catch fire, more likely
-     where fire risk is high; it is put out, or the building burns out and stands abandoned until you
-     clear it. There is no fire spread and no trucks to send.
+   - **Local fires** (an option of **New**): they grow with the city like the service shortage
+     penalties — no fires below 1,000 residents, then more often until full strength at 5,000. At most
+     one building a month may catch fire, more likely where fire risk is high; it is put out, or the
+     building burns out and stands abandoned until you clear it. There is no fire spread and no trucks
+     to send.
    - **Waste.** Homes, shops and factories make waste every month (factories the most). A building
      with a road to the highway has it collected; what the city cannot take piles up in the street
      next to it, and more than 4 units a building lower desirability and health and raise fire risk.

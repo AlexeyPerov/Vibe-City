@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { hashState } from '../core/hash.ts';
 import type { Command } from '../core/rules/commands.ts';
+import { newContext } from '../core/rules/test-helpers.ts';
+import { burnBuilding } from '../core/sim/growth-actions.ts';
+import type { ZoneBuilding } from '../core/sim/growth-rules.ts';
 import { stepTick } from '../core/sim/tick.ts';
 import { createNewGame, defaultFunding, type GameState } from '../core/state.ts';
 import { DensityCode } from '../core/types.ts';
@@ -325,8 +328,20 @@ describe('save format: errors', () => {
   });
 });
 
+/**
+ * The grown town with a burnt house and the street pile of its backlog. Its own fires stopped making
+ * one: a town of ~340 residents is below the population ramp that local fires follow (P2-D56), and
+ * it is too broke for the bulldozer.
+ */
+function townWithPile(): GameState {
+  const state = grownTown(3 * 360 + 15);
+  const house = state.buildings.find((b) => b.kind === 'R' && b.state === 'active' && b.waste > 0) as ZoneBuilding;
+  burnBuilding(state, newContext(), house);
+  return state;
+}
+
 describe('save format v2: strict proto-2 parts (P2-07)', () => {
-  const base = serialize(grownTown(3 * 360 + 15), SAVED_AT);
+  const base = serialize(townWithPile(), SAVED_AT);
   const edit = (change: (state: JsonObject) => void): JsonObject => {
     const data = editable(base);
     change(data.state as JsonObject);

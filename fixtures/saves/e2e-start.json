@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
   "version": 2,
-  "savedAt": "2026-11-14T11:34:29.817Z",
+  "savedAt": "2026-11-14T18:58:25.298Z",
   "name": "Starter Town",
   "summary": {
     "tick": 240,
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Starter Town",
       "seed": 2026,
-      "createdAt": "2026-11-14T11:34:29.784Z"
+      "createdAt": "2026-11-14T18:58:25.264Z"
     },
     "tick": 240,
     "rng": [
@@ -295,10 +295,10 @@
     },
     "incidents": {
       "rng": [
-        3435277741,
-        1455907015,
-        155514608,
-        2809568282
+        1227247478,
+        1080291972,
+        2240463124,
+        2809568273
       ]
     },
     "adaptation": null,

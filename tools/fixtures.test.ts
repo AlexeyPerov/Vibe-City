@@ -26,16 +26,16 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * the console run print) and of its v1 projection (`v1Projection`). The autoplayer cities were regrown
  * when P2-01 limited growth by density (the strategies zone `high`), when P2-06 wired services, waste
  * and fires into the month, by P2-12 (balance, the proto-2 planner, the `demo` strategy with all
- * five systems) and after the playtest (P2-D41: the landfill floor only for tiles that take no waste);
- * P2-07 re-saved them as v2. e2e-town-32 is still the v1 file of the first prototype:
+ * five systems), after the playtest (P2-D41: the landfill floor only for tiles that take no waste) and
+ * when local fires began to follow the population ramp (P2-D56); P2-07 re-saved them as v2. e2e-town-32 is still the v1 file of the first prototype:
  * migrated on load, with the 24-month adaptation.
  */
 const FIXTURES: Record<string, { version: 1 | 2; hash: string; v1: string; adaptation: boolean }> = {
-  'demo-64': { version: 2, hash: '756cf6560db9b938', v1: 'e327ffe8db0ad116', adaptation: false },
-  'stress-64': { version: 2, hash: 'f1448dcf3948a57b', v1: '09cc8928737aeed0', adaptation: false },
-  'stress-128': { version: 2, hash: '30f40a69fe08fcc7', v1: 'caa9b1e801ea9c2e', adaptation: false },
-  'e2e-start': { version: 2, hash: 'f2d3715c261173a0', v1: 'b812dcbc4860673f', adaptation: false },
-  'e2e-fire': { version: 2, hash: 'f2400f1aa95c4afa', v1: 'b95534b239995bb2', adaptation: false },
+  'demo-64': { version: 2, hash: '4cc281c2921788b0', v1: '704213e70eeeb5be', adaptation: false },
+  'stress-64': { version: 2, hash: '6d0fd1d6dc5bb2aa', v1: 'c40b93687e29a78d', adaptation: false },
+  'stress-128': { version: 2, hash: '271feb8745309e45', v1: 'a7166fb0f6de9875', adaptation: false },
+  'e2e-start': { version: 2, hash: '0e558ded9994f557', v1: 'b812dcbc4860673f', adaptation: false },
+  'e2e-fire': { version: 2, hash: 'ca7c18bc1ea40a0a', v1: '8ed40f9ce17d63fd', adaptation: false },
   'e2e-town-32': { version: 1, hash: '3884ef2266a1d866', v1: '75d24eb8f8d3727e', adaptation: true },
 };
 
@@ -44,7 +44,7 @@ const RECIPES: { fixture: string; strategy: StrategyName; seed: number; size: 32
   { fixture: 'demo-64', strategy: 'demo', seed: 4, size: 64, months: 11 * 12, name: 'Demo City' },
   { fixture: 'stress-64', strategy: 'stress', seed: 4, size: 64, months: 12 * 12, name: 'Stress Town' },
   { fixture: 'e2e-start', strategy: 'starter', seed: 2026, size: 32, months: 8, name: 'Starter Town' },
-  { fixture: 'e2e-fire', strategy: 'starter', seed: 2026, size: 32, months: 11, name: 'Fire Town' },
+  { fixture: 'e2e-fire', strategy: 'starter', seed: 2030, size: 32, months: 32, name: 'Fire Town' },
 ];
 
 const read = (path: string) => readFileSync(new URL(`../fixtures/saves/${path}`, import.meta.url), 'utf8');
@@ -90,22 +90,25 @@ describe('what the v2 fixtures show (P2-12, P2-14)', () => {
     expect(state.waste.landfill.reduce((a, c) => a + c.stored, 0)).toBeGreaterThan(5000);
   });
 
-  it('e2e-fire: fires on, and the month after it loads a local fire burns out house 45 at (28, 20) (P2-14)', () => {
+  it('e2e-fire: fires on, past the start of the ramp, and the month after it loads a local fire burns out house 69 at (12, 30) (P2-14, P2-D56)', () => {
     // The fire e2e (tests/e2e/systems.spec.ts) steps one month and looks for this fire in the log and the
     // inspector: a regrown fixture that burns another building, or none, fails here first.
     const state = load('e2e-fire');
     expect(state.options.localFires).toBe(true);
     expect(state.tick % 30).toBe(0); // on a month boundary: one `step(30)` closes the next month
-    const house = state.buildingIndex.get(45)!;
-    expect(house).toMatchObject({ kind: 'R', x: 28, y: 20, w: 1, state: 'active' });
+    // Fires follow the population ramp: the town has more than 1 000 residents and no fire station.
+    expect(state.stats.population).toBeGreaterThan(BALANCE.social.effects.penaltyRamp.from);
+    expect(state.buildings.some((b) => b.kind === 'fire_station')).toBe(false);
+    const house = state.buildingIndex.get(69)!;
+    expect(house).toMatchObject({ kind: 'R', x: 12, y: 30, w: 1, state: 'active' });
     const session = new GameSession(state, { speed: 0 });
     const fires: LocalFireReport[] = [];
     session.onEvents((events) => {
       for (const e of events) if (e.kind === 'localFire') fires.push(e.fire);
     });
     session.step(30);
-    expect(fires).toEqual([expect.objectContaining({ buildingId: 45, tile: 20 * 32 + 28, outcome: 'damaged' })]);
-    expect(session.state.buildingIndex.get(45)).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
+    expect(fires).toEqual([expect.objectContaining({ buildingId: 69, tile: 30 * 32 + 12, outcome: 'damaged' })]);
+    expect(session.state.buildingIndex.get(69)).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
   });
 
   it('the stress cities carry many services, landfills and waste plants', () => {

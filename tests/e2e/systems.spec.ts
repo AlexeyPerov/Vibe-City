@@ -410,10 +410,13 @@ test('a 2×2 under a lowered density: the brush takes its footprint, the buildin
 
 test('a local fire (e2e-fire): fires on, one month on the log reports the loss, its button finds the burnt house', async ({ page }) => {
   const errors = await boot(page, 'e2e-fire');
-  // The fixture is a city of these rules with fires on (the New City default, P2-09).
-  expect(await page.evaluate(() => window.__city!.getSim())).toMatchObject({ options: { localFires: true }, firesAllowed: true, adaptation: null });
-  const house: Tile = { x: 28, y: 20 }; // pinned by tools/fixtures.test.ts
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 45, kind: 'R', state: 'active' });
+  // The fixture is a city of these rules with fires on (the New City default, P2-09), past the start
+  // of the population ramp that fires follow with the service penalties (P2-D56): ~1 900 residents.
+  const sim = await page.evaluate(() => window.__city!.getSim());
+  expect(sim).toMatchObject({ options: { localFires: true }, firesAllowed: true, adaptation: null });
+  expect(sim.shortageFactor).toBeGreaterThan(0);
+  const house: Tile = { x: 12, y: 30 }; // pinned by tools/fixtures.test.ts
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 69, kind: 'R', state: 'active' });
   await inspect(page, house);
   await expect(page.getByTestId('info-building')).toContainText('Active');
   await page.keyboard.press('Escape');
@@ -424,7 +427,7 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   const fire = await notificationsOf(page, 'fire_damaged');
   expect(fire).toHaveLength(1);
   expect(fire[0]!.tile).toEqual(house);
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 45, state: 'abandoned', abandonCause: 'fire' });
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 69, state: 'abandoned', abandonCause: 'fire' });
 
   // The log keeps it (a toast would be gone after 6 s): its button takes the camera to the house.
   await aimAt(page, { x: 4, y: 4 }, 30);

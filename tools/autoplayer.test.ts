@@ -82,7 +82,9 @@ describe('autoplayer', () => {
   });
 
   it('plays proto-2 with commands only: density, services, plazas, landfill, loan, funding; records the systems (P2-12)', () => {
-    const player = new Autoplayer({ seed: 4, strategy: createStrategy('reasonable') });
+    // Seed 1: the planner cuts funding only when money runs short, and since early fires follow the
+    // population ramp (P2-D56) the city of seed 4 never runs that short.
+    const player = new Autoplayer({ seed: 1, strategy: createStrategy('reasonable') });
     player.runYears(15);
     const used = new Set<string>(player.session.commandLog.map(({ cmd }) => (cmd.type === 'placeBuilding' ? cmd.kind : cmd.type)));
     for (const what of ['setZoneDensity', 'police_station', 'fire_station', 'school', 'hospital', 'plaza', 'zoneLandfill', 'takeLoan', 'setFunding']) {

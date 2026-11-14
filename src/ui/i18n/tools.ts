@@ -308,9 +308,15 @@ export const toolTexts = {
   },
 } as const;
 
-/** The New City option for local fires (GAME_DESIGN proto-2 §3.4). */
+const FIRE_RAMP = BALANCE.social.effects.penaltyRamp;
+
+/**
+ * The New City option for local fires (GAME_DESIGN proto-2 §3.4): they start with the city's services,
+ * at 1 000 residents, and reach their full chance at 5 000 (P2-D56).
+ */
 export const newCityFireTexts = {
   fires: 'Local fires',
   firesHint:
-    'At most one building a month may catch fire; fire stations make fires rarer and less damaging. Fire risk still counts when off.',
+    `From ${formatCount(FIRE_RAMP.from)} residents, at most one building a month may catch fire, more often as the city grows to ${formatCount(FIRE_RAMP.to)}; ` +
+    'fire stations make fires rarer and less damaging. Fire risk still counts when off.',
 } as const;

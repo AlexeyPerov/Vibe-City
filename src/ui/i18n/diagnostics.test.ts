@@ -116,6 +116,14 @@ describe('diagnostics texts (P2-11)', () => {
     expect(text.body).toBe('Resolved: police places, power for civic buildings, waste collection, landfill room, fire risk, the budget forecast.');
   });
 
+  it('below the population ramp the folded service gaps say that no fires break out either (P2-D56)', () => {
+    const below = { factor: 0, ramp: 0, adaptation: 1 };
+    expect(t.laterHint(below)).toBe('Services start to count from 1,000 residents; until then a missing one costs nothing and no building catches fire.');
+    expect(en.inspect.servicesLater(below)).toBe('No penalty and no fires yet: services start to count from 1,000 residents');
+    // Early in the v1 transition the reason is the transition, fires are off for it.
+    expect(t.laterHint({ factor: 0, ramp: 1, adaptation: 0 })).toBe('Service shortage penalties are off while the city adapts to the new rules.');
+  });
+
   it('the breakdown names the shortage factor with the transition', () => {
     expect(en.inspect.shortage({ factor: 0.125, ramp: 0.5, adaptation: 0.25 })).toBe(
       'Shortage penalties at 13%: 50% by population (0 below 1,000, full from 5,000) × 25% while the city adapts to the new rules',

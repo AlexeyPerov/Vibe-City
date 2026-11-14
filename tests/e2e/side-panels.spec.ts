@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { advance, clickTile, collectConsoleErrors, gotoGame, NEW_PLAYER, snapshot, view, waitForCameraIdle } from './helpers.ts';
+import { advance, buildingsOfKind, clickTile, collectConsoleErrors, gotoGame, NEW_PLAYER, snapshot, view, waitForCameraIdle } from './helpers.ts';
 
 // The Budget and Services side panels (DECISIONS P2-D54): docked at the right edge, not modal. The city
 // stays visible and alive beside them — the clock, the open map, the camera, clicks on the map — and the
@@ -45,12 +45,14 @@ test.describe('at 1280×800', () => {
     await expect(panel).toBeVisible();
 
     // Police funding to 0 with the slider: the stations stop, the panel says so, the open map is rebuilt.
+    const stations = (await buildingsOfKind(page, 'police_station')).length; // all built in the fixture
+    expect(stations).toBeGreaterThanOrEqual(2);
     const builds = (await view(page)).overlay.dataBuilds;
     await page.getByTestId('budget-tab-funding').click();
     await page.getByTestId('funding-police').fill('0');
     await expect.poll(async () => (await snapshot(page)).funding.police).toBe(0);
-    await expect.poll(async () => (await snapshot(page)).services!.services.find((s) => s.service === 'police')!.statuses.unfunded).toBe(2);
-    await expect(page.getByTestId('funding-capacity-police')).toContainText('0 of 2 buildings working');
+    await expect.poll(async () => (await snapshot(page)).services!.services.find((s) => s.service === 'police')!.statuses.unfunded).toBe(stations);
+    await expect(page.getByTestId('funding-capacity-police')).toContainText(`0 of ${stations} buildings working`);
     await expect.poll(async () => (await view(page)).overlay.dataBuilds).toBeGreaterThan(builds);
     await expect(page.getByTestId('overlay-legend')).toHaveAttribute('data-mode', 'police');
     await page.getByTestId('speed-0').click();

@@ -324,6 +324,24 @@ export function frozenCity(seed: number): GameState {
   return frozenRun(seed).state;
 }
 
+/**
+ * The frozen city two more years on (three without zoning): the overspending scenario starts from it.
+ * A year after the last zoning a city may still grow by upgrades ~1% a month, enough to grow out of a
+ * deficit of a few percent of its taxes within months; after three years growth has settled and the
+ * city has saved up enough to overbuild at once (P2-D56).
+ */
+const settled = new Map<number, GameState>();
+export function settledCity(seed: number): GameState {
+  let s = settled.get(seed);
+  if (!s) {
+    const p = branch(frozenCity(seed));
+    p.runMonths(OVERSPEND_SAVING_MONTHS);
+    s = copyCity(p.state);
+    settled.set(seed, s);
+  }
+  return s;
+}
+
 /** Free 2×2 slots on unzoned, unbuilt land next to roads of the city (row by row). */
 function freeSlots(state: GameState, limit: number): TileCoord[] {
   const { world } = state;
@@ -375,15 +393,15 @@ export interface OverspendResult {
 }
 
 /**
- * Frozen city (no zoning) overbuilds: month after month it takes the one loan if there is none and
- * adds duplicate facilities in free slots as far as its money goes, until the no-growth forecast's
- * monthly cash flow is below −`OVERSPEND_SHARE` of its taxes. The next 6 months are watched; then four
- * branches for 12 months: no fix, funding of the overbuilt departments cut to what their coverage
- * needs, the extra facilities demolished, taxes raised. At least two fixes must improve the cash flow
+ * Settled frozen city (`settledCity`: three years without zoning) overbuilds: month after month it
+ * takes the one loan if there is none and adds duplicate facilities in free slots as far as its money
+ * goes, until the no-growth forecast's monthly cash flow is below −`OVERSPEND_SHARE` of its taxes. The
+ * next 6 months are watched; then four branches for 12 months: no fix, funding of the overbuilt
+ * departments cut to what their coverage needs, the extra facilities demolished, taxes raised. At least two fixes must improve the cash flow
  * and one must bring it to ≥ 0 (last three months and the no-growth forecast) with no new loan.
  */
 export function overspendScenario(seed: number): OverspendResult {
-  const city = frozenCity(seed);
+  const city = settledCity(seed);
   const extras: { x: number; y: number; kind: CivicKind }[] = [];
   let loanTaken = false;
   let overspentAt: number | null = null;
@@ -485,6 +503,9 @@ function forecastCashflow(state: GameState): number {
 
 /** Percentage points the tax fix adds to every zone (7% → 9%). */
 const FIX_TAX_STEP = 2;
+
+/** Months the frozen city saves up beyond its first year before it overspends (`settledCity`). */
+const OVERSPEND_SAVING_MONTHS = 24;
 
 /** The overspending player gives up after this many months (a city that cannot overspend fails the scenario). */
 const MAX_OVERSPEND_MONTHS = 36;

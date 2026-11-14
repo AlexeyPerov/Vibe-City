@@ -192,7 +192,7 @@ export const inspectorTexts = {
   /** Under the services while a missing one costs nothing (below the penalty ramp, early in the transition). */
   servicesLater: (s: ShortageView): string =>
     s.ramp === 0
-      ? `No penalty yet: services start to count from ${formatCount(RAMP.from)} residents`
+      ? `No penalty and no fires yet: services start to count from ${formatCount(RAMP.from)} residents`
       : 'No penalty yet: service shortages are off while the city adapts to the new rules',
   indicators: 'Indicators',
   crime: 'Crime',
@@ -479,7 +479,7 @@ export const problemTexts = {
   later: (n: number): string => `Not needed yet (${formatCount(n)})`,
   laterHint: (s: ShortageView): string =>
     s.ramp === 0
-      ? `Services start to count from ${formatCount(RAMP.from)} residents; until then a missing one costs nothing.`
+      ? `Services start to count from ${formatCount(RAMP.from)} residents; until then a missing one costs nothing and no building catches fire.`
       : 'Service shortage penalties are off while the city adapts to the new rules.',
   cityWide: 'Whole city',
   districts: 'Districts',

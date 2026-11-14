@@ -12,31 +12,58 @@ import { capacityOf } from './economy.ts';
 import { damageChance, fireChance, firesAllowed, incidentsSystem, localFireMonthly } from './incidents.ts';
 import { allocateServices } from './services.ts';
 import { cityRisks, servicesSystem, socialSystem } from './social.ts';
+import { penaltyRamp, shortageFactor } from './social-field.ts';
 import { stepTick, SYSTEMS, type SimSystem } from './tick.ts';
 import { recomputeUtilities, utilitiesSystem } from './utilities.ts';
 import { wasteSystem } from './waste.ts';
 
 const I = BALANCE.incidents;
+const RAMP = BALANCE.social.effects.penaltyRamp;
 const DAYS = BALANCE.time.daysPerMonth;
 const ROWS = [HIGHWAY_ROW + 1, HIGHWAY_ROW + 2, HIGHWAY_ROW + 3];
 /** The close without growth and economy: the houses stay what they are, only fires change them. */
 const CLOSE: SimSystem[] = [utilitiesSystem, servicesSystem, wasteSystem, socialSystem, incidentsSystem];
 
 /**
- * 32×32 town: a power plant and a pump on the highway, three rows of stage-1 houses under it at x 3..26
- * (all with road access), optionally a fire station in the middle of them (radius 12 covers every house).
+ * 32×32 town: a power plant and a pump on the highway, three rows of houses of stage `level` under it at
+ * x 3..26 (all with road access), optionally a fire station in the middle of them (radius 12 covers
+ * every house). The fire chance reads the population of the last close (`stats`, the ramp of P2-D56):
+ * `population` stands for it — the close of `CLOSE` has no stats step, so it stays.
  */
-function town(seed: number, station: boolean): GameState {
+function town(seed: number, station: boolean, population: number = RAMP.to, level: 1 | 3 = 1): GameState {
   const state = blankGame();
   state.incidents.rng = fork(seed, INCIDENT_SALT);
   stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
   stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
   if (station) stampBuilding(state, { kind: 'fire_station', x: 14, y: ROWS[0]!, w: 2, h: 2 });
   for (const y of ROWS) {
-    for (let x = 3; x <= 26; x++) if (state.world.building[y * state.world.width + x] === 0) stampBuilding(state, { kind: 'R', x, y });
+    for (let x = 3; x <= 26; x++) if (state.world.building[y * state.world.width + x] === 0) stampBuilding(state, { kind: 'R', x, y, level });
   }
   recomputeUtilities(state);
+  state.stats.population = population;
   return state;
+}
+
+/** Sum of fire risk of the town's active R/C/I now. */
+function totalRisk(state: GameState): number {
+  return cityRisks(state, allocateServices(state)).reduce((sum, r) => sum + r.fireRisk, 0);
+}
+
+/**
+ * The first fire of one month in `town(3, false, population)` over the incident streams 0..399
+ * (deterministic), with the town's risk sum; `prepare` adjusts each copy first.
+ */
+function someFire(population: number, prepare?: (state: GameState) => void): { fire: LocalFireReport; total: number; state: GameState } {
+  for (let k = 0; k < 400; k++) {
+    const state = town(3, false, population);
+    prepare?.(state);
+    state.incidents.rng = fork(k, INCIDENT_SALT);
+    const services = allocateServices(state);
+    const risks = cityRisks(state, services);
+    const fire = localFireMonthly(state, newContext(), risks, services);
+    if (fire) return { fire, total: risks.reduce((sum, r) => sum + r.fireRisk, 0), state };
+  }
+  throw new Error('someFire: no fire in 400 streams');
 }
 
 function fires(events: readonly SimEvent[]): LocalFireReport[] {
@@ -56,12 +83,27 @@ function playMonths(state: GameState, months: number, systems: readonly SimSyste
 
 describe('chances (GAME_DESIGN §3.4)', () => {
   it('the city chance grows with the sum of fire risk and is capped; coverage lowers the chance of damage', () => {
-    expect(fireChance(0)).toBe(0);
-    expect(fireChance(1000)).toBeCloseTo(I.chancePerRiskPoint * 1000);
-    expect(fireChance(1e9)).toBe(I.monthlyCap);
+    expect(fireChance(0, 1)).toBe(0);
+    expect(fireChance(1000, 1)).toBeCloseTo(I.chancePerRiskPoint * 1000);
+    expect(fireChance(1e9, 1)).toBe(I.monthlyCap);
     expect(damageChance(0)).toBe(I.damage.base);
     expect(damageChance(1)).toBeCloseTo(I.damage.base * (1 - I.damage.coveredReduction));
     expect(damageChance(5)).toBe(damageChance(1));
+  });
+
+  it('the population ramp scales the capped chance: none below it, a share on it, all of it above (P2-D56)', () => {
+    // The factor multiplies the capped chance: a big town halfway up the ramp has half the cap.
+    expect(fireChance(1e9, 0)).toBe(0);
+    expect(fireChance(1e9, 0.5)).toBeCloseTo(I.monthlyCap / 2);
+    expect(fireChance(1000, 0.25)).toBeCloseTo(I.chancePerRiskPoint * 1000 * 0.25);
+    expect(fireChance(1000, 7)).toBe(fireChance(1000, 1));
+    // The month close's factor is the shortage factor of services: the same ramp, not a copy.
+    const state = town(1, false);
+    for (const [population, factor] of [[0, 0], [RAMP.from, 0], [(RAMP.from + RAMP.to) / 2, 0.5], [RAMP.to, 1], [RAMP.to * 4, 1]] as const) {
+      state.stats.population = population;
+      expect(shortageFactor(state)).toBeCloseTo(factor);
+      expect(penaltyRamp(population)).toBeCloseTo(factor);
+    }
   });
 
   it('fires are off with the option off and during the v1 adaptation, on after it', () => {
@@ -101,6 +143,50 @@ describe('local fires in a town (P2-06)', () => {
     expect(playMonths(state, 60).flat()).toEqual([]);
     expect(state.incidents.rng).toEqual(rng);
     expect(state.buildings.every((b) => b.state === 'active' && b.abandonCause === 'none')).toBe(true);
+  });
+
+  it('a town below the population ramp has no fires and no draws, risk or not (P2-D56)', () => {
+    for (const population of [0, 576, RAMP.from]) {
+      const state = town(7, false, population);
+      expect(fireChance(totalRisk(state), 1)).toBeGreaterThan(0.05); // what it would be at full strength
+      const rng = cloneRng(state.incidents.rng);
+      expect(playMonths(state, 60).flat()).toEqual([]);
+      expect(state.incidents.rng).toEqual(rng);
+      expect(state.buildings.every((b) => b.state === 'active' && b.abandonCause === 'none')).toBe(true);
+    }
+  });
+
+  it('on the ramp a fire is drawn with its share of the full chance; fewer fires than at full strength (seeds 1–20, 36 months)', () => {
+    const quarter = RAMP.from + (RAMP.to - RAMP.from) / 4;
+    for (const [population, factor] of [[quarter, 0.25], [RAMP.to, 1], [RAMP.to * 3, 1]] as const) {
+      const { fire, total } = someFire(population);
+      expect(fire.chance).toBeCloseTo(fireChance(total, 1) * factor, 12);
+    }
+    let firesFull = 0;
+    let firesQuarter = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      firesFull += playMonths(town(seed, false), 36).flat().length;
+      firesQuarter += playMonths(town(seed, false, quarter), 36).flat().length;
+    }
+    expect(firesQuarter).toBeGreaterThan(0);
+    expect(firesQuarter).toBeLessThan(firesFull / 2);
+  });
+
+  it('the v1 adaptation still blocks fires above the ramp; after it the chance follows the ramp alone', () => {
+    const state = town(7, false);
+    state.adaptation = adaptationFrom(state.tick);
+    const rng = cloneRng(state.incidents.rng);
+    expect(playMonths(state, BALANCE.adaptation.months - 1).flat()).toEqual([]);
+    expect(state.incidents.rng).toEqual(rng);
+    // Past its end the adaptation factor is 1: halfway up the ramp, half the chance.
+    const half = (RAMP.from + RAMP.to) / 2;
+    const ended = (s: GameState): void => {
+      s.adaptation = adaptationFrom(0);
+      s.tick = s.adaptation.endTick;
+    };
+    const { fire, total, state: after } = someFire(half, ended);
+    expect(shortageFactor(after)).toBeCloseTo(0.5, 12);
+    expect(fire.chance).toBeCloseTo(fireChance(total, 0.5), 12);
   });
 
   it('paired towns: a fire station lowers the risk, the number of fires and the damage (seeds 1–20, 36 months)', () => {
@@ -157,8 +243,9 @@ describe('local fires in a town (P2-06)', () => {
   });
 
   it('a fire at the end of the month keeps the service, the waste and the taxes of the month; the end figures show the loss', () => {
-    // The full close: find the first month with a damaging fire.
-    const state = town(11, false);
+    // The full close: find the first month with a damaging fire. Stage-3 houses: the close counts the
+    // town's own 3 240 residents, past the start of the population ramp.
+    const state = town(11, false, 0, 3);
     for (const b of state.buildings) if (b.kind === 'R') b.waste = 2;
     let month: SimEvent[] = [];
     for (let m = 0; m < 120; m++) {
@@ -172,7 +259,8 @@ describe('local fires in a town (P2-06)', () => {
     // Education moved at step 3 of the close, before the fire.
     expect(burned.education).not.toBe(BALANCE.social.neutral.education);
     const report = state.economy.lastMonth!;
-    expect(report.populationForTaxes - report.populationEnd).toBe(capacityOf('R', 1));
+    expect(report.populationForTaxes - report.populationEnd).toBe(capacityOf('R', burned.level));
+    expect(fire.chance).toBeGreaterThan(0);
     expect(report.population).toBe(report.populationEnd);
     expect(state.stats.population).toBe(report.populationEnd);
     // The waste report of the month was taken before the fire; moving the backlog to the street keeps the mass.

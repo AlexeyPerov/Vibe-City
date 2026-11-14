@@ -42,6 +42,15 @@ describe('build tool texts (P2-09)', () => {
   });
 });
 
+describe('New City: local fires follow the population ramp (UX review, Medium 3, P2-D56)', () => {
+  it('the hint names where fires start and where they reach full strength', () => {
+    expect(en.newCity.firesHint).toBe(
+      'From 1,000 residents, at most one building a month may catch fire, more often as the city grows to 5,000; ' +
+        'fire stations make fires rarer and less damaging. Fire risk still counts when off.',
+    );
+  });
+});
+
 describe('zone preview warning: lots beyond road reach (UX review, High 2)', () => {
   it('counts the lots with no road in reach and those with an unconnected road apart; none — no line', () => {
     const off = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
