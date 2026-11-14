@@ -6,9 +6,10 @@ export type SidePanelId = 'budget' | 'services';
 
 /**
  * What takes Esc before the right column's panels (City issues, the notification log): a modal dialog
- * (New City, Save / Load, Controls) or the side panel. The column panel closes on the next Esc.
+ * (New City, Save / Load, Controls), the side panel or the demand panel by the bars. The column panel
+ * closes on the next Esc.
  */
-export const ESC_FIRST_SELECTOR = 'dialog[open], [data-side-panel]';
+export const ESC_FIRST_SELECTOR = 'dialog[open], [data-side-panel], [data-demand-panel]';
 
 /** A top bar button: opens its panel (in place of the other one), or closes it when it is open already. */
 export function togglePanel(open: SidePanelId | null, which: SidePanelId): SidePanelId | null {

@@ -10,6 +10,7 @@ import {
   formatPercent1,
   formatShare,
   formatSigned,
+  roundToSum,
 } from './format.ts';
 
 describe('formatMoney', () => {
@@ -64,5 +65,28 @@ describe('dates', () => {
   it('formats game dates', () => {
     expect(formatGameDate({ day: 12, month: 3, year: 2001 })).toBe('Mar 12, 2001');
     expect(formatMonthYear({ month: 12, year: 2000 })).toBe('Dec 2000');
+  });
+});
+
+describe('roundToSum', () => {
+  it('rounds parts so that they add up to the rounded total, each within 1 of its value', () => {
+    const cases: number[][] = [
+      [18.04, 0, 1.94], // 19.98 → 20: 18 + 0 + 2
+      [10.4, 10.4, 10.4], // 31.2 → 31
+      [-48.4, 0, 2.4], // -46 → -46
+      [80, 21, 10, -10, -1], // whole numbers stay
+      [-8.4, 0], // −8
+      [0.3, 0.3, -0.6], // 0
+      [],
+    ];
+    for (const values of cases) {
+      const out = roundToSum(values);
+      const total = values.reduce((a, v) => a + v, 0);
+      expect(out.reduce((a, v) => a + v, 0), JSON.stringify(values)).toBe(Math.round(total) || 0);
+      out.forEach((v, i) => expect(Math.abs(v - values[i]!)).toBeLessThan(1));
+      out.forEach((v, i) => Number.isInteger(values[i]) && expect(v).toBe(values[i]));
+    }
+    expect(roundToSum([18.04, 0, 1.94])).toEqual([18, 0, 2]);
+    expect(roundToSum([10.4, 10.4, 10.4])).toEqual([11, 10, 10]);
   });
 });

@@ -10,6 +10,7 @@ import { formatCount, formatMoney } from '../format.ts';
 import { firstStepsTexts } from './first-steps.ts';
 import { growthTexts, overlayTexts } from './growth.ts';
 import { adaptationTexts, budgetTexts, servicesTexts } from './management.ts';
+import { demandTexts } from './demand.ts';
 import { alertTexts, inspectorTexts, mapTexts, problemTexts } from './diagnostics.ts';
 import { notificationTexts, type NotificationText } from './notifications.ts';
 import type { NotificationParams } from '../../core/sim/notifications.ts';
@@ -219,11 +220,7 @@ export const en = {
     speeds: ['Pause', 'Normal speed', 'Fast', 'Fastest'] as const,
     hotkeys: 'Slower / faster: [ and ]',
   },
-  demand: {
-    title: 'Demand',
-    bar: (zone: string, value: string): string => `${zone} demand: ${value}`,
-    explain: 'Above zero the zone grows, below zero its buildings decline',
-  },
+  demand: demandTexts,
   budget: {
     title: 'Budget',
     close: 'Close',
@@ -311,10 +308,11 @@ export const en = {
       pan: ['Right or middle drag', 'Pan the camera'],
       right: ['Right click', 'Cancel the drag; otherwise back to Inspect'],
       wheel: ['Wheel', 'Zoom to the cursor'],
+      demand: ['Click a demand bar', "Why that zone's demand is what it is; again: close"],
       keys: ['W A S D / arrows', 'Pan the camera'],
       space: ['Space', 'Pause / resume'],
       speed: ['[ / ]', 'Slower / faster'],
-      escape: ['Esc', 'Close the Budget or Services panel, City issues or the log; else cancel the drag, then back to Inspect, then clear the selection'],
+      escape: ['Esc', 'Close the demand panel, the Budget or Services panel, City issues or the log; else cancel the drag, then back to Inspect, then clear the selection'],
       grid: ['G', 'Grid on / off (always on while building)'],
       maps: ['O', 'Cycle the maps'],
       perf: ['F3', 'Performance overlay'],

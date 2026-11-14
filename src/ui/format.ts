@@ -29,6 +29,19 @@ export function formatSigned(value: number): string {
   return rounded > 0 ? `+${rounded}` : `${rounded === 0 ? 0 : rounded}`;
 }
 
+/**
+ * Whole numbers for parts of a total that add up to the rounded total (largest remainder): the demand
+ * panel's terms show `+18 0 +2 = +20`, never `+18 0 +2 = +19`. Each part differs from its value by less than 1.
+ */
+export function roundToSum(values: readonly number[]): number[] {
+  const total = Math.round(values.reduce((sum, v) => sum + v, 0));
+  const out = values.map((v) => Math.floor(v));
+  let missing = total - out.reduce((sum, v) => sum + v, 0);
+  const order = values.map((v, i) => ({ i, rest: v - Math.floor(v) })).sort((a, b) => b.rest - a.rest || a.i - b.i);
+  for (let k = 0; k < order.length && missing > 0; k++, missing--) out[order[k]!.i]! += 1;
+  return out;
+}
+
 /** `7.0%` for 7, `12.8%`. */
 export function formatPercent1(value: number): string {
   return `${oneDecimal.format(value)}%`;

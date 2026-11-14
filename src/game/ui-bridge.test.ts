@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../core/config/balance.ts';
 import { stampBuilding } from '../core/rules/test-helpers.ts';
 import { troubleTown } from '../core/sim/diagnostics-fixtures.ts';
+import { explainDemand } from '../core/sim/economy.ts';
 import { createNewGame } from '../core/state.ts';
 import type { Speed } from './loop.ts';
 import type { SaveFile } from '../persistence/format.ts';
@@ -75,6 +76,21 @@ describe('UiBridge snapshot', () => {
     expect(bridge.snapshot.jobs).toBe(4);
     expect(bridge.snapshot.workforce).toBe(8); // round(0.38 · 20)
     expect(bridge.snapshot.stats.population).toBe(0); // the monthly record lags until the month closes
+  });
+
+  it('explains demand (UX review Medium 5): the live city, the bars as they are, a tax change at once', () => {
+    const { session, bridge } = setup(0);
+    stampBuilding(session.state, { x: 10, y: 10, kind: 'R', level: 3 });
+    session.step(30);
+    bridge.refresh();
+    const why = bridge.snapshot.demandWhy;
+    expect(why).toEqual(explainDemand(session.state));
+    expect(why.population).toBe(bridge.snapshot.population);
+    for (const z of ['R', 'C', 'I'] as const) expect(why.zones[z].now).toBe(bridge.snapshot.demand[z]);
+    // A tax change is a HUD command: the next close's tax term shows in the snapshot that follows it.
+    bridge.setTaxRate('I', 15);
+    expect(bridge.snapshot.demandWhy.zones.I.taxRate).toBe(15);
+    expect(bridge.snapshot.demandWhy.zones.I.terms.find((t) => t.key === 'tax')!.value).toBeLessThan(0);
   });
 
   it('reports the last closed month and its net', () => {

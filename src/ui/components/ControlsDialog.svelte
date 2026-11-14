@@ -25,7 +25,7 @@
   // Reading the controls is not playing: the clock waits, like in the other system dialogs (P2-D44).
   onMount(() => bridge.holdClock());
 
-  const mouse = [r.left, r.pan, r.right, r.wheel];
+  const mouse = [r.left, r.pan, r.right, r.wheel, r.demand];
   const camera = [r.keys, r.space, r.speed, r.escape, r.grid, r.maps, r.perf, r.help];
   /** Tools with a key of their own, then the families (one key, the next kind on every press). */
   const tools: (readonly [string, string])[] = [

@@ -110,52 +110,77 @@ export function nextEffectiveRates(economy: Pick<EconomyState, 'taxRates' | 'eff
 
 /** Every term of the demand formula (GAME_DESIGN §9.2), kept apart so the UI and tests can explain it. */
 export interface DemandBreakdown {
-  /** 100 · (target − current) / max(current, floor), clamped to −100..100. */
+  /**
+   * What the raw demand of a zone asks for: R the jobs Jc + Ji + baseMigration, C servicePerCapita · P +
+   * serviceBase shop jobs, I industryPerCapita · P + the external market (a road joined to the highway).
+   */
+  wanted: PerZone<number>;
+  /** What the zone has against it: R the workforce W, C the jobs Jc, I the jobs Ji. */
+  have: PerZone<number>;
+  /** The city reaches the external market: an ordinary road is joined to the highway. */
+  connected: boolean;
+  /** 100 · (wanted − have) / max(have, floor), clamped to −100..100. */
   raw: PerZone<number>;
+  /** rawWeight · raw: the share of the raw demand in the target. */
+  balance: PerZone<number>;
   /** `taxMod` of the effective rate. */
   tax: PerZone<number>;
   /** R only: desirabilityFactor · (avg desirability of R tiles − base). */
   desirability: PerZone<number>;
   /** `shortagePenalty` for every zone while power or water demand exceeds supply. */
   shortage: PerZone<number>;
+  /** balance + tax + desirability + shortage, before any limit. */
+  sum: PerZone<number>;
+  /** The sum clamped to −100..100. */
+  clamped: PerZone<number>;
   /** Upper bound of the target: `demand.max`, for R `noPowerCap(P)` while the city has no power supply. */
   cap: PerZone<number>;
-  /** min(cap, clamp(rawWeight · raw + tax + desirability + shortage, −100, 100)). */
+  /** min(cap, clamped). */
   target: PerZone<number>;
   /** Smoothed: smoothing · current demand + (1 − smoothing) · target. */
   demand: PerZone<number>;
 }
 
 /**
- * Demand from the stats, the effective tax rates already updated for this month and the road network.
- * `avgDesirabilityR` is the average desirability of R-zoned tiles (`avgDesirability(state, 'R')`,
- * which the monthly step passes); the default, the neutral `desirability.base`, keeps the modifier at 0.
+ * Demand from the stats, the effective tax rates and the road network. The monthly step updates the
+ * effective rates for the month first and passes nothing (`rates` defaults to them); an explanation
+ * of the next close passes the rates that close will use (`nextEffectiveRates`). `avgDesirabilityR` is
+ * the average desirability of R-zoned tiles (`avgDesirability(state, 'R')`, which the monthly step
+ * passes); the default, the neutral `desirability.base`, keeps the modifier at 0.
  */
 export function computeDemand(
   state: GameState,
   stats: CityStats,
   avgDesirabilityR: number = BALANCE.desirability.base,
+  rates: PerZone<number> = state.economy.effectiveTaxRates,
 ): DemandBreakdown {
   const P = stats.population;
   const Jc = stats.jobsC;
   const Ji = stats.jobsI;
   const W = stats.workforce;
-  const external = summarizeRoads(state.world).connected ? D.externalMarket : 0;
+  const connected = summarizeRoads(state.world).connected;
+  const external = connected ? D.externalMarket : 0;
 
-  const targets: PerZone<number> = {
+  const wanted: PerZone<number> = {
     R: Jc + Ji + D.baseMigration,
     C: D.servicePerCapita * P + D.serviceBase,
     I: D.industryPerCapita * P + external,
   };
-  const current: PerZone<number> = { R: W, C: Jc, I: Ji };
+  const have: PerZone<number> = { R: W, C: Jc, I: Ji };
   const shortage =
     stats.powerDemand > stats.powerSupply || stats.waterDemand > stats.waterSupply ? D.shortagePenalty : 0;
 
   const out: DemandBreakdown = {
+    wanted,
+    have,
+    connected,
     raw: perZone(() => 0),
+    balance: perZone(() => 0),
     tax: perZone(() => 0),
     desirability: perZone(() => 0),
     shortage: perZone(() => shortage),
+    sum: perZone(() => 0),
+    clamped: perZone(() => 0),
     cap: perZone(() => D.max),
     target: perZone(() => 0),
     demand: perZone(() => 0),
@@ -163,14 +188,168 @@ export function computeDemand(
   out.desirability.R = D.desirabilityFactor * (avgDesirabilityR - BALANCE.desirability.base);
   if (stats.powerSupply === 0) out.cap.R = noPowerCap(P);
   for (const z of ZONE_KEYS) {
-    const raw = (100 * (targets[z] - current[z])) / Math.max(current[z], D.rawFloor[z]);
+    const raw = (100 * (wanted[z] - have[z])) / Math.max(have[z], D.rawFloor[z]);
     out.raw[z] = clamp(raw, D.min, D.max);
-    out.tax[z] = taxMod(state.economy.effectiveTaxRates[z]);
-    const target = D.rawWeight * out.raw[z] + out.tax[z] + out.desirability[z] + out.shortage[z];
-    out.target[z] = Math.min(out.cap[z], clamp(target, D.min, D.max));
+    out.balance[z] = D.rawWeight * out.raw[z];
+    out.tax[z] = taxMod(rates[z]);
+    out.sum[z] = out.balance[z] + out.tax[z] + out.desirability[z] + out.shortage[z];
+    out.clamped[z] = clamp(out.sum[z], D.min, D.max);
+    out.target[z] = Math.min(out.cap[z], out.clamped[z]);
     out.demand[z] = D.smoothing * state.economy.demand[z] + (1 - D.smoothing) * out.target[z];
   }
   return out;
+}
+
+// ---------------------------------------------------------------- why demand is what it is
+
+/**
+ * A signed part of a zone's demand target, in the order the formula adds them (`computeDemand`):
+ * `balance` — rawWeight · raw (R jobs against workers, C shop jobs against residents, I industry against
+ * residents and the highway trade); `tax`; `desirability` (R); `shortage` (power or water); `limit` —
+ * what the clamp to −100..100 takes off; `no_power` — what the R cap of a city without a working power
+ * plant takes off.
+ */
+export type DemandTermKey = 'balance' | 'tax' | 'desirability' | 'shortage' | 'limit' | 'no_power';
+
+export interface DemandTerm {
+  key: DemandTermKey;
+  /** Points this term adds to the target (negative: takes off). */
+  value: number;
+}
+
+/** What the player can do about a driver of demand (the HUD turns it into a fix button). */
+export type DemandFix = 'zone_R' | 'zone_C' | 'zone_I' | 'road' | 'power_plant' | 'water_pump' | 'taxes' | 'desirability';
+
+/** The term that moves a zone's target most, and what to do about it. */
+export interface DemandDriver {
+  term: DemandTermKey;
+  /** 1: it pushes demand up; −1: it holds demand back. */
+  sign: 1 | -1;
+  /** `null`: nothing to do but wait (taxes already lowered, the effective rate still catching up). */
+  fix: DemandFix | null;
+}
+
+export interface ZoneDemandWhy {
+  /** Demand now (the HUD's bars): set at the last month close. */
+  now: number;
+  /** The target if the month ended today: the sum of `terms` (to float rounding). */
+  target: number;
+  /** Demand after the next month close if the city stayed as it is: smoothing · now + (1 − smoothing) · target. */
+  next: number;
+  /**
+   * balance and tax always, desirability for R, the rest only where they apply: shortage while power or
+   * water is short, limit when the sum is past ±100, no_power for R while the city has no power supply
+   * (0 until the cap reaches the sum: it warns before it binds).
+   */
+  terms: DemandTerm[];
+  /** The two sides of `balance` (`DemandBreakdown.wanted` / `have`). */
+  wanted: number;
+  have: number;
+  /** Raw demand is past ±100: `balance` is at its largest. */
+  balanceAtLimit: boolean;
+  /** The rate the player set, percent. */
+  taxRate: number;
+  /** The effective rate the next close uses (it catches up with the set rate, D-05). */
+  effectiveRate: number;
+  /** `null`: nothing moves the target by `DRIVER_MIN` points or more. */
+  driver: DemandDriver | null;
+}
+
+/** Why R, C and I demand are what they are (GAME_DESIGN §9.2): the HUD's demand panel. */
+export interface DemandWhy {
+  zones: PerZone<ZoneDemandWhy>;
+  population: number;
+  jobsC: number;
+  jobsI: number;
+  workforce: number;
+  /** A road joins the highway: industry sells outside (`externalMarket`). */
+  connected: boolean;
+  /** Average desirability of R-zoned tiles (`desirability.base` without any). */
+  desirabilityR: number;
+  powerShort: boolean;
+  waterShort: boolean;
+  /** The R cap while the city has no working power plant (`noPowerCap`), else `null`. */
+  noPowerCap: number | null;
+}
+
+/** A term below this many points does not drive a zone: the panel says nothing pushes it much. */
+export const DRIVER_MIN = 2;
+
+/** The term worth acting on: a binding no-power cap first, else the largest of the causes (the clamp is none). */
+function driverOf(zone: ZoneKey, terms: readonly DemandTerm[], b: DemandBreakdown, stats: CityStats, taxRate: number): DemandDriver | null {
+  const noPower = terms.find((t) => t.key === 'no_power');
+  if (noPower && noPower.value <= -DRIVER_MIN) return { term: 'no_power', sign: -1, fix: 'power_plant' };
+  let best: DemandTerm | null = null;
+  for (const t of terms) {
+    if (t.key === 'limit' || t.key === 'no_power') continue;
+    if (best === null || Math.abs(t.value) > Math.abs(best.value)) best = t;
+  }
+  if (best === null || Math.abs(best.value) < DRIVER_MIN) return null;
+  const sign = best.value > 0 ? 1 : -1;
+  const more: DemandFix = `zone_${zone}`;
+  switch (best.key) {
+    case 'balance':
+      if (sign > 0) return { term: 'balance', sign, fix: more };
+      // Homes want jobs (the zone that wants them more); shops and factories want residents, factories
+      // without a road to the highway its trade first.
+      if (zone === 'R') return { term: 'balance', sign, fix: b.target.C >= b.target.I ? 'zone_C' : 'zone_I' };
+      return { term: 'balance', sign, fix: zone === 'I' && !b.connected ? 'road' : 'zone_R' };
+    case 'tax':
+      // A rate at or below the neutral one costs nothing in the long run: the effective rate catches up.
+      return { term: 'tax', sign, fix: sign > 0 ? more : taxRate > D.tax.neutralRate ? 'taxes' : null };
+    case 'desirability':
+      return { term: 'desirability', sign, fix: sign > 0 ? more : 'desirability' };
+    default:
+      return { term: 'shortage', sign: -1, fix: stats.powerDemand > stats.powerSupply ? 'power_plant' : 'water_pump' };
+  }
+}
+
+/**
+ * Why each zone's demand is what it is: the target the next month close would compute if the month
+ * ended today — the city as it stands (`computeStats`), the effective rates after the close's catch-up
+ * (`nextEffectiveRates`), the desirability of R tiles and the power and water figures as the state has
+ * them — split into its terms, and where the smoothing takes the demand from its value now. The same
+ * `computeDemand` the monthly step runs: `next` is what `economyMonthly` would set on this state.
+ */
+export function explainDemand(state: GameState, stats: CityStats = computeStats(state)): DemandWhy {
+  const rates = nextEffectiveRates(state.economy);
+  const desirabilityR = avgDesirability(state, 'R');
+  const b = computeDemand(state, stats, desirabilityR, rates);
+  const zone = (z: ZoneKey): ZoneDemandWhy => {
+    const terms: DemandTerm[] = [
+      { key: 'balance', value: b.balance[z] },
+      { key: 'tax', value: b.tax[z] },
+    ];
+    if (z === 'R') terms.push({ key: 'desirability', value: b.desirability[z] });
+    if (b.shortage[z] !== 0) terms.push({ key: 'shortage', value: b.shortage[z] });
+    if (b.clamped[z] !== b.sum[z]) terms.push({ key: 'limit', value: b.clamped[z] - b.sum[z] });
+    if (z === 'R' && stats.powerSupply === 0) terms.push({ key: 'no_power', value: b.target[z] - b.clamped[z] });
+    const taxRate = state.economy.taxRates[z];
+    return {
+      now: state.economy.demand[z],
+      target: b.target[z],
+      next: b.demand[z],
+      terms,
+      wanted: b.wanted[z],
+      have: b.have[z],
+      balanceAtLimit: b.raw[z] >= D.max || b.raw[z] <= D.min,
+      taxRate,
+      effectiveRate: rates[z],
+      driver: driverOf(z, terms, b, stats, taxRate),
+    };
+  };
+  return {
+    zones: { R: zone('R'), C: zone('C'), I: zone('I') },
+    population: stats.population,
+    jobsC: stats.jobsC,
+    jobsI: stats.jobsI,
+    workforce: stats.workforce,
+    connected: b.connected,
+    desirabilityR,
+    powerShort: stats.powerDemand > stats.powerSupply,
+    waterShort: stats.waterDemand > stats.waterSupply,
+    noPowerCap: stats.powerSupply === 0 ? noPowerCap(stats.population) : null,
+  };
 }
 
 export interface MonthBudget {

@@ -1,16 +1,34 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { deserialize, parseSaveText } from '../../persistence/format.ts';
 import { BALANCE } from '../config/balance.ts';
 import { emptyExpenses } from '../contracts.ts';
 import type { SimEvent } from '../events.ts';
 import type { Command } from '../rules/commands.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding } from '../rules/test-helpers.ts';
+import { nextFloat, nextInt, seedRng } from '../rng.ts';
 import { validateCommand } from '../rules/validate.ts';
 import type { GameState } from '../state.ts';
-import { ZoneType, type ZoneKey } from '../types.ts';
+import { ZONE_KEYS, ZoneType, type ZoneKey } from '../types.ts';
 import type { NewBuilding } from '../world/buildings.ts';
 import { idx } from '../world/world.ts';
 import { isMonthStart } from './clock.ts';
-import { computeBudget, computeDemand, computeStats, monthNet, noPowerCap, taxMod } from './economy.ts';
+import {
+  computeBudget,
+  computeDemand,
+  computeStats,
+  DRIVER_MIN,
+  economyMonthly,
+  explainDemand,
+  monthNet,
+  nextEffectiveRates,
+  noPowerCap,
+  taxMod,
+  type DemandTermKey,
+  type DemandWhy,
+} from './economy.ts';
+import { avgDesirability } from './fields.ts';
+import { place, setDesirability, zoneRect } from './growth-fixtures.ts';
 import { stepTick, SYSTEMS } from './tick.ts';
 
 const { incomePerUnit, roadUpkeep } = BALANCE.economy;
@@ -226,6 +244,235 @@ describe('demand', () => {
       expect(noPower[z] - fine[z]).toBeCloseTo(BALANCE.demand.shortagePenalty);
       expect(noWater[z] - fine[z]).toBeCloseTo(BALANCE.demand.shortagePenalty);
     }
+  });
+});
+
+describe('explainDemand', () => {
+  const D = BALANCE.demand;
+  const sum = (why: DemandWhy, z: ZoneKey): number => why.zones[z].terms.reduce((acc, t) => acc + t.value, 0);
+  const term = (why: DemandWhy, z: ZoneKey, key: DemandTermKey): number | undefined =>
+    why.zones[z].terms.find((t) => t.key === key)?.value;
+  const fixture = (name: string): GameState =>
+    deserialize(parseSaveText(readFileSync(new URL(`../../../fixtures/saves/${name}.json`, import.meta.url), 'utf8')));
+
+  /**
+   * The explanation against the simulation: the terms add up to the target `computeDemand` gives for the
+   * next close's inputs, and `next` is exactly the demand the economy's monthly step sets on this state.
+   */
+  function expectExact(state: GameState): DemandWhy {
+    const why = explainDemand(state);
+    const breakdown = computeDemand(state, computeStats(state), avgDesirability(state, 'R'), nextEffectiveRates(state.economy));
+    for (const z of ZONE_KEYS) {
+      const w = why.zones[z];
+      expect(w.now, z).toBe(state.economy.demand[z]);
+      expect(w.target, z).toBe(breakdown.target[z]);
+      expect(sum(why, z), `${z}: the terms add up to the target`).toBeCloseTo(w.target, 9);
+      expect(w.next, z).toBe(D.smoothing * w.now + (1 - D.smoothing) * w.target);
+      expect(w.target).toBeGreaterThanOrEqual(D.min);
+      expect(w.target).toBeLessThanOrEqual(D.max);
+    }
+    economyMonthly(state, newContext());
+    for (const z of ZONE_KEYS) expect(state.economy.demand[z], `${z}: what the month close sets`).toBe(why.zones[z].next);
+    return why;
+  }
+
+  it('a young town with homes and no jobs: homes want jobs, shops and industry want to grow', () => {
+    const state = blankGame();
+    connectedRoad(state);
+    stampRow(state, 10, 2, 25, { kind: 'R' }); // P = 200, W = 76, no jobs
+    closeMonth(state);
+    const why = expectExact(state);
+    const R = why.zones.R;
+    expect(R.wanted).toBe(D.baseMigration); // no jobs: only the newcomers
+    expect(R.have).toBe(76);
+    expect(term(why, 'R', 'balance')).toBeCloseTo((D.rawWeight * 100 * (D.baseMigration - 76)) / 76);
+    expect(R.target).toBeLessThan(0);
+    expect(R.driver).toMatchObject({ term: 'balance', sign: -1 });
+    expect(['zone_C', 'zone_I']).toContain(R.driver!.fix);
+    // Shops and industry are wanted past the clamp of raw demand.
+    for (const z of ['C', 'I'] as const) {
+      expect(why.zones[z].balanceAtLimit).toBe(true);
+      expect(term(why, z, 'balance')).toBe(D.rawWeight * D.max);
+      expect(why.zones[z].driver).toEqual({ term: 'balance', sign: 1, fix: `zone_${z}` });
+    }
+    expect(why.zones.C.wanted).toBeCloseTo(D.servicePerCapita * 200 + D.serviceBase);
+    expect(why.zones.I.wanted).toBeCloseTo(D.industryPerCapita * 200 + D.externalMarket);
+    // R: the desirability and the no-power terms are listed (the town has no power plant), C and I without them.
+    expect(why.zones.R.terms.map((t) => t.key)).toEqual(['balance', 'tax', 'desirability', 'no_power']);
+    expect(term(why, 'R', 'no_power')).toBe(0); // 200 residents: the cap does not bind yet
+    expect(why.noPowerCap).toBe(D.max);
+    expect(why.zones.C.terms.map((t) => t.key)).toEqual(['balance', 'tax']);
+  });
+
+  it('jobs for every worker: homes want to grow; too many shops want customers', () => {
+    const state = blankGame();
+    connectedRoad(state);
+    place(state, 'power_plant', 28, 5);
+    stampRow(state, 10, 8, 5, { kind: 'R' }); // P = 40 → shops wanted 20
+    stampRow(state, 12, 8, 5, { kind: 'C', level: 3 }); // Jc = 110
+    closeMonth(state);
+    const why = expectExact(state);
+    expect(why.noPowerCap).toBeNull();
+    expect(term(why, 'R', 'no_power')).toBeUndefined();
+    expect(why.zones.R.driver).toEqual({ term: 'balance', sign: 1, fix: 'zone_R' });
+    expect(term(why, 'C', 'balance')).toBeLessThan(0);
+    expect(why.zones.C.driver).toEqual({ term: 'balance', sign: -1, fix: 'zone_R' });
+  });
+
+  it('without a working power plant the housing cap takes off what it binds, and it drives the zone', () => {
+    const state = blankGame();
+    connectedRoad(state);
+    for (let y = 10; y < 13; y++) stampRow(state, y, 2, 25, { kind: 'R', level: 1 }); // P = 600
+    stampRow(state, 13, 2, 25, { kind: 'I', level: 3 }); // plenty of jobs
+    closeMonth(state);
+    const why = expectExact(state);
+    const R = why.zones.R;
+    expect(why.population).toBe(600);
+    expect(why.noPowerCap).toBe(noPowerCap(600));
+    expect(R.target).toBe(noPowerCap(600));
+    expect(term(why, 'R', 'no_power')).toBeLessThan(-DRIVER_MIN);
+    expect(R.driver).toEqual({ term: 'no_power', sign: -1, fix: 'power_plant' });
+    expect(term(why, 'C', 'no_power')).toBeUndefined();
+  });
+
+  it('a power or water shortage: every zone loses the penalty; the plant or pump that is short', () => {
+    const state = blankGame();
+    connectedRoad(state);
+    stampRow(state, 10, 8, 4, { kind: 'R' });
+    closeMonth(state);
+    state.stats = { ...state.stats, powerSupply: 10, powerDemand: 50 };
+    const power = explainDemand(state);
+    expect(power.powerShort).toBe(true);
+    for (const z of ZONE_KEYS) expect(term(power, z, 'shortage')).toBe(D.shortagePenalty);
+    state.stats = { ...state.stats, powerSupply: 50, powerDemand: 50, waterSupply: 0, waterDemand: 30 };
+    const water = expectExact(state);
+    expect(water.waterShort).toBe(true);
+    expect(water.powerShort).toBe(false);
+    for (const z of ZONE_KEYS) expect(term(water, z, 'shortage')).toBe(D.shortagePenalty);
+    // Nothing else moves industry much here: the shortage is its driver.
+    const quiet = blankGame();
+    quiet.stats = { ...quiet.stats, waterSupply: 0, waterDemand: 30 };
+    expect(explainDemand(quiet).zones.I.driver).toEqual({ term: 'shortage', sign: -1, fix: 'water_pump' });
+  });
+
+  it('the tax term uses the rate the next close takes effect at; a lowered rate catching up asks for nothing', () => {
+    const state = blankGame(); // no road to the highway: industry has no outside market and balance 0
+    run(state, { type: 'setTaxRate', zone: 'I', rate: 15 });
+    const raised = explainDemand(state);
+    const eff = 7 + (15 - 7) * BALANCE.economy.tax.catchUp;
+    expect(raised.zones.I.taxRate).toBe(15);
+    expect(raised.zones.I.effectiveRate).toBeCloseTo(eff);
+    expect(term(raised, 'I', 'tax')).toBeCloseTo(taxMod(eff));
+    expect(term(raised, 'I', 'balance')).toBe(0);
+    expect(raised.zones.I.driver).toEqual({ term: 'tax', sign: -1, fix: 'taxes' });
+    expectExact(state);
+    // Back at the neutral rate while the effective rate is still above it: the term stays negative for a while.
+    run(state, { type: 'setTaxRate', zone: 'I', rate: 7 });
+    const lowered = explainDemand(state);
+    expect(term(lowered, 'I', 'tax')).toBeLessThan(-DRIVER_MIN);
+    expect(lowered.zones.I.driver).toEqual({ term: 'tax', sign: -1, fix: null });
+    // A low rate draws the zone: its tool.
+    run(state, { type: 'setTaxRate', zone: 'C', rate: 0 });
+    state.economy.effectiveTaxRates.C = 0;
+    expect(term(explainDemand(state), 'C', 'tax')).toBe(taxMod(0));
+  });
+
+  it('desirability of homes: its term, and the desirability map when it holds homes back', () => {
+    const state = blankGame();
+    place(state, 'power_plant', 28, 5);
+    for (let x = 8; x < 18; x++) zoneRect(state, 'R', x, 10);
+    setDesirability(state, 0, 8, 10, 10, 1);
+    const ugly = explainDemand(state);
+    expect(ugly.desirabilityR).toBe(0);
+    expect(term(ugly, 'R', 'desirability')).toBeCloseTo(D.desirabilityFactor * -BALANCE.desirability.base);
+    setDesirability(state, 100, 8, 10, 10, 1);
+    expect(term(explainDemand(state), 'R', 'desirability')).toBeCloseTo(D.desirabilityFactor * (100 - BALANCE.desirability.base));
+    // Workers and newcomers in balance (no jobs, 30 workers), homes unattractive: the map that shows why.
+    stampRow(state, 12, 8, 10, { kind: 'R' }); // P = 80, W = 30
+    setDesirability(state, 0, 8, 10, 10, 1);
+    const balanced = explainDemand(state);
+    expect(Math.abs(term(balanced, 'R', 'balance')!)).toBeLessThan(Math.abs(term(balanced, 'R', 'desirability')!));
+    expect(balanced.zones.R.driver).toEqual({ term: 'desirability', sign: -1, fix: 'desirability' });
+    expectExact(state);
+  });
+
+  it('the clamp to ±100 is its own term; the clamp never drives a zone', () => {
+    const state = blankGame();
+    connectedRoad(state);
+    stampRow(state, 13, 2, 20, { kind: 'I', level: 3 }); // jobs and no workers: raw R at +100
+    state.stats = { ...state.stats, powerSupply: 500, powerDemand: 100, waterSupply: 500, waterDemand: 100 };
+    run(state, { type: 'setTaxRate', zone: 'R', rate: 0 });
+    state.economy.effectiveTaxRates.R = 0;
+    for (let x = 2; x < 22; x++) zoneRect(state, 'R', x, 10);
+    setDesirability(state, 100, 2, 10, 20, 1);
+    const why = expectExact(state);
+    const R = why.zones.R;
+    expect(R.target).toBe(D.max);
+    expect(term(why, 'R', 'limit')).toBeLessThan(0);
+    expect(R.terms.map((t) => t.key)).toEqual(['balance', 'tax', 'desirability', 'limit']);
+    expect(R.driver).toEqual({ term: 'balance', sign: 1, fix: 'zone_R' });
+  });
+
+  it('factories without a road to the highway: the road comes first', () => {
+    const state = blankGame();
+    stampRow(state, 10, 8, 5, { kind: 'R' }); // P = 40 → industry wanted 12.8, 62.8 with outside trade
+    stampRow(state, 12, 8, 4, { kind: 'I', level: 3 }); // Ji = 104
+    const why = expectExact(state);
+    expect(why.connected).toBe(false);
+    expect(why.zones.I.driver).toEqual({ term: 'balance', sign: -1, fix: 'road' });
+    connectedRoad(state);
+    expect(explainDemand(state).zones.I.driver).toEqual({ term: 'balance', sign: -1, fix: 'zone_R' });
+  });
+
+  it('nothing moves a zone by the minimum: no driver', () => {
+    const state = blankGame(); // no road to the highway: no outside trade
+    stampRow(state, 10, 8, 3, { kind: 'C', level: 1 }); // the 12 shop jobs an empty city wants
+    const why = expectExact(state);
+    expect(why.zones.C.terms).toEqual([
+      { key: 'balance', value: 0 },
+      { key: 'tax', value: 0 },
+    ]);
+    expect(why.zones.C.driver).toBeNull();
+    expect(why.zones.I.driver).toBeNull();
+    expect(why.zones.R.driver).toEqual({ term: 'balance', sign: 1, fix: 'zone_R' }); // 12 jobs and the newcomers, no workers
+  });
+
+  it('adds up exactly in random towns and in the fixtures', () => {
+    for (let seed = 1; seed <= 25; seed++) {
+      const rng = seedRng(seed);
+      const state = blankGame();
+      if (nextFloat(rng) < 0.7) connectedRoad(state);
+      if (nextFloat(rng) < 0.5) place(state, 'power_plant', 28, 5);
+      for (const z of ZONE_KEYS) {
+        state.economy.taxRates[z] = nextInt(rng, 21);
+        state.economy.effectiveTaxRates[z] = nextFloat(rng) * 20;
+        state.economy.demand[z] = nextInt(rng, 201) - 100;
+      }
+      const count = nextInt(rng, 120);
+      for (let k = 0; k < count; k++) {
+        const x = 2 + nextInt(rng, 28);
+        const y = 6 + nextInt(rng, 24);
+        const i = idx(state.world, x, y);
+        if (state.world.building[i] !== 0 || state.world.road[i] !== 0) continue;
+        const kind = ZONE_KEYS[nextInt(rng, 3)]!;
+        stampBuilding(state, { kind, x, y, level: (1 + nextInt(rng, 3)) as 1 | 2 | 3 });
+        zoneRect(state, kind, x, y);
+        setDesirability(state, nextInt(rng, 101), x, y);
+      }
+      state.stats = {
+        ...state.stats,
+        powerSupply: nextFloat(rng) < 0.3 ? 0 : nextInt(rng, 500),
+        powerDemand: nextInt(rng, 500),
+        waterSupply: nextInt(rng, 500),
+        waterDemand: nextInt(rng, 500),
+      };
+      const why = expectExact(state);
+      for (const z of ZONE_KEYS) {
+        const d = why.zones[z].driver;
+        if (d) expect(Math.abs(why.zones[z].terms.find((t) => t.key === d.term)!.value)).toBeGreaterThanOrEqual(DRIVER_MIN);
+      }
+    }
+    for (const name of ['demo-64', 'stress-128', 'e2e-town-32', 'e2e-start']) expectExact(fixture(name));
   });
 });
 

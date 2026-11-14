@@ -7,7 +7,7 @@ import { diagnosticsContext, shortageView, type DiagnosticsContext, type Shortag
 import type { MapView } from '../core/sim/maps.ts';
 import { cityProblems } from '../core/sim/problems.ts';
 import { dateOf, formatDate, type GameDate } from '../core/sim/clock.ts';
-import { computeStats, monthNet } from '../core/sim/economy.ts';
+import { computeStats, explainDemand, monthNet, type DemandWhy } from '../core/sim/economy.ts';
 import type { NotificationKey } from '../core/sim/notifications.ts';
 import type { CityStats, FundingLevels, MonthReport, PerZone } from '../core/state.ts';
 import type { TileCoord } from '../core/types.ts';
@@ -80,8 +80,14 @@ export interface UiSnapshot {
   jobFill: number;
   /** City stats as of the last monthly update (economy) and the last utilities recompute. */
   stats: CityStats;
-  /** −100..100. */
+  /** −100..100: set at the last month close (the HUD's bars). */
   demand: PerZone<number>;
+  /**
+   * Why each zone's demand is what it is (the demand panel, UX review Medium 5): the target the next
+   * close would compute from the city now, split into the terms of the formula, and the main driver.
+   * Built with the live stats every snapshot (~10–40 µs on top of them on 64–128 maps).
+   */
+  demandWhy: DemandWhy;
   /** Rates set by the player (income follows them). */
   taxRates: PerZone<number>;
   /** Rates catching up with `taxRates` (demand follows them). */
@@ -233,6 +239,7 @@ export function buildUiSnapshot(
     jobFill: live.jobFill,
     stats: copyJson(stats),
     demand: { ...economy.demand },
+    demandWhy: explainDemand(state, live),
     taxRates: { ...economy.taxRates },
     effectiveTaxRates: { ...economy.effectiveTaxRates },
     lastMonth: economy.lastMonth ? copyJson(economy.lastMonth) : null,

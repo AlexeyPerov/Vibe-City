@@ -82,7 +82,15 @@ first steps** at the top of the Controls window (`?`) brings it back.
    City issues do not — the city runs on beside them so you can watch a funding change work (press
    `Space` to think).
    Builders arrive when there is demand (bars in the bottom-left corner): homes want jobs, jobs want
-   workers, shops want customers.
+   workers, shops want customers. A bar's tooltip names the main reason; **click a bar** to see why
+   that zone's demand is what it is. The demand panel lists the parts of its target — jobs against
+   workers (homes), shoppers against shops, buyers against industry (residents and trade over the
+   highway), the tax rate in effect, how attractive homes are, a power or water shortage, the cap of a
+   town without power, the ±100 limit — each with its figures, shows where demand is heading (at
+   each month's end it moves halfway to that target) and says what to do about the biggest part,
+   with a button for it (a zone tool, a power plant, the budget, the desirability map). The R / C / I
+   tabs or another bar switch the zone; the same bar, `×` or `Esc` close it. It and the Budget or
+   Services panel take turns.
 4. Build a **power plant** (`P`) and a **water pump** (`U`) by a connected road. Power and water
    travel along the road network. Without power a building cannot reach stage 2, without water it
    cannot reach stage 3; a town with no power at all stays at about a thousand people.
@@ -282,10 +290,11 @@ about $0.56–0.70 a month each.
 | Right / middle mouse drag | Pan the camera |
 | Right click (without moving) | Cancel the drag; otherwise back to Inspect (the selection stays) |
 | Mouse wheel | Zoom to the cursor |
+| Click a demand bar | Why that zone's demand is what it is (the demand panel; the same bar again closes it) |
 | `W` `A` `S` `D` / arrow keys | Pan the camera |
 | `Space` | Pause / resume (at the last speed) |
 | `[` / `]` | Slower / faster |
-| `Esc` | Close the Budget or Services panel, City issues or the notification log (in that order) if one is open; otherwise cancel the drag, then back to Inspect |
+| `Esc` | Close the demand panel, the Budget or Services panel, City issues or the notification log (in that order) if one is open; otherwise cancel the drag, then back to Inspect |
 | `Q` | Inspect |
 | `R` | Road |
 | `1` / `2` / `3` | Residential / commercial / industrial zone |

@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import type { ZoneKey } from '../core/types.ts';
   import { familyOf, usesZoneDensity } from '../game/tools/index.ts';
   import type { UiBridge } from '../game/ui-bridge.ts';
   import BudgetPanel from './components/BudgetPanel.svelte';
   import CityIssuesPanel from './components/CityIssuesPanel.svelte';
   import ControlsDialog from './components/ControlsDialog.svelte';
   import DemandBars from './components/DemandBars.svelte';
+  import DemandPanel from './components/DemandPanel.svelte';
   import FirstSteps from './components/FirstSteps.svelte';
   import HudTooltip from './components/HudTooltip.svelte';
   import InfoPanel from './components/InfoPanel.svelte';
@@ -51,6 +53,12 @@
   /** The budget's tab: the top bar opens Overview, the fixes Funding or Forecast; then the player picks. */
   let budgetTab: BudgetTab = $state('overview');
   let issuesOpen = $state(false);
+  /**
+   * The zone the demand panel explains (UX review Medium 5), `null` while it is closed. It and the side
+   * panel take turns: on a narrow window the right column beside the side panel reaches the middle where
+   * the demand panel stands.
+   */
+  let demandZone: ZoneKey | null = $state(null);
   // A save the page could not start from (`?load=`, a broken autosave): the dialog explains why.
   let saveLoadOpen = $state(bridge.saves?.startupError != null);
   let newCityOpen = $state(false);
@@ -99,12 +107,20 @@
   function openBudget(tab: BudgetTab = 'overview') {
     budgetTab = tab;
     panel = 'budget';
+    demandZone = null;
   }
 
   /** The top bar's Budget and Services buttons open their panel in place of the other one, or close it. */
   function togglePanelOf(which: SidePanelId) {
     if (which === 'budget' && panel !== 'budget') budgetTab = 'overview';
     panel = togglePanel(panel, which);
+    if (panel !== null) demandZone = null;
+  }
+
+  /** A demand bar opens the panel on its zone, switches to it, or closes the panel when it shows that zone. */
+  function toggleDemand(zone: ZoneKey) {
+    demandZone = demandZone === zone ? null : zone;
+    if (demandZone !== null) panel = null;
   }
 
   function closePanel() {
@@ -171,7 +187,12 @@
   <div class="region bottom-left">
     {#if overlay !== 'none'}<OverlayLegend mode={overlay} view={snapshot.current.overlayView} />{/if}
     <OverlayToggle />
-    <DemandBars />
+    <DemandBars open={demandZone} ontoggle={toggleDemand} />
+    {#if demandZone}
+      <div class="demand-why">
+        <DemandPanel zone={demandZone} onzone={(zone) => (demandZone = zone)} onclose={() => (demandZone = null)} onBudget={openBudget} />
+      </div>
+    {/if}
   </div>
   <div class="region bottom-center"><Toolbar /></div>
   {#if selected}
@@ -261,6 +282,17 @@
     flex-direction: column;
     align-items: flex-start;
     gap: var(--hud-gap);
+  }
+
+  /*
+   * The demand panel (UX review Medium 5): right of the maps column and the bars, its bottom on the side
+   * panel's line — above the toolbar's row, and above a palette or the density picker while one is shown.
+   */
+  .demand-why {
+    --demand-max: calc(100vh - var(--notices-top) - var(--side-bottom) - var(--hud-gap));
+    position: absolute;
+    left: calc(100% + var(--hud-gap));
+    bottom: calc(var(--side-bottom) - var(--hud-edge));
   }
 
   .bottom-center {

@@ -1,12 +1,22 @@
 <script lang="ts">
-  import { ZONE_KEYS } from '../../core/types.ts';
-  import { formatSigned } from '../format.ts';
+  import { ZONE_KEYS, type ZoneKey } from '../../core/types.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
 
+  interface Props {
+    /** The zone the demand panel explains, `null` while it is closed. */
+    open: ZoneKey | null;
+    /** A bar was clicked: the HUD opens the panel on its zone, switches to it or closes the panel. */
+    ontoggle: (zone: ZoneKey) => void;
+  }
+
+  let { open, ontoggle }: Props = $props();
+
   const { snapshot } = getHud();
+  const t = en.demand;
 
   const demand = $derived(snapshot.current.demand);
+  const why = $derived(snapshot.current.demandWhy);
 
   /**
    * Bar length as a share of one half of the track (−100..100 → −1..1). Square-root scale: demand
@@ -15,35 +25,29 @@
   const share = (value: number): number => Math.sign(value) * Math.sqrt(Math.min(1, Math.abs(value) / 100));
 </script>
 
-<div class="demand hud-panel" role="group" aria-label={en.demand.title} data-testid="demand-bars">
+<div class="demand hud-panel" role="group" aria-label={t.title} data-testid="demand-bars">
   <div class="bars">
     {#each ZONE_KEYS as zone (zone)}
       {@const value = demand[zone]}
-      {@const label = en.demand.bar(en.zones[zone], formatSigned(value))}
-      <div class="column">
-        <div
-          class="track"
-          role="meter"
-          aria-label={label}
-          aria-valuemin={-100}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(value)}
-          data-testid={`demand-${zone}`}
-          data-value={Math.round(value)}
-          style:--zone={`var(--zone-${zone.toLowerCase()})`}
-        >
-          <div
-            class={['fill', { negative: value < 0 }]}
-            style:height={`${Math.abs(share(value)) * 50}%`}
-          ></div>
-          <div class="zero"></div>
-          <span class="tip num" role="tooltip">{label}</span>
-        </div>
+      <button
+        type="button"
+        class={['column', { active: open === zone }]}
+        aria-label={t.barLabel(zone, value)}
+        aria-expanded={open === zone}
+        aria-controls="demand-panel"
+        data-tip={t.bar(why, zone)}
+        data-testid={`demand-bar-${zone}`}
+        onclick={() => ontoggle(zone)}
+      >
+        <span class="track" data-testid={`demand-${zone}`} data-value={Math.round(value)} style:--zone={`var(--zone-${zone.toLowerCase()})`}>
+          <span class={['fill', { negative: value < 0 }]} style:height={`${Math.abs(share(value)) * 50}%`}></span>
+          <span class="zero"></span>
+        </span>
         <span class="letter" style:color={`var(--zone-${zone.toLowerCase()})`}>{zone}</span>
-      </div>
+      </button>
     {/each}
   </div>
-  <span class="caption">{en.demand.title}</span>
+  <span class="caption">{t.title}</span>
 </div>
 
 <style>
@@ -52,23 +56,40 @@
     flex-direction: column;
     align-items: center;
     gap: 4px;
-    padding: 8px 10px 6px;
+    padding: 6px 6px 6px;
   }
 
   .bars {
     display: flex;
-    gap: 8px;
+    gap: 2px;
   }
 
+  /* A bar is a button: a click explains its zone's demand (the demand panel). */
   .column {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 3px;
+    padding: 2px 4px 1px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .column:hover {
+    background: var(--hud-hover);
+  }
+
+  .column.active {
+    background: var(--hud-pressed);
   }
 
   .track {
     position: relative;
+    display: block;
     width: 14px;
     height: 64px;
     border-radius: 4px;
@@ -112,23 +133,5 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--hud-muted);
-  }
-
-  .tip {
-    position: absolute;
-    left: -6px;
-    bottom: calc(100% + 8px);
-    padding: 4px 8px;
-    border-radius: 6px;
-    background: var(--hud-panel-strong);
-    box-shadow: var(--hud-shadow);
-    white-space: nowrap;
-    font-size: 12px;
-    visibility: hidden;
-    pointer-events: none;
-  }
-
-  .track:hover .tip {
-    visibility: visible;
   }
 </style>

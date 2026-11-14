@@ -1,0 +1,256 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { ZoneKey } from '../../src/core/types.ts';
+import { formatSigned, roundToSum } from '../../src/ui/format.ts';
+import { demandTexts } from '../../src/ui/i18n/demand.ts';
+import {
+  advance,
+  clickTile,
+  collectConsoleErrors,
+  dragTiles,
+  gotoGame,
+  highwayFrame,
+  NEW_PLAYER,
+  selectTool,
+  settleChunks,
+  snapshot,
+  type Tile,
+} from './helpers.ts';
+
+// Why demand is what it is (UX review Medium 5): a click on a demand bar opens the demand panel next to
+// the bars — the terms of the core's formula for the target of the next month close, where demand is
+// heading and what to do about its main driver. Like a player: the mouse on the bars, the panel and the
+// map; the debug API only steps time, aims and reads the snapshot the panel must agree with.
+
+const panel = (page: Page) => page.getByTestId('demand-panel');
+
+const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/** Whether the map (the canvas, not a panel) is what the mouse would hit at a point. */
+const onMap = (page: Page, p: { x: number; y: number }): Promise<boolean> =>
+  page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.id === 'game', [p.x, p.y]);
+
+/**
+ * The open panel shows the paused game's explanation of `zone`: each term of the snapshot in its order,
+ * whole numbers within 1 of the value that add up to the target, the bars' value, the hint of the driver.
+ */
+async function expectPanelShows(page: Page, zone: ZoneKey) {
+  await expect(panel(page)).toHaveAttribute('data-zone', zone);
+  const s = await snapshot(page);
+  const why = s.demandWhy;
+  const z = why.zones[zone];
+  const rows = panel(page).getByTestId('demand-term');
+  await expect(rows).toHaveCount(z.terms.length);
+  const shown = roundToSum(z.terms.map((t) => t.value));
+  for (let k = 0; k < z.terms.length; k++) {
+    const term = z.terms[k]!;
+    await expect(rows.nth(k)).toHaveAttribute('data-term', term.key);
+    await expect(rows.nth(k).getByTestId('demand-term-value')).toHaveText(formatSigned(shown[k]!));
+    await expect(rows.nth(k)).toContainText(demandTexts.termLabel(term.key, why, zone));
+    expect(Math.abs(shown[k]! - term.value), term.key).toBeLessThan(1);
+  }
+  expect(shown.reduce((a, v) => a + v, 0)).toBe(Math.round(z.target) || 0);
+  await expect(panel(page).getByTestId('demand-target')).toHaveText(formatSigned(z.target));
+  await expect(panel(page).getByTestId('demand-now')).toHaveText(formatSigned(s.demand[zone]));
+  await expect(page.getByTestId(`demand-${zone}`)).toHaveAttribute('data-value', String(Math.round(s.demand[zone])));
+  await expect(panel(page).getByTestId('demand-course')).toHaveText(demandTexts.course(z.target, z.next));
+  await expect(panel(page).getByTestId('demand-hint')).toContainText(demandTexts.hint(why, zone));
+  return z;
+}
+
+test.describe('at 1280×800', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('a young town of homes without jobs: R demand split into its terms, the hint asks for jobs, the fix picks the zone', async ({ page }) => {
+    const errors = collectConsoleErrors(page);
+    await gotoGame(page, { seed: 7, speed: 0, autosave: 0 });
+    await settleChunks(page);
+    const at = await highwayFrame(page);
+    await selectTool(page, 'road');
+    await dragTiles(page, at(14, 0), at(14, 12));
+    await selectTool(page, 'zone-r');
+    await dragTiles(page, at(11, 1), at(13, 8));
+    await dragTiles(page, at(15, 1), at(17, 8));
+    await selectTool(page, 'inspect');
+    // Homes grow while nobody has a job: housing demand heads below zero.
+    let months = 0;
+    while ((await snapshot(page)).demandWhy.zones.R.driver?.sign !== -1 && months < 18) {
+      await advance(page, 30);
+      months += 1;
+    }
+    const before = await snapshot(page);
+    expect(before.population).toBeGreaterThan(80);
+    expect(before.jobs).toBe(0);
+    expect(before.demandWhy.zones.R.driver).toMatchObject({ term: 'balance', sign: -1 });
+
+    // The bar's tooltip already names the main reason.
+    await page.getByTestId('demand-bar-R').hover();
+    await expect(page.getByTestId('hud-tip')).toContainText('Homes want jobs: zone commercial or industrial.');
+
+    await page.getByTestId('demand-bar-R').click();
+    await expect(panel(page)).toBeVisible();
+    await expect(page.getByTestId('demand-bar-R')).toHaveAttribute('aria-expanded', 'true');
+    const R = await expectPanelShows(page, 'R');
+    expect(R.target).toBeLessThan(0);
+    expect(R.terms.find((t) => t.key === 'balance')!.value).toBeLessThan(0);
+    await expect(panel(page).getByTestId('demand-term').first()).toContainText(
+      `0 jobs + 30 newcomers vs ${before.workforce.toLocaleString('en-US')} workers`,
+    );
+    // No power plant: the cap is listed (it takes nothing until it reaches the sum of the other terms).
+    await expect(panel(page).locator('li[data-term="no_power"]')).toBeVisible();
+    await expect(panel(page).getByTestId('demand-hint')).toHaveText(/Homes want jobs: zone commercial or industrial\./);
+
+    // Another bar switches the panel to its zone: shops are wanted.
+    await page.getByTestId('demand-bar-C').click();
+    const C = await expectPanelShows(page, 'C');
+    expect(C.driver).toEqual({ term: 'balance', sign: 1, fix: 'zone_C' });
+    await expect(panel(page).getByTestId('demand-hint')).toContainText('Residents want shops: zone commercial.');
+    // The same bar again closes it; Esc closes it and leaves the tool.
+    await page.getByTestId('demand-bar-C').click();
+    await expect(panel(page)).toHaveCount(0);
+    await page.getByTestId('demand-bar-R').click();
+    await expect(panel(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toHaveCount(0);
+    expect((await snapshot(page)).tool).toBe('inspect');
+
+    // The fix: the zone tool that brings jobs; the panel steps aside for the map.
+    await page.getByTestId('demand-bar-R').click();
+    const fix = before.demandWhy.zones.R.driver!.fix!;
+    expect(['zone_C', 'zone_I']).toContain(fix);
+    await expect(panel(page).getByTestId('demand-fix')).toHaveText(demandTexts.fixLabels[fix]);
+    await panel(page).getByTestId('demand-fix').click();
+    const tool = fix === 'zone_C' ? 'zone-c' : 'zone-i';
+    await expect(page.getByTestId(`tool-${tool}`)).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel(page)).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('demo-64: each zone as the snapshot says; high industry taxes become the driver, the fix opens the budget', async ({ page }) => {
+    const errors = collectConsoleErrors(page);
+    await gotoGame(page, '?load=fixture:demo-64&speed=0&autosave=0');
+    await page.getByTestId('demand-bar-I').click();
+    const I = await expectPanelShows(page, 'I');
+    expect(I.driver).toEqual({ term: 'balance', sign: 1, fix: 'zone_I' });
+    await expect(panel(page).getByTestId('demand-hint')).toContainText('Industry has buyers: zone industrial.');
+    for (const zone of ['R', 'C'] as const) {
+      await panel(page).getByTestId(`demand-tab-${zone}`).click();
+      await expectPanelShows(page, zone);
+    }
+    await panel(page).getByTestId('demand-close').click();
+    await expect(panel(page)).toHaveCount(0);
+
+    // The budget and the demand panel take turns.
+    await page.getByTestId('open-budget').click();
+    await expect(page.getByTestId('budget-panel')).toBeVisible();
+    await page.getByTestId('tax-I').fill('20');
+    await expect(page.getByTestId('tax-rate-I')).toHaveText('20%');
+    await page.getByTestId('demand-bar-I').click();
+    await expect(page.getByTestId('budget-panel')).toHaveCount(0);
+    const taxed = await expectPanelShows(page, 'I');
+    // The rate in effect at the next close (catching up), and what it costs, beat industry's buyers.
+    expect(taxed.taxRate).toBe(20);
+    expect(taxed.effectiveRate).toBeGreaterThan(7);
+    expect(taxed.effectiveRate).toBeLessThan(20);
+    expect(taxed.terms.find((t) => t.key === 'tax')!.value).toBeLessThan(-I.terms.find((t) => t.key === 'balance')!.value);
+    expect(taxed.driver).toEqual({ term: 'tax', sign: -1, fix: 'taxes' });
+    await expect(panel(page).locator('li[data-term="tax"]')).toContainText('Tax 20%');
+    await expect(panel(page).locator('li[data-term="tax"]')).toContainText('catching up with the rate you set');
+    await expect(panel(page).getByTestId('demand-hint')).toContainText('Taxes at 20% hold industry back: lower them in the budget.');
+    await panel(page).getByTestId('demand-fix').click();
+    await expect(page.getByTestId('budget-panel')).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(page.getByTestId('tax-I')).toHaveValue('20');
+    // The Controls window has the bars among the mouse actions.
+    await page.getByTestId('open-controls').click();
+    await expect(page.getByTestId('controls-dialog')).toContainText(/Click a demand bar\s*Why that zone's demand is what it is/);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('controls-dialog')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
+
+// A new player's browser: the panel keeps off the first steps checklist, the maps panel and its legend,
+// the toolbar and its palettes, the inspector and City issues, and leaves the screen centre to the map.
+test.describe('layout', () => {
+  test.use({ storageState: NEW_PLAYER });
+
+  for (const size of [
+    { width: 1024, height: 640 },
+    { width: 1280, height: 800 },
+    { width: 1366, height: 768 },
+  ]) {
+    test(`layout at ${size.width}×${size.height}: the demand panel keeps off the HUD panels and the map centre`, async ({ page }) => {
+      await page.setViewportSize(size);
+      const errors = collectConsoleErrors(page);
+      await gotoGame(page, { seed: 7, speed: 0, autosave: 0 });
+      const boxes = (ids: string[]) =>
+        page.evaluate((list) => {
+          const rect = (el: Element | null | undefined, what: string) => {
+            if (!el) throw new Error(`${what} is not on screen`);
+            const r = el.getBoundingClientRect();
+            return { what, x: r.x, y: r.y, width: r.width, height: r.height };
+          };
+          const cards = document.querySelectorAll('.top .hud-panel');
+          return [rect(cards[0], 'top card 1'), rect(cards[1], 'top card 2'), ...list.map((id) => rect(document.querySelector(`[data-testid="${id}"]`), id))];
+        }, ids);
+      const check = async (ids: string[]) => {
+        const panels = await boxes(['demand-panel', ...ids]);
+        for (let i = 0; i < panels.length; i++) {
+          const p = panels[i]!;
+          expect(p.x, `${p.what} is on screen`).toBeGreaterThanOrEqual(0);
+          expect(p.y, `${p.what} is on screen`).toBeGreaterThanOrEqual(0);
+          expect(p.x + p.width, `${p.what} is on screen`).toBeLessThanOrEqual(size.width);
+          expect(p.y + p.height, `${p.what} is on screen`).toBeLessThanOrEqual(size.height);
+          for (let j = i + 1; j < panels.length; j++) expect(overlap(p, panels[j]!), `${p.what} and ${panels[j]!.what}`).toBe(false);
+        }
+      };
+      const centre = { x: size.width / 2, y: size.height / 2 };
+      await expect(page.getByTestId('first-steps')).toBeVisible();
+      await page.getByTestId('demand-bar-R').click();
+      await expect(panel(page)).toBeVisible();
+      expect(await onMap(page, centre), 'the screen centre shows the map').toBe(true);
+      await check(['toolbar', 'demand-bars', 'overlay-toggle', 'first-steps']);
+      // Inspecting a tile right of the centre: the info panel at the right, the checklist above it.
+      const spot = { x: size.width * 0.6, y: size.height * 0.6 };
+      const tile = (await page.evaluate(([x, y]) => window.__city!.screenToTile(x!, y!), [spot.x, spot.y])) as Tile;
+      await clickTile(page, tile);
+      await expect(page.getByTestId('info-panel')).toBeVisible();
+      await check(['toolbar', 'demand-bars', 'overlay-toggle', 'info-panel']);
+      // A service map: its legend tops the column at the left, the panel stands right of it.
+      await page.getByTestId('overlay-police').click();
+      await check(['toolbar', 'demand-bars', 'overlay-toggle', 'overlay-legend', 'info-panel']);
+      // The palettes and the density picker above the toolbar: the panel rises above them. (Each family
+      // opens its map; on 1024×640 the waste legend reaches under the top bar, a matter of the compact HUD.)
+      for (const family of ['services', 'parks', 'waste'] as const) {
+        await page.getByTestId(`tool-family-${family}`).click();
+        await check(['toolbar', `tool-palette-${family}`, 'demand-bars', 'overlay-toggle']);
+        const legend = (await boxes(['demand-panel', 'overlay-legend'])).slice(2);
+        expect(overlap(legend[0]!, legend[1]!), `the ${family} legend and the demand panel`).toBe(false);
+      }
+      await page.getByTestId('tool-zone-r').click();
+      await check(['toolbar', 'zone-density', 'demand-bars', 'overlay-toggle']);
+      // City issues at the right.
+      await page.getByTestId('open-issues').click();
+      await expect(page.getByTestId('city-issues')).toBeVisible();
+      await check(['toolbar', 'zone-density', 'demand-bars', 'overlay-toggle', 'city-issues']);
+      expect(await onMap(page, centre), 'the screen centre shows the map').toBe(true);
+      await page.screenshot({ path: `test-results/shots/demand-panel-${size.width}x${size.height}.png` });
+      // Esc closes the demand panel first, then City issues.
+      await page.keyboard.press('Escape');
+      await expect(panel(page)).toHaveCount(0);
+      await expect(page.getByTestId('city-issues')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('city-issues')).toHaveCount(0);
+      // The side panel and the demand panel take turns: the right column beside it would reach the panel.
+      await page.getByTestId('demand-bar-C').click();
+      await page.getByTestId('open-services').click();
+      await expect(page.getByTestId('services-panel')).toBeVisible();
+      await expect(panel(page)).toHaveCount(0);
+      await page.getByTestId('demand-bar-C').click();
+      await expect(panel(page)).toBeVisible();
+      await expect(page.getByTestId('services-panel')).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });
+  }
+});
