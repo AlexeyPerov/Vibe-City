@@ -21,7 +21,7 @@ describe('build tool texts (P2-09)', () => {
 
   it('the placement lines name the upkeep at the funding and the capacity at it', () => {
     const police = placeableTerms('police_station', { ...full, police: 50 });
-    expect(en.tools.placementUpkeep(police)).toBe('+$132/month upkeep at 50% police funding');
+    expect(en.tools.placementUpkeep(police)).toBe('+$120/month upkeep at 50% police funding');
     expect(en.tools.placementEffect(police)).toBe('Protects 1,250 residents within 12 tiles (2,500 at 100%)');
     expect(en.tools.placementEffect(placeableTerms('park', full))).toBe('Lifts nearby homes and shops within 4 tiles');
     expect(en.tools.placementUpkeep(placeableTerms('power_plant', full))).toBe('+$300/month upkeep');

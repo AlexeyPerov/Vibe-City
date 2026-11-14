@@ -33,10 +33,10 @@ import { allocateServices, facilityStatus, type CityServices } from './services.
 import { cityRisks, educationTarget, healthTarget, wasteHealthExtra, type BuildingRisk } from './social.ts';
 import { penaltyRamp } from './social-field.ts';
 import { streetWastePressure } from './waste-effects.ts';
+import { landfillDecay } from './waste.ts';
 
 const W = BALANCE.waste;
-const FIXED = W.fixedPoint;
-/** `monthsToEmpty` gives up past this: a full tile takes decades (decay is a share of what is left). */
+/** `monthsToEmpty` gives up past this (a full tile empties in ~8 years: `landfillDecay`). */
 export const EMPTY_HORIZON_MONTHS = 1200;
 
 /** What one moment of the city gives every diagnostic: the four allocations and the risks of R/C/I. */
@@ -390,9 +390,10 @@ export interface LandfillDiagnostics {
   /** Most it may take this month (`landfillIntakes`): 0 without road, funding or room. */
   intakeLimit: number;
   intakeStop: IntakeStop | null;
-  /** Units the next month's decomposition takes (`decayPermille` of the contents, with the tile's remainder). */
+  /** Units the next month's decomposition takes (`landfillDecay`: `decayPermille` of the contents, at least `decayMin`). */
   decayNextMonth: number;
   decayPermille: number;
+  decayMin: number;
   /** Months until it is empty if it takes nothing more; `null` beyond `EMPTY_HORIZON_MONTHS`; 0 when empty. */
   monthsToEmpty: number | null;
   /** Empty: the zone can be removed, or a road or a utility may take the tile. */
@@ -401,16 +402,15 @@ export interface LandfillDiagnostics {
   tiles: number;
 }
 
-/** Months of decomposition alone (the rule of `decomposeLandfills`) until `stored` reaches 0. */
+/** Months of decomposition alone (`landfillDecay`, the rule of `decomposeLandfills`) until `stored` reaches 0. */
 export function monthsToEmpty(stored: number, remainder: number, limit = EMPTY_HORIZON_MONTHS): number | null {
   let s = stored;
   let rem = remainder;
   for (let m = 0; m <= limit; m++) {
     if (s === 0) return m;
-    const milli = s * W.landfill.decayPermille + rem;
-    const units = Math.min(s, Math.floor(milli / FIXED));
-    rem = milli - Math.floor(milli / FIXED) * FIXED;
-    s -= units;
+    const step = landfillDecay(s, rem);
+    rem = step.remainder;
+    s -= step.units;
   }
   return null;
 }
@@ -419,7 +419,7 @@ export function monthsToEmpty(stored: number, remainder: number, limit = EMPTY_H
 export function landfillDiagnostics(state: GameState, tile: TileIndex): LandfillDiagnostics | null {
   const { world, waste } = state;
   if (world.zone[tile] !== ZoneType.Landfill) return null;
-  const { capacityPerTile, intakePerTile, decayPermille } = W.landfill;
+  const { capacityPerTile, intakePerTile, decayPermille, decayMinPerTile } = W.landfill;
   const cell = landfillCellAt(waste, tile);
   const stored = cell?.stored ?? 0;
   const free = Math.max(0, capacityPerTile - stored);
@@ -428,7 +428,6 @@ export function landfillDiagnostics(state: GameState, tile: TileIndex): Landfill
   const perTile = effectiveCapacity(intakePerTile, funding);
   const intakeLimit = access ? Math.min(free, perTile) : 0;
   const intakeStop: IntakeStop | null = !access ? 'no_road' : perTile === 0 ? 'unfunded' : free === 0 ? 'full' : null;
-  const milli = stored * decayPermille + (cell?.remainder ?? 0);
   let tiles = 0;
   for (let i = 0; i < world.zone.length; i++) if (world.zone[i] === ZoneType.Landfill) tiles += 1;
   return {
@@ -441,8 +440,9 @@ export function landfillDiagnostics(state: GameState, tile: TileIndex): Landfill
     funding,
     intakeLimit,
     intakeStop,
-    decayNextMonth: Math.min(stored, Math.floor(milli / FIXED)),
+    decayNextMonth: landfillDecay(stored, cell?.remainder ?? 0).units,
     decayPermille,
+    decayMin: decayMinPerTile,
     monthsToEmpty: monthsToEmpty(stored, cell?.remainder ?? 0),
     canDezone: stored === 0,
     tiles,

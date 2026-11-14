@@ -222,18 +222,29 @@ export function wasteCapacities(state: GameState): WasteCapacities {
 // ---------------------------------------------------------------- decomposition
 
 /**
+ * One month of decomposition of one landfill tile holding `stored` units with `remainder` milli-units
+ * carried over: `decayPermille` of the contents in milli-units plus the remainder, whole units leave,
+ * but at least `decayMinPerTile` units (P2-D30) — then nothing is carried. Never more than `stored`.
+ */
+export function landfillDecay(stored: number, remainder: number): { units: number; remainder: number } {
+  const milli = stored * W.landfill.decayPermille + remainder;
+  const share = Math.floor(milli / FIXED);
+  if (share >= W.landfill.decayMinPerTile) return { units: Math.min(stored, share), remainder: milli - share * FIXED };
+  return { units: Math.min(stored, W.landfill.decayMinPerTile), remainder: 0 };
+}
+
+/**
  * One month of decomposition of what the landfills already hold (before this month's intake, §5.2):
- * `decayPermille` of the contents in milli-units plus the carried remainder, whole units leave. A tile
- * with no access or funding decomposes all the same. Emptied tiles leave the list. Returns the units.
+ * `landfillDecay` of every tile. A tile with no access or funding decomposes all the same. Emptied
+ * tiles leave the list. Returns the units.
  */
 export function decomposeLandfills(state: GameState, dirty?: DirtySet): number {
   const { landfill } = state.waste;
   let total = 0;
   const kept: LandfillCell[] = [];
   for (const cell of landfill) {
-    const milli = cell.stored * W.landfill.decayPermille + cell.remainder;
-    const units = Math.min(cell.stored, Math.floor(milli / FIXED));
-    cell.remainder = milli - Math.floor(milli / FIXED) * FIXED;
+    const { units, remainder } = landfillDecay(cell.stored, cell.remainder);
+    cell.remainder = remainder;
     cell.stored -= units;
     total += units;
     if (units > 0 && dirty) markTileDirty(dirty, state.world, 'waste', cell.tile);

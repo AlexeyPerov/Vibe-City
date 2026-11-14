@@ -118,7 +118,8 @@ describe('a landfill holding waste is untouchable (A15)', () => {
       decomposeLandfills(state);
       months += 1;
     }
-    expect(months).toBeGreaterThan(100);
+    // 300 units at the floor of 25 a month (P2-D30): a year, not decades.
+    expect(months).toBe(300 / L.decayMinPerTile);
     const { result } = run(state, { type: 'dezone', rect: { x: 10, y: ROW, w: 4, h: 1 } });
     expect(result.affected).toEqual([held, held + 1, held + 2, held + 3]);
     expect(operatingExpenses(state).waste).toBe(0);

@@ -166,12 +166,14 @@ describe('allocation in the city', () => {
       const gaps = a.consumers.map((c) => c.gap);
       return { level, effective: a.facilities[0]!.effective, served: a.served, upkeep: operatingExpenses(state).education, gaps };
     });
+    const full = placeableSpec('school').upkeep;
     expect(rows.map((r) => [r.level, r.effective, r.served, r.upkeep])).toEqual([
-      [100, nominal, 7 * PUPILS_BIG, upkeepAtFunding(300, 100)],
-      [50, nominal / 2, nominal / 2, upkeepAtFunding(300, 50)],
-      [0, 0, 0, upkeepAtFunding(300, 0)],
+      [100, nominal, 7 * PUPILS_BIG, upkeepAtFunding(full, 100)],
+      [50, nominal / 2, nominal / 2, upkeepAtFunding(full, 50)],
+      [0, 0, 0, upkeepAtFunding(full, 0)],
     ]);
-    expect(rows.map((r) => r.upkeep)).toEqual([300, 180, 60]);
+    // 270 at 100%; the base share 0.2 stays at 0% (P2-12 balance).
+    expect(rows.map((r) => r.upkeep)).toEqual([270, 162, 54]);
     // 100%: everyone in reach is served; the far house is out of range whatever the funding.
     expect(rows[0]!.gaps).toEqual([...Array(7).fill('none'), 'out_of_range']);
     // 50%: the six nearest are served, the seventh gets the 10 places left.

@@ -260,7 +260,7 @@ export const inspectorTexts = {
     : `Up to ${formatCount(l.intakeLimit)} units this month`,
   decay: 'Decomposes',
   decayValue: (l: LandfillDiagnostics): string =>
-    `${(l.decayPermille / 10).toLocaleString('en-US')}% of its contents a month (${formatCount(l.decayNextMonth)} units next month)`,
+    `${(l.decayPermille / 10).toLocaleString('en-US')}% of its contents a month, at least ${formatCount(l.decayMin)} units (${formatCount(l.decayNextMonth)} next month)`,
   dezone: 'Remove the zone',
   dezoneValue: (l: LandfillDiagnostics): string => {
     if (l.canDezone) return 'Empty: the zone can be removed with Dezone';

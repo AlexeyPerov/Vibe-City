@@ -2,11 +2,21 @@
 // through ordinary commands — the same `dispatch` the HUD uses — and lets a strategy decide every N
 // months. The session stays paused, so commands apply at once and land in the command log; time
 // moves with `session.step`. Used by the console run (tools/sim-cli.ts) and the balance scenarios.
+// Since P2-12 a month record also carries the proto-2 picture: the budget (operating result, cash
+// flow, debt), service coverage, social indicators and risks, the waste mass report and fires.
 
+import type { LocalFireReport, WasteMassReport } from '../src/core/contracts.ts';
+import type { ExpenseLine } from '../src/core/config/civic.ts';
+import { serviceBuildingKind } from '../src/core/config/civic.ts';
 import type { Command, ValidationResult } from '../src/core/rules/commands.ts';
 import { dateOf } from '../src/core/sim/clock.ts';
-import { monthNet, totalExpenses, totalIncome } from '../src/core/sim/economy.ts';
-import { createNewGame, type GameState, type PerZone, type SimMapSize, type StageCounts } from '../src/core/state.ts';
+import { capacityOf, monthNet, totalExpenses, totalIncome } from '../src/core/sim/economy.ts';
+import { isParkBuilding } from '../src/core/sim/parks.ts';
+import { allocateServices, cityCoverage, facilityStatus, type CityServices } from '../src/core/sim/services.ts';
+import { cityRisks } from '../src/core/sim/social.ts';
+import { createNewGame, type FundingLevels, type GameState, type PerZone, type SimMapSize, type StageCounts } from '../src/core/state.ts';
+import { isZoneKey, SERVICE_KINDS, type ServiceKind } from '../src/core/types.ts';
+import { stageKeyOf } from '../src/core/world/buildings.ts';
 import { GameSession } from '../src/game/session.ts';
 
 const DAYS_PER_MONTH = 30;
@@ -54,6 +64,37 @@ export interface MonthRecord {
   powerDemand: number;
   waterSupply: number;
   waterDemand: number;
+  // Proto-2 (P2-12). `income`, `expenses` and `net` above are the taxes, the operating expenses
+  // (interest included) and the operating result of the month report.
+  /** Operating expenses by line (roads, power, water, six departments, loan interest). */
+  expenseLines: Record<ExpenseLine, number>;
+  /** Change of funds over the month: taxes + loan − capital − operating − principal. */
+  cashflow: number;
+  /** One-off spending (construction, zoning, demolition), loan received and principal repaid. */
+  capital: number;
+  loanDraws: number;
+  principal: number;
+  /** Outstanding loan principal after the month (0 without a loan). */
+  debt: number;
+  funding: FundingLevels;
+  /** Share of each service's demand served, 0..1 (1 with no demand). */
+  coverage: Record<ServiceKind, number>;
+  /** Facilities of each service: all of them and the working ones. */
+  facilities: Record<ServiceKind, number>;
+  working: Record<ServiceKind, number>;
+  /** Parks and plazas (any status). */
+  parks: number;
+  /** Means of active R (by residents): education and health, 0..100. */
+  education: number;
+  health: number;
+  /** Means of active R/C/I (by capacity): crime and fire risk (street waste included), 0..100. */
+  crime: number;
+  fireRisk: number;
+  /** The month's waste mass report (null before the first close). */
+  waste: WasteMassReport | null;
+  /** Local fires of the month and how many damaged their building. */
+  fires: number;
+  fireDamage: number;
 }
 
 export interface AutoplayerOptions {
@@ -62,6 +103,14 @@ export interface AutoplayerOptions {
   strategy: Strategy;
   name?: string;
   createdAt?: string;
+  /** Continue this city instead of a new one (scenario branches: a loaded or copied state). */
+  state?: GameState;
+}
+
+/** What the session reported during the month (events are not kept in the state). */
+interface MonthEvents {
+  waste: WasteMassReport | null;
+  fires: LocalFireReport[];
 }
 
 function abandonedByZone(state: GameState, cause?: 'fire'): PerZone<number> {
@@ -77,10 +126,46 @@ function copyLevels(levels: PerZone<StageCounts>): PerZone<StageCounts> {
   return { R: { ...levels.R }, C: { ...levels.C }, I: { ...levels.I } };
 }
 
-export function monthRecord(state: GameState, month: number): MonthRecord {
+function perService<T>(fn: (service: ServiceKind) => T): Record<ServiceKind, T> {
+  return Object.fromEntries(SERVICE_KINDS.map((s) => [s, fn(s)])) as Record<ServiceKind, T>;
+}
+
+/** Means of the social indicators and risks (see `MonthRecord`). */
+function socialMeans(state: GameState, services: CityServices): Pick<MonthRecord, 'education' | 'health' | 'crime' | 'fireRisk'> {
+  let residents = 0;
+  let education = 0;
+  let health = 0;
+  const weight = new Map<number, number>();
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || !isZoneKey(b.kind)) continue;
+    const capacity = capacityOf(b.kind, stageKeyOf(b));
+    weight.set(b.id, capacity);
+    if (b.kind !== 'R') continue;
+    residents += capacity;
+    education += capacity * b.education;
+    health += capacity * b.health;
+  }
+  let total = 0;
+  let crime = 0;
+  let fireRisk = 0;
+  for (const r of cityRisks(state, services)) {
+    const w = weight.get(r.id) ?? 0;
+    total += w;
+    crime += w * r.crime;
+    fireRisk += w * r.fireRisk;
+  }
+  const mean = (sum: number, n: number): number => (n === 0 ? 0 : Math.round((sum / n) * 10) / 10);
+  return { education: mean(education, residents), health: mean(health, residents), crime: mean(crime, total), fireRisk: mean(fireRisk, total) };
+}
+
+export function monthRecord(state: GameState, month: number, events: MonthEvents = { waste: null, fires: [] }): MonthRecord {
   const report = state.economy.lastMonth;
   const { stats } = state;
   const closed = dateOf(Math.max(0, state.tick - 1));
+  const services = allocateServices(state);
+  const flow = report?.cashflow ?? null;
+  const facilities = (working: boolean) =>
+    perService((s) => state.buildings.filter((b) => b.kind === serviceBuildingKind(s) && (!working || facilityStatus(state, b) === 'working')).length);
   return {
     month,
     date: `${closed.year}-${String(closed.month).padStart(2, '0')}`,
@@ -99,6 +184,21 @@ export function monthRecord(state: GameState, month: number): MonthRecord {
     powerDemand: stats.powerDemand,
     waterSupply: stats.waterSupply,
     waterDemand: stats.waterDemand,
+    expenseLines: report ? { ...report.expenses } : ({} as Record<ExpenseLine, number>),
+    cashflow: flow ? flow.closingFunds - flow.openingFunds : 0,
+    capital: flow?.capitalOutflows ?? 0,
+    loanDraws: flow?.loanDraws ?? 0,
+    principal: flow?.principalPaid ?? 0,
+    debt: state.economy.loan?.outstanding ?? 0,
+    funding: { ...state.economy.funding },
+    coverage: perService((s) => Math.round(cityCoverage(services[s]) * 1000) / 1000),
+    facilities: facilities(false),
+    working: facilities(true),
+    parks: state.buildings.filter(isParkBuilding).length,
+    ...socialMeans(state, services),
+    waste: events.waste,
+    fires: events.fires.length,
+    fireDamage: events.fires.filter((f) => f.outcome === 'damaged').length,
   };
 }
 
@@ -109,15 +209,25 @@ export class Autoplayer {
   readonly months: MonthRecord[] = [];
   #started = false;
 
+  #events: MonthEvents = { waste: null, fires: [] };
+
   constructor(options: AutoplayerOptions) {
-    const state = createNewGame({
-      seed: options.seed,
-      size: options.size ?? 64,
-      name: options.name,
-      createdAt: options.createdAt ?? '2000-01-01T00:00:00.000Z',
-    });
+    const state =
+      options.state ??
+      createNewGame({
+        seed: options.seed,
+        size: options.size ?? 64,
+        name: options.name,
+        createdAt: options.createdAt ?? '2000-01-01T00:00:00.000Z',
+      });
     this.session = new GameSession(state, { speed: 0 });
     this.strategy = options.strategy;
+    this.session.onEvents((events) => {
+      for (const e of events) {
+        if (e.kind === 'wasteReport') this.#events.waste = e.report;
+        else if (e.kind === 'localFire') this.#events.fires.push(e.fire);
+      }
+    });
   }
 
   get state(): GameState {
@@ -147,8 +257,10 @@ export class Autoplayer {
         this.strategy.start(this.#context());
       }
       if (this.month % this.strategy.decideEveryMonths === 0) this.strategy.decide(this.#context());
-      this.session.step(DAYS_PER_MONTH);
-      const record = monthRecord(this.state, this.month);
+      this.#events = { waste: null, fires: [] };
+      // To the next month boundary (a loaded state may stand mid-month).
+      this.session.step(DAYS_PER_MONTH - (this.state.tick % DAYS_PER_MONTH));
+      const record = monthRecord(this.state, this.month, this.#events);
       this.months.push(record);
       onMonth?.(record);
     }

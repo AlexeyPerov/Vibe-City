@@ -160,7 +160,10 @@ describe('landfillDiagnostics (P2-11)', () => {
       access: true,
       intakeLimit: W.landfill.intakePerTile,
       intakeStop: null,
-      decayNextMonth: 15,
+      // 1.5% of 1000 is 15, under the floor of 25 a month (P2-D30).
+      decayNextMonth: W.landfill.decayMinPerTile,
+      decayPermille: W.landfill.decayPermille,
+      decayMin: W.landfill.decayMinPerTile,
       canDezone: false,
       tiles: 2,
     });
@@ -187,5 +190,7 @@ describe('landfillDiagnostics (P2-11)', () => {
     state.waste.landfill = [{ tile: i, stored: W.landfill.capacityPerTile, remainder: 0 }];
     expect(landfillDiagnostics(state, i)).toMatchObject({ intakeStop: 'full', intakeLimit: 0, fill: 1 });
     expect(monthsToEmpty(W.landfill.capacityPerTile, 0, 10)).toBeNull();
+    // A full tile empties in about eight years once it stops taking waste (P2-D30), not decades.
+    expect(monthsToEmpty(W.landfill.capacityPerTile, 0)).toBe(94);
   });
 });

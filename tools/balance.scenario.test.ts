@@ -1,5 +1,7 @@
-// Balance goals of GAME_DESIGN §10, played by the autoplayer on 64×64 maps with seeds 1–5 (T16).
-// Every run is a pure function of (strategy, seed, months), so runs are shared between the checks.
+// Balance goals of GAME_DESIGN §10 of the first prototype, played by the autoplayer on 64×64 maps with
+// seeds 1–5 (T16); they still hold under proto-2. The proto-2 targets of PLAN §6 are checked in
+// balance-proto2.scenario.test.ts. Every run is a pure function of (strategy, seed, months), so runs
+// are shared between the checks.
 
 import { describe, expect, it } from 'vitest';
 import { hashState } from '../src/core/hash.ts';
@@ -95,9 +97,9 @@ describe.each(SEEDS)('GAME_DESIGN §10, 64×64, seed %i', (seed) => {
     const free = play('zero-tax', seed, 6);
     const taxed = play('reasonable', seed, 6);
     expect(population(free, 2)).toBeGreaterThan(population(taxed, 2));
-    // Year 3 no longer: zoning is priced by density since P2-01 and the autoplayer zones high (4× the
-    // first prototype's price), so the town without taxes runs short of money for new blocks sooner.
-    // P2-12 recalibrates this goal.
+    // Back since P2-12: the planner zones cheaper `medium` blocks until there is water, so the town
+    // without taxes stays ahead through year 3 again (P2-01 had dropped this check).
+    expect(population(free, 3)).toBeGreaterThan(population(taxed, 3));
     const after = free.months.slice(36, 72);
     expect(after).toHaveLength(36);
     for (const m of after) expect(m.net, m.date).toBeLessThan(0);

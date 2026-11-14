@@ -31,10 +31,10 @@ export const PROTO2_BALANCE = {
   civic: {
     park: { w: 1, h: 1, cost: 300, upkeep: 15, department: 'parks', buildDays: 10, powerUse: 0, waterUse: 0, needsPower: false, needsWater: false, capacity: 0, radius: 4 },
     plaza: { w: 2, h: 2, cost: 1600, upkeep: 60, department: 'parks', buildDays: 20, powerUse: 0, waterUse: 0, needsPower: false, needsWater: false, capacity: 0, radius: 6 },
-    police_station: { w: 2, h: 2, cost: 3500, upkeep: 220, department: 'police', buildDays: 45, powerUse: 10, waterUse: 6, needsPower: true, needsWater: true, capacity: 2500, radius: 12 },
-    fire_station: { w: 2, h: 2, cost: 3500, upkeep: 220, department: 'fire', buildDays: 45, powerUse: 10, waterUse: 10, needsPower: true, needsWater: true, capacity: 5000, radius: 12 },
-    school: { w: 2, h: 2, cost: 4500, upkeep: 300, department: 'education', buildDays: 60, powerUse: 12, waterUse: 8, needsPower: true, needsWater: true, capacity: 500, radius: 14 },
-    hospital: { w: 2, h: 2, cost: 6000, upkeep: 420, department: 'health', buildDays: 60, powerUse: 18, waterUse: 14, needsPower: true, needsWater: true, capacity: 4000, radius: 16 },
+    police_station: { w: 2, h: 2, cost: 2500, upkeep: 200, department: 'police', buildDays: 45, powerUse: 10, waterUse: 6, needsPower: true, needsWater: true, capacity: 2500, radius: 12 },
+    fire_station: { w: 2, h: 2, cost: 2500, upkeep: 200, department: 'fire', buildDays: 45, powerUse: 10, waterUse: 10, needsPower: true, needsWater: true, capacity: 5000, radius: 12 },
+    school: { w: 2, h: 2, cost: 3000, upkeep: 270, department: 'education', buildDays: 60, powerUse: 12, waterUse: 8, needsPower: true, needsWater: true, capacity: 500, radius: 14 },
+    hospital: { w: 2, h: 2, cost: 4500, upkeep: 380, department: 'health', buildDays: 60, powerUse: 18, waterUse: 14, needsPower: true, needsWater: true, capacity: 4000, radius: 16 },
     recycling_center: { w: 2, h: 2, cost: 5000, upkeep: 320, department: 'waste', buildDays: 45, powerUse: 16, waterUse: 8, needsPower: true, needsWater: true, capacity: 250, radius: 0 },
     incinerator: { w: 2, h: 2, cost: 6500, upkeep: 380, department: 'waste', buildDays: 45, powerUse: 20, waterUse: 6, needsPower: true, needsWater: true, capacity: 500, radius: 0 },
   },
@@ -148,8 +148,13 @@ export const PROTO2_BALANCE = {
       /** Units one tile holds and accepts a month (× waste funding). */
       capacityPerTile: 2500,
       intakePerTile: 50,
-      /** Share of the stored mass that decomposes a month, per mille (15 = 1.5%). */
+      /** Share of the stored mass that decomposes a month, per mille (15 = 1.5%)... */
       decayPermille: 15,
+      /**
+       * ...but at least this many units of a tile a month (P2-12, P2-D30): the share alone leaves a long
+       * tail (a full tile would take ~46 years to empty); with the floor it empties in ~8 years.
+       */
+      decayMinPerTile: 25,
       /** Pollution source of a tile at full load, scaling with its fill; nuisance to nearby R/C. */
       pollution: { strengthFull: 30, radius: 4 },
       desirability: { radius: 3, penalty: -8 },

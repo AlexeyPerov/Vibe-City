@@ -1,18 +1,23 @@
 // Console run of the simulation (T16): `npm run sim -- --strategy reasonable --seed 1 --years 12`.
-// The autoplayer plays a city without rendering; a table by year goes to stdout, optionally a
-// monthly CSV and a save file (fixtures/saves/*.json are made this way, see its README).
+// The autoplayer plays a city without rendering; a table by year goes to stdout (growth, then the
+// proto-2 budget, services, indicators and waste), optionally a monthly CSV and a save file
+// (fixtures/saves/*.json are made this way, see its README). `--targets` measures the PLAN §6
+// balance targets of proto-2 seed by seed with their paired scenarios (tools/balance-targets.ts).
 
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { BALANCE } from '../src/core/config/balance.ts';
 import { hashState } from '../src/core/hash.ts';
 import { getDevelopmentBlockers } from '../src/core/sim/blockers.ts';
 import type { PerZone, StageCounts } from '../src/core/state.ts';
 import { isSimMapSize, SIM_MAP_SIZES } from '../src/core/state.ts';
-import { ZONE_KEYS, zoneKeyOf } from '../src/core/types.ts';
+import { EXPENSE_LINES } from '../src/core/config/civic.ts';
+import { DEPARTMENTS, SERVICE_KINDS, ZONE_KEYS, zoneKeyOf } from '../src/core/types.ts';
 import { getBuildingAt } from '../src/core/world/buildings.ts';
 import { saveFileText, serialize } from '../src/persistence/format.ts';
 import { Autoplayer, type MonthRecord } from './autoplayer.ts';
+import { formatReport, reasonableRun, seedOk, seedReport, TARGET_SEEDS, TARGET_YEARS, v1Transition } from './balance-targets.ts';
 import { createStrategy, isStrategyName, STRATEGY_NAMES, strategyDescription } from './strategies/index.ts';
 
 const HELP = `Usage: npm run sim -- [options]
@@ -24,10 +29,16 @@ const HELP = `Usage: npm run sim -- [options]
   --months <n>        extra months after the years (e.g. --years 0 --months 8)
   --tax R,C,I         tax rates in percent instead of the strategy's (e.g. 9,7,7)
   --name <text>       city name
-  --csv <file>        monthly CSV: date, P, Jc, Ji, demand, funds, income, expenses, buildings by stage
+  --csv <file>        monthly CSV: the table's growth columns, then budget (cash flow, debt, expense lines,
+                      funding), services (coverage, facilities), social means, waste flows and fires
   --save <file>       save file of the final city (the game's save format)
   --why               what holds the zoned tiles back at the end (the inspector's reasons)
   --quiet             only the final line
+  --targets           PLAN §6 balance targets of proto-2 instead of one run: the reasonable city on 64×64,
+                      taxes 7%, 15 years, and its paired scenarios, per seed; the v1 transition of the golden
+                      saves. Writes targets.md, targets.json and a monthly CSV per seed to --out
+  --seeds <list>      seeds for --targets: 1-5 or 1,3,4 (default: ${TARGET_SEEDS.join(',')})
+  --out <dir>         directory of the --targets files (default: test-results/proto-2)
   --help              this text`;
 
 function fail(message: string): never {
@@ -79,14 +90,60 @@ const COLUMNS: [title: string, width: number, cell: (r: MonthRecord) => string |
   ['water', 9, (r) => `${r.waterDemand}/${r.waterSupply}`],
 ];
 
-function tableRow(cells: (string | number)[]): string {
-  return cells.map((c, i) => pad(c, COLUMNS[i]![1])).join(' ');
+const pct = (x: number): string => `${Math.round(x * 100)}`;
+
+/** The proto-2 picture by year: budget, services, social indicators and risks, waste (P2-12). */
+const SYSTEM_COLUMNS: [title: string, width: number, cell: (r: MonthRecord) => string | number][] = [
+  ['year', 5, (r) => (r.month % 12 === 0 ? r.month / 12 : (r.month / 12).toFixed(1))],
+  ['taxes', 6, (r) => r.income],
+  ['opex', 6, (r) => r.expenses],
+  ['opNet', 6, (r) => r.net],
+  ['op%', 4, (r) => (r.income > 0 ? Math.round((100 * r.net) / r.income) : '-')],
+  ['cash', 6, (r) => r.cashflow],
+  ['debt', 6, (r) => r.debt],
+  ['cov P/F/E/H %', 15, (r) => SERVICE_KINDS.map((s) => pct(r.coverage[s])).join('/')],
+  ['n P/F/E/H', 10, (r) => SERVICE_KINDS.map((s) => r.facilities[s]).join('/')],
+  ['edu', 4, (r) => Math.round(r.education)],
+  ['hlth', 4, (r) => Math.round(r.health)],
+  ['crime', 5, (r) => Math.round(r.crime)],
+  ['risk', 4, (r) => Math.round(r.fireRisk)],
+  ['parks', 5, (r) => r.parks],
+  ['wGen', 5, (r) => r.waste?.generated ?? 0],
+  ['recyc', 5, (r) => r.waste?.recycled ?? 0],
+  ['burn', 5, (r) => r.waste?.burned ?? 0],
+  ['decay', 5, (r) => r.waste?.decomposed ?? 0],
+  ['street', 6, (r) => r.waste?.street ?? 0],
+  ['lfMass', 7, (r) => r.waste?.landfill ?? 0],
+  ['lfFree', 7, (r) => r.waste?.landfillFree ?? 0],
+  ['fires', 5, (r) => `${r.fires}/${r.fireDamage}`],
+];
+
+function tableRow(cells: (string | number)[], columns = COLUMNS): string {
+  return cells.map((c, i) => pad(c, columns[i]![1])).join(' ');
 }
 
+/** Waste mass report fields in the CSV (P2-12), prefixed `waste_`. */
+const WASTE_FIELDS = [
+  'generated', 'recycled', 'burned', 'decomposed', 'landfilled', 'street', 'unprocessed', 'unreachable', 'landfill',
+  'landfillFree', 'intakeCapacity', 'recyclingCapacity', 'incinerationCapacity',
+] as const;
+
+/**
+ * The first prototype's columns (unchanged, in order), then the proto-2 ones (P2-12): the budget (income,
+ * expenses and net are the taxes, operating expenses and operating result), expense lines, funding,
+ * service coverage and facilities, social means, waste flows and fires.
+ */
 const CSV_HEADER = [
   'month', 'date', 'P', 'Jc', 'Ji', 'demandR', 'demandC', 'demandI', 'funds', 'income', 'expenses', 'net',
   ...ZONE_KEYS.flatMap((z) => [`${z}1`, `${z}2`, `${z}3`, `${z}2x2`]),
   'abandoned', 'powerSupply', 'powerDemand', 'waterSupply', 'waterDemand',
+  'cashflow', 'capital', 'loanDraws', 'principal', 'debt',
+  ...EXPENSE_LINES.map((l) => `exp_${l}`),
+  ...DEPARTMENTS.map((d) => `funding_${d}`),
+  ...SERVICE_KINDS.flatMap((s) => [`cov_${s}`, `n_${s}`, `working_${s}`]),
+  'parks', 'education', 'health', 'crime', 'fireRisk',
+  ...WASTE_FIELDS.map((f) => `waste_${f}`),
+  'fires', 'fireDamage', 'burned',
 ].join(',');
 
 function csvRow(r: MonthRecord): string {
@@ -99,6 +156,13 @@ function csvRow(r: MonthRecord): string {
     r.demand.R.toFixed(2), r.demand.C.toFixed(2), r.demand.I.toFixed(2),
     r.funds, r.income, r.expenses, r.net, ...levels,
     r.abandoned.R + r.abandoned.C + r.abandoned.I, r.powerSupply, r.powerDemand, r.waterSupply, r.waterDemand,
+    r.cashflow, r.capital, r.loanDraws, r.principal, r.debt,
+    ...EXPENSE_LINES.map((l) => r.expenseLines[l] ?? 0),
+    ...DEPARTMENTS.map((d) => r.funding[d]),
+    ...SERVICE_KINDS.flatMap((s) => [r.coverage[s], r.facilities[s], r.working[s]]),
+    r.parks, r.education, r.health, r.crime, r.fireRisk,
+    ...WASTE_FIELDS.map((f) => r.waste?.[f] ?? 0),
+    r.fires, r.fireDamage, r.burned.R + r.burned.C + r.burned.I,
   ].join(',');
 }
 
@@ -126,6 +190,38 @@ function whySummary(player: Autoplayer): string {
     .join('\n');
 }
 
+function seedsOption(value: string | undefined): number[] {
+  if (value === undefined) return [...TARGET_SEEDS];
+  const range = /^(\d+)-(\d+)$/.exec(value);
+  const seeds = range ? Array.from({ length: Number(range[2]) - Number(range[1]) + 1 }, (_, k) => Number(range[1]) + k) : value.split(',').map(Number);
+  if (seeds.length === 0 || seeds.some((n) => !Number.isInteger(n))) fail(`--seeds needs integers as 1-5 or 1,2,3, got "${value}"`);
+  return seeds;
+}
+
+/** `--targets`: the PLAN §6 report by seed (tools/balance-targets.ts). Exit code 1 when a target fails. */
+function targets(seeds: readonly number[], out: string): void {
+  mkdirSync(out, { recursive: true });
+  const started = performance.now();
+  const reports = seeds.map((seed) => {
+    const report = seedReport(seed);
+    const player = reasonableRun(seed);
+    writeFileSync(join(out, `reasonable-seed${seed}.csv`), `${CSV_HEADER}\n${player.months.map(csvRow).join('\n')}\n`);
+    console.error(`seed ${seed}: ${seedOk(report) ? 'all targets hold' : 'a target fails'} (hash ${hashState(player.state)})`);
+    return report;
+  });
+  const golden = ['golden-v1.json', 'golden-v1-midmonth.json'].map((f) =>
+    v1Transition(f, readFileSync(new URL(`../fixtures/saves/legacy/${f}`, import.meta.url), 'utf8')),
+  );
+  const title = `# PLAN §6 targets: reasonable, 64×64, taxes 7%, ${TARGET_YEARS} years\n\n`;
+  const table = formatReport(reports, golden);
+  writeFileSync(join(out, 'targets.md'), `${title}${table}\n`);
+  writeFileSync(join(out, 'targets.json'), `${JSON.stringify({ seeds: reports, v1: golden }, null, 2)}\n`);
+  console.log(table);
+  const ok = reports.every(seedOk) && golden.every((v) => v.ok);
+  console.log(`\n${ok ? 'all targets hold' : 'TARGETS FAIL'} on seeds ${seeds.join(', ')}; files in ${out} (${((performance.now() - started) / 1000).toFixed(1)} s)`);
+  if (!ok) process.exitCode = 1;
+}
+
 function main(): void {
   const { values } = parseArgs({
     options: {
@@ -140,12 +236,19 @@ function main(): void {
       save: { type: 'string' },
       why: { type: 'boolean', default: false },
       quiet: { type: 'boolean', default: false },
+      targets: { type: 'boolean', default: false },
+      seeds: { type: 'string' },
+      out: { type: 'string', default: 'test-results/proto-2' },
       help: { type: 'boolean', default: false },
     },
     strict: true,
   });
   if (values.help) {
     console.log(HELP);
+    return;
+  }
+  if (values.targets) {
+    targets(seedsOption(values.seeds), values.out);
     return;
   }
   const name = values.strategy;
@@ -173,11 +276,19 @@ function main(): void {
     console.log(tableRow(COLUMNS.map(([title]) => title)));
   }
   const started = performance.now();
+  const yearEnds: MonthRecord[] = [];
   player.runMonths(months, (record) => {
     const yearEnd = record.month % 12 === 0 || record.month === months;
-    if (!quiet && yearEnd) console.log(tableRow(COLUMNS.map(([, , cell]) => cell(record))));
+    if (!yearEnd) return;
+    yearEnds.push(record);
+    if (!quiet) console.log(tableRow(COLUMNS.map(([, , cell]) => cell(record))));
   });
   const elapsed = performance.now() - started;
+  if (!quiet) {
+    console.log(`\nBudget, services and waste (the closing month of each year):`);
+    console.log(tableRow(SYSTEM_COLUMNS.map(([title]) => title), SYSTEM_COLUMNS));
+    for (const r of yearEnds) console.log(tableRow(SYSTEM_COLUMNS.map(([, , cell]) => cell(r)), SYSTEM_COLUMNS));
+  }
 
   if (values.csv) writeFileSync(values.csv, `${CSV_HEADER}\n${player.months.map(csvRow).join('\n')}\n`);
   if (values.save) writeFileSync(values.save, `${saveFileText(serialize(player.state, new Date().toISOString()))}\n`);

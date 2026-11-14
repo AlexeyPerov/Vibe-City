@@ -3,8 +3,8 @@ import { advance, clickTile, collectConsoleErrors, gotoGame, snapshot, view, typ
 
 // Diagnostics (P2-11): the city maps with their legends, the inspector of civic buildings and landfills,
 // the city summary with a jump to the worst place and the fix, and alerts that are not repeated every
-// month. demo-64 has a police station, a fire station, a school and a hospital (one each, at 46–51,
-// 40–43) and 30 landfill tiles; the city is far bigger than one of each can serve.
+// month. demo-64 (P2-12) has two of each service, plazas, a recycling center, an incinerator and 12
+// landfill tiles; its services fall short of the city in places (overloads, out of reach).
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -12,6 +12,22 @@ async function boot(page: Page): Promise<string[]> {
   const errors = collectConsoleErrors(page);
   await gotoGame(page, { load: 'fixture:demo-64', speed: 0, autosave: 0 });
   return errors;
+}
+
+/** Buildings of a kind in the city (anchor tiles), read through the debug API. */
+async function countKind(page: Page, kind: string): Promise<number> {
+  return page.evaluate((k) => {
+    const c = window.__city!;
+    const n = c.getSnapshot().mapSize;
+    let count = 0;
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const b = c.getTile(x, y)!.buildingInfo;
+        if (b?.kind === k && b.x === x && b.y === y) count += 1;
+      }
+    }
+    return count;
+  }, kind);
 }
 
 /** First tile of a civic kind or of the landfill zone, read through the debug API (aiming only). */
@@ -145,8 +161,9 @@ test('alerts: one per cause, not every month; recovery is summed up; a funding f
 
   await advance(page, 30);
   const stopped = (await snapshot(page)).notifications.filter((n) => n.key === 'facilities_stopped');
+  // One alert for the cause, however many stations it stops.
   expect(stopped).toHaveLength(1);
-  expect(stopped[0]!.params).toMatchObject({ reason: 'unfunded', count: 1 });
+  expect(stopped[0]!.params).toMatchObject({ reason: 'unfunded', count: await countKind(page, 'police_station') });
   // Months go by with the station still unfunded: no new alert for it — one entry in the log.
   await advance(page, 90);
   expect((await snapshot(page)).notifications.filter((n) => n.key === 'facilities_stopped')).toHaveLength(1);

@@ -81,6 +81,32 @@ describe('autoplayer', () => {
     expect(player.endOfYear(2)).toBe(player.months[23]);
   });
 
+  it('plays proto-2 with commands only: density, services, plazas, landfill, loan, funding; records the systems (P2-12)', () => {
+    const player = new Autoplayer({ seed: 4, strategy: createStrategy('reasonable') });
+    player.runYears(15);
+    const used = new Set<string>(player.session.commandLog.map(({ cmd }) => (cmd.type === 'placeBuilding' ? cmd.kind : cmd.type)));
+    for (const what of ['setZoneDensity', 'police_station', 'fire_station', 'school', 'hospital', 'plaza', 'zoneLandfill', 'takeLoan', 'setFunding']) {
+      expect(used.has(what), what).toBe(true);
+    }
+    // No service building before the city has 1 000 residents (PLAN §6).
+    const first = player.months.find((m) => m.population >= 1000)!;
+    expect(Object.values(first.facilities).reduce((a, b) => a + b, 0)).toBe(0);
+    const last = player.months.at(-1)!;
+    expect(last.cashflow).toBe(last.net + last.loanDraws - last.capital - last.principal);
+    expect(last.debt).toBe(player.state.economy.loan?.outstanding ?? 0);
+    expect(last.waste).not.toBeNull();
+    expect(last.coverage.police).toBeGreaterThan(0);
+    expect(last.education).toBeGreaterThan(0);
+    // The demo strategy adds waste plants; the low-density one never raises a block.
+    const demo = new Autoplayer({ seed: 4, strategy: createStrategy('demo') });
+    demo.runYears(11);
+    const kinds = new Set(demo.state.buildings.map((b) => b.kind));
+    expect([kinds.has('recycling_center'), kinds.has('incinerator')]).toEqual([true, true]);
+    const low = new Autoplayer({ seed: 4, strategy: createStrategy('low-density') });
+    low.runYears(4);
+    expect(low.session.commandLog.some(({ cmd }) => cmd.type === 'setZoneDensity')).toBe(false);
+  });
+
   it('the isolated district never touches the highway network', () => {
     const player = new Autoplayer({ seed: 5, strategy: createStrategy('disconnected') });
     player.runMonths(6);
@@ -118,9 +144,14 @@ describe('sim-cli', () => {
         { encoding: 'utf8' },
       );
       expect(out).toMatch(/^ year +date +P/m);
+      expect(out).toMatch(/^ year +taxes +opex +opNet +op% +cash +debt +cov P\/F\/E\/H %/m);
       expect(out).toMatch(/starter seed 7: P \d+/);
       const rows = readFileSync(csv, 'utf8').trim().split('\n');
       expect(rows[0]).toMatch(/^month,date,P,Jc,Ji,demandR,demandC,demandI,funds,income,expenses,net,R1,/);
+      for (const column of ['cashflow', 'debt', 'exp_police', 'funding_waste', 'cov_health', 'education', 'crime', 'waste_generated', 'waste_street', 'fires']) {
+        expect(rows[0]!.split(','), column).toContain(column);
+      }
+      expect(rows[1]!.split(',')).toHaveLength(rows[0]!.split(',').length);
       expect(rows).toHaveLength(1 + 14);
       const state = deserialize(parseSaveText(readFileSync(save, 'utf8')));
       expect(state.meta.name).toBe('CLI Town');

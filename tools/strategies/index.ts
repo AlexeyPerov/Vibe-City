@@ -55,21 +55,43 @@ const PRESETS = {
   stress: {
     ...REASONABLE,
     name: 'stress',
-    description: 'reasonable, but zones every block as fast as the budget allows (stress cities)',
+    description: 'reasonable, but zones every block high as fast as the budget allows, with waste plants (stress cities)',
     // Power at once: high zoning (P2-01) costs 4× the first prototype's price, and a town that spent
     // its start money on blocks first never saved up for a plant.
     power: { fromMonth: 0, spareShare: 0.2 },
     water: { fromMonth: 6, spareShare: 0.2 },
+    earlyDensity: 'high',
+    // Many waste flows for the performance cities: plants as soon as the budget carries them; services
+    // never hold zoning back (the city grows first).
+    waste: { ...REASONABLE.waste!, recyclingFrom: 8000, incineratorFrom: 12000 },
+    services: { ...REASONABLE.services!, saveFrom: Number.MAX_SAFE_INTEGER },
     expandDemand: -100,
     minFreeLots: Number.MAX_SAFE_INTEGER,
     maxExpansionsPerDecision: 3,
   },
+  demo: {
+    ...REASONABLE,
+    name: 'demo',
+    description: 'reasonable, plus a recycling center from 4 000 residents, an incinerator from 6 000, two plazas a civic block, homes from the third ring medium (the demo city)',
+    waste: { ...REASONABLE.waste!, recyclingFrom: 4000, incineratorFrom: 6000 },
+    parks: { fromPopulation: 2500, perCivicBlock: 2, spare: 1000 },
+    suburbs: { fromRing: 3, density: 'medium' },
+  },
+  'low-density': {
+    ...REASONABLE,
+    name: 'low-density',
+    description: 'reasonable, but every block zoned low (stage 1 only) and never raised',
+    density: 'low',
+    earlyDensity: 'low',
+    upzone: false,
+  },
   starter: {
     ...REASONABLE,
     name: 'starter',
-    description: 'reasonable with power and water from the first month (small towns for e2e)',
+    description: 'reasonable with power and water from the first month, zoned high (small towns for e2e)',
     power: { fromMonth: 0, spareShare: 0.2 },
     water: { fromMonth: 0, spareShare: 0.2 },
+    earlyDensity: 'high',
   },
 } satisfies Record<string, PlannerOptions>;
 

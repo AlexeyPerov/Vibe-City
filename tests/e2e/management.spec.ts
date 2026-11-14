@@ -14,7 +14,7 @@ async function boot(page: Page, query: string): Promise<string[]> {
   return errors;
 }
 
-test('budget: funding sliders preview and apply, the loan is shown before it is taken, forecast and history', async ({ page }) => {
+test('budget: funding sliders preview and apply, the loan being repaid, forecast and history', async ({ page }) => {
   const errors = await boot(page, '?load=fixture:demo-64&speed=0&autosave=0');
   const before = await snapshot(page);
   const stateHash = await hash(page);
@@ -55,6 +55,52 @@ test('budget: funding sliders preview and apply, the loan is shown before it is 
   await expect(page.getByTestId('budget-tab-loan')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('budget-tab-loan')).toBeFocused();
 
+  // The demo city repays a loan (P2-12): what is left and the next payment; a second one is refused with
+  // the reason. The schedule lists the months left.
+  const active = (await snapshot(page)).budget!.loan.active!;
+  expect(active.outstanding).toBeGreaterThan(0);
+  await expect(page.getByTestId('loan-active')).toBeVisible();
+  await expect(page.getByTestId('loan-offer')).toHaveCount(0);
+  await expect(page.getByTestId('take-loan')).toBeDisabled();
+  await expect(page.getByTestId('loan-reason')).toContainText('still being repaid');
+  await expect(page.getByTestId('loan-schedule').locator('tbody tr')).toHaveCount(active.monthsLeft);
+
+  // The forecast: 12 months, its assumptions, the loan payments in it.
+  await page.getByTestId('budget-tab-forecast').click();
+  await expect(page.getByTestId('forecast-table').locator('tbody tr')).toHaveCount(12);
+  await expect(page.getByTestId('forecast-assumptions').locator('li')).toHaveCount(5);
+  expect((await snapshot(page)).budget!.forecast.months[0]).toMatchObject({ interest: active.next.interest, principal: active.next.principal });
+
+  // A month later: interest is an expense, principal a separate outflow; closed months never change.
+  await page.evaluate(() => window.__city!.step(30));
+  const closed = await snapshot(page);
+  expect(closed.lastMonth!.expenses.loanInterest).toBe(active.next.interest);
+  expect(closed.lastMonth!.cashflow).toMatchObject({ loanDraws: 0, principalPaid: active.next.principal });
+  expect(closed.history.at(-2)).toEqual(before.history.at(-1));
+  await page.getByTestId('budget-tab-history').click();
+  await expect(page.getByTestId('spark-operating')).toBeVisible();
+  await expect(page.getByTestId('history-table').locator('tbody tr').first()).toContainText(`$0 / -$${active.next.principal}`);
+
+  // Focus that falls out of the window onto the page (its element was removed) keeps the keys in the
+  // window: no tool is picked behind it, and Esc still closes it.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('x');
+  expect((await snapshot(page)).tool).toBe('inspect');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('budget: the loan is shown before it is taken, drawn once, apart from taxes; its first payment', async ({ page }) => {
+  // A town without a loan (the demo city repays one).
+  const errors = await boot(page, '?load=fixture:e2e-start&speed=0&autosave=0');
+  const before = await snapshot(page);
+  expect(before.budget!.loan.active).toBeNull();
+  await page.getByTestId('open-budget').click();
+  const panel = page.getByTestId('budget-panel');
+  await expect(panel).toBeVisible();
+  await page.getByTestId('budget-tab-loan').click();
+
   // The loan: principal, the whole schedule and the total price before the button; then one draw.
   const offer = (await snapshot(page)).budget!.loan.offer;
   await expect(page.getByTestId('loan-total')).toContainText(`$${offer.totalPaid.toLocaleString('en-US')}`);
@@ -67,17 +113,16 @@ test('budget: funding sliders preview and apply, the loan is shown before it is 
   const loaned = await snapshot(page);
   expect(loaned.funds).toBe(fundsBefore + offer.principal);
   expect(loaned.budget!.openMonth.loanDraws).toBe(offer.principal);
-  expect(loaned.budget!.openMonth.taxesTotal).toBe(half.budget!.openMonth.taxesTotal); // a loan is not income
+  expect(loaned.budget!.openMonth.taxesTotal).toBe(before.budget!.openMonth.taxesTotal); // a loan is not income
 
   // The statement keeps the loan apart from taxes.
   await page.getByTestId('budget-tab-overview').click();
   await expect(page.getByTestId('statement-draw')).toContainText('$10,000');
   await expect(page.getByTestId('statement-taxes')).not.toContainText('$10,000');
 
-  // The forecast: 12 months, its assumptions, the loan payments in it.
+  // The forecast has the loan payments in it.
   await page.getByTestId('budget-tab-forecast').click();
   await expect(page.getByTestId('forecast-table').locator('tbody tr')).toHaveCount(12);
-  await expect(page.getByTestId('forecast-assumptions').locator('li')).toHaveCount(5);
   expect(loaned.budget!.forecast.months[0]).toMatchObject({ interest: 50, principal: 166 });
 
   // A month later: interest is an expense, principal a separate outflow, the draw a separate inflow.
@@ -87,14 +132,7 @@ test('budget: funding sliders preview and apply, the loan is shown before it is 
   expect(closed.lastMonth!.cashflow).toMatchObject({ loanDraws: 10_000, principalPaid: 166 });
   expect(closed.history.at(-2)).toEqual(before.history.at(-1)); // closed months never change
   await page.getByTestId('budget-tab-history').click();
-  await expect(page.getByTestId('spark-operating')).toBeVisible();
   await expect(page.getByTestId('history-table').locator('tbody tr').first()).toContainText('$10,000 / -$166');
-
-  // Focus that falls out of the window onto the page (its element was removed) keeps the keys in the
-  // window: no tool is picked behind it, and Esc still closes it.
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.press('x');
-  expect((await snapshot(page)).tool).toBe('inspect');
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   expect(errors).toEqual([]);

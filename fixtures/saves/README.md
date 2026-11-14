@@ -22,10 +22,10 @@ the first prototype would see: buildings, money, date, RNG, without the proto-2 
 
 | File | What | Used by |
 |---|---|---|
-| `demo-64.json` | "Demo City": 64×64, seed 4, nine years of the `reasonable` autoplayer, all zoned `high` (Jan 1, 2009; ~10 100 residents, 945 buildings: R/C/I of every stage, 2×2 of R and C, 5 power plants, 3 water pumps, one police station, fire station, school and hospital, 30 landfill tiles holding ~26 000 units) | visual review, screenshots (T18), e2e |
-| `stress-64.json` | "Stress Town": 64×64, seed 4, twelve years of the `stress` autoplayer: every block zoned `high`, 2 800 buildings (mostly stage 1–2, no merged 2×2: the 7 plants it could fit run at capacity), ~23 300 residents, 2 police and 2 fire stations, a school, a hospital, 36 landfill tiles (~88 000 units), 12 buildings lost to fire (~210 KB) — PLAN §6's "built-up 64×64" | performance (T19) |
-| `stress-128.json` | "Stress City": 128×128, seed 3, twelve years of the `stress` autoplayer: every block zoned `high`, ~10 700 buildings (16 merged 2×2), ~106 000 residents, 45 service buildings, 252 landfill tiles (~0.76 MB) | performance (T19) |
-| `e2e-start.json` | "Starter Town": 32×32, seed 2026, eight months of the `starter` autoplayer: street grid by the highway, R/C/I blocks zoned `high`, a power plant, a water pump and one landfill row, ~80 stage-1 buildings and a dozen construction sites (320 residents) | e2e (T17) |
+| `demo-64.json` | "Demo City": 64×64, seed 4, eleven years of the `demo` autoplayer (P2-12) — **all five proto-2 systems**: `high` downtown and `medium` suburbs (homes from the third ring), two plazas, two police and fire stations, schools and hospitals, a loan being repaid (5 186 left) and 120 months of budget history, 12 landfill tiles holding ~10 200 units, a recycling center and an incinerator (Jan 1, 2011; ~7 800 residents, 526 buildings of every stage, 8 merged 2×2 R and one I) | visual review, screenshots (T18), e2e |
+| `stress-64.json` | "Stress Town": 64×64, seed 4, twelve years of the `stress` autoplayer: every block zoned `high`, 2 757 buildings (mostly stage 1–2, 6 merged 2×2), ~24 600 residents, 21 service buildings, three plazas, a recycling center and an incinerator, 36 landfill tiles (~56 000 units), two buildings lost to fire (~208 KB) — PLAN §7's "built-up 64×64" | performance (T19, P2-13) |
+| `stress-128.json` | "Stress City": 128×128, seed 3, twelve years of the `stress` autoplayer: every block zoned `high`, ~8 700 buildings (41 merged 2×2), ~88 000 residents, 85 service buildings, 15 plazas, a recycling center and an incinerator, 210 landfill tiles (~131 000 units) (~0.69 MB) | performance (T19, P2-13) |
+| `e2e-start.json` | "Starter Town": 32×32, seed 2026, eight months of the `starter` autoplayer: street grid by the highway, R/C/I blocks zoned `high`, a power plant, a water pump and one landfill row, ~80 stage-1 buildings and 14 construction sites (320 residents), no loan | e2e (T17, the loan flow of `management.spec.ts`) |
 | `e2e-town-32.json` | "Fixture Falls" (**v1 file**): 32×32, seed 2026, a street grid west of the highway, R/C/I zones, a power plant and a water pump, 400 days of growth (Feb 11, 2001; 120 buildings, ~580 residents) | `tests/e2e/saves.spec.ts` |
 
 ## Recreating the autoplayer cities
@@ -35,27 +35,33 @@ The simulation is deterministic: the same seed, strategy and balance give the sa
 the save; the last line prints the state hash to compare with:
 
 ```bash
-npm run sim -- --strategy reasonable --seed 4 --years 9 --name "Demo City" --save fixtures/saves/demo-64.json
+npm run sim -- --strategy demo --seed 4 --years 11 --name "Demo City" --save fixtures/saves/demo-64.json
 npm run sim -- --strategy stress --seed 4 --size 64 --years 12 --name "Stress Town" --quiet --save fixtures/saves/stress-64.json
 npm run sim -- --strategy stress --seed 3 --size 128 --years 12 --name "Stress City" --quiet --save fixtures/saves/stress-128.json
 npm run sim -- --strategy starter --seed 2026 --size 32 --years 0 --months 8 --name "Starter Town" --save fixtures/saves/e2e-start.json
 ```
 
-State hashes of the v2 files (P2-07; the console run prints them on its last line): `demo-64` `7e2465925f987cd8`,
-`stress-64` `ca3d4a76cb8bd66c`, `stress-128` `a5d40d56350b08b0`, `e2e-start` `b7328b75f0a2e96b`; `e2e-town-32` after the
+State hashes of the v2 files (P2-12; the console run prints them on its last line): `demo-64` `6b8e6eae6bd55f7c`,
+`stress-64` `5b2b62f692d372ee`, `stress-128` `87093f5fa19587d7`, `e2e-start` `ff51fec51443cfe9`; `e2e-town-32` after the
 migration `3884ef2266a1d866`.
 
-v1-projection hashes when the fixtures were made (P2-06, unchanged by the v2 re-save in P2-07): `demo-64` `8a463370c423f0ed`, `stress-64` `88e5ea580e96f123`,
-`stress-128` `70cf4dfad2ea33cb`, `e2e-start` `92add168c08a0936`, `e2e-town-32` `75d24eb8f8d3727e` (P2-01: `241b9e849421f8d1`, `4e003adfa4974977`,
-`1aa371f84b4ac56a`, `36137ca456420415`; T20: `7c3ff984b4fbfa60`, `bb16a3720d62d80e`,
-`ceaa10b2c5971997`, `1dbd808c184458d6`). Under P2-01 the buildings of `demo-64` and `e2e-start` were the T20 ones; only the
-money spent on zoning differed (`high` costs 20 per tile instead of 5). The `stress` strategy builds its first
-power plant at once since P2-01 (it could not save up for one after zoning at `high` prices). Since P2-06
-the month close runs services, waste and local fires: the planner zones landfill rows when collection falls
-short and builds police, fire stations, schools and hospitals from 4 000 residents, so every city above differs.
-P2-07 re-saved the four autoplayer cities as v2 with the same commands (same cities, new format). A
-balance change (`src/core/config/balance.ts`) grows different cities: rerun the commands, check the numbers
-in the table above and update both hashes (`tools/fixtures.test.ts`).
+v1-projection hashes (P2-12): `demo-64` `93afff0535da7150`, `stress-64` `09cc8928737aeed0`, `stress-128` `905c43560fe2d8f3`,
+`e2e-start` `42bd345d948e2d71`, `e2e-town-32` `75d24eb8f8d3727e`. Earlier: P2-06/P2-07 `8a463370c423f0ed`, `88e5ea580e96f123`,
+`70cf4dfad2ea33cb`, `92add168c08a0936`; P2-01 `241b9e849421f8d1`, `4e003adfa4974977`, `1aa371f84b4ac56a`, `36137ca456420415`;
+T20 `7c3ff984b4fbfa60`, `bb16a3720d62d80e`, `ceaa10b2c5971997`, `1dbd808c184458d6`.
+
+History of the recipes. Under P2-01 the buildings of `demo-64` and `e2e-start` were the T20 ones; only the money
+spent on zoning differed (`high` costs 20 per tile instead of 5), and `stress` built its first power plant at
+once. P2-06 wired services, waste and local fires into the month (the planner zoned landfill and built
+services), P2-07 re-saved the cities as v2. **P2-12** tuned the balance (service prices and upkeep, the floor of
+landfill decomposition — GAME_DESIGN §9, DECISIONS P2-D29/P2-D30) and gave the planner the proto-2 player
+(P2-D31: medium blocks until there is water, then high and raising built-up blocks; services by coverage from
+1 000 residents; plazas; the loan and funding when money runs short). `demo-64` is now grown by the `demo`
+strategy (the reasonable player plus waste plants, more plazas and medium suburbs) so that the demo shows all
+five systems; `stress` adds waste plants and never lets services hold zoning back; `e2e-start` grows nearly the
+same town (320 residents; the planner now saves up for a short network before zoning more). A balance change (`src/core/config/balance*.ts`) grows
+different cities: rerun the commands, check the numbers in the table above and update both hashes
+(`tools/fixtures.test.ts`, which also checks what the demo and stress cities contain).
 
 ## Recreating `e2e-town-32.json`
 

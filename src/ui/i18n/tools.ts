@@ -30,7 +30,7 @@ export const newToolNames = {
   'place-incinerator': 'Incinerator',
 } as const satisfies Partial<Record<ToolId, string>>;
 
-/** `$3,500 + $220/month`: price and full upkeep (at 100% funding) of a placeable kind. */
+/** `$2,500 + $200/month`: price and full upkeep (at 100% funding) of a placeable kind. */
 export function placeablePrice(kind: PlaceableKind): string {
   const { cost, upkeep } = placeableSpec(kind);
   return `${formatMoney(cost)} + ${formatMoney(upkeep)}/month`;

@@ -40,18 +40,18 @@ test('services, parks and waste plants: palettes and keys, the preview at the cu
   // The services family: one toolbar button, its kinds with price and upkeep in a palette above.
   await expect(page.getByTestId('tool-palette-services')).toHaveCount(0);
   await selectFamilyTool(page, 'services', 'place-school');
-  await expect(page.getByTestId('tool-place-school')).toContainText('$4,500');
-  await expect(page.getByTestId('tool-place-school')).toContainText('+$300/mo');
+  await expect(page.getByTestId('tool-place-school')).toContainText('$3,000');
+  await expect(page.getByTestId('tool-place-school')).toContainText('+$270/mo');
   const school = at(12, 2);
   await hoverTile(page, school);
   await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'school', x: school.x, y: school.y });
   const p = (await preview(page))!;
   expect(p).toMatchObject({ severity: 'ok', issue: null, warnings: ['no_power', 'no_water'] });
-  expect(p.result.cost).toBe(4500);
+  expect(p.result.cost).toBe(3000);
   expect(p.reach).not.toBeNull();
   const tooltip = page.getByTestId('tool-tooltip');
   await expect(tooltip).toHaveAttribute('data-tone', 'partial'); // it applies, with warnings
-  await expect(tooltip).toContainText('+$300/month upkeep at 100% education funding');
+  await expect(tooltip).toContainText('+$270/month upkeep at 100% education funding');
   await expect(tooltip).toContainText('Teaches 500 pupils within 14 tiles');
   await expect(tooltip).toContainText('No spare power here now');
   await expect(tooltip).toContainText('No spare water here now');

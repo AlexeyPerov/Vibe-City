@@ -180,21 +180,21 @@ describe('the month: mass balance and queues (GAME_DESIGN §5.2)', () => {
     const state = blankGame({ funds: 1_000_000 });
     zoneLandfill(state, 10, LANDFILL_ROW, 3);
     const first = idx(state.world, 10, LANDFILL_ROW);
-    state.waste.landfill = [{ tile: first, stored: 1000, remainder: 0 }];
+    state.waste.landfill = [{ tile: first, stored: 2000, remainder: 0 }];
     const b = bigI(state, 0);
     b.waste = 200;
     const r = month(state);
-    // 1000 · 1.5% = 15 decompose before the intake; the month's intake does not decompose.
-    expect(r.decomposed).toBe(15);
+    // 2000 · 1.5% = 30 decompose before the intake; the month's intake does not decompose.
+    expect(r.decomposed).toBe(30);
     expect(r.intakeCapacity).toBe(3 * W.landfill.intakePerTile);
     expect(r.landfilled).toBe(150);
     expect(state.waste.landfill.map((c) => [c.tile - first, c.stored])).toEqual([
-      [0, 1035],
+      [0, 2020],
       [1, 50],
       [2, 50],
     ]);
     expect(b.waste).toBe(200 + 14 - 150);
-    expect(r.landfillFree).toBe(3 * W.landfill.capacityPerTile - 1135);
+    expect(r.landfillFree).toBe(3 * W.landfill.capacityPerTile - 2120);
 
     run(state, { type: 'setFunding', department: 'waste', level: 50 });
     // Half the intake: 75 of the 64 old and 14 new units.
@@ -230,24 +230,36 @@ describe('the month: mass balance and queues (GAME_DESIGN §5.2)', () => {
     run(state, { type: 'setFunding', department: 'waste', level: 0 });
     bigI(state, 0).waste = 100;
     const r = month(state);
-    expect(r).toMatchObject({ intakeCapacity: 0, landfilled: 0, decomposed: 9 + 6 });
+    // 1.5% of 600 and of 400 is under the floor: each tile loses the floor of 25 (P2-D30).
+    expect(r).toMatchObject({ intakeCapacity: 0, landfilled: 0, decomposed: 2 * W.landfill.decayMinPerTile });
   });
 
   it('decomposition keeps its remainder and eventually empties a tile, which leaves the list', () => {
     const state = blankGame({ funds: 1_000_000 });
     zoneLandfill(state, 10, LANDFILL_ROW, 1);
     const tile = idx(state.world, 10, LANDFILL_ROW);
-    state.waste.landfill = [{ tile, stored: 2, remainder: 0 }];
-    let decomposed = 0;
-    let months = 0;
+    const full = W.landfill.capacityPerTile;
+    state.waste.landfill = [{ tile, stored: full, remainder: 0 }];
+    // 2500 · 15 = 37 500 milli: 37 units leave, 500 milli are carried; then 2463 · 15 + 500 = 37 445.
+    expect(decomposeLandfills(state)).toBe(37);
+    expect(state.waste.landfill[0]).toMatchObject({ stored: full - 37, remainder: 500 });
+    expect(decomposeLandfills(state)).toBe(37);
+    expect(state.waste.landfill[0]).toMatchObject({ stored: full - 74, remainder: 445 });
+    let decomposed = 74;
+    let months = 2;
+    const tail: number[] = [];
     while (state.waste.landfill.length > 0) {
-      decomposed += decomposeLandfills(state);
+      const units = decomposeLandfills(state);
+      decomposed += units;
       months += 1;
+      if (state.waste.landfill.length > 0 && state.waste.landfill[0]!.stored < 1000) tail.push(units);
       expect(months).toBeLessThan(200);
     }
-    // 2 units at 30 milli a month: the first in 34 months, the last one (15 a month, 20 carried) in 66 more.
-    expect(decomposed).toBe(2);
-    expect(months).toBe(34 + 66);
+    // Below 1 667 units the share is under the floor: 25 a month, nothing carried (P2-D30), so a full
+    // tile empties in about eight years instead of decades.
+    expect(new Set(tail)).toEqual(new Set([W.landfill.decayMinPerTile]));
+    expect(decomposed).toBe(full);
+    expect(months).toBe(94);
   });
 });
 

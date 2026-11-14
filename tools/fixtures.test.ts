@@ -13,6 +13,7 @@ import { EXPENSE_LINES } from '../src/core/config/civic.ts';
 import { hashState } from '../src/core/hash.ts';
 import { proto2StateIssue } from '../src/core/state-check.ts';
 import { defaultFunding } from '../src/core/state.ts';
+import { DensityCode, isRciZone } from '../src/core/types.ts';
 import { v1Projection } from '../src/core/v1-projection.ts';
 import { deserialize, parseSaveText } from '../src/persistence/format.ts';
 import { Autoplayer } from './autoplayer.ts';
@@ -21,22 +22,22 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
 /**
  * Each fixture: the save version of the file, `hashState` of the loaded city (what `__city.hash()` and
  * the console run print) and of its v1 projection (`v1Projection`). The autoplayer cities were regrown
- * when P2-01 limited growth by density (the strategies zone `high`) and again when P2-06 wired services,
- * waste and fires into the month (the planner zones landfill and builds services); P2-07 re-saved them
- * as v2 (the same cities). e2e-town-32 is still the v1 file of the first prototype: migrated on load,
- * with the 24-month adaptation.
+ * when P2-01 limited growth by density (the strategies zone `high`), when P2-06 wired services, waste
+ * and fires into the month, and by P2-12 (balance, the proto-2 planner, the `demo` strategy with all
+ * five systems); P2-07 re-saved them as v2. e2e-town-32 is still the v1 file of the first prototype:
+ * migrated on load, with the 24-month adaptation.
  */
 const FIXTURES: Record<string, { version: 1 | 2; hash: string; v1: string; adaptation: boolean }> = {
-  'demo-64': { version: 2, hash: '7e2465925f987cd8', v1: '8a463370c423f0ed', adaptation: false },
-  'stress-64': { version: 2, hash: 'ca3d4a76cb8bd66c', v1: '88e5ea580e96f123', adaptation: false },
-  'stress-128': { version: 2, hash: 'a5d40d56350b08b0', v1: '70cf4dfad2ea33cb', adaptation: false },
-  'e2e-start': { version: 2, hash: 'b7328b75f0a2e96b', v1: '92add168c08a0936', adaptation: false },
+  'demo-64': { version: 2, hash: '6b8e6eae6bd55f7c', v1: '93afff0535da7150', adaptation: false },
+  'stress-64': { version: 2, hash: '5b2b62f692d372ee', v1: '09cc8928737aeed0', adaptation: false },
+  'stress-128': { version: 2, hash: '87093f5fa19587d7', v1: '905c43560fe2d8f3', adaptation: false },
+  'e2e-start': { version: 2, hash: 'ff51fec51443cfe9', v1: '42bd345d948e2d71', adaptation: false },
   'e2e-town-32': { version: 1, hash: '3884ef2266a1d866', v1: '75d24eb8f8d3727e', adaptation: true },
 };
 
-/** The README recipes that take well under a second (stress-128 takes ~3 s and is left to the CLI). */
+/** The README recipes that take a second or two (stress-128 takes ~4 s and is left to the CLI). */
 const RECIPES: { fixture: string; strategy: StrategyName; seed: number; size: 32 | 64; months: number; name: string }[] = [
-  { fixture: 'demo-64', strategy: 'reasonable', seed: 4, size: 64, months: 9 * 12, name: 'Demo City' },
+  { fixture: 'demo-64', strategy: 'demo', seed: 4, size: 64, months: 11 * 12, name: 'Demo City' },
   { fixture: 'stress-64', strategy: 'stress', seed: 4, size: 64, months: 12 * 12, name: 'Stress Town' },
   { fixture: 'e2e-start', strategy: 'starter', seed: 2026, size: 32, months: 8, name: 'Starter Town' },
 ];
@@ -67,6 +68,32 @@ describe('save fixtures', () => {
       expect(hashState(player.state)).toBe(FIXTURES[r.fixture]!.hash);
     });
   }
+});
+
+describe('what the v2 fixtures show (P2-12)', () => {
+  it('demo-64 has all five proto-2 systems: densities, parks, services, budget and waste', () => {
+    const state = load('demo-64');
+    const kinds = new Set(state.buildings.map((b) => b.kind));
+    const densities = new Set<number>();
+    for (let i = 0; i < state.world.zone.length; i++) if (isRciZone(state.world.zone[i] ?? 0)) densities.add(state.world.density[i] ?? 0);
+    expect([...densities].sort()).toEqual([DensityCode.medium, DensityCode.high]);
+    for (const kind of ['plaza', 'police_station', 'fire_station', 'school', 'hospital', 'recycling_center', 'incinerator'] as const) {
+      expect(kinds.has(kind), kind).toBe(true);
+    }
+    expect(state.economy.loan?.outstanding).toBeGreaterThan(0);
+    expect(state.economy.history.length).toBe(BALANCE.finance.historyMonths);
+    expect(state.waste.landfill.reduce((a, c) => a + c.stored, 0)).toBeGreaterThan(5000);
+  });
+
+  it('the stress cities carry many services, landfills and waste plants', () => {
+    for (const [name, services, landfillCells] of [['stress-64', 15, 20], ['stress-128', 60, 100]] as const) {
+      const state = load(name);
+      const count = (k: string): number => state.buildings.filter((b) => b.kind === k).length;
+      expect(count('police_station') + count('fire_station') + count('school') + count('hospital'), name).toBeGreaterThanOrEqual(services);
+      expect(count('recycling_center') + count('incinerator'), name).toBe(2);
+      expect(state.waste.landfill.length, name).toBeGreaterThanOrEqual(landfillCells);
+    }
+  });
 });
 
 /**

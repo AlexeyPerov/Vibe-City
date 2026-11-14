@@ -95,7 +95,8 @@ port and prints it.
    funded at 0 %. Service buildings take 45–60 days to build. **Landfills** are dragged as rectangles
    by a road; each tile holds a limited amount and takes some waste every month. A landfill that still
    holds waste cannot be bulldozed, dezoned, rezoned, paved or built over — no tool gets around it;
-   once its waste has decomposed the zone can be removed.
+   once its waste has decomposed (a full tile takes about eight game years after it stops taking
+   waste) the zone can be removed.
 9. Things go wrong? **Overlays** (bottom left, `O` cycles them) show road access, power, water,
    pollution, desirability and zone density, and — in the second row — the city maps: **parks** (the
    lift they give each lot), **police**, **fire**, **schools** and **hospitals**, and **waste**. A
@@ -219,9 +220,16 @@ Notes:
 - Headless Chromium draws WebGL in software (SwiftShader), so e2e never measures FPS. Frame rate is
   measured only in a browser window: `npm run perf` (add `--build` for the static build). `npm run
   bench` covers the simulation without a browser.
-- `npm run sim -- --strategy reasonable --seed 1 --years 12` prints a city's progress year by year;
-  `--size`, `--tax`, `--csv`, `--save <file>` and other options are in `tools/sim-cli.ts`. The fixture
-  cities in `fixtures/saves/` are made this way (recipes and hashes in `fixtures/saves/README.md`).
+- `npm run sim -- --strategy reasonable --seed 1 --years 12` prints a city's progress year by year:
+  growth, then the budget (operating result, cash flow, debt), service coverage, education, health,
+  crime, fire risk and the waste flows; `--csv <file>` writes every month with the expense lines,
+  funding and the waste mass report; `--size`, `--tax`, `--save <file>` and the strategies (`reasonable`,
+  `demo`, `stress`, `low-density`, …) are in `tools/sim-cli.ts`. The fixture cities in `fixtures/saves/`
+  are made this way (recipes and hashes in `fixtures/saves/README.md`).
+- `npm run sim -- --targets` checks the balance targets of the plan seed by seed (seeds 1–5, 64×64,
+  15 years, with paired scenarios: funding cuts, waste overload, overspending and its fixes, a water
+  outage, a park, low density, the v1 transition) and writes `targets.md`, `targets.json` and monthly
+  CSVs to `test-results/proto-2/` (`--seeds 1-5`, `--out <dir>`).
 - `gallery.html` (`http://127.0.0.1:5280/gallery.html` under `npm run dev`) shows every procedural
   building and decor template; the *Civic* and *Waste* sections show parks, services, waste plants,
   landfill fill stages, street waste and burnt-out buildings.
