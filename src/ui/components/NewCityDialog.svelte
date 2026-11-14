@@ -2,7 +2,9 @@
   import { onMount } from 'svelte';
   import { BALANCE } from '../../core/config/balance.ts';
   import type { MapSize } from '../../core/types.ts';
+  import { KeepError, type KeepPlan } from '../../game/saves.ts';
   import { randomSeed } from '../../game/ui-bridge.ts';
+  import { isSaveError } from '../../persistence/errors.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
   import Icon from './Icon.svelte';
@@ -15,6 +17,21 @@
 
   // The old city does not run on behind the dialog; its speed comes back when it closes (P2-D44).
   onMount(() => bridge.holdClock());
+
+  // What happens to the current city (P2-D57): kept as a previous city when it has unsaved progress.
+  const saves = bridge.saves;
+  let plan = $state<KeepPlan | null>(saves?.keepPlan() ?? null);
+  onMount(() => {
+    // The save list names the slot it goes to and the previous city that makes room; without it the
+    // note still says the city is kept.
+    saves?.list().then(
+      (list) => (plan = saves.keepPlan(list)),
+      () => undefined,
+    );
+  });
+  let busy = $state(false);
+  /** Keeping the current city failed: why; the next press creates the city without keeping it. */
+  let keepFailed = $state<string | null>(null);
 
   const SIZES = BALANCE.map.sizes;
   const MAX_SEED = 0xffff_ffff;
@@ -30,11 +47,20 @@
   const seed = $derived(/^\d{1,10}$/.test(seedText.trim()) ? Number(seedText.trim()) : Number.NaN);
   const seedOk = $derived(Number.isInteger(seed) && seed >= 0 && seed <= MAX_SEED);
 
-  function create(event: SubmitEvent) {
+  async function create(event: SubmitEvent) {
     event.preventDefault();
-    if (!nameOk || !seedOk) return;
-    bridge.newCity({ name: trimmed, seed, size, localFires });
-    onclose();
+    if (!nameOk || !seedOk || busy) return;
+    busy = true;
+    try {
+      await bridge.newCity({ name: trimmed, seed, size, localFires }, { keep: keepFailed === null });
+      onclose();
+    } catch (error) {
+      if (!(error instanceof KeepError)) throw error;
+      const reason = isSaveError(error.cause) ? en.saves.errors[error.cause.code] : String(error.cause);
+      keepFailed = t.keepFailed(error.city, reason);
+    } finally {
+      busy = false;
+    }
   }
 </script>
 
@@ -102,11 +128,17 @@
       </span>
     </label>
 
-    <p class="warning">{t.warning}</p>
+    {#if keepFailed}
+      <p class="warning error" role="alert" data-testid="new-city-note">{keepFailed}</p>
+    {:else}
+      <p class="warning" data-testid="new-city-note">{t.note(plan)}</p>
+    {/if}
 
     <div class="actions">
       <button type="button" class="secondary" onclick={onclose}>{t.cancel}</button>
-      <button type="submit" class="primary" disabled={!nameOk || !seedOk} data-testid="new-city-create">{t.create}</button>
+      <button type="submit" class={['primary', { warn: keepFailed !== null }]} disabled={!nameOk || !seedOk || busy} data-testid="new-city-create">
+        {keepFailed ? t.createAnyway : t.create}
+      </button>
     </div>
   </form>
 </Modal>
@@ -253,6 +285,10 @@
     font-size: 12px;
   }
 
+  .warning.error {
+    color: var(--hud-bad);
+  }
+
   .actions {
     display: flex;
     justify-content: flex-end;
@@ -277,6 +313,10 @@
   .primary {
     background: var(--hud-active);
     color: #0d1620;
+  }
+
+  .primary.warn {
+    background: var(--hud-warn);
   }
 
   .primary:disabled {

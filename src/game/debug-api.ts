@@ -127,9 +127,12 @@ export interface CityDebugApi {
   getPreview(): ToolPreview | null;
   /** Saves the current game to slot `name` (`[a-z0-9_-]{1,64}`; `autosave` is the autosave slot). T14. */
   save(name: string): Promise<void>;
-  /** Loads slot `name` or `fixture:<name>` (fixtures/saves/<name>.json) into the game. T14. */
+  /**
+   * Loads slot `name` or `fixture:<name>` (fixtures/saves/<name>.json) into the game; like Load in the
+   * dialog, a current city with unsaved progress is kept as a previous city first (P2-D57). T14.
+   */
   load(name: string): Promise<void>;
-  /** Saves of the current store, autosave first, then newest first. T14. */
+  /** Saves of the current store: autosave first, then previous cities (P2-D57), then the others, newest first. T14. */
   listSaves(): Promise<SaveMeta[]>;
   /** Deletes slot `name`. T14. */
   removeSave(name: string): Promise<void>;
@@ -280,7 +283,9 @@ export function createDebugApi(
     async save(name) {
       await needSaves().save(name);
     },
-    load: (name) => needSaves().load(name),
+    load: async (name) => {
+      await needSaves().load(name);
+    },
     listSaves: () => needSaves().list(),
     removeSave: (name) => needSaves().remove(name),
   };

@@ -108,3 +108,28 @@ test('static build: a first-prototype (v1) file imports as a v2 city with the ad
   expect((await page.evaluate(() => window.__city!.getSim())).adaptation).toEqual(adaptation);
   expect(errors).toEqual([]);
 });
+
+test('static build: New City keeps the played city as a previous city in IndexedDB; it loads back bit for bit (P2-D57)', async ({ page }) => {
+  const errors = collectConsoleErrors(page);
+  await gotoGame(page, { load: 'fixture:e2e-start', speed: 0 }); // autosave on, as players have it
+  const city = await advance(page, 60);
+  const expected = await hash(page);
+  await page.getByTestId('open-new-city').click();
+  await expect(page.getByTestId('new-city-note')).toHaveText(`The current city, “${city.name}”, is kept in Save / Load as a previous city.`);
+  await page.getByTestId('new-city-create').click();
+  await expect(page.getByTestId('new-city-dialog')).toHaveCount(0);
+  expect(await hash(page)).not.toBe(expected);
+
+  await gotoGame(page, { seed: 13, size: 32, speed: 0, autosave: 0 }); // another page: the copy waits in IndexedDB
+  await page.getByTestId('open-save-load').click();
+  await expect(page.getByTestId('storage-mode')).toContainText('Browser storage');
+  const row = page.getByTestId('save-row-previous-1');
+  await expect(row).toContainText('Previous city');
+  await expect(row).toContainText(city.name);
+  await expect(row).toContainText(`${city.population.toLocaleString('en-US')} residents`);
+  await page.getByTestId('save-load-previous-1').click();
+  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
+  expect(await hash(page)).toBe(expected);
+  await expect(page.getByTestId('hud-date')).toHaveText(city.dateLabel);
+  expect(errors).toEqual([]);
+});

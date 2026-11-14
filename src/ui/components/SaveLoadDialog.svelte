@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { SaveManager } from '../../game/saves.ts';
+  import { KeepError, type ReplaceOptions, type SaveManager } from '../../game/saves.ts';
   import { isSaveError } from '../../persistence/errors.ts';
   import { downloadSave, readSaveFile, SAVE_FILE_ACCEPT } from '../../persistence/file-io.ts';
-  import { toSlotName, type SaveMeta } from '../../persistence/slots.ts';
+  import { isPreviousSlot, toSlotName, type SaveMeta } from '../../persistence/slots.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
   import Icon from './Icon.svelte';
@@ -41,6 +41,8 @@
   let status = $state<Status | null>(null);
   /** The slot a second press of Save overwrites. */
   let overwrite = $state<string | null>(null);
+  /** Keeping the current city failed: the same load or import again, without keeping it. */
+  let retry = $state<(() => void) | null>(null);
   /** The hidden file picker behind the Import button. */
   let fileInput: HTMLInputElement | null = null;
 
@@ -52,8 +54,15 @@
   }
 
   const slot = $derived(toSlotName(nameText));
+  /** The slots of previous cities are not for Save as. */
+  const reserved = $derived(isPreviousSlot(slot));
   const exists = $derived(list?.some((m) => m.name === slot) ?? false);
   const confirming = $derived(exists && overwrite === slot);
+  /**
+   * What Load and Import do with the current city (P2-D57); the list names the slot it goes to. The city
+   * only changes with a save here (which lists again): the dialog holds the clock.
+   */
+  const plan = $derived(saves.keepPlan(list));
 
   async function refresh() {
     try {
@@ -76,6 +85,7 @@
   async function run(action: () => Promise<void>) {
     busy = true;
     status = null;
+    retry = null;
     try {
       await action();
     } catch (error) {
@@ -87,7 +97,7 @@
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!slot || busy) return;
+    if (!slot || reserved || busy) return;
     if (exists && !confirming) {
       overwrite = slot;
       return;
@@ -101,11 +111,25 @@
     });
   }
 
+  /**
+   * Puts a loaded or imported city in play (the current one is kept first when it needs it) and closes;
+   * when keeping fails, says so and offers the same again without keeping (P2-D57).
+   */
+  async function replaceCity(action: (options: ReplaceOptions) => Promise<unknown>, options: ReplaceOptions = {}) {
+    try {
+      await action(options);
+    } catch (error) {
+      if (!(error instanceof KeepError)) throw error;
+      const cause = errorStatus(error.cause);
+      status = { ok: false, text: t.keepFailed(error.city, cause.text), ...(cause.detail ? { detail: cause.detail } : {}) };
+      retry = () => void run(() => replaceCity(action, { keep: false }));
+      return;
+    }
+    onclose();
+  }
+
   function load(name: string) {
-    void run(async () => {
-      await saves.load(name);
-      onclose();
-    });
+    void run(() => replaceCity((options) => saves.load(name, options)));
   }
 
   function remove(name: string) {
@@ -132,8 +156,8 @@
     input.value = ''; // the same file can be picked again
     if (!file) return;
     void run(async () => {
-      saves.importData(await readSaveFile(file));
-      onclose();
+      const data = await readSaveFile(file);
+      await replaceCity((options) => saves.importData(data, options));
     });
   }
 </script>
@@ -158,14 +182,16 @@
           autocomplete="off"
           spellcheck="false"
           aria-describedby="save-name-hint"
-          aria-invalid={!slot}
+          aria-invalid={!slot || reserved}
           data-testid="save-name"
         />
-        <button type="submit" class={['primary', { warn: confirming }]} disabled={!slot || busy} data-testid="save-submit">
+        <button type="submit" class={['primary', { warn: confirming }]} disabled={!slot || reserved || busy} data-testid="save-submit">
           <Icon name="save" size={16} />{confirming ? t.overwrite : t.save}
         </button>
       </div>
-      <small id="save-name-hint" class="hint">{confirming ? t.overwriteHint(slot) : t.nameHint(slot)}</small>
+      <small id="save-name-hint" class={reserved ? 'error' : 'hint'} data-testid="save-name-hint">
+        {reserved ? t.reservedName(slot) : confirming ? t.overwriteHint(slot) : t.nameHint(slot)}
+      </small>
     </form>
 
     <SaveList {list} {busy} onload={load} ondelete={remove} />
@@ -185,8 +211,13 @@
         {status.text}
         {#if status.detail}<small>{status.detail}</small>{/if}
       </p>
+      {#if retry}
+        <button type="button" class="secondary anyway" title={t.replaceAnywayHint} disabled={busy} onclick={retry} data-testid="replace-anyway">
+          {t.replaceAnyway}
+        </button>
+      {/if}
     {:else}
-      <p class="status hint">{t.warning}</p>
+      <p class="status hint" data-testid="replace-note">{t.loadNote(plan)}</p>
     {/if}
   </div>
 </Modal>
@@ -314,6 +345,11 @@
     gap: 2px;
     margin: 0;
     font-size: 12px;
+  }
+
+  .anyway {
+    align-self: flex-start;
+    color: var(--hud-warn);
   }
 
   .status small {

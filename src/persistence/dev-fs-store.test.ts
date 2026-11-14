@@ -78,6 +78,21 @@ describe('DevFsStore', () => {
     expect(requests.at(-1)).toEqual({ url: '/__saves/big', keepalive: false });
   });
 
+  it('a keepalive request the browser refuses goes again as a normal request (P2-D57)', async () => {
+    const refusing: typeof fetch = (input, init) =>
+      init?.keepalive ? (requests.push({ url: String(input), keepalive: true }), Promise.reject(new TypeError('Failed to fetch'))) : fakeFetch(input, init);
+    const store = new DevFsStore({ fetch: refusing });
+    const state = createNewGame({ seed: 1, size: 32 });
+    await store.save('small', serialize(state, 'x'));
+    expect(requests).toEqual([
+      { url: '/__saves/small', keepalive: true },
+      { url: '/__saves/small', keepalive: false },
+    ]);
+    expect(hashState(deserialize(await store.load('small')))).toBe(hashState(state));
+    const down = new DevFsStore({ fetch: () => Promise.reject(new TypeError('Failed to fetch')) });
+    await expectCode(down.save('small', serialize(state, 'x')), 'storage');
+  });
+
   it('refuses bad names before any request; a dead server is a storage error', async () => {
     const store = new DevFsStore({ fetch: fakeFetch });
     await expectCode(store.load('../etc'), 'invalid_name');

@@ -7,7 +7,9 @@ import type { SaveStore } from './store.ts';
 
 /**
  * Requests marked `keepalive` survive the page going away (autosave on closing the tab), but browsers
- * cap their bodies at 64 KiB in total; bigger saves go as normal requests.
+ * cap their bodies at 64 KiB in total; bigger saves go as normal requests. A keepalive request the
+ * browser refuses (its in-flight budget used up, or not released — the built-in browser pane of the
+ * desktop app) goes again as a normal one (P2-D57: keeping a city must not fail on that).
  */
 const KEEPALIVE_MAX_BYTES = 60 * 1024;
 
@@ -51,9 +53,15 @@ export class DevFsStore implements SaveStore {
     checkSlotName(name);
     const body = saveFileText(file);
     const keepalive = body.length <= KEEPALIVE_MAX_BYTES && new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BYTES;
-    await this.#ok(
-      await this.#request(`/${name}`, { method: 'PUT', body, keepalive, headers: { 'Content-Type': 'application/json' } }),
-    );
+    const init: RequestInit = { method: 'PUT', body, headers: { 'Content-Type': 'application/json' } };
+    let response: Response;
+    try {
+      response = await this.#request(`/${name}`, { ...init, keepalive });
+    } catch (error) {
+      if (!keepalive) throw error;
+      response = await this.#request(`/${name}`, init);
+    }
+    await this.#ok(response);
   }
 
   async remove(name: string): Promise<void> {

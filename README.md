@@ -338,6 +338,14 @@ changes. While paused there is no hurry; at 3x a month passes in about a second.
   build.
 - **Autosave**: once every 12 game months and when you leave or hide the tab (at most every 30 s, only
   if you played since). Opening the game without URL parameters continues the autosave.
+- **Previous cities**: a city with unsaved progress (played since it was last saved, loaded or imported,
+  or kept only in the autosave) is never replaced without a copy. Before **New**, **Load** or **Import**
+  replaces it, the game keeps it in Save / Load as a **Previous city** — below the autosave, the newest three;
+  a fourth takes the place of the oldest, and the dialog names that one before you confirm. Load or
+  delete them like any save (`previous-1`…`previous-3` are reserved names); loading one while your
+  current city needs keeping swaps the two, so no other previous city is lost. The New City and
+  Save / Load dialogs say what happens to the current city. If the copy cannot be written, the city is
+  not replaced: the dialog says why and offers to replace it anyway.
 - The format is versioned (`city-builder-save` v2) with a migration chain. Saves of the first prototype
   (v1) still load: lots keep their buildings at `high` density, money, date and history are kept, and the
   city gets a 24-month adaptation to the new services and waste rules (no local fires meanwhile); the
@@ -348,10 +356,10 @@ changes. While paused there is no hurry; at 3x a month passes in about a second.
 
 | Parameter | Effect |
 |---|---|
-| `?seed=42`, `?size=32\|64\|128` | Start a new city with this seed / map size (instead of the autosave) |
+| `?seed=42`, `?size=32\|64\|128` | Start a new city with this seed / map size (instead of the autosave; once you play it, the old autosave moves to the previous cities before it is written over — `?load=` too) |
 | `?load=<name>` | Load a save by name; `?load=fixture:<name>` loads a city from `fixtures/saves/` (e.g. `fixture:demo-64`) |
 | `?speed=0..3` | Initial speed (0 = paused) |
-| `?autosave=0` | Never write the autosave from this tab |
+| `?autosave=0` | Never write the autosave from this tab — nor previous cities: New / Load / Import keep no copy |
 | `?quality=low\|high` | Graphics quality for this page only (`?shadows=0` = `low`) |
 | `?debug=1` | Performance overlay and the `window.__city` debug API in the static build (always on in dev) |
 

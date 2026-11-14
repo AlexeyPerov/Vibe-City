@@ -9,11 +9,20 @@ export const SLOT_NAME_RE = /^[a-z0-9_-]{1,64}$/;
 export const SLOT_NAME_MAX = 64;
 /** The slot autosave writes and a plain page load resumes. */
 export const AUTOSAVE_SLOT = 'autosave';
+/**
+ * Slots of previous cities (P2-D57): New City, Load or Import keep a city with unsaved progress in one of
+ * them before it is replaced; the newest few stay. The Save as field cannot take these names.
+ */
+export const PREVIOUS_SLOTS: readonly string[] = ['previous-1', 'previous-2', 'previous-3'];
 /** Largest save accepted from a request body or an imported file. */
 export const MAX_SAVE_BYTES = 5 * 1024 * 1024;
 
 export function isSlotName(name: unknown): name is string {
   return typeof name === 'string' && SLOT_NAME_RE.test(name);
+}
+
+export function isPreviousSlot(name: string): boolean {
+  return PREVIOUS_SLOTS.includes(name);
 }
 
 export function checkSlotName(name: string): void {
@@ -82,11 +91,43 @@ export function saveMetaOf(name: string, data: unknown, bytes: number | null = n
   };
 }
 
-/** Autosave first, then the newest saves; equal times by name. */
+/** Autosave first, then previous cities, then the other saves; newest first within each, equal times by name. */
 export function sortSaves(list: readonly SaveMeta[]): SaveMeta[] {
+  const group = (meta: SaveMeta): number => (meta.name === AUTOSAVE_SLOT ? 0 : isPreviousSlot(meta.name) ? 1 : 2);
   return [...list].sort((a, b) => {
-    if ((a.name === AUTOSAVE_SLOT) !== (b.name === AUTOSAVE_SLOT)) return a.name === AUTOSAVE_SLOT ? -1 : 1;
+    const byGroup = group(a) - group(b);
+    if (byGroup !== 0) return byGroup;
     const byTime = (b.savedAt ?? '').localeCompare(a.savedAt ?? '');
     return byTime !== 0 ? byTime : a.name.localeCompare(b.name);
   });
+}
+
+/** Two rows of the same written file: a copy keeps the city, save time and date of the original. */
+export function sameSave(a: SaveMeta, b: SaveMeta): boolean {
+  return !a.broken && !b.broken && a.savedAt === b.savedAt && a.city === b.city && a.summary?.tick === b.summary?.tick;
+}
+
+/** Where the next kept city goes, and the previous city it overwrites there (`null`: nothing is lost). */
+export interface PreviousSlotChoice {
+  name: string;
+  replaces: SaveMeta | null;
+}
+
+/**
+ * The previous-city slot the next kept city goes to (P2-D57): `own` — the slot the city in play was loaded
+ * from, while it still holds what it held then (its older copy gives way); else the first empty slot;
+ * else the oldest one (an unreadable file first).
+ */
+export function nextPreviousSlot(
+  list: readonly SaveMeta[],
+  own: { name: string; savedAt: string | null } | null = null,
+): PreviousSlotChoice {
+  const slots = PREVIOUS_SLOTS.map((name) => ({ name, meta: list.find((m) => m.name === name) ?? null }));
+  const mine = own ? slots.find((s) => s.name === own.name) : undefined;
+  if (mine && (mine.meta === null || (!mine.meta.broken && mine.meta.savedAt === own?.savedAt))) return { name: mine.name, replaces: null };
+  const empty = slots.find((s) => s.meta === null);
+  if (empty) return { name: empty.name, replaces: null };
+  const age = (meta: SaveMeta | null): string => (meta === null || meta.broken ? '' : (meta.savedAt ?? ''));
+  const [oldest] = [...slots].sort((a, b) => age(a.meta).localeCompare(age(b.meta)) || a.name.localeCompare(b.name));
+  return { name: oldest!.name, replaces: oldest!.meta };
 }

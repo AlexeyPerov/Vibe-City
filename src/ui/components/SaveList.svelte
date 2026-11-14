@@ -1,6 +1,6 @@
 <script lang="ts">
   import { dateOf } from '../../core/sim/clock.ts';
-  import { AUTOSAVE_SLOT, type SaveMeta } from '../../persistence/slots.ts';
+  import { AUTOSAVE_SLOT, isPreviousSlot, type SaveMeta } from '../../persistence/slots.ts';
   import { formatMonthYear, formatMoney, formatSavedAt } from '../format.ts';
   import { en } from '../i18n/en.ts';
   import Icon from './Icon.svelte';
@@ -43,12 +43,17 @@
     <ul data-testid="save-list">
       {#each list as meta (meta.name)}
         {@const auto = meta.name === AUTOSAVE_SLOT}
+        {@const previous = isPreviousSlot(meta.name)}
         <li class="item" data-testid={`save-row-${meta.name}`}>
           <div class="info">
             <div class="title">
-              {#if auto}<span class="badge" title={t.autosaveHint}><Icon name="clock" size={12} />{t.autosave}</span>{/if}
+              {#if auto}
+                <span class="badge" title={t.autosaveHint}><Icon name="clock" size={12} />{t.autosave}</span>
+              {:else if previous}
+                <span class="badge previous" title={t.previousHint}><Icon name="undo" size={12} />{t.previous}</span>
+              {/if}
               <strong>{meta.city ?? meta.name}</strong>
-              {#if !auto && meta.city !== null}<span class="slot">{meta.name}</span>{/if}
+              {#if !auto && !previous && meta.city !== null}<span class="slot">{meta.name}</span>{/if}
             </div>
             {#if meta.broken}
               <small class="error">{t.unreadable}</small>
@@ -73,7 +78,7 @@
                 <button
                   type="button"
                   class="secondary"
-                  title={t.loadHint(meta.name)}
+                  title={previous ? t.loadPreviousHint : t.loadHint(meta.name)}
                   disabled={busy}
                   onclick={() => onload(meta.name)}
                   data-testid={`save-load-${meta.name}`}
@@ -114,7 +119,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    max-height: min(320px, calc(100vh - 380px));
+    max-height: min(320px, calc(100vh - 396px)); /* the note below takes up to three lines (P2-D57) */
     min-height: 60px;
     margin: 0;
     padding: 0;
@@ -169,6 +174,11 @@
     color: var(--hud-info);
     font-size: 11px;
     font-weight: 600;
+  }
+
+  .badge.previous {
+    background: rgb(255 255 255 / 0.1);
+    color: var(--hud-text);
   }
 
   .info small {

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { collectConsoleErrors, gotoGame, hash, snapshot, waitForGame } from './helpers.ts';
+import { advance, collectConsoleErrors, dragTiles, gotoGame, hash, highwayFrame, selectTool, snapshot, waitForGame } from './helpers.ts';
 
 // Saves (T14): Save / Load dialog with dev files, `?load=` and fixtures, export and import, autosave on
 // reload, IndexedDB in a real browser. The e2e dev server keeps its saves in test-results/e2e-saves
@@ -20,6 +20,56 @@ async function boot(page: Page, query: string): Promise<string[]> {
 }
 
 const ready = waitForGame;
+
+/**
+ * Saves of this page only: the test answers /__saves itself, because parallel tests share the e2e saves
+ * folder with its `autosave` and previous-city slots (the server side is covered by the first test).
+ * Fixtures still come from the dev server. `files`: slot → JSON text; `puts`: the slots written, in order.
+ */
+async function pageSaves(page: Page, initial: Record<string, string> = {}): Promise<{ files: Map<string, string>; puts: string[] }> {
+  const files = new Map(Object.entries(initial));
+  const puts: string[] = [];
+  await page.route('**/__saves/**', async (route: Route) => {
+    const request = route.request();
+    const name = new URL(request.url()).pathname.replace(/^\/__saves\/?/, '');
+    if (name.startsWith('fixtures/')) {
+      await route.continue();
+    } else if (name === '') {
+      const list = [...files].map(([slot, text]) => {
+        const file = JSON.parse(text) as { name: string; savedAt: string; version: number; summary: unknown };
+        return { name: slot, city: file.name, savedAt: file.savedAt, version: file.version, summary: file.summary, bytes: null, broken: false };
+      });
+      await route.fulfill({ json: list });
+    } else if (request.method() === 'PUT') {
+      files.set(name, request.postData() ?? '');
+      puts.push(name);
+      await route.fulfill({ json: {} });
+    } else if (request.method() === 'DELETE') {
+      await route.fulfill(files.delete(name) ? { json: {} } : { status: 404, json: { error: 'not_found' } });
+    } else if (files.has(name)) {
+      await route.fulfill({ body: files.get(name)!, contentType: 'application/json' });
+    } else {
+      await route.fulfill({ status: 404, json: { error: 'not_found' } });
+    }
+  });
+  return { files, puts };
+}
+
+/** The tab goes to the background (or closes): what the browser tells the page. */
+async function hideTab(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+}
+
+/** A street from the highway, by mouse: the city is built in. */
+async function buildStreet(page: Page): Promise<void> {
+  const at = await highwayFrame(page);
+  await selectTool(page, 'road');
+  await dragTiles(page, at(10, 1), at(10, 6));
+  await page.keyboard.press('Escape');
+}
 
 /** A small town: a street across the highway, homes and shops along it; then `ticks` days of growth. */
 async function buildTown(page: Page, ticks: number): Promise<void> {
@@ -110,6 +160,7 @@ test('export downloads a .citysave.json, import brings the city back, a wrong fi
 
   await page.getByTestId('open-new-city').click();
   await page.getByTestId('new-city-create').click();
+  await expect(page.getByTestId('new-city-dialog')).toHaveCount(0); // the built town is kept first (P2-D57)
   expect(await hash(page)).not.toBe(expected);
 
   await page.getByTestId('open-save-load').click();
@@ -148,27 +199,7 @@ test('a first-prototype (v1) file imports as a v2 city with the 24-month adaptat
 });
 
 test('a reload continues from the autosave: every 12 game months and when the tab is hidden', async ({ page }) => {
-  // Parallel tests share the e2e saves folder and its `autosave` slot: this test keeps the slot to
-  // itself by answering /__saves for its page (the server side is covered by the test above).
-  const files = new Map<string, string>();
-  await page.route('**/__saves/**', async (route: Route) => {
-    const request = route.request();
-    const name = new URL(request.url()).pathname.replace(/^\/__saves\/?/, '');
-    if (name === '') {
-      const list = [...files].map(([slot, text]) => {
-        const file = JSON.parse(text) as { name: string; savedAt: string; version: number; summary: unknown };
-        return { name: slot, city: file.name, savedAt: file.savedAt, version: file.version, summary: file.summary, bytes: null, broken: false };
-      });
-      await route.fulfill({ json: list });
-    } else if (request.method() === 'PUT') {
-      files.set(name, request.postData() ?? '');
-      await route.fulfill({ json: {} });
-    } else if (files.has(name)) {
-      await route.fulfill({ body: files.get(name)!, contentType: 'application/json' });
-    } else {
-      await route.fulfill({ status: 404, json: { error: 'not_found' } });
-    }
-  });
+  const { files } = await pageSaves(page);
   const errors = await boot(page, '?seed=33&speed=0');
   await buildTown(page, 13 * 30 + 5); // twelve months pass: the autosave is written
   await expect.poll(() => files.has('autosave')).toBe(true);
@@ -183,10 +214,7 @@ test('a reload continues from the autosave: every 12 game months and when the ta
   await page.evaluate(() => window.__city!.step(10));
   const latest = await hash(page);
   expect(latest).not.toBe(yearly);
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
+  await hideTab(page);
   await expect.poll(() => JSON.parse(files.get('autosave') ?? '{}').summary?.tick).toBe(13 * 30 + 15);
   await page.reload();
   await ready(page);
@@ -196,6 +224,93 @@ test('a reload continues from the autosave: every 12 game months and when the ta
   await page.goto('/?seed=34&speed=0');
   await ready(page);
   expect((await snapshot(page)).seed).toBe(34);
+  expect(errors).toEqual([]);
+});
+
+test('New City keeps a played city as a previous city; it loads back bit for bit and swaps places with the city in play (P2-D57)', async ({ page }) => {
+  const saves = await pageSaves(page);
+  const errors = await boot(page, '?load=fixture:e2e-start&speed=0');
+  const first = await advance(page, 90); // a few months played since the fixture
+  const firstHash = await hash(page);
+
+  await page.getByTestId('open-new-city').click();
+  await expect(page.getByTestId('new-city-note')).toHaveText(`The current city, “${first.name}”, is kept in Save / Load as a previous city.`);
+  await page.getByTestId('new-city-name').fill('Second Town');
+  await page.getByTestId('new-city-create').click();
+  await expect(page.getByTestId('new-city-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('city-name')).toHaveText('Second Town');
+  expect(saves.puts).toEqual(['previous-1']);
+
+  await page.getByTestId('open-save-load').click();
+  const row = page.getByTestId('save-row-previous-1');
+  await expect(row).toContainText('Previous city');
+  await expect(row).toContainText(first.name);
+  await expect(row).toContainText(`${first.population.toLocaleString('en-US')} residents`);
+  await expect(page.getByTestId('replace-note')).toHaveText('Loading or importing replaces the current city; it has no unsaved progress.');
+  await page.keyboard.press('Escape');
+
+  // The new city built in, the previous one loaded: the new city takes its slot, nothing else is written.
+  await buildStreet(page);
+  await advance(page, 30);
+  const secondHash = await hash(page);
+  await page.getByTestId('open-save-load').click();
+  await expect(page.getByTestId('replace-note')).toHaveText(
+    'Loading or importing replaces the current city and keeps “Second Town” in this list as a previous city.',
+  );
+  await page.getByTestId('save-load-previous-1').click();
+  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
+  expect(await hash(page)).toBe(firstHash);
+  await expect(page.getByTestId('city-name')).toHaveText(first.name);
+  expect(saves.puts).toEqual(['previous-1', 'previous-1', 'autosave']); // its slot taken: autosaved at once
+
+  await page.getByTestId('open-save-load').click();
+  await expect(page.getByTestId('save-row-previous-1')).toContainText('Second Town');
+  await expect(page.getByTestId('save-row-previous-2')).toHaveCount(0);
+  await page.getByTestId('save-load-previous-1').click();
+  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
+  expect(await hash(page)).toBe(secondHash);
+  expect(errors).toEqual([]);
+});
+
+test('a ?seed= page moves the old autosave to a previous city once its new city is played; ?autosave=0 writes nothing (P2-D57)', async ({ page }) => {
+  const errors = await boot(page, '?load=fixture:e2e-start&speed=0&autosave=0');
+  const autosaved = await snapshot(page);
+  const autosavedHash = await hash(page);
+  const fixture = readFileSync(resolve('fixtures/saves/e2e-start.json'), 'utf8');
+  const saves = await pageSaves(page, { autosave: fixture });
+
+  await page.goto('/?seed=44&speed=0'); // a new city instead of the autosave
+  await ready(page);
+  expect((await snapshot(page)).seed).toBe(44);
+  expect(saves.puts).toEqual([]); // not played: nothing moves
+  await buildStreet(page);
+  await expect.poll(() => saves.puts).toEqual(['previous-1']);
+  expect(JSON.parse(saves.files.get('previous-1')!)).toEqual(JSON.parse(fixture)); // as it was
+  await hideTab(page);
+  await expect.poll(() => saves.puts).toEqual(['previous-1', 'autosave']);
+  const seeded = await hash(page);
+
+  await page.goto('/?speed=0'); // a plain load continues the autosave: now the seed-44 city
+  await ready(page);
+  expect(await hash(page)).toBe(seeded);
+  await page.getByTestId('open-save-load').click();
+  await expect(page.getByTestId('save-row-previous-1')).toContainText(autosaved.name);
+  await page.getByTestId('save-load-previous-1').click();
+  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
+  expect(await hash(page)).toBe(autosavedHash);
+
+  // Autosave off: the dialog says the city is not kept, and nothing is written.
+  await page.goto('/?seed=45&speed=0&autosave=0');
+  await ready(page);
+  await buildStreet(page);
+  const written = saves.puts.length;
+  await page.getByTestId('open-new-city').click();
+  await expect(page.getByTestId('new-city-note')).toHaveText(
+    'The current city will be replaced. Autosave is off in this tab, so it is not kept: save it first in Save / Load.',
+  );
+  await page.getByTestId('new-city-create').click();
+  await expect(page.getByTestId('new-city-dialog')).toHaveCount(0);
+  expect(saves.puts).toHaveLength(written);
   expect(errors).toEqual([]);
 });
 

@@ -14,6 +14,7 @@ import { alertTexts, inspectorTexts, mapTexts, problemTexts } from './diagnostic
 import { notificationTexts, type NotificationText } from './notifications.ts';
 import type { NotificationParams } from '../../core/sim/notifications.ts';
 import type { UiNotificationKey } from '../../game/ui-snapshot.ts';
+import { keepTexts } from './saves.ts';
 import { newCityFireTexts, newToolCosts, newToolHints, newToolNames, toolTexts } from './tools.ts';
 import { undoTexts } from './undo.ts';
 
@@ -377,12 +378,12 @@ export const en = {
     exportHint: 'Download the current city as a .citysave.json file',
     import: 'Import file',
     importHint: 'Load a city from a .citysave.json file: the current city is replaced',
-    warning: 'Loading or importing replaces the current city.',
     saved: (slot: string): string => `Saved as “${slot}”`,
     deleted: (slot: string): string => `Deleted “${slot}”`,
     exported: (file: string): string => `Exported ${file}`,
     startFailed: (name: string): string => `Could not load “${name}” at start, a new city began instead.`,
     errors: saveErrors,
+    ...keepTexts,
   },
   newCity: {
     title: 'New city',
@@ -395,9 +396,11 @@ export const en = {
     sizeHints: { 32: 'Small', 64: 'Standard', 128: 'Large' } as const,
     create: 'Create city',
     cancel: 'Cancel',
-    warning: 'The current city will be replaced.',
     invalidName: `Use 1–${BALANCE.city.nameMaxLength} characters`,
     invalidSeed: 'Use a whole number from 0 to 4294967295',
     ...newCityFireTexts,
+    note: keepTexts.newCityNote,
+    keepFailed: keepTexts.keepFailed,
+    createAnyway: keepTexts.createAnyway,
   },
 } as const;

@@ -13,11 +13,12 @@ import { cityProblems } from '../core/sim/problems.ts';
 import { createNewGame } from '../core/state.ts';
 import type { Department, MapSize, TileCoord, ZoneKey } from '../core/types.ts';
 import { xy } from '../core/world/world.ts';
+import type { SaveMeta } from '../persistence/slots.ts';
 import type { OverlayMode } from '../render/overlay-modes.ts';
 import type { GraphicsSettings } from '../render/quality.ts';
 import { CityAlerts, type Alert } from './city-alerts.ts';
 import type { Speed } from './loop.ts';
-import type { SaveManager } from './saves.ts';
+import type { ReplaceOptions, SaveManager } from './saves.ts';
 import type { GameSession, UndoOutcome, Unsubscribe } from './session.ts';
 import type { ToolId, ToolStateStore } from './tools/index.ts';
 import { buildUiSnapshot, snapshotDetails, type SnapshotDetails, type SnapshotViews, type UiNotification, type UiSnapshot } from './ui-snapshot.ts';
@@ -401,11 +402,18 @@ export class UiBridge {
 
   /**
    * Replaces the game with a new city (ARCHITECTURE §6: the renderer rebuilds everything). Like a load,
-   * the full world change publishes the snapshot at once.
+   * the full world change publishes the snapshot at once. With saves, a current city with unsaved
+   * progress is kept as a previous city first (P2-D57): the promise resolves with its slot once the new
+   * city is in play, or rejects with `KeepError` and leaves the current one; with nothing to keep the
+   * new city is in play before this returns.
    */
-  newCity(options: NewCityOptions): void {
+  newCity(options: NewCityOptions, replace: ReplaceOptions = {}): Promise<SaveMeta | null> {
     const createdAt = this.#options.now?.() ?? '';
-    this.#session.replaceState(createNewGame({ ...options, createdAt }));
+    const state = createNewGame({ ...options, createdAt });
+    const { saves } = this.#options;
+    if (saves) return saves.newCity(state, replace);
+    this.#session.replaceState(state);
+    return Promise.resolve(null);
   }
 
   dispose(): void {

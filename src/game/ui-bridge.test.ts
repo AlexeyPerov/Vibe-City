@@ -4,6 +4,10 @@ import { stampBuilding } from '../core/rules/test-helpers.ts';
 import { troubleTown } from '../core/sim/diagnostics-fixtures.ts';
 import { createNewGame } from '../core/state.ts';
 import type { Speed } from './loop.ts';
+import type { SaveFile } from '../persistence/format.ts';
+import { saveMetaOf } from '../persistence/slots.ts';
+import type { SaveStore } from '../persistence/store.ts';
+import { SaveManager } from './saves.ts';
 import { GameSession } from './session.ts';
 import type { ToolId, ToolUiState } from './tools/index.ts';
 import type { MapView, OverlayMode } from '../render/overlay-modes.ts';
@@ -288,6 +292,28 @@ describe('UiBridge notifications and new city', () => {
     const bridge = new UiBridge(session, { now: () => '2026-11-09T10:00:00.000Z' });
     bridge.newCity({ name: 'Dated', seed: 3, size: 64 });
     expect(session.state.meta).toEqual({ name: 'Dated', seed: 3, createdAt: '2026-11-09T10:00:00.000Z' });
+  });
+
+  it('with saves, New City keeps a played city as a previous city first (P2-D57); with nothing to keep it is in play at once', async () => {
+    const files = new Map<string, SaveFile>();
+    const store: SaveStore = {
+      kind: 'browser',
+      list: async () => [...files].map(([name, file]) => saveMetaOf(name, file)),
+      load: async (name) => files.get(name),
+      save: async (name, file) => void files.set(name, file),
+      remove: async (name) => void files.delete(name),
+    };
+    const session = new GameSession(createNewGame({ seed: 1, size: 32, name: 'Old Town' }), { speed: 0 });
+    const saves = new SaveManager(session, { store, now: () => '2026-11-14T10:00:00.000Z', startup: { requested: null, loadedFrom: null, error: null } });
+    const bridge = new UiBridge(session, { saves });
+    const untouched = bridge.newCity({ name: 'Second', seed: 2, size: 32 });
+    expect(session.state.meta.name).toBe('Second');
+    expect(await untouched).toBeNull();
+    session.dispatch({ type: 'setCityName', name: 'Built' });
+    const kept = await bridge.newCity({ name: 'Third', seed: 3, size: 32 });
+    expect(kept).toMatchObject({ name: 'previous-1', city: 'Built' });
+    expect(session.state.meta.name).toBe('Third');
+    expect([...files.keys()]).toEqual(['previous-1']);
   });
 
   it('keeps the New City fires option in the created city (P2-09); on when not given', () => {
