@@ -162,9 +162,14 @@ first steps** at the top of the Controls window (`?`) brings it back.
    road — never just the radius; *Result* shows the value the service moves (crime, fire risk,
    education, health, 0–100). The waste map shows street waste above the harmless 4 units a building
    and how full each landfill tile is. Every legend names its unit.
-   **Inspect** (`Q`) a tile: the info panel answers *"Why isn't it growing?"* — no road, no demand, no
-   power, low desirability, too young, the density limit and so on — and shows the lot's density and the
-   stage it allows. For a home or a workplace it lists each service (served, no places left, out of
+   **Inspect** (`Q`) a tile: the info panel answers *"Why isn't it growing?"* with a checklist of
+   everything the next step needs — *Stage 2 needs all of these*: a road to the highway, power (from
+   stage 2), water (from stage 3), a density that allows the stage, demand, desirability and age, each
+   ticked or crossed with its numbers (a merge into 2×2 needs four stage-3 neighbours in a square; an
+   empty lot needs a road and demand). Every cross must go, and the list runs in the order to fix
+   them: a low-density house in a town without a power plant shows power crossed first, then the
+   density. A building losing its stage says so above the list; with nothing crossed it shows the
+   monthly chance. The panel also shows the lot's density and the stage it allows. For a home or a workplace it lists each service (served, no places left, out of
    reach…; muted, with a note, while a missing service costs nothing yet — below 1,000 residents),
    crime, fire risk, education and health (now → where they are heading) and its street waste;
    *Why this value?* breaks desirability down into every term, with service penalties marked by the
@@ -179,7 +184,9 @@ first steps** at the top of the Controls window (`?`) brings it back.
    back — a service with no places left, out of reach or not built yet, buildings stopped for lack of
    road, power, water or funding, homes and workplaces without power or water (or whose growth waits
    for it), power plants and pumps that do not work (no road, a pump without power), waste with nowhere
-   to go or landfill tiles without a road, full landfills, density limits, a coming deficit — the
+   to go or landfill tiles without a road, full landfills, density limits (only for buildings whose next
+   stage already has power and water — the others are listed under power or water first: build the
+   plant, then raise the density), a coming deficit — the
    most urgent first (warnings, then notes), within that the most residents and jobs affected first.
    Service gaps of a town that does not pay for them yet (below 1,000 residents, or early in the v1
    transition) are folded into *Not needed yet* at the end. *Show* flies the camera to the worst place

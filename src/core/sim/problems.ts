@@ -14,7 +14,19 @@ import type { Building } from '../world/buildings.ts';
 import { adaptationActive, adaptationMonthsLeft, adaptationScale } from './adaptation.ts';
 import { peopleOf, type DiagnosticsContext } from './diagnostics.ts';
 import { forecast } from './forecast.ts';
-import { canUpgrade, checkRequirements, densityBlock, extraConsumption, hasRoadAccess, waitingOnlyFor, type GrowthBlockCode } from './growth-rules.ts';
+import {
+  canUpgrade,
+  checkRequirements,
+  densityBlock,
+  extraConsumption,
+  hasRoadAccess,
+  isZoneBuilding,
+  stageRequires,
+  upgradeBlocks,
+  waitingOnlyFor,
+  type GrowthBlockCode,
+  type ZoneBuilding,
+} from './growth-rules.ts';
 import { footprintsDistance } from './service-allocation.ts';
 import { facilityStatus } from './services.ts';
 import { shortageFactor } from './social-field.ts';
@@ -203,52 +215,119 @@ function resourceOfBlock(code: GrowthBlockCode): Resource | null {
  */
 function nextStageLacks(state: GameState, b: Building): boolean {
   const r: Resource = b.level === 1 ? 'power' : 'water';
+  return lacksFor(state, b, b.level === 1 ? 2 : 3, r);
+}
+
+/** The resource is missing on the tile of `b`, or the network has less to spare than stage `next` adds. */
+function lacksFor(state: GameState, b: Building, next: 2 | 3, r: Resource): boolean {
   if (state.world[r][b.y * state.world.width + b.x] !== 1) return true;
-  return spareCapacity(state, r) < extraConsumption([b], { ...b, level: b.level === 1 ? 2 : 3 }, r);
+  return spareCapacity(state, r) < extraConsumption([b], { ...b, level: next }, r);
+}
+
+/**
+ * The resources stage `next` of a 1×1 with road access lacks by the rule (`upgradeBlocks`: the stage's
+ * requirements and spare capacity for what it adds), the density aside. The cheap `lacksFor` filter first,
+ * so the rule runs only for buildings that may lack one.
+ */
+function resourcesForNext(state: GameState, b: ZoneBuilding, next: 2 | 3): Resource[] {
+  if (!RESOURCES.some((r) => stageRequires(next, r) && lacksFor(state, b, next, r))) return [];
+  const out: Resource[] = [];
+  for (const block of upgradeBlocks(state, b, next)) {
+    const r = resourceOfBlock(block.code);
+    if (r && !out.includes(r)) out.push(r);
+  }
+  return out;
 }
 
 const RESOURCES: readonly Resource[] = ['power', 'water'];
 const PRODUCER: Record<Resource, BuildTarget> = { power: 'power_plant', water: 'water_pump' };
 
+/** Buildings held back by power, water or their density, by what holds them (one pass, P2-D43, P2-D51). */
+interface GrowthHolds {
+  /** On the road network without the resource their own stage needs: they lose the stage (`checkRequirements`). */
+  without: Record<Resource, Tally>;
+  /** 1×1 whose next stage waits for the resource alone (`waitingOnlyFor`: the monthly "Buildings need power"). */
+  waiting: Record<Resource, Tally>;
+  /** 1×1 at the top stage of their density whose next stage also lacks the resource: denser zoning alone cannot help. */
+  denser: Record<Resource, Tally>;
+  /** 1×1 at the top stage of their density with demand to grow and the power and water their next stage needs. */
+  density: Tally;
+  low: number;
+  medium: number;
+}
+
 /**
- * Power and water (P2-D43). For each resource: R/C/I on the road network left without what their stage
- * needs (`checkRequirements`: the rule that takes their stage away after a few months) and 1×1 buildings
- * whose upgrade waits for it alone (`waitingOnlyFor`: the monthly "Buildings need power" hint) — one entry,
- * a warning when somebody is without, a note when only growth waits. Then the power plants and pumps that do
- * not work: off the network (`inNetwork`, the rule of `recomputeUtilities`) or, for a pump, without power.
- * Civic buildings without power or water are `facility_not_working`; buildings without a road `no_road_access`.
+ * Sorts the active R/C/I on the road network (buildings without a road are `no_road_access`):
+ * - without the power or water of their own stage (stage 1 needs neither);
+ * - 1×1 at stage 1–2 whose density does not allow the next stage, while their zone has demand to grow
+ *   (`upgradeMinDemand`): `denser` for each resource the next stage lacks by the rule (one its own stage
+ *   lacks already counts as `without`), else `density` — then raising the density is what they need;
+ * - 1×1 whose density allows the next stage and that wait for nothing but a resource: `waiting`.
  */
-function utilityProblems(state: GameState): CityProblem[] {
-  const without: Record<Resource, Tally> = { power: new Tally(), water: new Tally() };
-  const waiting: Record<Resource, Tally> = { power: new Tally(), water: new Tally() };
+function growthHolds(state: GameState): GrowthHolds {
+  const tallies = (): Record<Resource, Tally> => ({ power: new Tally(), water: new Tally() });
+  const holds: GrowthHolds = { without: tallies(), waiting: tallies(), denser: tallies(), density: new Tally(), low: 0, medium: 0 };
+  const min = BALANCE.growth.upgradeMinDemand;
   for (const b of state.buildings) {
-    if (b.state !== 'active' || !isZoneKey(b.kind) || !hasRoadAccess(state, b)) continue;
+    if (b.state !== 'active' || !isZoneBuilding(b) || !hasRoadAccess(state, b)) continue;
+    const own: Resource[] = [];
     // Stage 1 needs neither power nor water.
     if (b.level > 1 || b.w > 1) {
       for (const block of checkRequirements(state, b)) {
         const r = resourceOfBlock(block.code);
-        if (r) without[r].add(state, b, 0, peopleOf(b));
+        if (r) {
+          holds.without[r].add(state, b, 0, peopleOf(b));
+          own.push(r);
+        }
       }
     }
-    if (b.w === 1 && b.level < 3 && nextStageLacks(state, b)) {
+    if (b.w > 1 || b.level >= 3) continue;
+    const next = b.level === 1 ? 2 : 3;
+    if (densityBlock(state.world, b, next)) {
+      if (state.economy.demand[b.kind] < min) continue;
+      const lacking = resourcesForNext(state, b, next);
+      if (lacking.length > 0) {
+        for (const r of lacking) if (!own.includes(r)) holds.denser[r].add(state, b, 0, peopleOf(b));
+        continue;
+      }
+      holds.density.add(state, b, 1, 0);
+      if (b.level === 1) holds.low += 1;
+      else holds.medium += 1;
+    } else if (nextStageLacks(state, b)) {
       const r = waitingOnlyFor(b, canUpgrade(state, b));
-      if (r) waiting[r].add(state, b, 0, peopleOf(b));
+      if (r) holds.waiting[r].add(state, b, 0, peopleOf(b));
     }
   }
+  return holds;
+}
+
+/**
+ * Power and water (P2-D43, P2-D51). For each resource one entry: R/C/I on the road network left without
+ * what their stage needs (`checkRequirements`: the rule that takes their stage away after a few months),
+ * 1×1 buildings whose upgrade waits for it alone (`waitingOnlyFor`: the monthly "Buildings need power"
+ * hint) and 1×1 at the top stage of their density whose next stage lacks it too — a warning when somebody
+ * is without, a note when only growth waits. Its fix is the plant or the pump; raising the density comes
+ * after, as `density_limit`, once the resource is there. Then the power plants and pumps that do not work:
+ * off the network (`inNetwork`, the rule of `recomputeUtilities`) or, for a pump, without power. Civic
+ * buildings without power or water are `facility_not_working`; buildings without a road `no_road_access`.
+ */
+function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
   const out: CityProblem[] = [];
   const people: Record<Resource, number> = { power: 0, water: 0 };
   const { stats } = state;
   for (const r of RESOURCES) {
-    const off = without[r];
-    const wait = waiting[r];
-    if (off.count === 0 && wait.count === 0) continue;
+    const off = holds.without[r];
+    const wait = holds.waiting[r];
+    const dense = holds.denser[r];
+    if (off.count === 0 && wait.count === 0 && dense.count === 0) continue;
     const supply = r === 'power' ? stats.powerSupply : stats.waterSupply;
     const demand = r === 'power' ? stats.powerDemand : stats.waterDemand;
+    // The three groups never share a building: `waiting` and `denser` split on the density, `denser` skips `without`.
     const tally = new Tally();
-    tally.affected = off.affected + wait.affected;
-    tally.count = off.count + wait.count;
+    tally.affected = off.affected + wait.affected + dense.affected;
+    tally.count = off.count + wait.count + dense.count;
     tally.amount = Math.max(0, demand - supply);
-    tally.example = off.example ?? wait.example;
+    tally.example = off.example ?? wait.example ?? dense.example;
     people[r] = tally.affected;
     out.push(
       problem({
@@ -256,7 +335,7 @@ function utilityProblems(state: GameState): CityProblem[] {
         severity: off.count > 0 ? 'warning' : 'info',
         tally,
         actions: [{ kind: 'build', target: PRODUCER[r] }],
-        detail: { without: off.count, waiting: wait.count, supply, demand },
+        detail: { without: off.count, waiting: wait.count, denser: dense.count, supply, demand },
       }),
     );
   }
@@ -339,23 +418,15 @@ function wasteProblems(state: GameState): CityProblem[] {
   return out;
 }
 
-/** Active 1×1 R/C/I at the top stage their density allows while their zone has demand to grow. */
-function densityProblem(state: GameState): CityProblem | null {
-  const tally = new Tally();
-  let low = 0;
-  let medium = 0;
-  const min = BALANCE.growth.upgradeMinDemand;
-  for (const b of state.buildings) {
-    if (b.state !== 'active' || !isZoneKey(b.kind) || b.w > 1 || b.level >= 3) continue;
-    if (state.economy.demand[b.kind] < min) continue;
-    const block = densityBlock(state.world, b, b.level === 1 ? 2 : 3);
-    if (!block) continue;
-    tally.add(state, b, 1, 0);
-    if (b.level === 1) low += 1;
-    else medium += 1;
-  }
+/**
+ * Active 1×1 R/C/I on the road network at the top stage their density allows, while their zone has demand
+ * to grow and their next stage has the power and water it needs: raising the density is their fix. Those
+ * whose next stage lacks power or water are counted under that resource instead (P2-D51).
+ */
+function densityProblem(state: GameState, holds: GrowthHolds): CityProblem | null {
+  const tally = holds.density;
   if (tally.count === 0) return null;
-  return problem({ code: 'density_limit', severity: 'info', tally, actions: [{ kind: 'build', target: 'density' }], detail: { low, medium } });
+  return problem({ code: 'density_limit', severity: 'info', tally, actions: [{ kind: 'build', target: 'density' }], detail: { low: holds.low, medium: holds.medium } });
 }
 
 /** Active R/C/I without a road to the highway: no service, no waste collection. */
@@ -422,13 +493,14 @@ export function cityProblems(state: GameState, ctx: DiagnosticsContext): CityPro
     if (status !== 'working' && status !== 'construction') stopped.push({ f, kind: f.kind, reason: status });
   }
   const byReason = new Map<StoppedReason, Tally>(STOPPED_REASONS.map((r) => [r, new Tally()]));
+  const holds = growthHolds(state);
   const districts = [
     ...serviceProblems(state, ctx, stopped, byReason),
     ...stoppedProblems(state, stopped, byReason),
-    ...utilityProblems(state),
+    ...utilityProblems(state, holds),
     ...wasteProblems(state),
   ];
-  const density = densityProblem(state);
+  const density = densityProblem(state, holds);
   if (density) districts.push(density);
   const road = noRoadProblem(state);
   if (road) districts.push(road);

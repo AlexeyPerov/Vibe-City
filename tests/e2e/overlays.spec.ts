@@ -1,5 +1,18 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { collectConsoleErrors, clickTile as clickAt, gotoGame, NEW_PLAYER, settleChunks } from './helpers.ts';
+import {
+  advance,
+  buildingsOfKind,
+  collectConsoleErrors,
+  clickTile as clickAt,
+  dragTiles,
+  gotoGame,
+  highwayFrame,
+  NEW_PLAYER,
+  selectTool,
+  settleChunks,
+  snapshot,
+  tileInfo,
+} from './helpers.ts';
 
 // Data overlays and the "why isn't it growing?" inspector (T15). Seed 42 on 64×64: the highway runs
 // along row 39. A paused game (speed=0): commands apply at once.
@@ -152,7 +165,8 @@ test('the inspector says why a tile does not grow: no road, cut-off road, no pow
   await page.evaluate(() => window.__city!.dispatch({ type: 'bulldoze', rect: { x: 23, y: 36, w: 1, h: 1 } }));
   const shop = await reasons(page, 27, 31);
   expect(shop).toContain('no_power');
-  await expect(info).toContainText('Stage 2 needs power');
+  await expect(info.getByTestId('growth-checklist')).toContainText('Stage 2 needs all of these');
+  await expect(info).toContainText('No power: no working power plant on its roads');
   // 4. Pollution: the industry next to the homes keeps them below the stage-2 threshold.
   const house = await reasons(page, 29, 36);
   expect(house).toContain('low_desirability');
@@ -172,6 +186,73 @@ test('the inspector says why a tile does not grow: no road, cut-off road, no pow
   expect(lot).not.toBeNull();
   await clickTile(page, lot![0], lot![1]);
   await expect(page.getByTestId('growth-ok')).toHaveText('Growing normally');
+  expect(errors).toEqual([]);
+});
+
+test('a low-density house without power: the checklist names power and density, City issues asks for a power plant first (P2-D51)', async ({ page }) => {
+  // The UX review: a new town of low-density homes and industry and no power plant. The inspector named only
+  // the density and City issues said "Raise the density"; medium density bought that way grew nothing, as
+  // stage 2 needs power too. Everything by mouse and HUD buttons; the debug API aims, steps time and reads.
+  const errors = await boot(page, '?seed=7&speed=0&autosave=0');
+  const at = await highwayFrame(page);
+  await selectTool(page, 'road');
+  await dragTiles(page, at(30, 1), at(30, 10));
+  await selectTool(page, 'zone-r'); // low density: the picker's default
+  await expect(page.getByTestId('zone-density-low')).toHaveAttribute('aria-pressed', 'true');
+  await dragTiles(page, at(31, 1), at(33, 10));
+  await selectTool(page, 'zone-i');
+  await dragTiles(page, at(27, 1), at(29, 6));
+  await page.keyboard.press('Escape');
+  await advance(page, 8 * 30);
+
+  const houses = await buildingsOfKind(page, 'R');
+  let house: { x: number; y: number } | null = null;
+  for (const h of houses) if ((await tileInfo(page, h)).buildingInfo?.state === 'active') house = house ?? h;
+  expect(house, 'an active house').not.toBeNull();
+  await clickTile(page, house!.x, house!.y);
+  const list = page.getByTestId('growth-checklist');
+  await expect(list).toHaveAttribute('data-step', '2');
+  await expect(list).toContainText('Stage 2 needs all of these');
+  await expect(page.getByTestId('growth-ok')).toHaveCount(0);
+  // Every condition of stage 2 is listed, met or not; power and density are both unmet, power first.
+  const lines = await list.locator('li').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check')}:${e.getAttribute('data-code') ?? 'ok'}`));
+  expect(lines.map((l) => l.split(':')[0])).toEqual(['road', 'power', 'density', 'demand', 'desirability', 'age']);
+  expect(lines.slice(0, 3)).toEqual(['road:ok', 'power:no_power', 'density:density_limit']);
+  const checks = (await snapshot(page)).selected!.growth!.checks;
+  expect(lines).toEqual(checks.map((c) => `${c.code}:${c.blocker?.code ?? 'ok'}`));
+  await expect(list.locator('[data-check="power"]')).toContainText('No power: no working power plant on its roads');
+  await expect(list.locator('[data-check="density"]')).toContainText('Low density: stage 2 needs medium or high density');
+  await expect(page.getByTestId('growth-missing')).toHaveText(`${checks.filter((c) => c.blocker).length} missing`);
+  await page.getByTestId('info-panel').screenshot({ path: 'test-results/shots/inspector-checklist.png' });
+  await page.keyboard.press('Escape');
+
+  // City issues: power first — no "Raise the density" for houses that would not grow with it anyway.
+  await page.getByTestId('open-issues').click();
+  const panel = page.getByTestId('city-issues');
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('[data-testid="issue"][data-code="density_limit"]')).toHaveCount(0);
+  const power = panel.locator('[data-testid="issue"][data-code="power_shortage"]');
+  await expect(power).toContainText('Growth waits for power');
+  await expect(power).toContainText('need power to grow, then denser zoning');
+  await expect(power.getByTestId('issue-action')).toHaveText(['Build a power plant']);
+  await power.getByTestId('issue-action').click();
+  await expect(panel).toHaveCount(0);
+  expect(await snapshot(page)).toMatchObject({ tool: 'place-power', overlay: 'power' });
+
+  // A plant by the highway: power is there, and now the density is what the summary and the inspector name.
+  const site = at(10, 2);
+  await clickAt(page, site);
+  expect((await tileInfo(page, site)).buildingInfo).toMatchObject({ kind: 'power_plant', state: 'active' });
+  await page.keyboard.press('Escape');
+  await page.getByTestId('open-issues').click();
+  await expect(panel.locator('[data-testid="issue"][data-code="power_shortage"]')).toHaveCount(0);
+  const density = panel.locator('[data-testid="issue"][data-code="density_limit"]');
+  await expect(density).toContainText('Density holds growth back');
+  await expect(density.getByTestId('issue-action')).toHaveText(['Raise the density']);
+  await page.getByRole('button', { name: 'Close city issues' }).click();
+  await clickTile(page, house!.x, house!.y);
+  await expect(list.locator('[data-check="power"]')).toHaveAttribute('data-testid', 'growth-met');
+  await expect(list.locator('[data-check="density"]')).toHaveAttribute('data-code', 'density_limit');
   expect(errors).toEqual([]);
 });
 

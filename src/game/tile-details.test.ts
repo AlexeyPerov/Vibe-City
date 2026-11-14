@@ -68,13 +68,14 @@ describe('describeTile', () => {
     expect(describeTile(state, 5, HIGHWAY_ROW + 1)).toMatchObject({ power: true });
   });
 
-  it('says why the tile does not grow (T15): reasons, the chance when nothing blocks, what drags desirability', () => {
+  it('says why the tile does not grow (T15, P2-D51): status, the checklist, the chance when nothing blocks, what drags desirability', () => {
     const state = blankGame();
     pinDemand(state, { R: 50 });
-    expect(describeTile(state, 3, 20)?.growth).toEqual({ blockers: [{ code: 'no_zone' }], chance: null, drags: [] });
+    expect(describeTile(state, 3, 20)?.growth).toEqual({ status: [{ code: 'no_zone' }], next: null, checks: [], chance: null, drags: [] });
     zoneRect(state, 'R', 3, 6);
     const lotGrowth = describeTile(state, 3, 6)?.growth;
-    expect(lotGrowth?.blockers).toEqual([]);
+    expect(lotGrowth).toMatchObject({ status: [], next: 'lot' });
+    expect(lotGrowth?.checks.map((c) => [c.code, c.blocker])).toEqual([['road', null], ['demand', null]]);
     expect(lotGrowth?.chance).toBeGreaterThan(0);
 
     // A house next to a power plant: the plant's pollution keeps it at stage 1.
@@ -83,7 +84,8 @@ describe('describeTile', () => {
     lot(state, 5, HIGHWAY_ROW + 2);
     recomputeFields(state);
     const house = describeTile(state, 5, HIGHWAY_ROW + 2)?.growth;
-    expect(house?.blockers.map((b) => b.code)).toEqual(['low_desirability']);
+    expect(house?.status).toEqual([]);
+    expect(house?.checks.filter((c) => c.blocker).map((c) => c.blocker!.code)).toEqual(['low_desirability']);
     expect(house?.drags[0]?.term).toBe('pollution');
     expect(house?.chance).toBeNull();
     setDesirability(state, 90, 5, HIGHWAY_ROW + 2);
@@ -179,7 +181,8 @@ describe('describeTile: proto-2 diagnostics (P2-11)', () => {
     recomputeFields(state);
     setDesirability(state, 5, b.x, b.y);
     const tile = describeTile(state, b.x, b.y)!;
-    expect(tile.growth!.blockers.map((x) => x.code)).toContain('low_desirability');
+    expect(tile.growth!.next).toBe(2);
+    expect(tile.growth!.checks.find((c) => c.code === 'desirability')).toMatchObject({ value: 5, blocker: { code: 'low_desirability' } });
     const terms = tile.breakdown!.terms;
     for (const d of tile.growth!.drags) expect(d.value).toBe(Math.round(terms[d.term]));
     expect(tile.growth!.drags.some((d) => d.term === 'waste')).toBe(true);

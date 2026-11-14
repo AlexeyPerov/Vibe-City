@@ -11,12 +11,14 @@ import { getBuildingAt } from '../world/buildings.ts';
 import { inBounds } from '../world/world.ts';
 import { mergeBuildings } from './growth-actions.ts';
 import {
+  boundBlock,
   checkCapacity,
   checkRequirements,
   densityBlock,
   extraConsumption,
   isZoneBuilding,
   type GrowthBlock,
+  type GrowthBound,
   type ZoneBuilding,
 } from './growth-rules.ts';
 
@@ -56,27 +58,44 @@ export function squareDesirability(state: GameState, x: number, y: number): numb
   return ((desirability[i] ?? 0) + (desirability[i + 1] ?? 0) + (desirability[i + width] ?? 0) + (desirability[i + width + 1] ?? 0)) / 4;
 }
 
+/** The measured conditions of a merge of the square with top-left (x, y): average desirability and demand. */
+export interface MergeBounds {
+  desirability: GrowthBound;
+  demand: GrowthBound;
+}
+
+export function mergeBounds(state: GameState, kind: ZoneKey, x: number, y: number): MergeBounds {
+  return {
+    desirability: { value: squareDesirability(state, x, y), required: G.levelThreshold[kind].big },
+    demand: { value: state.economy.demand[kind], required: G.merge.minDemand },
+  };
+}
+
+/**
+ * Every condition of merging the four `parts` (the square with top-left (x, y)) but the partners and
+ * their density: each partner meeting its own requirements (stage 3 = those of a 2×2), average
+ * desirability, demand and spare capacity for the extra consumption. `checkMergeSquare` runs it once
+ * the density allows the merge; the inspector's checklist also when it does not.
+ */
+export function mergeSquareBlocks(state: GameState, kind: ZoneKey, x: number, y: number, parts: readonly ZoneBuilding[]): GrowthBlock[] {
+  const out: GrowthBlock[] = [];
+  for (const p of parts) {
+    for (const block of checkRequirements(state, p)) if (!out.some((o) => o.code === block.code)) out.push(block);
+  }
+  const m = mergeBounds(state, kind, x, y);
+  for (const block of [boundBlock('low_desirability', m.desirability), boundBlock('low_demand', m.demand)]) if (block) out.push(block);
+  return checkCapacity(state, parts, { kind, level: 3, w: 2, h: 2 }, out);
+}
+
 /**
  * Reasons the square with top-left (x, y) does not merge into a 2×2 `kind` building (empty: it may):
- * four partners, `high` density on all four lots (alone, proto-2 §1), each partner meeting its own
- * requirements (stage 3 = those of a 2×2), average desirability, demand and spare capacity for the
- * extra consumption.
+ * four partners, `high` density on all four lots (alone, proto-2 §1), then `mergeSquareBlocks`.
  */
 export function checkMergeSquare(state: GameState, kind: ZoneKey, x: number, y: number): GrowthBlock[] {
   const parts = squareBuildings(state, kind, x, y);
   if (!parts) return [{ code: 'no_merge_partners' }];
   const limit = densityBlock(state.world, { x, y, w: 2, h: 2 }, 'big');
-  if (limit) return [limit];
-  const out: GrowthBlock[] = [];
-  for (const p of parts) {
-    for (const block of checkRequirements(state, p)) if (!out.some((o) => o.code === block.code)) out.push(block);
-  }
-  const desirability = squareDesirability(state, x, y);
-  const threshold = G.levelThreshold[kind].big;
-  if (desirability < threshold) out.push({ code: 'low_desirability', value: desirability, required: threshold });
-  const demand = state.economy.demand[kind];
-  if (demand < G.merge.minDemand) out.push({ code: 'low_demand', value: demand, required: G.merge.minDemand });
-  return checkCapacity(state, parts, { kind, level: 3, w: 2, h: 2 }, out);
+  return limit ? [limit] : mergeSquareBlocks(state, kind, x, y, parts);
 }
 
 /** First square containing the building's tile that may merge (in `mergeSquares` order), or null. */

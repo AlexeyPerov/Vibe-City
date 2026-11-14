@@ -7,6 +7,7 @@ import type { GameState } from '../state.ts';
 import { isZoneKey, ZoneType, type ServiceKind } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { setZone } from '../world/density.ts';
+import { idx } from '../world/world.ts';
 import { diagnosticsContext } from './diagnostics.ts';
 import { civic, troubleTown } from './diagnostics-fixtures.ts';
 import { capacityOf } from './economy.ts';
@@ -288,17 +289,67 @@ describe('cityProblems (P2-11)', () => {
     expect(short.count).toBe(lacking(busy, 'power').count);
   });
 
-  it('density: buildings at the top stage of a low or medium lot while their zone has demand', () => {
+  it('density: buildings at the top stage of a low or medium lot while their zone has demand and their next stage has power and water', () => {
     const state = blankGame();
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
+    stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+    stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     lot(state, 11, 8, { level: 1, density: 'low' });
     lot(state, 11, 9, { level: 2, density: 'medium' });
     lot(state, 11, 10, { level: 1, density: 'high' });
+    lot(state, 20, 25, { level: 1, density: 'low' }); // no road: "Buildings without a road" is its cause
     pinDemand(state, { R: 50 });
-    const p = find(problems(state), 'density_limit');
+    recomputeUtilities(state);
+    const list = problems(state);
+    const p = find(list, 'density_limit');
     expect(p).toMatchObject({ count: 2, detail: { low: 1, medium: 1 }, actions: [{ kind: 'build', target: 'density' }] });
+    expect(find(list, 'no_road_access').count).toBe(1);
     pinDemand(state, { R: -20 });
     expect(problems(state).some((x) => x.code === 'density_limit')).toBe(false);
+  });
+
+  it('a low-density town without power asks for power first: density would not help yet (P2-D51)', () => {
+    // The UX review's town: low-density homes and industry, no power plant. The summary said "Density holds
+    // growth back — raise the density" and nothing about power, yet stage 2 needs power as well.
+    const state = blankGame();
+    roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
+    for (let y = 6; y <= 15; y++) {
+      lot(state, 9, y, { level: 1, density: 'low' });
+      lot(state, 11, y, { kind: 'I', level: 1, density: 'low' });
+    }
+    pinDemand(state, { R: 40, I: 30 });
+    state.tick = 3 * 30; // young buildings count too: like the density, the cause does not wait for their age
+    recomputeUtilities(state);
+    let list = problems(state);
+    expect(list.some((p) => p.code === 'density_limit')).toBe(false);
+    const residentsAndJobs = state.buildings.reduce((n, b) => n + people(b), 0);
+    expect(find(list, 'power_shortage')).toMatchObject({
+      severity: 'info',
+      count: 20,
+      affected: residentsAndJobs,
+      detail: { without: 0, waiting: 0, denser: 20, supply: 0 },
+      actions: [{ kind: 'build', target: 'power_plant' }],
+    });
+
+    // With a plant the density is what is left: now the summary says so.
+    stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+    recomputeUtilities(state);
+    list = problems(state);
+    expect(list.some((p) => p.code === 'power_shortage')).toBe(false);
+    expect(find(list, 'density_limit')).toMatchObject({ count: 20, detail: { low: 20, medium: 0 } });
+
+    // Stage 2 on medium: stage 3 needs high density and water. Without a pump it is water's entry;
+    // without power as well, the house loses stage 2 (power, "without") and still waits for water.
+    lot(state, 13, 6, { level: 2, density: 'medium' });
+    recomputeUtilities(state);
+    list = problems(state);
+    expect(find(list, 'water_shortage')).toMatchObject({ count: 1, detail: { without: 0, waiting: 0, denser: 1 } });
+    expect(find(list, 'density_limit').count).toBe(20);
+    state.world.power[idx(state.world, 13, 6)] = 0;
+    list = problems(state);
+    expect(find(list, 'power_shortage')).toMatchObject({ severity: 'warning', count: 1, detail: { without: 1, denser: 0 } });
+    expect(find(list, 'water_shortage')).toMatchObject({ count: 1, detail: { denser: 1 } });
+    expect(find(list, 'density_limit').count).toBe(20);
   });
 
   it('money and the transition come first; ranking by urgency, then people affected; nothing changes the state', () => {

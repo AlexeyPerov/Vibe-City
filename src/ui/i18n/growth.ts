@@ -1,8 +1,9 @@
-// "Why isn't it growing?" (T15): one line per reason of `getDevelopmentBlockers`, with its numbers,
-// and the overlay names, legends and hints. Numbers of the rules come from BALANCE.
+// "Why isn't it growing?" (T15): one line per status reason and per condition of the next step's
+// checklist (`growthReport`, P2-D51), with its numbers, and the overlay names, legends and hints.
+// Numbers of the rules come from BALANCE or the report itself.
 
 import { BALANCE } from '../../core/config/balance.ts';
-import type { Blocker, BlockerCode, DesirabilityDrag } from '../../core/sim/blockers.ts';
+import type { Blocker, BlockerCode, DesirabilityDrag, GrowthCheck, GrowthCheckCode, GrowthStep } from '../../core/sim/blockers.ts';
 import { DensityCode, densityOf, type StageKey, type ZoneKey } from '../../core/types.ts';
 import { isDataMode, type DensityLevel, type LegendItem, type OverlayCategory, type OverlayKind } from '../../render/overlay-modes.ts';
 import { mapTexts } from './diagnostics.ts';
@@ -80,6 +81,60 @@ const reasons: Texts = {
   },
 };
 
+/** "stage 2", "a 2×2 merge" for a step of the checklist. */
+const stepGoal = (step: GrowthStep): string => (step === 'lot' ? 'a building' : goal(step));
+
+/** A met condition: what it is, with its numbers. */
+const met: { [K in GrowthCheckCode]: (c: GrowthCheck, step: GrowthStep, noun: string) => string } = {
+  partners: () => 'Four stage-3 neighbours in a 2×2 square',
+  road: () => 'Road to the highway',
+  power: () => 'Power',
+  water: () => 'Water',
+  density: (c, step) =>
+    // A merge without a square of partners yet checks the building's own lot.
+    step === 'big' ? 'High density: a 2×2 merge needs it on all four lots' : `${capital(densityName(c.value ?? 0))} density allows ${stepGoal(step)}`,
+  demand: (c, step, noun) => `Demand for ${noun} ${formatSigned(c.value ?? 0)} (${need(c, step)})`,
+  // A 2×2 square averages its tiles: floor, so 39.75 does not read as enough for 40.
+  desirability: (c) => `Desirability ${formatCount(Math.floor(c.value ?? 0))} (needs ${formatCount(c.required ?? 0)})`,
+  age: (c) => `Old enough: ${months(c.value ?? 0)} (needs ${formatCount(c.required ?? 0)})`,
+};
+
+/** What a demand condition needs: more than the bound for a first building, at least it for a step up. */
+const need = (c: GrowthCheck, step: GrowthStep): string =>
+  `needs ${step === 'lot' ? 'above ' : ''}${formatSigned(c.required ?? 0)}`;
+
+/** An unmet condition: what is wrong, from its reason. */
+function unmet(c: GrowthCheck, step: GrowthStep, noun: string): string {
+  const b = c.blocker!;
+  switch (b.code) {
+    case 'no_merge_partners':
+      return 'No 2×2 square of four stage-3 neighbours yet';
+    case 'no_power':
+      return 'No power: no working power plant on its roads';
+    case 'power_shortage':
+      return b.value !== undefined
+        ? `Not enough spare power: ${formatCount(v(b))} of ${formatCount(req(b))} needed`
+        : 'No power: the plants are at capacity';
+    case 'no_water':
+      return 'No water: no working water pump on its roads (pumps need power)';
+    case 'water_shortage':
+      return b.value !== undefined
+        ? `Not enough spare water: ${formatCount(v(b))} of ${formatCount(req(b))} needed`
+        : 'No water: the pumps are at capacity';
+    case 'low_demand':
+      return `Demand for ${noun} ${formatSigned(v(b))} (${need(c, step)})${noPower(b)}`;
+    case 'zone_demand_negative':
+      return `No demand for ${noun}: ${formatSigned(v(b))} (${need(c, step)})${noPower(b)}`;
+    case 'low_desirability':
+      return `Desirability ${formatCount(Math.floor(v(b)))} (needs ${formatCount(req(b))})`;
+    case 'too_young':
+      return `Too young: ${formatCount(v(b))} of ${months(req(b))}, ${wait(b.daysLeft ?? (req(b) - v(b)) * DAYS)} to go`;
+    default:
+      // Road (with the refinement) and density read as their reasons do.
+      return reasons[b.code](b, noun);
+  }
+}
+
 const drags: Record<DesirabilityDrag, string> = {
   pollution: 'pollution',
   highwayNoise: 'highway noise',
@@ -136,9 +191,18 @@ export const growthTexts = {
     `${abandon ? 'abandoned' : 'drops a stage'} in ${months(monthsLeft)} unless fixed`,
   drags: (list: readonly { term: DesirabilityDrag; value: number }[]): string =>
     `Pulled down by ${list.map((d) => `${drags[d.term]} ${formatSigned(d.value)}`).join(', ')}`,
-  next: (target: 'lot' | 2 | 3 | 'merge'): string =>
-    target === 'lot' ? 'Ready for a building' : target === 'merge' ? 'Ready to merge into 2×2' : `Ready for stage ${target}`,
+  next: (step: GrowthStep): string =>
+    step === 'lot' ? 'Ready for a building' : step === 'big' ? 'Ready to merge into 2×2' : `Ready for stage ${step}`,
   chance: (p: number): string => `~${Math.max(1, Math.round(p * 100))}% chance each month`,
+  /** Heading of the checklist: every condition is needed, not one of them. */
+  needs: (step: GrowthStep): string => `${capital(stepGoal(step))} needs all of these`,
+  /** Unmet conditions of the checklist. */
+  missing: (n: number): string => `${formatCount(n)} missing`,
+  /** One line of the checklist: a met condition with its numbers, or what is wrong. */
+  check: (c: GrowthCheck, step: GrowthStep, zone: ZoneKey | null): string =>
+    (c.blocker ? unmet : met[c.code])(c, step, zone ? zoneNouns[zone] : 'this zone'),
+  metLabel: 'Met',
+  unmetLabel: 'Not met',
 };
 
 export const overlayTexts = {

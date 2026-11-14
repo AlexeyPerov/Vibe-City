@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Blocker, BlockerCode } from '../../core/sim/blockers.ts';
+import { GROWTH_CHECKS, type Blocker, type BlockerCode, type GrowthCheck } from '../../core/sim/blockers.ts';
 import { MAP_VIEWS } from '../../core/sim/maps.ts';
 import { OVERLAY_KINDS, overlayLegend } from '../../render/overlay-modes.ts';
 import { growthTexts, overlayTexts } from './growth.ts';
@@ -36,6 +36,46 @@ describe('growth texts', () => {
       'Pulled down by pollution -21, highway noise -10',
     );
     expect(growthTexts.chance(0.004)).toBe('~1% chance each month');
+  });
+
+  it('say each line of the checklist: a met condition with its numbers, an unmet one with what is wrong (P2-D51)', () => {
+    const c = (check: GrowthCheck, step: 'lot' | 2 | 3 | 'big' = 2, zone: 'R' | 'C' | 'I' | null = 'R'): string => growthTexts.check(check, step, zone);
+    // The review's house: low density, no power plant.
+    expect(growthTexts.needs(2)).toBe('Stage 2 needs all of these');
+    expect(growthTexts.missing(2)).toBe('2 missing');
+    expect(c({ code: 'road', blocker: null })).toBe('Road to the highway');
+    expect(c({ code: 'power', blocker: { code: 'no_power', stage: 2 } })).toBe('No power: no working power plant on its roads');
+    expect(c({ code: 'density', value: 1, required: 2, blocker: { code: 'density_limit', value: 1, required: 2, stage: 2 } })).toBe(
+      'Low density: stage 2 needs medium or high density',
+    );
+    expect(c({ code: 'demand', value: 45, required: 5, blocker: null })).toBe('Demand for homes +45 (needs +5)');
+    expect(c({ code: 'desirability', value: 52.4, required: 40, blocker: null })).toBe('Desirability 52 (needs 40)');
+    expect(c({ code: 'age', value: 9, required: 6, blocker: null })).toBe('Old enough: 9 months (needs 6)');
+    // Unmet numbers and the rest of the codes.
+    expect(c({ code: 'density', value: 2, required: 2, blocker: null })).toBe('Medium density allows stage 2');
+    expect(c({ code: 'age', value: 4, required: 6, blocker: { code: 'too_young', value: 4, required: 6, daysLeft: 50, stage: 2 } })).toBe(
+      'Too young: 4 of 6 months, ~2 months to go',
+    );
+    expect(c({ code: 'demand', value: 3, required: 5, blocker: { code: 'low_demand', value: 3, required: 5, stage: 2, noPower: true } })).toBe(
+      'Demand for homes +3 (needs +5): nobody moves to a town without power, build a power plant',
+    );
+    expect(c({ code: 'power', blocker: { code: 'power_shortage', value: 1, required: 2, stage: 2 } })).toBe('Not enough spare power: 1 of 2 needed');
+    expect(c({ code: 'water', blocker: { code: 'no_water', stage: 3 } }, 3)).toBe('No water: no working water pump on its roads (pumps need power)');
+    expect(c({ code: 'road', blocker: { code: 'road_not_connected', stage: 2 } })).toBe('The road nearby is not connected to the highway');
+    // A first building: demand above the bound.
+    expect(growthTexts.needs('lot')).toBe('A building needs all of these');
+    expect(c({ code: 'demand', value: 12, required: -40, blocker: null }, 'lot')).toBe('Demand for homes +12 (needs above -40)');
+    expect(c({ code: 'demand', value: -45, required: -40, blocker: { code: 'zone_demand_negative', value: -45, required: -40 } }, 'lot', 'C')).toBe(
+      'No demand for shops: -45 (needs above -40)',
+    );
+    // A merge.
+    expect(growthTexts.needs('big')).toBe('A 2×2 merge needs all of these');
+    expect(c({ code: 'partners', blocker: { code: 'no_merge_partners', stage: 'big' } }, 'big')).toBe('No 2×2 square of four stage-3 neighbours yet');
+    expect(c({ code: 'density', value: 3, required: 3, blocker: null }, 'big')).toBe('High density: a 2×2 merge needs it on all four lots');
+    expect(c({ code: 'desirability', value: 59.75, required: 60, blocker: { code: 'low_desirability', value: 59.75, required: 60, stage: 'big' } }, 'big')).toBe(
+      'Desirability 59 (needs 60)',
+    );
+    for (const code of GROWTH_CHECKS) expect(c({ code, value: 1, required: 2, blocker: null }, 3, null).length).toBeGreaterThan(4);
   });
 
   it('every overlay has a name, a hint and a label for every legend item and scale, in both views (P2-11)', () => {

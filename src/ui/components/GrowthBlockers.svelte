@@ -3,6 +3,7 @@
   import { isZoneKey, type ZoneKey } from '../../core/types.ts';
   import type { BuildingDetails, TileGrowth } from '../../game/ui-bridge.ts';
   import { en } from '../i18n/en.ts';
+  import Icon from './Icon.svelte';
 
   interface Props {
     growth: TileGrowth;
@@ -18,42 +19,66 @@
   /** The building's zone wins over the tile's (a 2×2 keeps its kind). */
   const kind = $derived(building && isZoneKey(building.kind) ? building.kind : zone);
   /** Fails the requirements of its stage: drops a stage (stage 1 and 2×2: abandoned) after LIMIT months. */
-  const losing = $derived(growth.blockers.some((b) => b.decline && b.code !== 'zone_demand_negative'));
+  const losing = $derived(growth.status.some((b) => b.decline && b.code !== 'zone_demand_negative'));
   const monthsLeft = $derived(Math.max(1, LIMIT - (building?.troubleMonths ?? 0)));
   const abandon = $derived(building !== null && (building.stage === 1 || building.stage === 'big'));
-  const next = $derived(
-    !building ? 'lot' : building.stage === 1 ? 2 : building.stage === 2 ? 3 : 'merge',
-  );
+  const missing = $derived(growth.checks.filter((c) => c.blocker !== null).length);
+  /** Nothing holds the tile back: only chance stands before its next step. */
+  const ok = $derived(growth.status.length === 0 && missing === 0);
 </script>
 
 <section class="growth" aria-label={t.title} data-testid="growth-blockers">
   <h3>{t.title}</h3>
-  {#if growth.blockers.length === 0}
+  {#if ok}
     <p class="ok" data-testid="growth-ok">{t.ok}</p>
-    {#if growth.chance !== null}
-      <p class="muted">{t.next(next)} · {t.chance(growth.chance)}</p>
+    {#if growth.chance !== null && growth.next !== null}
+      <p class="muted">{t.next(growth.next)} · {t.chance(growth.chance)}</p>
     {/if}
-  {:else}
-    {#if losing}
-      <p class="decline" data-testid="growth-decline"><strong>{t.declining}:</strong> {t.decline(monthsLeft, abandon)}</p>
-    {/if}
-    <ul>
-      {#each growth.blockers as blocker (blocker.code)}
+  {/if}
+  {#if losing}
+    <p class="decline" data-testid="growth-decline"><strong>{t.declining}:</strong> {t.decline(monthsLeft, abandon)}</p>
+  {/if}
+  {#if growth.status.length > 0}
+    <ul class="status">
+      {#each growth.status as blocker (blocker.code)}
         <li
           class={[blocker.decline ? 'bad' : blocker.code === 'max_level' ? 'done' : 'warn']}
           data-testid="growth-reason"
           data-code={blocker.code}
         >
           <span class="dot" aria-hidden="true"></span>
-          <span>
-            {t.reason(blocker, kind)}
-            {#if blocker.code === 'low_desirability' && growth.drags.length > 0}
-              <span class="drags" data-testid="growth-drags">{t.drags(growth.drags)}</span>
-            {/if}
-          </span>
+          <span>{t.reason(blocker, kind)}</span>
         </li>
       {/each}
     </ul>
+  {/if}
+  {#if growth.next !== null && growth.checks.length > 0}
+    <div class="checklist" data-testid="growth-checklist" data-step={growth.next}>
+      <p class="needs">
+        <span>{t.needs(growth.next)}</span>
+        {#if missing > 0}<span class="missing" data-testid="growth-missing">{t.missing(missing)}</span>{/if}
+      </p>
+      <ul>
+        {#each growth.checks as check (check.code)}
+          <li
+            class={['check', check.blocker ? 'unmet' : 'met']}
+            data-testid={check.blocker ? 'growth-reason' : 'growth-met'}
+            data-code={check.blocker?.code}
+            data-check={check.code}
+          >
+            <span class="mark" role="img" aria-label={check.blocker ? t.unmetLabel : t.metLabel}>
+              <Icon name={check.blocker ? 'close' : 'check'} size={12} />
+            </span>
+            <span>
+              {t.check(check, growth.next, kind)}
+              {#if check.code === 'desirability' && check.blocker && growth.drags.length > 0}
+                <span class="drags" data-testid="growth-drags">{t.drags(growth.drags)}</span>
+              {/if}
+            </span>
+          </li>
+        {/each}
+      </ul>
+    </div>
   {/if}
 </section>
 
@@ -106,12 +131,13 @@
 
   li {
     display: grid;
-    grid-template-columns: 8px 1fr;
-    gap: 7px;
+    grid-template-columns: 12px 1fr;
+    gap: 6px;
     align-items: baseline;
   }
 
   .dot {
+    justify-self: center;
     width: 7px;
     height: 7px;
     border-radius: 50%;
@@ -129,6 +155,53 @@
 
   .done {
     --tone: var(--hud-good);
+  }
+
+  .checklist {
+    margin-top: 7px;
+  }
+
+  .status + .checklist {
+    margin-top: 9px;
+  }
+
+  .ok ~ .checklist {
+    margin-top: 6px;
+  }
+
+  .needs {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+    color: var(--hud-text);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .missing {
+    color: var(--hud-warn);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .check {
+    font-size: 12.5px;
+  }
+
+  .mark {
+    align-self: start;
+    margin-top: 2px;
+    color: var(--tone);
+  }
+
+  .met {
+    --tone: var(--hud-good);
+    color: var(--hud-muted);
+  }
+
+  .unmet {
+    --tone: var(--hud-warn);
   }
 
   .drags {

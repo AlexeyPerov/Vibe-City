@@ -79,6 +79,18 @@ describe('diagnostics texts (P2-11)', () => {
     const water = { ...power, code: 'water_shortage' as const, detail: { without: 0, waiting: 4, supply: 0, demand: 0 } };
     expect(t.problemTitle(water)).toBe('Growth waits for water');
     expect(t.problemBody(water)).toContain('There is no working water pump on the roads (pumps need power).');
+    // Low lots without power (P2-D51): power first, the density after; the fix is the plant.
+    const denser = { ...power, detail: { without: 0, waiting: 0, denser: 50, supply: 0, demand: 0 } };
+    expect(t.problemTitle(denser)).toBe('Growth waits for power');
+    expect(t.problemBody(denser)).toBe('50 buildings need power to grow, then denser zoning. There is no working power plant on the roads.');
+    expect(t.problemBody({ ...denser, detail: { without: 0, waiting: 2, denser: 1, supply: 0, demand: 0 } })).toBe(
+      '2 buildings would grow but wait for power; 1 building needs power to grow, then denser zoning. There is no working power plant on the roads.',
+    );
+    const density = { ...base, code: 'density_limit' as const, service: null, detail: { low: 12, medium: 3 } };
+    expect(t.problemTitle(density)).toBe('Density holds growth back');
+    expect(t.problemBody(density)).toBe(
+      '12 buildings on low and 3 on medium density stand at the top stage they allow, with demand to grow and the power and water their next stage needs.',
+    );
 
     const plant = { ...base, code: 'utility_not_working' as const, service: null, reason: 'no_road' as const, count: 1, detail: { plants: 1, pumps: 0 } };
     expect(t.problemTitle(plant)).toBe('A power plant without a road');

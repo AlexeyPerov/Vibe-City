@@ -12,8 +12,11 @@ import {
   desirabilityDrags,
   getDevelopmentBlockers,
   growthChance,
+  growthReport,
   type Blocker,
   type DesirabilityDrag,
+  type GrowthCheck,
+  type GrowthStep,
 } from '../core/sim/blockers.ts';
 import { monthIndexOf } from '../core/sim/clock.ts';
 import {
@@ -109,10 +112,17 @@ export interface BuildingDetails {
   park: ParkDiagnostics | null;
 }
 
-/** "Why isn't it growing?" (T15). */
+/** "Why isn't it growing?" (T15; the checklist of the next step, P2-D51). */
 export interface TileGrowth {
-  /** Most urgent first (a building losing its stage leads); empty: the tile develops. */
-  blockers: Blocker[];
+  /**
+   * Reasons outside the checklist, most urgent first: losing the current stage (`decline`), construction,
+   * abandonment, fully grown, a tile that is no lot (`growthReport`).
+   */
+  status: Blocker[];
+  /** The step the checklist is about: a first building, stage 2 or 3, a 2×2 merge; `null` when there is none. */
+  next: GrowthStep | null;
+  /** Every condition of `next`, met or not, in the order to fix them (the first unmet one first). */
+  checks: GrowthCheck[];
   /** Monthly chance of the next step when nothing blocks it; `null` when no step is possible. */
   chance: number | null;
   /** What pulls the tile's desirability down, worst first — only when low desirability is a reason. */
@@ -164,10 +174,13 @@ export interface DetailsContext {
 }
 
 function describeGrowth(state: GameState, x: number, y: number, terms: DesirabilityTerms | null): TileGrowth {
-  const blockers = getDevelopmentBlockers(state, x, y);
+  const report = growthReport(state, x, y);
+  const blockers = getDevelopmentBlockers(state, x, y, report);
   const low = blockers.some((b) => b.code === 'low_desirability');
   return {
-    blockers,
+    status: report.status,
+    next: report.next,
+    checks: report.checks,
     chance: growthChance(state, x, y, blockers),
     drags: low ? desirabilityDrags(state, x, y, terms) : [],
   };

@@ -369,11 +369,12 @@ export type CityProblemCode =
   /** Active R/C/I without a road to the highway: no service reaches them, their waste is not collected. */
   | 'no_road_access'
   /**
-   * R/C/I in the network left without power for their stage, and stage-1 buildings that would grow now
-   * but for power (`detail.without`, `detail.waiting`, `detail.supply`, `detail.demand`).
+   * R/C/I in the network left without power for their stage (`detail.without`), stage-1 buildings that
+   * would grow now but for power (`detail.waiting`), and stage-1 buildings on low lots whose stage 2 needs
+   * power and then denser zoning (`detail.denser`, P2-D51); `detail.supply`, `detail.demand`.
    */
   | 'power_shortage'
-  /** The same for water: stage-3 and 2×2 R/C/I without water, stage 2 waiting for it. */
+  /** The same for water: stage-3 and 2×2 R/C/I without water, stage 2 waiting for it, stage 2 on medium lots. */
   | 'water_shortage'
   /**
    * Power plants and water pumps that do not work for `reason`: `no_road` (not on the network), `no_power`
@@ -394,7 +395,11 @@ export type CityProblemCode =
   | 'waste_capacity'
   /** No street waste yet, but the landfills fill up within `detail.months` months. */
   | 'landfill_filling'
-  /** Buildings that would grow now but stand at the top stage of their density (`detail.low`, `detail.medium`). */
+  /**
+   * 1×1 R/C/I on the road network at the top stage of their density while their zone has demand and their
+   * next stage has power and water (`detail.low`, `detail.medium`); without those they are counted under
+   * `power_shortage` / `water_shortage` as `detail.denser` (P2-D51).
+   */
   | 'density_limit';
 
 export const CITY_PROBLEM_CODES: readonly CityProblemCode[] = [

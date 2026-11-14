@@ -60,7 +60,8 @@ export type GrowthBlockCode =
   /**
    * The lot's density (proto-2, GAME_DESIGN §1) does not allow the next stage, or a tile of the merge
    * square is not `high`. Value: the lowest `DensityCode` of the lots, required: the code the stage needs.
-   * The only reason given: no other condition matters until the density is raised.
+   * The simulation's one reason (`canUpgrade`, `checkMergeSquare`); the inspector's checklist lists it
+   * with the other conditions of the step (`upgradeBlocks`, `mergeSquareBlocks`, P2-D51).
    */
   | 'density_limit';
 
@@ -70,6 +71,17 @@ export interface GrowthBlock {
   value?: number;
   /** What the rule needs. */
   required?: number;
+}
+
+/** A measured condition of a growth step: the quantity now and the bound the rule compares it with. */
+export interface GrowthBound {
+  value: number;
+  required: number;
+}
+
+/** The block `code` with the bound's numbers when the quantity falls short of it (`value < required`), else null. */
+export function boundBlock(code: GrowthBlockCode, bound: GrowthBound): GrowthBlock | null {
+  return bound.value < bound.required ? { code, ...bound } : null;
 }
 
 /** R/C/I building (utilities never grow). */
@@ -102,12 +114,18 @@ export function densityAllows(density: Density, stage: StageKey): boolean {
  * a building above its density keeps its stage, it only cannot grow further.
  */
 export function densityBlock(world: World, rect: TileRect, stage: StageKey): GrowthBlock | null {
+  const lowest = lowestDensity(world, rect);
+  if (densityAllows(densityOf(lowest) ?? 'none', stage)) return null;
+  return { code: 'density_limit', value: lowest, required: DensityCode[densityFor(stage)] };
+}
+
+/** The lowest `DensityCode` of the lots of `rect` (a footprint or a merge square): what `densityBlock` checks. */
+export function lowestDensity(world: World, rect: TileRect): number {
   let lowest: number = DensityCode.high;
   for (let y = rect.y; y < rect.y + rect.h; y++) {
     for (let x = rect.x; x < rect.x + rect.w; x++) lowest = Math.min(lowest, world.density[y * world.width + x] ?? 0);
   }
-  if (densityAllows(densityOf(lowest) ?? 'none', stage)) return null;
-  return { code: 'density_limit', value: lowest, required: DensityCode[densityFor(stage)] };
+  return lowest;
 }
 
 /** Whether a stage needs the resource (GAME_DESIGN §6.2): power from stage 2, water from 3, a 2×2 both. */
@@ -151,6 +169,11 @@ export function checkRequirements(state: GameState, b: Building, stage: StageKey
   return out;
 }
 
+/** The demand of `zone` and the bound a new building needs it above (`spawnMinDemand`, strictly). */
+export function spawnDemand(state: GameState, zone: ZoneKey): GrowthBound {
+  return { value: state.economy.demand[zone], required: G.spawnMinDemand };
+}
+
 /** Reasons an empty lot gets no building (GAME_DESIGN §6.3); desirability only changes the chance. */
 export function canSpawn(state: GameState, i: TileIndex): GrowthBlock[] {
   const { world } = state;
@@ -160,8 +183,8 @@ export function canSpawn(state: GameState, i: TileIndex): GrowthBlock[] {
   if (world.building[i] !== 0) return [{ code: 'occupied' }];
   const out: GrowthBlock[] = [];
   if (world.access[i] !== 1) out.push({ code: 'no_road_access' });
-  const demand = state.economy.demand[zone];
-  if (!(demand > G.spawnMinDemand)) out.push({ code: 'zone_demand_negative', value: demand, required: G.spawnMinDemand });
+  const demand = spawnDemand(state, zone);
+  if (!(demand.value > demand.required)) out.push({ code: 'zone_demand_negative', ...demand });
   return out;
 }
 
@@ -203,10 +226,43 @@ export function checkCapacity(
   return out;
 }
 
+/** The measured conditions of a 1×1 building's next stage: demand, age in whole months, desirability. */
+export interface UpgradeBounds {
+  demand: GrowthBound;
+  age: GrowthBound;
+  desirability: GrowthBound;
+}
+
+/** Demand of its zone, its age (whole months) and the desirability of its lot, each with the bound of stage `next`. */
+export function upgradeBounds(state: GameState, b: ZoneBuilding, next: 2 | 3): UpgradeBounds {
+  return {
+    demand: { value: state.economy.demand[b.kind], required: G.upgradeMinDemand },
+    age: { value: Math.floor((state.tick - b.bornAt) / DAYS), required: G.minAgeMonths[next] },
+    desirability: { value: state.world.desirability[b.y * state.world.width + b.x] ?? 0, required: G.levelThreshold[b.kind][next] },
+  };
+}
+
+/**
+ * Every condition of stage `next` of a 1×1 building but its density (GAME_DESIGN §6.3, item 3): demand,
+ * age, desirability, the requirements of the next stage and spare capacity for the extra consumption.
+ * `canUpgrade` runs it once the density allows the stage; the inspector's checklist also when it does not.
+ */
+export function upgradeBlocks(state: GameState, b: ZoneBuilding, next: 2 | 3): GrowthBlock[] {
+  const m = upgradeBounds(state, b, next);
+  const out: GrowthBlock[] = [];
+  const demand = boundBlock('low_demand', m.demand);
+  if (demand) out.push(demand);
+  // Age in ticks: the bound is in whole months.
+  if (state.tick - b.bornAt < m.age.required * DAYS) out.push({ code: 'too_young', ...m.age });
+  const desirability = boundBlock('low_desirability', m.desirability);
+  if (desirability) out.push(desirability);
+  out.push(...checkRequirements(state, b, next));
+  return checkCapacity(state, [b], { ...b, level: next }, out);
+}
+
 /**
  * Reasons a 1×1 building does not go up a stage (GAME_DESIGN §6.3, item 3): the density of its lot
- * (alone, proto-2 §1), then demand, age, desirability, the requirements of the next stage and spare
- * capacity for the extra consumption. The chance (`upgradeChance`) is not a reason.
+ * (alone, proto-2 §1), then the rest of `upgradeBlocks`. The chance (`upgradeChance`) is not a reason.
  */
 export function canUpgrade(state: GameState, b: Building): GrowthBlock[] {
   const blocked = stateBlock(b);
@@ -214,18 +270,7 @@ export function canUpgrade(state: GameState, b: Building): GrowthBlock[] {
   if (!isZoneBuilding(b) || stageKeyOf(b) === 'big' || b.level === 3) return [{ code: 'max_level' }];
   const next = b.level === 1 ? 2 : 3;
   const limit = densityBlock(state.world, b, next);
-  if (limit) return [limit];
-  const out: GrowthBlock[] = [];
-  const demand = state.economy.demand[b.kind];
-  if (demand < G.upgradeMinDemand) out.push({ code: 'low_demand', value: demand, required: G.upgradeMinDemand });
-  const age = state.tick - b.bornAt;
-  const minAge = G.minAgeMonths[next];
-  if (age < minAge * DAYS) out.push({ code: 'too_young', value: Math.floor(age / DAYS), required: minAge });
-  const desirability = state.world.desirability[b.y * state.world.width + b.x] ?? 0;
-  const threshold = G.levelThreshold[b.kind][next];
-  if (desirability < threshold) out.push({ code: 'low_desirability', value: desirability, required: threshold });
-  out.push(...checkRequirements(state, b, next));
-  return checkCapacity(state, [b], { ...b, level: next }, out);
+  return limit ? [limit] : upgradeBlocks(state, b, next);
 }
 
 /**

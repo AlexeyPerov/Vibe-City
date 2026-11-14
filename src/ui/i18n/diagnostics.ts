@@ -358,6 +358,9 @@ function shortageBody(p: CityProblem, what: 'power' | 'water'): string {
   const parts: string[] = [];
   if (without > 0) parts.push(`${plural(without, 'building has', 'buildings have')} no ${what} for ${without === 1 ? 'its' : 'their'} stage and will lose it`);
   if (waiting > 0) parts.push(`${plural(waiting, 'building', 'buildings')} would grow but wait for ${what}`);
+  // Low or medium lots whose next stage lacks it too: the resource first, a denser zone after (P2-D51).
+  const denser = d.denser ?? 0;
+  if (denser > 0) parts.push(`${plural(denser, 'building needs', 'buildings need')} ${what} to grow, then denser zoning`);
   const who = parts.length > 0 ? `${parts.join('; ')}.` : `Buildings lack ${what}.`;
   const producer = what === 'power' ? 'power plant' : 'water pump';
   const supply = d.supply ?? 0;
@@ -458,7 +461,7 @@ function problemBody(p: CityProblem): string {
     case 'landfill_filling':
       return `${formatCount(p.amount)} units of room left at the current flow. Zone more before waste piles up on the streets.`;
     case 'density_limit':
-      return `${plural(d.low ?? 0, 'building', 'buildings')} on low and ${formatCount(d.medium ?? 0)} on medium density stand at the top stage they allow while their zone has demand to grow.`;
+      return `${plural(d.low ?? 0, 'building', 'buildings')} on low and ${formatCount(d.medium ?? 0)} on medium density stand at the top stage they allow, with demand to grow and the power and water their next stage needs.`;
   }
 }
 
