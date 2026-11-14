@@ -194,19 +194,27 @@ export function growthChance(
   return b.level < 3 && b.w === 1 ? upgradeChance(state, b.kind) : G.merge.base;
 }
 
-/** Desirability terms that can pull a tile down (GAME_DESIGN §8). */
-export const DESIRABILITY_DRAGS = ['pollution', 'highwayNoise', 'abandoned'] as const;
+/**
+ * Desirability terms that can pull a tile down (GAME_DESIGN §8; proto-2 §3.3, §5: crime, fire risk,
+ * street waste, the landfill nuisance, education and health below neutral).
+ */
+export const DESIRABILITY_DRAGS = ['pollution', 'highwayNoise', 'abandoned', 'crime', 'fireRisk', 'waste', 'landfill', 'health', 'education'] as const;
 export type DesirabilityDrag = (typeof DESIRABILITY_DRAGS)[number];
 
 /**
  * What lowers the tile's desirability now, most first (`low_desirability` explained). Terms of the
  * current world: the layer holds last month's value, so they may differ after mid-month changes.
- * O(map size) — for the inspector, not for loops over tiles.
+ * O(map size) unless the caller passes the tile's `terms` — for the inspector, not for loops over tiles.
  */
-export function desirabilityDrags(state: GameState, x: number, y: number): { term: DesirabilityDrag; value: number }[] {
+export function desirabilityDrags(
+  state: GameState,
+  x: number,
+  y: number,
+  terms: DesirabilityTerms | null = null,
+): { term: DesirabilityDrag; value: number }[] {
   if (!inBounds(state.world, x, y)) return [];
-  const terms: DesirabilityTerms = desirabilityTermsAt(state, x, y);
-  return DESIRABILITY_DRAGS.map((term) => ({ term, value: Math.round(terms[term]) }))
+  const t: DesirabilityTerms = terms ?? desirabilityTermsAt(state, x, y);
+  return DESIRABILITY_DRAGS.map((term) => ({ term, value: Math.round(t[term]) }))
     .filter((d) => d.value < 0)
     .sort((a, b) => a.value - b.value);
 }

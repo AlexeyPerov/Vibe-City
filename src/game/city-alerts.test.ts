@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'vitest';
+import { BALANCE } from '../core/config/balance.ts';
+import { blankGame, HIGHWAY_ROW, stampBuilding } from '../core/rules/test-helpers.ts';
+import { diagnosticsContext } from '../core/sim/diagnostics.ts';
+import { civic, troubleTown } from '../core/sim/diagnostics-fixtures.ts';
+import { lot, roadColumn } from '../core/sim/growth-fixtures.ts';
+import { newLoan } from '../core/sim/finance.ts';
+import { recomputeUtilities } from '../core/sim/utilities.ts';
+import type { GameState } from '../core/state.ts';
+import { ALERT_RULES, alertConditions, CityAlerts, type Alert } from './city-alerts.ts';
+
+const DAYS = BALANCE.time.daysPerMonth;
+const COOLDOWN = ALERT_RULES.cooldownMonths;
+
+/** A month later: what the bridge does after a month close. */
+function close(alerts: CityAlerts, state: GameState): Alert[] {
+  state.tick += DAYS;
+  return alerts.monthClosed(state, diagnosticsContext(state));
+}
+
+function keys(list: readonly Alert[]): string[] {
+  return list.map((a) => a.key);
+}
+
+/** A quiet town: plant, pump, a street, a police station and ten houses it serves in full. */
+function calmTown(): GameState {
+  const state = blankGame();
+  stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+  stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+  roadColumn(state, 10, HIGHWAY_ROW + 1, 31);
+  civic(state, 'police_station', 11, 6);
+  for (let y = 9; y <= 13; y++) for (const x of [8, 12]) lot(state, x, y, { level: 3 });
+  recomputeUtilities(state);
+  return state;
+}
+
+function started(state: GameState): CityAlerts {
+  const alerts = new CityAlerts();
+  alerts.reset(state, diagnosticsContext(state));
+  return alerts;
+}
+
+describe('CityAlerts (P2-11)', () => {
+  it('the state at a load is the silent baseline: no alert for what is already wrong', () => {
+    const { state } = troubleTown();
+    const alerts = started(state);
+    expect(close(alerts, state)).toEqual([]);
+    expect(close(alerts, state)).toEqual([]);
+    expect([...alerts.watched.values()].every((announced) => !announced)).toBe(true);
+  });
+
+  it('a new cause toasts once (not once per building), stays quiet while on, and its recovery is summed up', () => {
+    const state = calmTown();
+    const alerts = started(state);
+    expect(close(alerts, state)).toEqual([]);
+    state.economy.funding.police = 0; // ten houses lose the police at once
+    const first = close(alerts, state);
+    expect(keys(first)).toEqual(['facilities_stopped']);
+    expect(first[0]).toMatchObject({ severity: 'warning', params: { reason: 'unfunded', count: 1, people: 450 } });
+    expect(first[0]!.tile).not.toBeNull();
+    for (let m = 0; m < 3; m++) expect(close(alerts, state)).toEqual([]);
+    state.economy.funding.police = 100;
+    expect(close(alerts, state)).toEqual([{ key: 'recovered', severity: 'info', params: { items: 'stopped:unfunded' }, tile: null }]);
+    expect(close(alerts, state)).toEqual([]);
+  });
+
+  it('a cause that comes back within the cooldown is quiet; after it, it toasts again', () => {
+    const state = calmTown();
+    const alerts = started(state);
+    state.economy.funding.police = 0;
+    expect(keys(close(alerts, state))).toEqual(['facilities_stopped']);
+    state.economy.funding.police = 100;
+    expect(keys(close(alerts, state))).toEqual(['recovered']);
+    state.economy.funding.police = 0;
+    expect(close(alerts, state)).toEqual([]); // back within the cooldown: quiet
+    state.economy.funding.police = 100;
+    expect(close(alerts, state)).toEqual([]); // and so is its end (it was not announced)
+    for (let m = 0; m < COOLDOWN; m++) close(alerts, state);
+    state.economy.funding.police = 0;
+    expect(keys(close(alerts, state))).toEqual(['facilities_stopped']);
+  });
+
+  it('a cause that is on is news again when it doubles: a second stopped facility', () => {
+    const state = calmTown();
+    const alerts = started(state);
+    const station = state.buildings.find((b) => b.kind === 'police_station')!;
+    station.state = 'active';
+    state.economy.funding.health = 0;
+    civic(state, 'hospital', 6, 6);
+    recomputeUtilities(state);
+    expect(close(alerts, state).map((a) => a.params.count)).toEqual([1]);
+    expect(close(alerts, state)).toEqual([]);
+    civic(state, 'hospital', 6, 12);
+    recomputeUtilities(state);
+    expect(close(alerts, state).map((a) => [a.key, a.params.count])).toEqual([['facilities_stopped', 2]]);
+    civic(state, 'hospital', 6, 16);
+    recomputeUtilities(state);
+    expect(close(alerts, state)).toEqual([]); // 3 is not twice 2
+  });
+
+  it('overload has hysteresis: raised above the raise threshold, kept down to the hold threshold', () => {
+    const { state } = troubleTown();
+    const ctx = diagnosticsContext(state);
+    const overload = alertConditions(state, ctx).find((c) => c.slot === 'overload:police')!;
+    // 650 residents unserved of 1 170 needed: well above 25 and 5%.
+    expect(overload).toMatchObject({ raise: true, measure: 650 });
+    state.economy.funding.police = 60; // 1 500 places for 900 next to it: none left short
+    expect(alertConditions(state, diagnosticsContext(state)).some((c) => c.slot === 'overload:police')).toBe(false);
+  });
+
+  it('street waste is one alert whatever the number of buildings; a full landfill stays the same cause', () => {
+    const { state, far } = troubleTown();
+    for (const b of far) b.waste = 0;
+    // Full landfills, nothing on the streets yet: the landfill cause is on at the load (quiet).
+    const alerts = started(state);
+    expect(alerts.watched.has('landfill')).toBe(true);
+    for (const b of far) b.waste = 12;
+    const list = close(alerts, state);
+    expect(keys(list)).toEqual(['street_waste']);
+    expect(list[0]!.params).toMatchObject({ cause: 'waste_landfill_full', buildings: 6 });
+    // From a town with room, a landfill that fills up is announced once.
+    const town = troubleTown();
+    for (const b of town.far) b.waste = 0;
+    town.state.waste.landfill = [];
+    const watch = started(town.state);
+    town.state.waste.landfill = town.landfillTiles
+      .slice()
+      .sort((a, b) => a - b)
+      .map((tile) => ({ tile, stored: BALANCE.waste.landfill.capacityPerTile - 2, remainder: 0 }));
+    expect(keys(close(watch, town.state))).toEqual(['landfill_filling']);
+    expect(close(watch, town.state)).toEqual([]);
+  });
+
+  it('cash back above zero, the loan repaid, the end of the v1 transition', () => {
+    const state = calmTown();
+    state.economy.funds = -100;
+    state.economy.loan = newLoan(0);
+    state.adaptation = { startTick: 0, endTick: state.tick + 2 * DAYS };
+    const alerts = started(state);
+    state.economy.funds = 20_000;
+    state.economy.loan = null;
+    const list = close(alerts, state);
+    expect(keys(list)).toEqual(['funds_recovered', 'loan_repaid', 'adaptation_ending']);
+    expect(list[2]!.params.percent).toBeGreaterThan(0);
+    expect(keys(close(alerts, state))).toEqual(['adaptation_ended']);
+    expect(close(alerts, state)).toEqual([]);
+  });
+
+  it('a local fire is one alert with the building and its tile', () => {
+    const state = calmTown();
+    const alerts = started(state);
+    const house = state.buildings.find((b) => b.kind === 'R')!;
+    const tile = house.y * state.world.width + house.x;
+    expect(alerts.fire(state, { buildingId: house.id, tile, outcome: 'damaged', chance: 0.1, damageChance: 0.5 })).toEqual({
+      key: 'fire_damaged',
+      severity: 'warning',
+      params: { kind: 'R' },
+      tile,
+    });
+    expect(alerts.fire(state, { buildingId: house.id, tile, outcome: 'extinguished', chance: 0.1, damageChance: 0.5 }).key).toBe('fire_extinguished');
+  });
+});

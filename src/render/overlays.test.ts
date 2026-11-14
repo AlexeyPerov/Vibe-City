@@ -3,12 +3,15 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createWorldChange, fullWorldChange, type WorldChange } from '../core/events.ts';
+import { createWorldChange, fullWorldChange, type SimEvent, type WorldChange } from '../core/events.ts';
+import { diagnosticsContext } from '../core/sim/diagnostics.ts';
+import { troubleTown } from '../core/sim/diagnostics-fixtures.ts';
+import { isServiceMap, MAP_KINDS, mapData, type MapKind, type MapView } from '../core/sim/maps.ts';
 import { createNewGame, type GameState } from '../core/state.ts';
 import { chunkIdOf, markTileDirty } from '../core/world/chunks.ts';
 import { idx } from '../core/world/world.ts';
-import { dimmedOver, overlayTileColor, SCENE_DIM, type OverlayMode } from './overlay-modes.ts';
-import { blockOfChunk, blockRect, OVERLAY_Y, OverlayLayer } from './overlays.ts';
+import { dimmedOver, OVERLAY_KINDS, overlayTileColor, SCENE_DIM, type OverlayMode } from './overlay-modes.ts';
+import { blockOfChunk, blockRect, MAP_DATA_INTERVAL_MS, OVERLAY_Y, OverlayLayer } from './overlays.ts';
 
 let engine: NullEngine | null = null;
 
@@ -154,10 +157,10 @@ describe('OverlayLayer', () => {
     const { overlays } = setup(32);
     const seen: OverlayMode[] = [];
     const off = overlays.subscribe((m) => seen.push(m));
-    for (let k = 0; k < 7; k++) overlays.cycle();
+    for (let k = 0; k <= OVERLAY_KINDS.length; k++) overlays.cycle();
     off();
     overlays.cycle();
-    expect(seen).toEqual(['none', 'access', 'power', 'water', 'pollution', 'desirability', 'density', 'none']);
+    expect(seen).toEqual(['none', 'access', 'power', 'water', 'pollution', 'desirability', 'density', 'parks', 'police', 'fire', 'education', 'health', 'waste', 'none']);
     expect(overlays.mode).toBe('access');
     overlays.dispose();
   });
@@ -194,5 +197,86 @@ describe('zoning view (P2-08)', () => {
     overlays.invalidate();
     expect(overlays.update()).toBe(0);
     zoning.dispose();
+  });
+});
+
+describe('P2-11 maps', () => {
+  /** The trouble town in a fake session with events and an injectable clock. */
+  function mapSetup() {
+    engine = new NullEngine();
+    const scene = new Scene(engine);
+    const changes = new Set<(c: WorldChange) => void>();
+    const eventListeners = new Set<(e: SimEvent[]) => void>();
+    let now = 0;
+    const session = {
+      state: troubleTown().state,
+      onChange(cb: (c: WorldChange) => void) {
+        changes.add(cb);
+        return () => changes.delete(cb);
+      },
+      onEvents(cb: (e: SimEvent[]) => void) {
+        eventListeners.add(cb);
+        return () => eventListeners.delete(cb);
+      },
+      emit(c: WorldChange) {
+        for (const cb of changes) cb(c);
+      },
+      events(e: SimEvent[]) {
+        for (const cb of eventListeners) cb(e);
+      },
+    };
+    const overlays = new OverlayLayer(scene, session, { now: () => now });
+    const meshes = (): Mesh[] => scene.meshes.filter((m) => m.name.startsWith('overlay-')) as Mesh[];
+    const tick = (ms: number) => (now += ms);
+    return { scene, session, overlays, meshes, tick };
+  }
+
+  function mapColor(mode: MapKind, view: MapView, state: GameState, x: number, y: number): number[] {
+    const ctx = isServiceMap(mode) ? diagnosticsContext(state) : null;
+    const out = new Float32Array(4);
+    overlayTileColor(mode, state.world, x, y, out, 0, mapData(state, mode, view, ctx));
+    dimmedOver(out, 0, SCENE_DIM);
+    return [...out];
+  }
+
+  it('each map colours every tile from its data; the service maps switch view', () => {
+    const { overlays, meshes, session } = mapSetup();
+    const state = session.state;
+    const tiles = [[12, 9], [12, 25], [8, 20], [11, 6], [24, 20], [2, 2]] as const;
+    for (const mode of MAP_KINDS) {
+      overlays.setMode(mode);
+      for (const [x, y] of tiles) expect(drawnColor(meshes(), state, x, y), `${mode} ${x},${y}`).toEqual(mapColor(mode, overlays.view, state, x, y));
+    }
+    overlays.setMode('police');
+    const builds = overlays.stats.dataBuilds;
+    overlays.setView('result');
+    expect(overlays.stats).toMatchObject({ view: 'result', dataBuilds: builds + 1 });
+    for (const [x, y] of tiles) expect(drawnColor(meshes(), state, x, y)).toEqual(mapColor('police', 'result', state, x, y));
+    overlays.dispose();
+  });
+
+  it('world changes refresh the data at most every MAP_DATA_INTERVAL_MS; month closes and funding at once', () => {
+    const { overlays, session, tick } = mapSetup();
+    overlays.setMode('police');
+    const builds = (): number => overlays.stats.dataBuilds;
+    const start = builds();
+    expect(overlays.update()).toBe(0); // nothing changed
+    const change = createWorldChange();
+    markTileDirty(change.dirty, session.state.world, 'buildings', idx(session.state.world, 12, 9));
+    session.emit(change);
+    tick(100);
+    expect(overlays.update()).toBe(0);
+    tick(MAP_DATA_INTERVAL_MS);
+    expect(overlays.update()).toBe(1); // 32×32: one block
+    expect(builds()).toBe(start + 1);
+    session.events([{ kind: 'monthStarted', tick: 30 }]);
+    expect(overlays.update()).toBe(1);
+    session.state.economy.funding.police = 100;
+    expect(overlays.update()).toBe(1);
+    expect(builds()).toBe(start + 3);
+    // Another mode does not keep the map's data around.
+    overlays.setMode('access');
+    expect(overlays.data).toBeNull();
+    overlays.dispose();
   });
 });

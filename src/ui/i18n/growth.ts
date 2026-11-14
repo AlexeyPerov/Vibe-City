@@ -4,7 +4,8 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import type { Blocker, BlockerCode, DesirabilityDrag } from '../../core/sim/blockers.ts';
 import { DensityCode, densityOf, type StageKey, type ZoneKey } from '../../core/types.ts';
-import type { DensityLevel, LegendItem, OverlayCategory, OverlayKind } from '../../render/overlay-modes.ts';
+import { isDataMode, type DensityLevel, type LegendItem, type OverlayCategory, type OverlayKind } from '../../render/overlay-modes.ts';
+import { mapTexts } from './diagnostics.ts';
 import { formatCount, formatSigned } from '../format.ts';
 
 const RADIUS = BALANCE.roads.accessRadius;
@@ -83,6 +84,12 @@ const drags: Record<DesirabilityDrag, string> = {
   pollution: 'pollution',
   highwayNoise: 'highway noise',
   abandoned: 'abandoned buildings',
+  crime: 'crime',
+  fireRisk: 'fire risk',
+  waste: 'street waste',
+  landfill: 'a landfill nearby',
+  health: 'poor health',
+  education: 'low education',
 };
 
 const overlayNames: Record<OverlayKind, string> = {
@@ -92,6 +99,7 @@ const overlayNames: Record<OverlayKind, string> = {
   pollution: 'Pollution',
   desirability: 'Desirability',
   density: 'Density',
+  ...mapTexts.names,
 };
 
 const overlayHints: Record<OverlayKind, string> = {
@@ -101,6 +109,7 @@ const overlayHints: Record<OverlayKind, string> = {
   pollution: 'Industry and power plants pollute; homes nearby lose desirability',
   desirability: `Stage 2 / 3 / 2×2 needs ${T.R[2]} / ${T.R[3]} / ${T.R.big} (industry ${T.I[2]} / ${T.I[3]} / ${T.I.big})`,
   density: 'Low allows stage 1, medium up to 2, high up to 3 and 2×2; the tint is the zone colour, stronger when denser',
+  ...mapTexts.hints,
 };
 
 const categories: Record<'access' | 'power' | 'water', Record<OverlayCategory, string>> = {
@@ -116,10 +125,6 @@ const densityLabels: Record<DensityLevel, string> = {
   landfill: 'Landfill',
 };
 
-const scales: Record<'pollution' | 'desirability', readonly [string, string]> = {
-  pollution: ['Clean', 'Heavy'],
-  desirability: ['Low', 'High'],
-};
 
 export const growthTexts = {
   title: "Why isn't it growing?",
@@ -141,12 +146,17 @@ export const overlayTexts = {
   group: 'Map overlays (O)',
   names: overlayNames,
   hints: overlayHints,
-  /** Labels of the categorical modes' legend items (categories, density levels); `null` for the gradient ones. */
+  /** Labels of the legend items of a mode (categories, density levels, map keys); `null` for pure gradients. */
   categoryLabels: (mode: OverlayKind): Readonly<Partial<Record<LegendItem['key'], string>>> | null =>
-    mode === 'access' || mode === 'power' || mode === 'water' ? categories[mode] : mode === 'density' ? densityLabels : null,
-  /** Low and high end labels of the gradient modes; `null` for the categorical ones. */
-  scaleLabels: (mode: OverlayKind): readonly [string, string] | null =>
-    mode === 'pollution' || mode === 'desirability' ? scales[mode] : null,
+    mode === 'access' || mode === 'power' || mode === 'water'
+      ? categories[mode]
+      : mode === 'density'
+        ? densityLabels
+        : isDataMode(mode)
+          ? mapTexts.labels(mode)
+          : null,
+  /** Title (with the unit) and end words of every legend scale. */
+  scales: mapTexts.scales,
   hotkey: 'O',
   cycleHint: 'O switches overlays',
   close: 'Hide the overlay',

@@ -15,9 +15,11 @@
     onSaveLoad: (() => void) | null;
     onNewCity: () => void;
     onLog: () => void;
+    /** The city summary (P2-11). */
+    onIssues: () => void;
   }
 
-  let { unread, onBudget, onServices, onSaveLoad, onNewCity, onLog }: Props = $props();
+  let { unread, onBudget, onServices, onSaveLoad, onNewCity, onLog, onIssues }: Props = $props();
 
   const { bridge, snapshot } = getHud();
   const snap = $derived(snapshot.current);
@@ -124,6 +126,17 @@
       <Icon name="newCity" size={17} /><span>{h.newCity}</span>
     </button>
     <GraphicsMenu />
+    <button
+      type="button"
+      class={['hud-button', 'bell', 'issues', snap.issueSummary.worst]}
+      aria-label={en.issues.open(snap.issueSummary.count)}
+      title={en.issues.open(snap.issueSummary.count)}
+      data-testid="open-issues"
+      onclick={onIssues}
+    >
+      <Icon name="warning" size={17} />
+      {#if snap.issueSummary.count > 0}<span class="badge num" data-testid="issues-count">{snap.issueSummary.count > 9 ? '9+' : snap.issueSummary.count}</span>{/if}
+    </button>
     <button type="button" class="hud-button bell" aria-label={h.logHint(unread)} title={h.logHint(unread)} data-testid="open-log" onclick={onLog}>
       <Icon name="bell" size={17} />
       {#if unread > 0}<span class="badge num" data-testid="unread">{unread > 9 ? '9+' : unread}</span>{/if}
@@ -260,5 +273,18 @@
     font-weight: 700;
     line-height: 15px;
     text-align: center;
+  }
+
+  /* City issues (P2-11): the icon takes the colour of the worst problem; warnings get an amber badge. */
+  .issues.warning {
+    color: var(--hud-warn);
+  }
+
+  .issues.critical {
+    color: var(--hud-bad);
+  }
+
+  .issues.warning .badge {
+    background: #b9791d;
   }
 </style>

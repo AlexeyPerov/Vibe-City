@@ -16,7 +16,7 @@ import { getBuildingAt } from '../core/world/buildings.ts';
 import { idx, inBounds, LAYER_NAMES, type LayerName } from '../core/world/world.ts';
 import type { TileCoord } from '../core/types.ts';
 import type { SaveMeta } from '../persistence/slots.ts';
-import { isOverlayMode, type OverlayMode } from '../render/overlay-modes.ts';
+import { isOverlayMode, type MapView, type OverlayMode } from '../render/overlay-modes.ts';
 import type { OverlayStats } from '../render/overlays.ts';
 import type { PerfStats } from '../render/perf.ts';
 import { isGraphicsQuality, type GraphicsQuality, type GraphicsSettings } from '../render/quality.ts';
@@ -113,8 +113,11 @@ export interface CityDebugApi {
   setCamera(camera: CameraSpec): ViewInfo;
   /** Changes graphics settings like the HUD menu (kept in localStorage). Needs the renderer. T18. */
   setGraphics(patch: Partial<GraphicsSettings>): ViewInfo;
-  /** Shows a data overlay like the HUD buttons and the O key ('none' hides it). Needs the renderer. */
-  setOverlay(mode: OverlayMode): void;
+  /**
+   * Shows a data overlay like the HUD buttons and the O key ('none' hides it); `view` switches the
+   * service maps between actual coverage and the indicator like the legend (P2-11). Needs the renderer.
+   */
+  setOverlay(mode: OverlayMode, view?: MapView): void;
   /** Switches the tool like its hotkey ('road', 'zone-r', …). Needs the renderer. */
   selectTool(id: ToolId): void;
   /** The current tool preview (command, validation, green/red tiles), `null` when there is none. */
@@ -165,12 +168,14 @@ export function createDebugApi(
   };
   const renderer = (): Renderer => needViews().renderer;
 
-  // Fresh, with the data of both management windows (P2-10) whether they are open or not.
+  // Fresh, with the data of the management windows (P2-10) and the city summary (P2-11), open or not.
   const getSnapshot = (): DebugSnapshot =>
     buildUiSnapshot(session, views?.tools.tool ?? null, bridge?.notifications ?? [], views?.renderer.overlays.mode ?? 'none', {
       budget: true,
       services: true,
+      issues: true,
       wasteReport: bridge?.lastWasteReport ?? null,
+      overlayView: views?.renderer.overlays.view ?? 'coverage',
     });
 
   const view = (): ViewInfo => {
@@ -255,8 +260,10 @@ export function createDebugApi(
       renderer().graphics.set(patch);
       return view();
     },
-    setOverlay(mode) {
+    setOverlay(mode, view) {
       if (!isOverlayMode(mode)) throw new RangeError(`Unknown overlay: ${String(mode)}`);
+      if (view !== undefined && view !== 'coverage' && view !== 'result') throw new RangeError(`Unknown map view: ${String(view)}`);
+      if (view) renderer().overlays.setView(view);
       renderer().overlays.setMode(mode);
     },
     selectTool(id) {

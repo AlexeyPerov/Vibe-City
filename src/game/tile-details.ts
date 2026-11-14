@@ -1,9 +1,12 @@
 // What the info panel shows about one tile (T13): zone, road and access, the building on it with
-// its capacity and needs, the derived layers and why it does not grow (T15). Plain data built from
-// the GameState, DOM-free.
+// its capacity and needs, the derived layers and why it does not grow (T15). Proto-2 (P2-11): the
+// lot's density and stage limit, a home's or workplace's services, indicators and street backlog, a
+// civic building's status, funding, capacity and load, a park's contribution, a landfill tile's mass
+// and when it can be dezoned, and the desirability breakdown — all from core/sim/diagnostics.ts and the
+// helpers growth itself uses. Plain data built from the GameState, DOM-free.
 
 import { placeableSpec } from '../core/config/civic.ts';
-import type { FacilityStatus } from '../core/contracts.ts';
+import type { FacilityStatus, WasteMassReport } from '../core/contracts.ts';
 import { HIGHWAY_NET } from '../core/rules/roads.ts';
 import {
   desirabilityDrags,
@@ -13,14 +16,35 @@ import {
   type DesirabilityDrag,
 } from '../core/sim/blockers.ts';
 import { monthIndexOf } from '../core/sim/clock.ts';
+import {
+  densityLimit,
+  diagnosticsContext,
+  facilityDiagnostics,
+  landfillDiagnostics,
+  parkDiagnostics,
+  shortageView,
+  zoneDiagnostics,
+  type DensityLimit,
+  type DiagnosticsContext,
+  type FacilityDiagnostics,
+  type LandfillDiagnostics,
+  type ParkDiagnostics,
+  type ShortageView,
+  type ZoneDiagnostics,
+} from '../core/sim/diagnostics.ts';
 import { capacityOf } from '../core/sim/economy.ts';
+import { desirabilityTermsAt, type DesirabilityTerms } from '../core/sim/fields.ts';
+import { upkeepAtFunding } from '../core/sim/finance.ts';
+import { isParkBuilding } from '../core/sim/parks.ts';
 import { facilityStatus } from '../core/sim/services.ts';
 import { consumptionOf } from '../core/sim/utilities.ts';
 import type { GameState } from '../core/state.ts';
 import {
   buildingClassOf,
+  isRciZone,
   isZoneKey,
   RoadType,
+  ZoneType,
   zoneKeyOf,
   type BuildingClass,
   type BuildingKind,
@@ -30,6 +54,7 @@ import {
   type ZoneKey,
 } from '../core/types.ts';
 import { getBuildingAt, stageKeyOf, type Building } from '../core/world/buildings.ts';
+import { streetWasteAt } from '../core/world/waste-store.ts';
 import { idx, inBounds } from '../core/world/world.ts';
 
 export interface UtilityOutput {
@@ -56,8 +81,10 @@ export interface BuildingDetails {
   capacityUnit: 'residents' | 'jobs' | null;
   /** Power plant and water pump: what they produce. */
   output: UtilityOutput | null;
-  /** Monthly upkeep from the catalog (utilities; civic buildings at 100% funding until P2-03 scales it). */
+  /** Monthly upkeep now: civic buildings at their department's funding (P2-03), utilities fixed. */
   upkeep: number;
+  /** Monthly upkeep at 100% funding (the catalog). */
+  upkeepFull: number;
   /**
    * Whether a civic building works and the first reason if not (`facilityStatus`: construction, no
    * road, no power, no water, no funding); upkeep is due either way. `null` for R/C/I and utilities.
@@ -72,6 +99,14 @@ export interface BuildingDetails {
   readyInDays: number | null;
   /** Months in a row without the requirements of its stage. */
   troubleMonths: number;
+  /** Abandoned by decline or by a local fire (P2-06); `none` otherwise. */
+  abandonCause: Building['abandonCause'];
+  /** R/C/I: services, indicators, backlog and density (P2-11); `null` for other kinds. */
+  zoneInfo: ZoneDiagnostics | null;
+  /** Service buildings and waste plants: status, funding, capacity and load (P2-11). */
+  facility: FacilityDiagnostics | null;
+  /** Parks and plazas: what they add to the lots around them (P2-11). */
+  park: ParkDiagnostics | null;
 }
 
 /** "Why isn't it growing?" (T15). */
@@ -84,10 +119,19 @@ export interface TileGrowth {
   drags: { term: DesirabilityDrag; value: number }[];
 }
 
+/** Every term of the tile's desirability now, from `desirabilityTermsAt` (the function the layer uses). */
+export interface DesirabilityBreakdown {
+  terms: DesirabilityTerms;
+  /** The layer value growth reads (recomputed at the month close; `terms.total` is the value now). */
+  layer: number;
+}
+
 export interface TileDetails {
   x: number;
   y: number;
   zone: ZoneKey | null;
+  /** Zoned landfill (proto-2 §5.3). */
+  landfill: LandfillDiagnostics | null;
   road: 'road' | 'highway' | null;
   /** A road tile that is part of the highway's network. */
   roadConnected: boolean;
@@ -99,22 +143,37 @@ export interface TileDetails {
   /** 0..100, as of the end of last month. */
   pollution: number;
   desirability: number;
+  /** R/C/I lot or building: its density and the stage it allows (the building's footprint for a building). */
+  density: DensityLimit | null;
+  /** R/C/I lot or building: the desirability terms (`null` elsewhere). */
+  breakdown: DesirabilityBreakdown | null;
+  /** Shortage penalties now: population ramp × v1 transition (shown next to the service terms). */
+  shortage: ShortageView;
+  /** A street pile on this tile (waste of a building that is gone), units. */
+  pile: number;
   building: BuildingDetails | null;
-  /** Why the tile does not develop; `null` on power plants and water pumps (they never grow). */
+  /** Why the tile does not develop; `null` on utilities, civic buildings and landfills (they never grow). */
   growth: TileGrowth | null;
 }
 
-function describeGrowth(state: GameState, x: number, y: number): TileGrowth {
+/** What the details read besides the state: the moment's allocation and the last waste report. */
+export interface DetailsContext {
+  /** The moment's allocation and risks, made on first use (the snapshot shares one). */
+  diagnostics?: () => DiagnosticsContext;
+  wasteReport?: WasteMassReport | null;
+}
+
+function describeGrowth(state: GameState, x: number, y: number, terms: DesirabilityTerms | null): TileGrowth {
   const blockers = getDevelopmentBlockers(state, x, y);
   const low = blockers.some((b) => b.code === 'low_desirability');
   return {
     blockers,
     chance: growthChance(state, x, y, blockers),
-    drags: low ? desirabilityDrags(state, x, y) : [],
+    drags: low ? desirabilityDrags(state, x, y, terms) : [],
   };
 }
 
-function describeBuilding(state: GameState, b: Building): BuildingDetails {
+function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsContext, wasteReport: WasteMassReport | null): BuildingDetails {
   const { world } = state;
   const active = b.state === 'active';
   const cls = buildingClassOf(b.kind);
@@ -123,17 +182,27 @@ function describeBuilding(state: GameState, b: Building): BuildingDetails {
   let capacityUnit: BuildingDetails['capacityUnit'] = null;
   let output: UtilityOutput | null = null;
   let upkeep = 0;
+  let upkeepFull = 0;
+  let zoneInfo: ZoneDiagnostics | null = null;
+  let facility: FacilityDiagnostics | null = null;
+  let park: ParkDiagnostics | null = null;
   if (isZoneKey(b.kind)) {
     stage = stageKeyOf(b);
     capacityUnit = b.kind === 'R' ? 'residents' : 'jobs';
     capacity = active ? capacityOf(b.kind, stage) : 0;
+    zoneInfo = zoneDiagnostics(state, ctx(), b);
   } else {
     const spec = placeableSpec(b.kind);
-    upkeep = spec.upkeep;
+    upkeepFull = spec.upkeep;
+    upkeep = spec.department ? upkeepAtFunding(spec.upkeep, state.economy.funding[spec.department]) : spec.upkeep;
     if (spec.class === 'utility') {
       const resource = b.kind === 'power_plant' ? 'power' : 'water';
       const i = idx(world, b.x, b.y);
       output = { resource, capacity: spec.capacity, working: active && world[resource][i] === 1 };
+    } else if (isParkBuilding(b)) {
+      park = parkDiagnostics(state, b);
+    } else {
+      facility = facilityDiagnostics(state, ctx(), b, wasteReport);
     }
   }
   return {
@@ -149,26 +218,42 @@ function describeBuilding(state: GameState, b: Building): BuildingDetails {
     capacityUnit,
     output,
     upkeep,
+    upkeepFull,
     status: cls === 'civic' ? facilityStatus(state, b) : null,
     powerUse: consumptionOf(b, 'power'),
     waterUse: consumptionOf(b, 'water'),
     ageMonths: Math.max(0, monthIndexOf(state.tick) - monthIndexOf(b.bornAt)),
     readyInDays: b.state === 'construction' ? Math.max(0, b.readyAt - state.tick) : null,
     troubleMonths: b.troubleMonths,
+    abandonCause: b.abandonCause,
+    zoneInfo,
+    facility,
+    park,
   };
 }
 
-/** Details of tile (x, y); `null` outside the map. */
-export function describeTile(state: GameState, x: number, y: number): TileDetails | null {
+/**
+ * Details of tile (x, y); `null` outside the map. `context` shares one service allocation between
+ * several questions (the snapshot builds it once); without it one is made when the tile needs it.
+ */
+export function describeTile(state: GameState, x: number, y: number, context: DetailsContext = {}): TileDetails | null {
   const { world } = state;
   if (!inBounds(world, x, y)) return null;
   const i = idx(world, x, y);
   const road = world.road[i];
   const building = getBuildingAt(state, x, y);
+  let diagnostics: DiagnosticsContext | null = null;
+  const ctx = (): DiagnosticsContext => (diagnostics ??= context.diagnostics?.() ?? diagnosticsContext(state));
+  const zoneCode = world.zone[i] ?? 0;
+  const rci = building ? isZoneKey(building.kind) : isRciZone(zoneCode) && road === RoadType.None;
+  const breakdown: DesirabilityBreakdown | null = rci
+    ? { terms: desirabilityTermsAt(state, x, y, ctx().services), layer: world.desirability[i] ?? 0 }
+    : null;
   return {
     x,
     y,
-    zone: zoneKeyOf(world.zone[i] ?? 0),
+    zone: zoneKeyOf(zoneCode),
+    landfill: zoneCode === ZoneType.Landfill ? landfillDiagnostics(state, i) : null,
     road: road === RoadType.Highway ? 'highway' : road === RoadType.Road ? 'road' : null,
     roadConnected: road !== RoadType.None && world.roadNet[i] === HIGHWAY_NET,
     access: world.access[i] === 1,
@@ -177,8 +262,12 @@ export function describeTile(state: GameState, x: number, y: number): TileDetail
     water: world.water[i] === 1,
     pollution: world.pollution[i] ?? 0,
     desirability: world.desirability[i] ?? 0,
-    building: building ? describeBuilding(state, building) : null,
-    // Only R/C/I lots grow; utilities and civic buildings have no development blockers.
-    growth: building && !isZoneKey(building.kind) ? null : describeGrowth(state, x, y),
+    density: rci ? densityLimit(state, building ?? { x, y, w: 1, h: 1 }, building) : null,
+    breakdown,
+    shortage: shortageView(state),
+    pile: streetWasteAt(state.waste, i),
+    building: building ? describeBuilding(state, building, ctx, context.wasteReport ?? null) : null,
+    // Only R/C/I lots grow; utilities, civic buildings and landfills have no development blockers.
+    growth: (building && !isZoneKey(building.kind)) || zoneCode === ZoneType.Landfill ? null : describeGrowth(state, x, y, breakdown?.terms ?? null),
   };
 }

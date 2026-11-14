@@ -3,15 +3,19 @@
 // the HUD's commands or a change of a paused world — keeps the log of notifications, and turns HUD
 // actions into session calls and commands. DOM-free: main.ts calls `update(now)` every frame.
 
-import type { WasteMassReport } from '../core/contracts.ts';
+import type { CityProblem, WasteMassReport } from '../core/contracts.ts';
 import type { SimEvent } from '../core/events.ts';
 import type { Command, ValidationResult } from '../core/rules/commands.ts';
 import { departmentEffect, type DepartmentEffect } from '../core/sim/departments.ts';
+import { diagnosticsContext } from '../core/sim/diagnostics.ts';
+import type { MapView } from '../core/sim/maps.ts';
+import { cityProblems } from '../core/sim/problems.ts';
 import { createNewGame } from '../core/state.ts';
 import type { Department, MapSize, TileCoord, ZoneKey } from '../core/types.ts';
 import { xy } from '../core/world/world.ts';
 import type { OverlayMode } from '../render/overlay-modes.ts';
 import type { GraphicsSettings } from '../render/quality.ts';
+import { CityAlerts, type Alert } from './city-alerts.ts';
 import type { Speed } from './loop.ts';
 import type { SaveManager } from './saves.ts';
 import type { GameSession, Unsubscribe } from './session.ts';
@@ -19,12 +23,19 @@ import type { ToolId, ToolStateStore } from './tools/index.ts';
 import { buildUiSnapshot, type UiNotification, type UiSnapshot } from './ui-snapshot.ts';
 
 export type { DepartmentEffect } from '../core/sim/departments.ts';
-export type { BuildingDetails, TileDetails, TileGrowth, UtilityOutput } from './tile-details.ts';
+export type { BuildingDetails, DesirabilityBreakdown, TileDetails, TileGrowth, UtilityOutput } from './tile-details.ts';
 export type * from './ui-management.ts';
-export { buildUiSnapshot, type ResourceBalance, type UiNotification, type UiSnapshot } from './ui-snapshot.ts';
+export {
+  buildUiSnapshot,
+  type IssueSummary,
+  type ResourceBalance,
+  type UiNotification,
+  type UiNotificationKey,
+  type UiSnapshot,
+} from './ui-snapshot.ts';
 
-/** Windows whose data the snapshot carries only while they are open (P2-10). */
-export type ManagementWindow = 'budget' | 'services';
+/** Windows and panels whose data the snapshot carries only while they are open (P2-10, P2-11). */
+export type ManagementWindow = 'budget' | 'services' | 'issues';
 
 /** Minimum time between snapshots driven by the simulation (10 Hz). */
 export const SNAPSHOT_INTERVAL_MS = 100;
@@ -46,10 +57,15 @@ export function randomSeed(random: () => number = Math.random): number {
   return 1 + Math.floor(random() * RANDOM_SEED_MAX);
 }
 
-/** The data overlays of the map (the renderer's `OverlayLayer`, T15): the mode with a store contract. */
+/**
+ * The data overlays of the map (the renderer's `OverlayLayer`, T15): the mode and the view of the service
+ * maps (P2-11) with a store contract (`run` follows both).
+ */
 export interface OverlayControl {
   readonly mode: OverlayMode;
+  readonly view: MapView;
   setMode(mode: OverlayMode): void;
+  setView(view: MapView): void;
   subscribe(run: (mode: OverlayMode) => void): Unsubscribe;
 }
 
@@ -90,22 +106,36 @@ export class UiBridge {
   #seen = '';
   #resumeSpeed: Speed;
   /** Open windows by kind (a count: a window may be mounted twice during a transition). */
-  readonly #watching: Record<ManagementWindow, number> = { budget: 0, services: 0 };
+  readonly #watching: Record<ManagementWindow, number> = { budget: 0, services: 0, issues: 0 };
   /** The mass report of the last month close (the state does not keep it, P2-D21). */
   #wasteReport: WasteMassReport | null = null;
+  /** Alerts about changes of the city at month closes (P2-11); their memory is the session's. */
+  readonly #alerts = new CityAlerts();
+  /**
+   * The city summary as of the last look (the summary button's count): ranked again after a month close,
+   * a load, a HUD command or a paused change; every snapshot while the panel is open.
+   */
+  #problems: CityProblem[] | null = null;
 
   constructor(session: GameSession, options: UiBridgeOptions = {}) {
     this.#session = session;
     this.#options = options;
     this.#resumeSpeed = session.speed === 0 ? 1 : session.speed;
+    this.#alerts.reset(session.state, diagnosticsContext(session.state));
     this.#offs.push(
       session.onChange((change) => {
         if (change.full) {
           // New city or load: the old log and waste report are about another city; show the new game at once.
+          // Its problems as they are are the alerts' silent baseline.
           this.#notifications = [];
           this.#wasteReport = null;
+          this.#problems = null;
+          this.#alerts.reset(session.state, diagnosticsContext(session.state));
           this.refresh();
-        } else this.#changed();
+        } else {
+          if (session.speed === 0) this.#problems = null;
+          this.#changed();
+        }
       }),
       session.onEvents((events) => {
         this.#collect(events);
@@ -203,6 +233,7 @@ export class UiBridge {
   /** A command from the HUD; the snapshot follows right away. */
   dispatch(cmd: Command): ValidationResult {
     const result = this.#session.dispatch(cmd);
+    this.#problems = null;
     this.refresh();
     return result;
   }
@@ -260,9 +291,25 @@ export class UiBridge {
     this.#options.focusTile?.(tile);
   }
 
+  /**
+   * The city summary's "show": the camera goes to the tile and the inspector opens on it. The HUD selects
+   * the inspect tool first (a build tool drops the selection).
+   */
+  inspectTile(tile: TileCoord): void {
+    this.#options.focusTile?.(tile);
+    this.#session.selectTile(tile);
+    this.#options.tools?.flush?.();
+    this.refresh();
+  }
+
   /** Shows a data overlay (`none` hides it); the snapshot follows through the subscription. */
   setOverlay(mode: OverlayMode): void {
     this.#options.overlays?.setMode(mode);
+  }
+
+  /** The service maps' view: actual coverage or the indicator (P2-11); the snapshot follows. */
+  setOverlayView(view: MapView): void {
+    this.#options.overlays?.setView(view);
   }
 
   /**
@@ -280,10 +327,15 @@ export class UiBridge {
   }
 
   #build(): UiSnapshot {
+    const { state } = this.#session;
+    if (this.#watching.issues > 0 || this.#problems === null) this.#problems = cityProblems(state, diagnosticsContext(state));
     return buildUiSnapshot(this.#session, this.#tool, this.#notifications, this.#options.overlays?.mode ?? 'none', {
       budget: this.#watching.budget > 0,
       services: this.#watching.services > 0,
+      issues: this.#watching.issues > 0,
+      problems: this.#problems,
       wasteReport: this.#wasteReport,
+      overlayView: this.#options.overlays?.view ?? 'coverage',
     });
   }
 
@@ -305,9 +357,14 @@ export class UiBridge {
   }
 
   #collect(events: readonly SimEvent[]): void {
-    const { world, tick } = this.#session.state;
+    const { state } = this.#session;
+    const { world, tick } = state;
+    const alerts: Alert[] = [];
+    let monthClosed = false;
     for (const e of events) {
       if (e.kind === 'wasteReport') this.#wasteReport = { ...e.report };
+      else if (e.kind === 'monthStarted') monthClosed = true;
+      else if (e.kind === 'localFire') alerts.push(this.#alerts.fire(state, e.fire));
       if (e.kind !== 'notification') continue;
       this.#notifications.push({
         id: this.#nextId++,
@@ -315,6 +372,21 @@ export class UiBridge {
         severity: e.severity,
         params: { ...e.params },
         tile: e.tile === undefined ? null : xy(world, e.tile),
+        tick,
+      });
+    }
+    if (monthClosed) {
+      // Several months in one batch (`step`): the alerts compare the city at its end with the last look.
+      this.#problems = null;
+      alerts.push(...this.#alerts.monthClosed(state, diagnosticsContext(state)));
+    }
+    for (const a of alerts) {
+      this.#notifications.push({
+        id: this.#nextId++,
+        key: a.key,
+        severity: a.severity,
+        params: { ...a.params },
+        tile: a.tile === null ? null : xy(world, a.tile),
         tick,
       });
     }

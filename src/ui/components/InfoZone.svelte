@@ -1,0 +1,152 @@
+<script lang="ts">
+  import type { ServiceKind } from '../../core/types.ts';
+  import type { ZoneDiagnostics } from '../../core/sim/diagnostics.ts';
+  import { en } from '../i18n/en.ts';
+  import Icon from './Icon.svelte';
+  import type { IconName } from './icons.ts';
+
+  /** Services, indicators and street waste of a home or workplace (P2-11). */
+  let { info }: { info: ZoneDiagnostics } = $props();
+
+  const t = en.inspect;
+  const ICONS: Record<ServiceKind, IconName> = { police: 'police', fire: 'fire', education: 'school', health: 'hospital' };
+  const backlog = $derived(info.backlog);
+  const over = $derived(backlog.units > backlog.free);
+</script>
+
+{#if info.services.length > 0}
+  <section aria-label={t.services} data-testid="info-services">
+    <h3>{t.services}</h3>
+    <ul>
+      {#each info.services as s (s.service)}
+        <li
+          class={[t.serviceGood(s) ? 'good' : s.gap === 'not_needed' ? 'muted' : s.gap === 'over_capacity' ? 'warn' : 'bad']}
+          data-testid="info-service"
+          data-service={s.service}
+          data-gap={s.gap}
+        >
+          <Icon name={ICONS[s.service]} size={16} />
+          <span><strong>{t.serviceNames[s.service]}</strong> {t.serviceLine(s)}</span>
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/if}
+
+{#if info.crime !== null || info.education !== null}
+  <section aria-label={t.indicators} data-testid="info-indicators">
+    <h3>{t.indicators}</h3>
+    <dl title={t.towardsHint}>
+      {#if info.crime !== null}
+        <dt>{t.crime}</dt>
+        <dd class="num" data-testid="info-crime">{info.crime}</dd>
+      {/if}
+      {#if info.fireRisk !== null}
+        <dt>{t.fireRisk}</dt>
+        <dd class="num" data-testid="info-fire-risk">{info.fireRisk}</dd>
+      {/if}
+      {#if info.education}
+        <dt>{t.education}</dt>
+        <dd class="num" data-testid="info-education">{t.towards(info.education.value, info.education.target)}</dd>
+      {/if}
+      {#if info.health}
+        <dt>{t.health}</dt>
+        <dd class="num" data-testid="info-health">{t.towards(info.health.value, info.health.target)}</dd>
+      {/if}
+    </dl>
+  </section>
+{/if}
+
+{#if backlog.units > 0}
+  <section aria-label={t.backlog} data-testid="info-backlog">
+    <h3>{t.backlog}</h3>
+    <p class={['num', { bad: over }]}>{t.backlogValue(backlog)}</p>
+    {#if over}<p class="small">{t.backlogEffect(backlog)}</p>{/if}
+    {#if !backlog.reachable}<p class="small bad">{t.backlogUnreachable}</p>{/if}
+  </section>
+{/if}
+
+<style>
+  section {
+    margin-top: 8px;
+    padding-top: 7px;
+    border-top: 1px solid var(--hud-divider);
+  }
+
+  h3 {
+    margin: 0 0 4px;
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+    color: var(--hud-muted);
+  }
+
+  ul {
+    display: grid;
+    gap: 3px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: grid;
+    grid-template-columns: 16px 1fr;
+    gap: 6px;
+    align-items: start;
+    font-size: 12px;
+    color: var(--tone);
+  }
+
+  li strong {
+    color: var(--hud-text);
+    font-weight: 600;
+  }
+
+  .good {
+    --tone: var(--hud-good);
+  }
+
+  .warn {
+    --tone: var(--hud-warn);
+  }
+
+  .bad {
+    --tone: var(--hud-bad);
+    color: var(--hud-bad);
+  }
+
+  .muted {
+    --tone: var(--hud-muted);
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 12px;
+    margin: 0;
+  }
+
+  dt {
+    color: var(--hud-muted);
+  }
+
+  dd {
+    margin: 0;
+    text-align: right;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .small {
+    margin-top: 2px;
+    color: var(--hud-muted);
+    font-size: 12px;
+  }
+
+  .small.bad {
+    color: var(--hud-bad);
+  }
+</style>

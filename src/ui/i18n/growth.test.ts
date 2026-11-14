@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Blocker, BlockerCode } from '../../core/sim/blockers.ts';
-import { OVERLAY_KINDS } from '../../render/overlay-modes.ts';
+import { MAP_VIEWS } from '../../core/sim/maps.ts';
+import { OVERLAY_KINDS, overlayLegend } from '../../render/overlay-modes.ts';
 import { growthTexts, overlayTexts } from './growth.ts';
 
 const ALL: BlockerCode[] = [
@@ -37,11 +38,20 @@ describe('growth texts', () => {
     expect(growthTexts.chance(0.004)).toBe('~1% chance each month');
   });
 
-  it('every overlay has a name, a hint and either category or scale labels', () => {
+  it('every overlay has a name, a hint and a label for every legend item and scale, in both views (P2-11)', () => {
     for (const mode of OVERLAY_KINDS) {
       expect(overlayTexts.names[mode]).toBeTruthy();
       expect(overlayTexts.hints[mode]).toBeTruthy();
-      expect(Boolean(overlayTexts.categoryLabels(mode)) !== Boolean(overlayTexts.scaleLabels(mode))).toBe(true);
+      for (const view of MAP_VIEWS) {
+        for (const section of overlayLegend(mode, view).sections) {
+          if (section.kind === 'scale') {
+            expect(overlayTexts.scales[section.key].title, `${mode} ${section.key}`).toBeTruthy();
+            expect(overlayTexts.scales[section.key].ends).toHaveLength(2);
+          } else {
+            for (const item of section.items) expect(overlayTexts.categoryLabels(mode)?.[item.key], `${mode} ${item.key}`).toBeTruthy();
+          }
+        }
+      }
     }
   });
 });

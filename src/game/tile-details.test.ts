@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../core/config/balance.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../core/rules/test-helpers.ts';
 import { lot, pinDemand, place, roadColumn, setDesirability, zoneRect } from '../core/sim/growth-fixtures.ts';
-import { recomputeFields } from '../core/sim/fields.ts';
+import { desirabilityTermsAt, recomputeFields } from '../core/sim/fields.ts';
+import { shortageView } from '../core/sim/diagnostics.ts';
+import { troubleTown } from '../core/sim/diagnostics-fixtures.ts';
+import { upkeepAtFunding } from '../core/sim/finance.ts';
+import { allocateServices } from '../core/sim/services.ts';
 import { recomputeUtilities } from '../core/sim/utilities.ts';
 import { describeTile } from './tile-details.ts';
 
@@ -139,5 +143,72 @@ describe('describeTile', () => {
     expect(describeTile(state, 3, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'working', upkeep: BALANCE.civic.police_station.upkeep });
     state.economy.funding.police = 0;
     expect(status()).toBe('unfunded');
+  });
+});
+
+describe('describeTile: proto-2 diagnostics (P2-11)', () => {
+  it('a home: density and its stage limit, services, indicators, backlog; the breakdown is the function growth reads', () => {
+    const { state, near, far } = troubleTown();
+    recomputeFields(state);
+    const house = near[0]!;
+    const tile = describeTile(state, house.x, house.y)!;
+    expect(tile.density).toEqual({ density: 'high', maxStage: 3, merge: true, above: false });
+    const zone = tile.building!.zoneInfo!;
+    const allocation = allocateServices(state);
+    for (const s of zone.services) {
+      const c = allocation[s.service].consumers.find((x) => x.id === house.id)!;
+      expect(s).toMatchObject({ demand: c.demand, served: c.served, gap: c.gap });
+    }
+    expect(zone.education?.value).toBe(house.education);
+    expect(tile.building!.facility).toBeNull();
+    // The breakdown is `desirabilityTermsAt`; right after a recompute its total is the layer growth reads.
+    expect(tile.breakdown!.terms).toEqual(desirabilityTermsAt(state, house.x, house.y));
+    expect(tile.breakdown!.terms.total).toBe(tile.breakdown!.layer);
+    expect(tile.breakdown!.layer).toBe(tile.desirability);
+    // Street waste of the southern houses.
+    expect(describeTile(state, far[0]!.x, far[0]!.y)!.building!.zoneInfo!.backlog).toMatchObject({ units: 12, reachable: true });
+    expect(tile.shortage).toEqual(shortageView(state));
+  });
+
+  it('low desirability: the drags come from the same terms, social ones included', () => {
+    const { state, far } = troubleTown();
+    const b = far[0]!;
+    state.tick = 24 * 30;
+    pinDemand(state, { R: 60 });
+    b.level = 1;
+    recomputeFields(state);
+    setDesirability(state, 5, b.x, b.y);
+    const tile = describeTile(state, b.x, b.y)!;
+    expect(tile.growth!.blockers.map((x) => x.code)).toContain('low_desirability');
+    const terms = tile.breakdown!.terms;
+    for (const d of tile.growth!.drags) expect(d.value).toBe(Math.round(terms[d.term]));
+    expect(tile.growth!.drags.some((d) => d.term === 'waste')).toBe(true);
+  });
+
+  it('a civic building: status, funding, capacity, load and upkeep at its funding; a park its effect', () => {
+    const { state, police, school, hospital } = troubleTown();
+    const p = describeTile(state, police.x, police.y)!.building!;
+    expect(p.facility).toMatchObject({ status: 'working', funding: 10, overloaded: true });
+    expect(p.upkeep).toBe(upkeepAtFunding(BALANCE.civic.police_station.upkeep, 10));
+    expect(p.upkeepFull).toBe(BALANCE.civic.police_station.upkeep);
+    expect(describeTile(state, school.x, school.y)!.building!.facility!.status).toBe('no_road');
+    expect(describeTile(state, hospital.x + 1, hospital.y + 1)!.building!.facility!.status).toBe('unfunded');
+    expect(describeTile(state, police.x, police.y)!.breakdown).toBeNull();
+
+    const park = stampBuilding(state, { kind: 'park', x: 13, y: 9 });
+    const parkTile = describeTile(state, park.x, park.y)!;
+    expect(parkTile.building!.park!.lots).toBeGreaterThan(0);
+    expect(parkTile.building!.facility).toBeNull();
+    expect(parkTile.growth).toBeNull();
+  });
+
+  it('a landfill tile: mass, intake, when it can be dezoned; it does not grow', () => {
+    const { state, landfillTiles } = troubleTown();
+    const i = landfillTiles[0]!;
+    const tile = describeTile(state, i % state.world.width, Math.floor(i / state.world.width))!;
+    expect(tile.landfill).toMatchObject({ stored: BALANCE.waste.landfill.capacityPerTile, intakeStop: 'full', canDezone: false });
+    expect(tile.growth).toBeNull();
+    expect(tile.density).toBeNull();
+    expect(tile.breakdown).toBeNull();
   });
 });

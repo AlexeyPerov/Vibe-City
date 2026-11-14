@@ -1,5 +1,6 @@
 // Notification texts by key (GAME_DESIGN §11). Params are those listed at `NOTIFICATIONS`
-// (src/core/sim/notifications.ts); a missing param degrades the text instead of breaking it.
+// (src/core/sim/notifications.ts); a missing param degrades the text instead of breaking it. The alerts
+// of the session about changes of the city (P2-11, game/city-alerts.ts) are in diagnostics.ts.
 
 import type { NotificationKey, NotificationParams } from '../../core/sim/notifications.ts';
 import { formatCount, formatMoney } from '../format.ts';

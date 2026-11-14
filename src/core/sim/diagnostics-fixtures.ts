@@ -1,0 +1,67 @@
+// A town with one of each diagnosable problem (P2-11 tests, not used by the game): the city summary,
+// the maps, the inspector and the alerts are checked against independent counts on it.
+//
+// 32×32, highway on row 4, a power plant and a water pump at its right end, a street down column 10.
+// - police station at (11, 6), funded at 10%: the 20 houses next to it ask for more than it has
+//   (`over_capacity`); 6 houses further south (rows 24–29) are beyond its radius (`out_of_range`);
+// - school at (24, 20), 14 tiles from any road: `no_road`, the houses in its radius are `not_working`;
+// - hospital at (6, 6) with health funded at 0%: `unfunded`;
+// - no fire station: every house is out of reach of one;
+// - four landfill tiles (8–9, 20–21), all full, and the 6 southern houses with 12 units of street waste.
+
+import { BALANCE } from '../config/balance.ts';
+import { placeableSpec } from '../config/civic.ts';
+import { blankGame, HIGHWAY_ROW, stampBuilding } from '../rules/test-helpers.ts';
+import type { GameState } from '../state.ts';
+import { ZoneType, type CivicKind } from '../types.ts';
+import type { Building } from '../world/buildings.ts';
+import { setZone } from '../world/density.ts';
+import { computeStats } from './economy.ts';
+import { lot, roadColumn } from './growth-fixtures.ts';
+import { recomputeUtilities } from './utilities.ts';
+
+export interface TroubleTown {
+  state: GameState;
+  police: Building;
+  school: Building;
+  hospital: Building;
+  /** The 20 houses by the police station (rows 9–18, columns 8 and 12). */
+  near: Building[];
+  /** The 6 houses in rows 24–29 (column 12), with street waste. */
+  far: Building[];
+  landfillTiles: number[];
+}
+
+export function civic(state: GameState, kind: CivicKind, x: number, y: number): Building {
+  const { w, h } = placeableSpec(kind);
+  return stampBuilding(state, { kind, x, y, w, h });
+}
+
+export function troubleTown(): TroubleTown {
+  const state = blankGame();
+  stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+  stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+  roadColumn(state, 10, HIGHWAY_ROW + 1, 31);
+  const police = civic(state, 'police_station', 11, 6);
+  const school = civic(state, 'school', 24, 20);
+  const hospital = civic(state, 'hospital', 6, 6);
+  const near: Building[] = [];
+  for (let y = 9; y <= 18; y++) for (const x of [8, 12]) near.push(lot(state, x, y, { level: 3 }));
+  const far: Building[] = [];
+  for (let y = 24; y <= 29; y++) far.push(lot(state, 12, y, { level: 3, waste: 12 }));
+  const landfillTiles: number[] = [];
+  for (const [x, y] of [[8, 20], [9, 20], [8, 21], [9, 21]] as const) {
+    const i = y * state.world.width + x;
+    setZone(state.world, i, ZoneType.Landfill);
+    landfillTiles.push(i);
+  }
+  state.waste.landfill = landfillTiles
+    .slice()
+    .sort((a, b) => a - b)
+    .map((tile) => ({ tile, stored: BALANCE.waste.landfill.capacityPerTile, remainder: 0 }));
+  state.economy.funding.police = 10;
+  state.economy.funding.health = 0;
+  recomputeUtilities(state);
+  state.stats = { ...state.stats, ...computeStats(state) };
+  return { state, police, school, hospital, near, far, landfillTiles };
+}

@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { blankGame, HIGHWAY_ROW, run } from '../core/rules/test-helpers.ts';
 import { place, roadColumn, zoneRect } from '../core/sim/growth-fixtures.ts';
-import { idx } from '../core/world/world.ts';
+import { BALANCE } from '../core/config/balance.ts';
+import { MAP_KINDS, MapCell, type MapData, type MapKind, type MapView } from '../core/sim/maps.ts';
+import { createWorld, idx } from '../core/world/world.ts';
 import {
   CATEGORY_COLORS,
+  COVERAGE_KEYS,
+  hasViews,
+  isDataMode,
+  LANDFILL_RAMP,
+  MAP_CELL_COLORS,
+  RISK_RAMP,
+  WASTE_FULL_EXCESS,
   CITY_ALPHA,
   DENSITY_ALPHA,
   DENSITY_COLORS,
@@ -38,16 +47,21 @@ describe('overlay modes', () => {
 
   it('legends: three categories for access/power/water, an ascending 0..100 scale for the fields', () => {
     expect(overlayLegend('access')).toEqual({
-      kind: 'categories',
-      items: [
-        { key: 'good', color: '#3ccf6e' },
-        { key: 'partial', color: '#ffb02e' },
-        { key: 'bad', color: '#f0483e' },
+      sections: [
+        {
+          kind: 'categories',
+          items: [
+            { key: 'good', color: '#3ccf6e' },
+            { key: 'partial', color: '#ffb02e' },
+            { key: 'bad', color: '#f0483e' },
+          ],
+        },
       ],
     });
     for (const mode of ['pollution', 'desirability'] as const) {
-      const legend = overlayLegend(mode);
+      const legend = overlayLegend(mode).sections[0]!;
       if (legend.kind !== 'scale') throw new Error('scale expected');
+      expect(legend.key).toBe(mode);
       const at = legend.stops.map((s) => s.at);
       expect(at).toEqual([...at].sort((a, b) => a - b));
       expect([legend.min, legend.max]).toEqual([0, 100]);
@@ -150,8 +164,58 @@ describe('density map (P2-08)', () => {
   });
 
   it('legend: low, medium, high and landfill', () => {
-    const legend = overlayLegend('density');
+    const legend = overlayLegend('density').sections[0]!;
     if (legend.kind !== 'categories') throw new Error('categories expected');
     expect(legend.items.map((i) => i.key)).toEqual(['low', 'medium', 'high', 'landfill']);
+  });
+});
+
+describe('P2-11 maps', () => {
+  function data(kind: MapKind, view: MapView, cells: number[], values: number[]): MapData {
+    return { kind, view, cells: Uint8Array.from(cells), values: Float32Array.from(values) };
+  }
+
+  it('legends: coverage categories or a result scale with units; parks and waste scales', () => {
+    const coverage = overlayLegend('police', 'coverage').sections;
+    expect(coverage).toHaveLength(1);
+    if (coverage[0]!.kind !== 'categories') throw new Error('categories expected');
+    expect(coverage[0]!.items.map((i) => i.key)).toEqual([...COVERAGE_KEYS, 'facility', 'facility_down']);
+    const result = overlayLegend('police', 'result').sections;
+    expect(result.map((s) => s.kind)).toEqual(['scale', 'categories']);
+    expect(result[0]).toMatchObject({ key: 'crime', min: 0, max: 100 });
+    expect(overlayLegend('health', 'result').sections[0]).toMatchObject({ key: 'health', max: 100 });
+    expect(overlayLegend('parks').sections[0]).toMatchObject({ key: 'parks', max: BALANCE.parks.cap });
+    const waste = overlayLegend('waste').sections.filter((s) => s.kind === 'scale');
+    expect(waste.map((s) => s.kind === 'scale' && [s.key, s.max, s.open])).toEqual([
+      ['waste', WASTE_FULL_EXCESS, true],
+      ['landfill', 100, false],
+    ]);
+    for (const mode of MAP_KINDS) expect(isDataMode(mode)).toBe(true);
+    expect(hasViews('police')).toBe(true);
+    expect(hasViews('parks')).toBe(false);
+  });
+
+  it('colours: categories by cell, values on the map ramp, landfills on the fill ramp, nothing without data', () => {
+    const world = createWorld(4, 4);
+    const out = new Float32Array(4);
+    const rgb = (c: number): number[] => [(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff].map((v) => v / 255);
+    const cells = [MapCell.served, MapCell.out_of_range, MapCell.value, MapCell.landfill, MapCell.none, ...Array(11).fill(0)];
+    const values = [0, 0, 100, 100, 0, ...Array(11).fill(0)];
+    const d = data('police', 'coverage', cells, values);
+    overlayTileColor('police', world, 0, 0, out, 0, d);
+    expect([...out.slice(0, 3)].map((v) => Math.round(v * 255))).toEqual(rgb(MAP_CELL_COLORS.served).map((v) => Math.round(v * 255)));
+    overlayTileColor('police', world, 1, 0, out, 0, d);
+    expect([...out.slice(0, 3)].map((v) => Math.round(v * 255))).toEqual(rgb(MAP_CELL_COLORS.out_of_range).map((v) => Math.round(v * 255)));
+    overlayTileColor('police', world, 2, 0, out, 0, d);
+    expect(out[3]).toBeCloseTo(RISK_RAMP.at(-1)!.alpha, 5);
+    overlayTileColor('police', world, 3, 0, out, 0, d);
+    expect(out[3]).toBeCloseTo(LANDFILL_RAMP.at(-1)!.alpha, 5);
+    overlayTileColor('police', world, 0, 1, out, 0, d);
+    expect(out[3]).toBe(0);
+    // Data of another map, or none, draws nothing.
+    overlayTileColor('fire', world, 0, 0, out, 0, d);
+    expect(out[3]).toBe(0);
+    overlayTileColor('police', world, 0, 0, out, 0, null);
+    expect(out[3]).toBe(0);
   });
 });

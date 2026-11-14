@@ -265,11 +265,11 @@ export function recomputeDesirability(state: GameState, dirty?: DirtySet, servic
 /**
  * The terms of one tile's desirability for the current world (the layer keeps the value of the last
  * monthly recompute, so the two differ after mid-month changes). O(map size): for tests and the
- * inspector, not for per-tile loops.
+ * inspector, not for per-tile loops. `services`: the allocation of this moment when the caller has it.
  */
-export function desirabilityTermsAt(state: GameState, x: number, y: number): DesirabilityTerms {
+export function desirabilityTermsAt(state: GameState, x: number, y: number, services?: CityServices): DesirabilityTerms {
   const terms = emptyTerms();
-  termsAt(fieldInputs(state), x, y, terms);
+  termsAt(fieldInputs(state, services), x, y, terms);
   return terms;
 }
 

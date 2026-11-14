@@ -8,6 +8,11 @@
 // as the first transparent mesh, so tall buildings never hide the tiles behind them; hover frame,
 // selection, previews and the grid still draw over it. The same pass dims the city under it
 // (premultiplied blending: tint + (1 − alpha) · SCENE_DIM · scene), so the colours read first.
+//
+// The maps of P2-11 (parks, services, waste) colour derived data of the whole city (`mapData`: the
+// service allocation, risks, the park field, backlogs) that changes without dirty tiles — a month
+// close, funding. They recompute it and recolour every block at most every `MAP_DATA_INTERVAL_MS`
+// while the city changes, at once on a mode or view switch, a month close, a funding change or a load.
 
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
 import { Constants } from '@babylonjs/core/Engines/constants';
@@ -18,13 +23,17 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
 import { BALANCE } from '../core/config/balance.ts';
-import type { WorldChange } from '../core/events.ts';
+import type { SimEvent, WorldChange } from '../core/events.ts';
+import { diagnosticsContext } from '../core/sim/diagnostics.ts';
+import { isServiceMap, mapData, type MapData, type MapKind, type MapView } from '../core/sim/maps.ts';
+import type { GameState } from '../core/state.ts';
+import { DEPARTMENTS } from '../core/types.ts';
 import { CHUNK_SIZE, chunkColumns, chunksInRect, type ChunkId } from '../core/world/chunks.ts';
 import type { TileRect } from '../core/types.ts';
 import type { World } from '../core/world/world.ts';
 import type { Unsubscribe } from '../game/session.ts';
 import type { ChunkSource } from './chunks/chunk-manager.ts';
-import { dimmedOver, nextOverlayMode, overlayTileColor, SCENE_DIM, type OverlayKind, type OverlayMode } from './overlay-modes.ts';
+import { dimmedOver, isDataMode, nextOverlayMode, overlayTileColor, SCENE_DIM, type OverlayKind, type OverlayMode } from './overlay-modes.ts';
 
 /** Height of the overlay quads: above every ground detail (highway divider 0.014, helpers ≤ 0.024). */
 export const OVERLAY_Y = 0.03;
@@ -33,6 +42,9 @@ export const BLOCK_CHUNKS = 2;
 const BLOCK_TILES = BLOCK_CHUNKS * CHUNK_SIZE;
 /** A road change alters the "road nearby, not connected" state of tiles this far away. */
 const ROAD_REACH = BALANCE.roads.accessRadius;
+
+/** Shortest real time between two recomputations of a P2-11 map while the city changes. */
+export const MAP_DATA_INTERVAL_MS = 500;
 
 /** Overlay block id: `by * blockColumns + bx`. */
 export type BlockId = number;
@@ -63,6 +75,10 @@ export function blockRect(world: World, block: BlockId): TileRect {
 
 export interface OverlayStats {
   mode: OverlayMode;
+  /** View of the service maps (P2-11). */
+  view: MapView;
+  /** P2-11 map data computed so far. */
+  dataBuilds: number;
   /** Block meshes made so far (they live as long as the map size). */
   meshes: number;
   /** Blocks recoloured since start. */
@@ -81,6 +97,13 @@ export interface OverlayOptions {
   dim?: number;
   /** Factor on every tint's opacity (default 1): the zoning view is lighter than a map. */
   alphaScale?: number;
+}
+
+/** What the layer reads: the world and its changes; month closes and other events when available. */
+export type OverlaySource = ChunkSource & { onEvents?: (listener: (events: SimEvent[]) => void) => () => void };
+
+function fundingSignature(state: GameState): string {
+  return DEPARTMENTS.map((d) => state.economy.funding[d]).join(',');
 }
 
 interface Slot {
@@ -129,38 +152,69 @@ function blockGeometry(rect: Slot['rect']): VertexData {
 
 export class OverlayLayer {
   readonly #scene: Scene;
-  readonly #session: ChunkSource;
+  readonly #session: OverlaySource;
   readonly #now: () => number;
   readonly #name: string;
   readonly #dim: number;
   readonly #alphaScale: number;
   readonly #listeners = new Set<(mode: OverlayMode) => void>();
   readonly #dirty = new Set<BlockId>();
-  readonly #unsubscribe: () => void;
+  readonly #unsubscribe: (() => void)[];
   #material: StandardMaterial | null = null;
   #slots: Slot[] = [];
   #columns = 0;
   #rows = 0;
   #mode: OverlayMode = 'none';
+  #view: MapView = 'coverage';
   #all = true;
-  #stats = { recolored: 0, lastMs: 0, maxMs: 0 };
+  #stats = { recolored: 0, lastMs: 0, maxMs: 0, dataBuilds: 0 };
+  /** P2-11 map data of the shown mode; stale after changes, rebuilt now when forced, else throttled. */
+  #data: MapData | null = null;
+  #dataStale = true;
+  #dataForced = true;
+  #dataAt = Number.NEGATIVE_INFINITY;
+  #funding = '';
 
-  constructor(scene: Scene, session: ChunkSource, options: OverlayOptions = {}) {
+  constructor(scene: Scene, session: OverlaySource, options: OverlayOptions = {}) {
     this.#scene = scene;
     this.#session = session;
     this.#now = options.now ?? (() => performance.now());
     this.#name = options.name ?? 'overlay';
     this.#dim = options.dim ?? SCENE_DIM;
     this.#alphaScale = options.alphaScale ?? 1;
-    this.#unsubscribe = session.onChange((change) => this.#onChange(change));
+    this.#unsubscribe = [session.onChange((change) => this.#onChange(change))];
+    if (session.onEvents) this.#unsubscribe.push(session.onEvents((events) => this.#onEvents(events)));
   }
 
   /**
    * Recolours every block on the next `update`: for data that changes without a dirty tile (funding,
-   * a month's service allocation — the maps of P2-11). Free while no mode is shown.
+   * a month's service allocation — the maps of P2-11 recompute their data too). Free while no mode is shown.
    */
   invalidate(): void {
-    if (this.#mode !== 'none') this.#all = true;
+    if (this.#mode === 'none') return;
+    this.#all = true;
+    this.#forceData();
+  }
+
+  /** View of the service maps: the actual coverage of each building or the indicator it moves. */
+  get view(): MapView {
+    return this.#view;
+  }
+
+  /** Switches the service maps' view; shown at once when a service map is on. */
+  setView(view: MapView): void {
+    if (view === this.#view) return;
+    this.#view = view;
+    if (isDataMode(this.#mode) && isServiceMap(this.#mode)) {
+      this.#forceData();
+      this.update();
+    }
+    for (const listener of this.#listeners) listener(this.#mode);
+  }
+
+  /** The map data drawn now (P2-11 modes), `null` for the other modes. */
+  get data(): MapData | null {
+    return isDataMode(this.#mode) ? this.#data : null;
   }
 
   get mode(): OverlayMode {
@@ -168,7 +222,7 @@ export class OverlayLayer {
   }
 
   get stats(): OverlayStats {
-    return { mode: this.#mode, meshes: this.#slots.length, ...this.#stats };
+    return { mode: this.#mode, view: this.#view, meshes: this.#slots.length, ...this.#stats };
   }
 
   /** Shows a mode (`none` hides the overlay); the colours are ready in the same frame. */
@@ -179,6 +233,7 @@ export class OverlayLayer {
       for (const slot of this.#slots) slot.mesh.setEnabled(false);
     } else {
       this.#all = true;
+      this.#forceData();
       this.update();
       for (const slot of this.#slots) slot.mesh.setEnabled(true);
     }
@@ -191,7 +246,7 @@ export class OverlayLayer {
     return this.#mode;
   }
 
-  /** Store contract: `run` is called right away and on every mode change. */
+  /** Store contract: `run` is called right away and on every mode or view change. */
   subscribe(run: (mode: OverlayMode) => void): Unsubscribe {
     this.#listeners.add(run);
     run(this.#mode);
@@ -202,6 +257,7 @@ export class OverlayLayer {
   update(): number {
     const mode = this.#mode;
     if (mode === 'none') return 0;
+    if (isDataMode(mode)) this.#refreshData(mode);
     if (this.#all || this.#dirty.size > 0) {
       const start = this.#now();
       const count = this.#all ? this.#recolorAll(mode) : this.#recolorDirty(mode);
@@ -215,17 +271,56 @@ export class OverlayLayer {
   }
 
   dispose(): void {
-    this.#unsubscribe();
+    for (const off of this.#unsubscribe.splice(0)) off();
     this.#disposeMeshes();
     this.#material?.dispose();
     this.#material = null;
     this.#listeners.clear();
   }
 
+  #forceData(): void {
+    this.#dataStale = true;
+    this.#dataForced = true;
+  }
+
+  /**
+   * A P2-11 map: rebuilds its data when stale — at once when forced or funding moved, else at most every
+   * `MAP_DATA_INTERVAL_MS` — and then recolours every block (the data covers the whole city).
+   */
+  #refreshData(mode: MapKind): void {
+    const state = this.#session.state;
+    const funding = fundingSignature(state);
+    if (funding !== this.#funding) {
+      this.#funding = funding;
+      this.#forceData();
+    }
+    if (this.#data?.kind !== mode || (isServiceMap(mode) && this.#data.view !== this.#view)) this.#forceData();
+    this.#dirty.clear();
+    if (!this.#dataStale) return;
+    const now = this.#now();
+    if (!this.#dataForced && now - this.#dataAt < MAP_DATA_INTERVAL_MS) return;
+    this.#data = mapData(state, mode, this.#view, isServiceMap(mode) ? diagnosticsContext(state) : null);
+    this.#stats.dataBuilds += 1;
+    this.#dataAt = now;
+    this.#dataStale = false;
+    this.#dataForced = false;
+    this.#all = true;
+  }
+
+  #onEvents(events: readonly SimEvent[]): void {
+    // A month close moves indicators, backlogs and landfills without dirty tiles.
+    if (isDataMode(this.#mode) && events.some((e) => e.kind === 'monthStarted' || e.kind === 'localFire')) this.#forceData();
+  }
+
   #onChange(change: WorldChange): void {
     if (change.full) {
       this.#all = true;
       this.#dirty.clear();
+      this.#forceData();
+      return;
+    }
+    if (isDataMode(this.#mode)) {
+      this.#dataStale = true;
       return;
     }
     if (this.#mode === 'none' || this.#all) return; // recoloured in full when shown
@@ -269,7 +364,7 @@ export class OverlayLayer {
     let o = 0;
     for (let y = rect.y; y < rect.y + rect.h; y++) {
       for (let x = rect.x; x < rect.x + rect.w; x++, o += 16) {
-        overlayTileColor(mode, world, x, y, colors, o);
+        overlayTileColor(mode, world, x, y, colors, o, this.#data);
         if (this.#alphaScale !== 1) colors[o + 3] = (colors[o + 3] ?? 0) * this.#alphaScale;
         dimmedOver(colors, o, this.#dim);
         colors.copyWithin(o + 4, o, o + 4);

@@ -97,15 +97,37 @@ port and prints it.
    holds waste cannot be bulldozed, dezoned, rezoned, paved or built over — no tool gets around it;
    once its waste has decomposed the zone can be removed.
 9. Things go wrong? **Overlays** (bottom left, `O` cycles them) show road access, power, water,
-   pollution, desirability and zone density. **Inspect** (`Q`) a tile: the info panel answers
-   *"Why isn't it growing?"* — no road, no demand, no power, low desirability, too young, and so on.
+   pollution, desirability and zone density, and — in the second row — the city maps: **parks** (the
+   lift they give each lot), **police**, **fire**, **schools** and **hospitals**, and **waste**. A
+   service map has two views, switched in its legend: *Coverage* shows what each building really gets —
+   served in full, in reach but with no places left, out of reach, only stopped buildings in reach, no
+   road — never just the radius; *Result* shows the value the service moves (crime, fire risk,
+   education, health, 0–100). The waste map shows street waste above the harmless 4 units a building
+   and how full each landfill tile is. Every legend names its unit.
+   **Inspect** (`Q`) a tile: the info panel answers *"Why isn't it growing?"* — no road, no demand, no
+   power, low desirability, too young, the density limit and so on — and shows the lot's density and the
+   stage it allows. For a home or a workplace it lists each service (served, no places left, out of
+   reach…), crime, fire risk, education and health (now → where they are heading) and its street waste;
+   *Why this value?* breaks desirability down into every term, with service penalties marked by the
+   share they count at (small towns and cities in the v1 transition pay less). A public building shows
+   whether it works and why not, its funding, capacity and how much of the need in its reach it serves,
+   and its upkeep; a park, how much it adds to the lots around it; a landfill tile, how much it holds,
+   what it takes and decomposes a month, and when its zone can be removed.
    A pin over a public building says it does not work (no road, power, water or funding) or is
    overloaded; a landfill fills up visibly, uncollected waste piles up by the houses.
-10. **Bulldoze** (`X`) removes roads, trees and buildings (the zone stays; the highway cannot be
+10. **City issues** (the warning icon in the top bar, with a count) lists the causes holding the city
+   back — a service with no places left or out of reach, buildings stopped for lack of road, power,
+   water or funding, waste with nowhere to go, full landfills, density limits, a coming deficit — the
+   most residents and jobs affected first. *Show* flies the camera to the worst place and inspects it;
+   the action button picks the right tool (with the matching map) or opens the budget on Funding.
+11. **Bulldoze** (`X`) removes roads, trees and buildings (the zone stays; the highway cannot be
    demolished). **Dezone** (`4`) clears zoning from empty lots and empty landfill.
 
 Notifications (top right, and the bell for the log) point at problems as they appear; click one to
-fly the camera there. **Graphics** (sliders icon) switches between High (sun shadows) and Low quality
+fly the camera there. Changes of the city — a service running out of places, buildings stopping, waste
+piling up, landfills filling, high crime or fire risk, a deficit ahead, a fire, funds back above zero,
+the loan repaid, the end of the transition — are announced once per cause (not once per house), not
+repeated while they last unless they double, and their end is summed up in one "Back to normal". **Graphics** (sliders icon) switches between High (sun shadows) and Low quality
 and toggles a tilt-shift "miniature" look.
 
 ## Controls
@@ -133,7 +155,7 @@ and toggles a tilt-shift "miniature" look.
 | `E` | Services: police station, fire station, school, hospital (again: the next one) |
 | `B` | Waste: landfill, recycling center, incinerator (again: the next one) |
 | `G` | Grid on/off (always on while building) |
-| `O` | Cycle map overlays |
+| `O` | Cycle map overlays (12 maps; the legend switches a service map between coverage and result) |
 | `F3` | Performance overlay |
 
 Dragging: a **road** follows an L-shaped path from where you pressed to the cursor, along the longer
@@ -225,14 +247,18 @@ Coding rules, commands and notes for contributors (and coding agents) are in
 [`CLAUDE.md`](CLAUDE.md) (the same text as [`AGENTS.md`](AGENTS.md)). The design documents, the plan
 and the work journal of the first prototype remain in the local, ignored `specs/first-proto/` archive.
 The [proto-2 plan and agent handoff](specs/proto-2/README.md), including working art references,
-are versioned in `specs/proto-2/`. Proto-2 city mechanics are still planned; its approved v4 icon set
-is already available through the shared `Icon` component.
+are versioned in `specs/proto-2/`: density, parks, services, waste, the budget with a loan, saves v2,
+the build tools, the management windows and the diagnostics (maps, inspector, city issues, alerts) are
+in the game; balance, performance and acceptance are still ahead.
 
 ## Known limitations
 
-- Prototype scope: no individual citizens or cars, traffic, public transport, disasters, terrain or
-  water on the map, weather, day and night, city services (police, fire, schools), power lines or
-  pipes, mobile devices, mods.
+- Prototype scope: no individual citizens or cars, traffic, public transport, disasters (only small
+  local fires), terrain or water on the map, weather, day and night, power lines or pipes, mobile
+  devices, mods. Services reach by radius, not by travel time.
+- Alerts about changes of the city remember what they announced only for the open session: after a
+  load the city as it is becomes the baseline, and what was already wrong shows in City issues, not as
+  a toast.
 - Pacing and economy are tuned for a first playthrough: money piles up after the first few years, and
   at 3x a city passes 5 000 people within a few minutes of play.
 - Performance was measured on an Apple M2 Max; the target machine (M1 / Iris Xe integrated graphics)

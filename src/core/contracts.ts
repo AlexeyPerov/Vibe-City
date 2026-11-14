@@ -7,7 +7,7 @@
 
 import { EXPENSE_LINES, type ExpenseLine } from './config/civic.ts';
 import type { MonthReport, PerZone } from './state.ts';
-import type { Department, ServiceKind, TileIndex } from './types.ts';
+import type { Department, PlaceableKind, ServiceKind, TileIndex } from './types.ts';
 
 // ---------------------------------------------------------------- finance (P2-03)
 
@@ -345,36 +345,89 @@ export interface LocalFireReport {
 
 // ---------------------------------------------------------------- diagnostics (P2-11)
 
-/** Problems the city summary ranks; one entry per cause, never one per building (GAME_DESIGN §7). */
+/**
+ * Causes the city summary ranks (GAME_DESIGN §7, P2-D26): one entry per cause, never one per building.
+ * City-wide entries (money, the v1 transition) come first; the rest are ranked by the residents and jobs
+ * they touch. Each cause has its own fix: a service short of places wants capacity or funding, one out
+ * of reach wants a building closer, a stopped facility wants what it lacks, a full landfill more room.
+ */
 export type CityProblemCode =
-  | 'service_out_of_range'
+  /** Funds below zero: nothing can be built (`detail.funds`). */
+  | 'funds_negative'
+  /** The conditional forecast goes below zero (`detail.month`: 1..12, `detail.funds`). */
+  | 'forecast_deficit'
+  /** A city from a v1 save phases the new rules in (`detail.monthsLeft`, `detail.scale` 0..1). */
+  | 'adaptation'
+  /** Consumers in reach of a working facility of `service` that has no places left (`amount`: unserved units). */
   | 'service_over_capacity'
+  /** Consumers with no facility of `service` within its radius (`amount`: unserved units). */
+  | 'service_out_of_range'
+  /** Civic buildings stopped for `reason` (`count`: facilities; `affected`: people they left unserved). */
   | 'facility_not_working'
-  | 'street_waste'
-  | 'landfill_full'
+  /** Active R/C/I without a road to the highway: no service reaches them, their waste is not collected. */
+  | 'no_road_access'
+  /** Street waste over the free threshold because waste funding is 0 (no landfill intake, no plant works). */
+  | 'waste_unfunded'
+  /** Street waste with no landfill and no working recycling center or incinerator. */
+  | 'waste_no_handling'
+  /** Street waste while every landfill tile is full (`detail.tiles`). */
+  | 'waste_landfill_full'
+  /** Street waste: the month's capacity is short of the flow (`detail.capacity`, `detail.generation` a month). */
   | 'waste_capacity'
-  | 'high_crime'
-  | 'high_fire_risk'
-  | 'low_health'
-  | 'low_education'
-  | 'deficit'
-  | 'loan_due'
-  | 'adaptation_ending';
+  /** No street waste yet, but the landfills fill up within `detail.months` months. */
+  | 'landfill_filling'
+  /** Buildings that would grow now but stand at the top stage of their density (`detail.low`, `detail.medium`). */
+  | 'density_limit';
 
-/** What the player can do about a problem: open a tool or a department. */
-export interface ProblemAction {
-  tool: 'place' | 'zoneLandfill' | 'density' | 'budget' | null;
-  department: Department | null;
-}
+export const CITY_PROBLEM_CODES: readonly CityProblemCode[] = [
+  'funds_negative',
+  'forecast_deficit',
+  'adaptation',
+  'service_over_capacity',
+  'service_out_of_range',
+  'facility_not_working',
+  'no_road_access',
+  'waste_unfunded',
+  'waste_no_handling',
+  'waste_landfill_full',
+  'waste_capacity',
+  'landfill_filling',
+  'density_limit',
+];
+
+export type ProblemSeverity = 'critical' | 'warning' | 'info';
+
+/** Something to build or zone: a placeable kind, landfill zoning, a road or the density brush. */
+export type BuildTarget = PlaceableKind | 'landfill' | 'road' | 'density';
+
+/** What the player can do about a problem: build something, fund a department, look at the budget. */
+export type ProblemAction =
+  | { kind: 'build'; target: BuildTarget }
+  | { kind: 'funding'; department: Department }
+  | { kind: 'budget'; tab: 'overview' | 'forecast' };
+
+/** Why a built facility does not work (its `FacilityStatus` other than working and construction). */
+export type StoppedReason = Exclude<FacilityStatus, 'working' | 'construction'>;
 
 export interface CityProblem {
   code: CityProblemCode;
-  /** Residents affected (or objects for facility problems); the ranking key. */
-  affected: number;
-  /** Buildings or tiles involved. */
-  count: number;
-  /** Where to look first. */
-  exampleTile: TileIndex | null;
+  severity: ProblemSeverity;
+  /** About the whole city (money, the transition): listed first, not ranked by people. */
+  cityWide: boolean;
+  /** The service of `service_*` problems. */
   service: ServiceKind | null;
-  action: ProblemAction;
+  /** The facility status of `facility_not_working`. */
+  reason: StoppedReason | null;
+  /** Residents and jobs in the buildings concerned: the ranking key. */
+  affected: number;
+  /** Buildings concerned (facilities for `facility_not_working`, landfill tiles for `landfill_filling`). */
+  count: number;
+  /** The cause's own quantity: unserved demand units, street waste units, … (see the codes). */
+  amount: number;
+  /** Where to look first: the anchor tile of the worst case; `null` for city-wide problems. */
+  exampleTile: TileIndex | null;
+  /** What fixes it, the most direct first. */
+  actions: ProblemAction[];
+  /** Further numbers by code (see the codes), whole or 0..1 shares. */
+  detail: Readonly<Record<string, number>>;
 }

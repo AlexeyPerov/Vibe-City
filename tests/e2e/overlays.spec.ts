@@ -76,20 +76,22 @@ test('overlay buttons and the O key switch modes with a legend, without new mesh
   expect(shown.drawCalls - before.drawCalls).toBeLessThanOrEqual(4); // one per 32×32 block at most
   expect(shown.drawCalls).toBeLessThanOrEqual(150);
 
-  // O walks through the rest and back to none; switching only recolours (no meshes, < a frame).
-  for (const mode of ['power', 'water', 'pollution', 'desirability', 'density'] as const) {
+  // O walks through the rest — the density map (P2-08), then the city maps of P2-11 — and back to none;
+  // switching only recolours (no meshes, < a frame; the P2-11 maps also compute their data once).
+  const maps = ['parks', 'police', 'fire', 'education', 'health', 'waste'] as const;
+  for (const mode of ['power', 'water', 'pollution', 'desirability', 'density', ...maps] as const) {
     await page.keyboard.press('o');
     await expect(legend).toHaveAttribute('data-mode', mode);
     await expect(page.getByTestId(`overlay-${mode}`)).toHaveAttribute('aria-pressed', 'true');
     const v = await view(page);
     expect(v.overlay.mode).toBe(mode);
-    expect(v.overlay.lastMs).toBeLessThan(16);
+    expect(v.overlay.lastMs).toBeLessThan((maps as readonly string[]).includes(mode) ? 40 : 16);
     expect((await perf(page)).meshes).toBe(meshes);
     if (mode === 'desirability') await expect(legend.getByTestId('legend-scale')).toBeVisible();
+    // Density: low, medium, high and landfill.
+    if (mode === 'density') await expect(legend.getByTestId('legend-item')).toHaveCount(4);
     await page.screenshot({ path: `test-results/shots/overlay-${mode}.png` });
   }
-  // The density map (P2-08): low, medium, high and landfill.
-  await expect(legend.getByTestId('legend-item')).toHaveCount(4);
   await page.keyboard.press('o');
   await expect(legend).toHaveCount(0);
   expect((await view(page)).overlay.mode).toBe('none');

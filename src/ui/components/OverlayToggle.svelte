@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MAP_KINDS } from '../../core/sim/maps.ts';
   import { OVERLAY_KINDS, type OverlayKind } from '../../render/overlay-modes.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
@@ -15,7 +16,19 @@
     pollution: 'smoke',
     desirability: 'heart',
     density: 'densityHigh',
+    parks: 'park',
+    police: 'police',
+    fire: 'fire',
+    education: 'school',
+    health: 'hospital',
+    waste: 'waste',
   };
+
+  /** Two rows: the maps of the first prototype and density, then the city maps of P2-11. */
+  const ROWS: readonly (readonly OverlayKind[])[] = [
+    OVERLAY_KINDS.filter((k) => !(MAP_KINDS as readonly string[]).includes(k)),
+    MAP_KINDS,
+  ];
 
   const mode = $derived(snapshot.current.overlay);
 
@@ -26,30 +39,32 @@
 </script>
 
 <div class="overlays hud-panel" role="group" aria-label={t.group} data-testid="overlay-toggle">
-  <div class="buttons">
-    {#each OVERLAY_KINDS as kind (kind)}
-      <div class="slot">
-        <button
-          type="button"
-          class={['hud-button', 'overlay', kind, { active: mode === kind }]}
-          aria-label={t.names[kind]}
-          aria-describedby={`overlay-tip-${kind}`}
-          aria-pressed={mode === kind}
-          data-testid={`overlay-${kind}`}
-          onclick={() => toggle(kind)}
-        >
-          <Icon name={ICON[kind]} size={18} />
-        </button>
-        <div class="tip" id={`overlay-tip-${kind}`} role="tooltip">
-          <div class="tip-head">
-            <strong>{t.names[kind]}</strong>
-            <kbd>{t.hotkey}</kbd>
+  {#each ROWS as row, r (r)}
+    <div class="buttons">
+      {#each row as kind (kind)}
+        <div class="slot">
+          <button
+            type="button"
+            class={['hud-button', 'overlay', kind, { active: mode === kind }]}
+            aria-label={t.names[kind]}
+            aria-describedby={`overlay-tip-${kind}`}
+            aria-pressed={mode === kind}
+            data-testid={`overlay-${kind}`}
+            onclick={() => toggle(kind)}
+          >
+            <Icon name={ICON[kind]} size={18} />
+          </button>
+          <div class="tip" id={`overlay-tip-${kind}`} role="tooltip">
+            <div class="tip-head">
+              <strong>{t.names[kind]}</strong>
+              <kbd>{t.hotkey}</kbd>
+            </div>
+            <div class="tip-hint">{t.hints[kind]}</div>
           </div>
-          <div class="tip-hint">{t.hints[kind]}</div>
         </div>
-      </div>
-    {/each}
-  </div>
+      {/each}
+    </div>
+  {/each}
   <span class="caption">{t.title}</span>
 </div>
 

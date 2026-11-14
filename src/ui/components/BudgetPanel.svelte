@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { BALANCE } from '../../core/config/balance.ts';
   import { taxMod } from '../../core/sim/economy.ts';
   import { ZONE_KEYS, type ZoneKey } from '../../core/types.ts';
@@ -14,7 +14,8 @@
   import BudgetStatement from './BudgetStatement.svelte';
   import Modal from './Modal.svelte';
 
-  let { onclose }: { onclose: () => void } = $props();
+  /** `tab`: the tab to open on (the city summary opens Funding or Forecast, P2-11). */
+  let { onclose, tab: initialTab = 'overview' }: { onclose: () => void; tab?: BudgetTab } = $props();
 
   const { bridge, snapshot } = getHud();
   const snap = $derived(snapshot.current);
@@ -25,7 +26,8 @@
   // While the window is open every snapshot carries its data (P2-10); opening it charges nothing.
   onMount(() => bridge.watch('budget'));
 
-  let tab: BudgetTab = $state('overview');
+  // The window opens on `initialTab`; from then on the player picks the tab.
+  let tab: BudgetTab = $state(untrack(() => initialTab));
 
   /** Opens a tab from a link inside another one: the focus goes to the tab, not to the page. */
   async function showTab(id: BudgetTab) {

@@ -1,0 +1,122 @@
+<script lang="ts">
+  import type { BuildingDetails } from '../../game/ui-bridge.ts';
+  import { en } from '../i18n/en.ts';
+
+  /** Status, funding, capacity and load of a civic building; what a park adds around it (P2-11). */
+  let { building }: { building: BuildingDetails } = $props();
+
+  const t = en.inspect;
+  const units = en.budget.capacityUnits;
+  const f = $derived(building.facility);
+  const park = $derived(building.park);
+  const status = $derived(building.status ?? 'working');
+  const department = $derived(f?.department ?? (park ? 'parks' : null));
+  const fix = $derived(t.fix(status));
+  const unit = $derived(f?.service ? units[f.service] : t.wasteUnits);
+</script>
+
+<section aria-label={t.status} data-testid="info-facility" data-status={status}>
+  <p class={['status', status === 'working' ? 'good' : status === 'construction' ? 'warn' : 'bad']} data-testid="info-status">
+    {t.statusText(status, department)}
+  </p>
+  {#if fix}<p class="fix" data-testid="info-fix">{fix}</p>{/if}
+  <dl>
+    {#if department}
+      <dt>{t.funding}</dt>
+      <dd class="num" data-testid="info-funding">{f?.funding ?? park?.funding}%</dd>
+    {/if}
+    {#if f && f.nominal > 0}
+      <dt>{t.capacity}</dt>
+      <dd class="num" data-testid="info-facility-capacity">{t.capacityValue(f.effective, f.nominal, unit)}</dd>
+    {/if}
+    {#if f && f.served !== null && f.demandInReach !== null}
+      <dt>{t.serves}</dt>
+      <dd class="num" data-testid="info-serves">{t.servesValue(f.served, f.demandInReach, unit)}</dd>
+    {/if}
+    <dt>{en.info.upkeep}</dt>
+    <dd class="num" data-testid="info-upkeep">{t.upkeep(building.upkeep, building.upkeepFull)}</dd>
+  </dl>
+  {#if f && f.radius > 0}<p class="small">{t.reach(f.radius)}</p>{/if}
+  {#if f && building.kind === 'recycling_center'}<p class="small">{t.recyclingNote}</p>{/if}
+  {#if f && (f.unservedInReach ?? 0) > 0}
+    <p class="small warn" data-testid="info-short">{t.short(f.unservedInReach ?? 0, unit)}</p>
+  {/if}
+  {#if f?.overloaded}
+    <p class="small warn" data-testid="info-overloaded">{f.service ? t.overloaded : t.wasteOverloaded}</p>
+  {/if}
+  {#if park}
+    <div class="park" data-testid="info-park">
+      {#if status === 'working'}
+        <p>{t.parkWorking(park)}</p>
+        <p class="small">{t.parkRule(park)}</p>
+        {#if park.lots > 0}<p class="small">{t.parkTerm(park)}</p>{/if}
+      {:else}
+        <p class="bad">{t.parkIdle(status)}</p>
+        <p class="small">{t.parkRule(park)}</p>
+        <p class="small">{t.parkLots(park.lots)}</p>
+      {/if}
+    </div>
+  {/if}
+</section>
+
+<style>
+  section {
+    margin-top: 8px;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .status {
+    font-weight: 600;
+  }
+
+  .fix {
+    margin-top: 1px;
+    color: var(--hud-muted);
+    font-size: 12px;
+  }
+
+  .good {
+    color: var(--hud-good);
+  }
+
+  .warn {
+    color: var(--hud-warn);
+  }
+
+  .bad {
+    color: var(--hud-bad);
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 12px;
+    margin: 6px 0 0;
+  }
+
+  dt {
+    color: var(--hud-muted);
+  }
+
+  dd {
+    margin: 0;
+    text-align: right;
+  }
+
+  .small {
+    margin-top: 3px;
+    color: var(--hud-muted);
+    font-size: 12px;
+  }
+
+  .small.warn {
+    color: var(--hud-warn);
+  }
+
+  .park {
+    margin-top: 6px;
+  }
+</style>

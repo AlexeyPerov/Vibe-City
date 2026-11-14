@@ -2,6 +2,7 @@
   import { onDestroy, untrack } from 'svelte';
   import type { UiBridge } from '../game/ui-bridge.ts';
   import BudgetPanel from './components/BudgetPanel.svelte';
+  import CityIssuesPanel from './components/CityIssuesPanel.svelte';
   import DemandBars from './components/DemandBars.svelte';
   import InfoPanel from './components/InfoPanel.svelte';
   import NewCityDialog from './components/NewCityDialog.svelte';
@@ -14,6 +15,7 @@
   import ToolTooltip from './components/ToolTooltip.svelte';
   import TopBar from './components/TopBar.svelte';
   import { setHud, type HudContext } from './session-context.ts';
+  import type { BudgetTab } from './i18n/management.ts';
   import { createSnapshotState } from './snapshot.svelte.ts';
 
   interface Props {
@@ -30,6 +32,9 @@
   onDestroy(() => snapshot.dispose());
 
   let budgetOpen = $state(false);
+  /** The tab the budget window opens on (the city summary's fixes open Funding or Forecast). */
+  let budgetTab: BudgetTab = $state('overview');
+  let issuesOpen = $state(false);
   let servicesOpen = $state(false);
   // A save the page could not start from (`?load=`, a broken autosave): the dialog explains why.
   let saveLoadOpen = $state(bridge.saves?.startupError != null);
@@ -46,7 +51,19 @@
 
   function setLog(open: boolean) {
     logOpen = open;
+    if (open) issuesOpen = false;
     lastRead = Math.max(lastRead, notifications.at(-1)?.id ?? 0);
+  }
+
+  /** The city summary takes the place of the toasts and the log under the top bar. */
+  function setIssues(open: boolean) {
+    issuesOpen = open;
+    if (open) setLog(false);
+  }
+
+  function openBudget(tab: BudgetTab = 'overview') {
+    budgetTab = tab;
+    budgetOpen = true;
   }
 
   /** HUD buttons do not keep the keyboard focus after a click: hotkeys (Space, R, 1…) stay the game's. */
@@ -57,22 +74,27 @@
 
 <svelte:document onmousedown={keepGameKeys} />
 
-<div class="hud">
+<div class={['hud', { split: issuesOpen && selected !== null }]}>
   <div class="region top">
     <TopBar
       {unread}
-      onBudget={() => (budgetOpen = true)}
+      onBudget={() => openBudget()}
       onServices={() => (servicesOpen = true)}
       onSaveLoad={bridge.saves ? () => (saveLoadOpen = true) : null}
       onNewCity={() => (newCityOpen = true)}
       onLog={() => setLog(!logOpen)}
+      onIssues={() => setIssues(!issuesOpen)}
     />
   </div>
   <div class="region notices">
-    <Notifications {logOpen} onCloseLog={() => setLog(false)} />
+    {#if issuesOpen}
+      <CityIssuesPanel onclose={() => setIssues(false)} onBudget={openBudget} />
+    {:else}
+      <Notifications {logOpen} onCloseLog={() => setLog(false)} />
+    {/if}
   </div>
   <div class="region bottom-left">
-    {#if overlay !== 'none'}<OverlayLegend mode={overlay} />{/if}
+    {#if overlay !== 'none'}<OverlayLegend mode={overlay} view={snapshot.current.overlayView} />{/if}
     <OverlayToggle />
     <DemandBars />
   </div>
@@ -84,16 +106,29 @@
 
 <ToolTooltip {tools} />
 
-{#if budgetOpen}<BudgetPanel onclose={() => (budgetOpen = false)} />{/if}
+{#if budgetOpen}<BudgetPanel tab={budgetTab} onclose={() => (budgetOpen = false)} />{/if}
 {#if servicesOpen}<ServicesPanel onclose={() => (servicesOpen = false)} />{/if}
 {#if newCityOpen}<NewCityDialog onclose={() => (newCityOpen = false)} />{/if}
 {#if saveLoadOpen && bridge.saves}<SaveLoadDialog saves={bridge.saves} onclose={() => (saveLoadOpen = false)} />{/if}
 
 <style>
+  /*
+   * The right column: the notices (toasts, the log or the city summary) under the top bar, the info
+   * panel above the bottom edge. Their heights are shared through variables, so the info panel never
+   * reaches under the top bar and, with the city summary open (`split`), the two stack without overlap.
+   */
   .hud {
+    --notices-top: calc(var(--hud-edge) + 52px);
+    --info-bottom: 30px;
+    --info-max: calc(100vh - var(--notices-top) - var(--info-bottom) - 8px);
     position: absolute;
     inset: 0;
     pointer-events: none;
+  }
+
+  .hud.split {
+    --info-max: 45vh;
+    --issues-max: calc(100vh - var(--notices-top) - var(--info-bottom) - 45vh - 12px);
   }
 
   .region {
@@ -107,7 +142,7 @@
   }
 
   .notices {
-    top: calc(var(--hud-edge) + 52px);
+    top: var(--notices-top);
     right: var(--hud-edge);
   }
 
@@ -128,7 +163,14 @@
 
   .bottom-right {
     right: var(--hud-edge);
-    bottom: 30px;
+    bottom: var(--info-bottom);
+  }
+
+  /* Up to ~1260 px the top bar's two cards may wrap into two rows (with the v1 transition chip). */
+  @media (max-width: 1260px) {
+    .hud {
+      --notices-top: calc(var(--hud-edge) + 104px);
+    }
   }
 
   /*
@@ -136,8 +178,8 @@
    * the info panel, so the panel stands above the toolbar's row instead.
    */
   @media (max-width: 1200px) {
-    .bottom-right {
-      bottom: calc(var(--hud-edge) + 62px);
+    .hud {
+      --info-bottom: calc(var(--hud-edge) + 62px);
     }
   }
 </style>

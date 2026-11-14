@@ -1,30 +1,44 @@
 // UiSnapshot (ARCHITECTURE §6, §8): everything the HUD shows, as plain data copied out of the
 // session. Built by the UI bridge (≤ 10 Hz) and by `__city.getSnapshot()` (fresh, T13).
 
-import type { WasteMassReport } from '../core/contracts.ts';
+import type { CityProblem, ProblemSeverity, WasteMassReport } from '../core/contracts.ts';
 import type { NotificationSeverity } from '../core/events.ts';
+import { diagnosticsContext, shortageView, type DiagnosticsContext, type ShortageView } from '../core/sim/diagnostics.ts';
+import type { MapView } from '../core/sim/maps.ts';
+import { cityProblems } from '../core/sim/problems.ts';
 import { dateOf, formatDate, type GameDate } from '../core/sim/clock.ts';
 import { computeStats, monthNet } from '../core/sim/economy.ts';
 import type { NotificationKey } from '../core/sim/notifications.ts';
 import type { CityStats, FundingLevels, MonthReport, PerZone } from '../core/state.ts';
 import type { TileCoord } from '../core/types.ts';
 import type { OverlayMode } from '../render/overlay-modes.ts';
+import type { AlertKey } from './city-alerts.ts';
 import type { Speed } from './loop.ts';
 import type { GameSession } from './session.ts';
 import { describeTile, type TileDetails } from './tile-details.ts';
 import type { ToolId } from './tools/index.ts';
 import { adaptationView, budgetView, servicesView, type AdaptationView, type BudgetView, type ServicesView } from './ui-management.ts';
 
+/** A notification of the simulation (core) or an alert of the session about a change of the city (P2-11). */
+export type UiNotificationKey = NotificationKey | AlertKey;
+
 export interface UiNotification {
   /** Grows with every notification of the session (toasts track what they have shown). */
   id: number;
-  key: NotificationKey;
+  key: UiNotificationKey;
   severity: NotificationSeverity;
   params: Record<string, string | number>;
   /** Tile to focus the camera on. */
   tile: TileCoord | null;
   /** Game tick when it arrived. */
   tick: number;
+}
+
+/** What the city summary's button shows without the panel open: how many problems, the worst first. */
+export interface IssueSummary {
+  /** Problems other than `info` ones. */
+  count: number;
+  worst: ProblemSeverity | null;
 }
 
 export interface ResourceBalance {
@@ -88,6 +102,14 @@ export interface UiSnapshot {
   tool: ToolId | null;
   /** Data overlay on the map (T15); `none` without the renderer. */
   overlay: OverlayMode;
+  /** View of the service maps (P2-11): actual coverage or the indicator; `coverage` without the renderer. */
+  overlayView: MapView;
+  /** The city summary (P2-11) while its panel is open: problems ranked, city-wide first; `null` otherwise. */
+  issues: CityProblem[] | null;
+  /** Count and worst severity of the summary's problems (as of the bridge's last look). */
+  issueSummary: IssueSummary;
+  /** Share of the service shortage penalties now: population ramp × v1 transition (P2-11). */
+  shortage: ShortageView;
   /** Tile picked with the inspect tool. */
   selectedTile: TileCoord | null;
   /** What the info panel shows about `selectedTile`. */
@@ -105,8 +127,25 @@ function copyJson<T>(value: T): T {
 export interface SnapshotViews {
   budget?: boolean;
   services?: boolean;
+  /** The city summary panel is open (P2-11): rank the problems now. */
+  issues?: boolean;
+  /** Problems the bridge already ranked (its cache for the summary button); computed when absent. */
+  problems?: CityProblem[] | null;
   /** The last month's waste mass report the bridge saw (not kept in the state). */
   wasteReport?: WasteMassReport | null;
+  overlayView?: MapView;
+}
+
+/** Count and worst severity of a problem list (info notes do not count). */
+export function issueSummary(problems: readonly CityProblem[]): IssueSummary {
+  let count = 0;
+  let worst: ProblemSeverity | null = null;
+  for (const p of problems) {
+    if (p.severity === 'info') continue;
+    count += 1;
+    if (worst !== 'critical') worst = p.severity;
+  }
+  return { count, worst };
 }
 
 /** A fresh snapshot of the session (also what `__city.getSnapshot()` returns, with both windows). */
@@ -121,6 +160,10 @@ export function buildUiSnapshot(
   const { economy, stats } = state;
   const live = computeStats(state);
   const selectedTile = session.selectedTile;
+  // One allocation for the inspector and the summary of this snapshot, made only if one of them asks.
+  let ctx: DiagnosticsContext | null = null;
+  const diagnostics = (): DiagnosticsContext => (ctx ??= diagnosticsContext(state));
+  const problems = views.issues ? cityProblems(state, diagnostics()) : (views.problems ?? null);
   return {
     name: state.meta.name,
     seed: state.meta.seed,
@@ -156,8 +199,14 @@ export function buildUiSnapshot(
     pendingCommands: session.pendingCommands.length,
     tool,
     overlay,
+    overlayView: views.overlayView ?? 'coverage',
+    issues: views.issues && problems ? copyJson(problems) : null,
+    issueSummary: issueSummary(problems ?? cityProblems(state, diagnostics())),
+    shortage: shortageView(state),
     selectedTile: selectedTile ? { ...selectedTile } : null,
-    selected: selectedTile ? describeTile(state, selectedTile.x, selectedTile.y) : null,
+    selected: selectedTile
+      ? describeTile(state, selectedTile.x, selectedTile.y, { diagnostics, wasteReport: views.wasteReport ?? null })
+      : null,
     notifications: notifications.map((n) => ({ ...n, params: { ...n.params }, tile: n.tile && { ...n.tile } })),
   };
 }

@@ -1,56 +1,85 @@
 <script lang="ts">
-  import { overlayLegend, type OverlayKind } from '../../render/overlay-modes.ts';
+  import { MAP_VIEWS, type MapView } from '../../core/sim/maps.ts';
+  import { hasViews, overlayLegend, type LegendScale, type OverlayKind } from '../../render/overlay-modes.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
   import Icon from './Icon.svelte';
 
-  let { mode }: { mode: OverlayKind } = $props();
+  let { mode, view }: { mode: OverlayKind; view: MapView } = $props();
 
   const { bridge } = getHud();
   const t = en.overlays;
+  const m = en.maps;
 
-  const legend = $derived(overlayLegend(mode));
+  const legend = $derived(overlayLegend(mode, view));
   const labels = $derived(t.categoryLabels(mode));
-  const ends = $derived(t.scaleLabels(mode));
-  /** The ramp as a CSS gradient, stops at their 0..100 positions. */
-  const gradient = $derived(
-    legend.kind === 'scale'
-      ? `linear-gradient(to right, ${legend.stops.map((s) => `${s.color} ${s.at}%`).join(', ')})`
-      : '',
-  );
+  const views = $derived(hasViews(mode));
+
+  /** A ramp as a CSS gradient, stops at their 0..100 positions. */
+  function gradient(scale: LegendScale): string {
+    return `linear-gradient(to right, ${scale.stops.map((s) => `${s.color} ${s.at}%`).join(', ')})`;
+  }
+
+  function tick(scale: LegendScale, value: number, last: boolean): string {
+    const text = Number.isInteger(value) ? String(value) : value.toFixed(1);
+    return last && scale.open ? `${text}+` : text;
+  }
+
+  function viewLabel(v: MapView): string {
+    return v === 'result' && (mode === 'police' || mode === 'fire' || mode === 'education' || mode === 'health') ? m.resultNames[mode] : m.views[v];
+  }
 </script>
 
-<div class="legend hud-panel" role="group" aria-label={t.names[mode]} data-testid="overlay-legend" data-mode={mode}>
+<div class="legend hud-panel" role="group" aria-label={t.names[mode]} data-testid="overlay-legend" data-mode={mode} data-view={views ? view : null}>
   <header>
     <strong>{t.names[mode]}</strong>
     <button type="button" class="hud-button" aria-label={t.close} onclick={() => bridge.setOverlay('none')}>
       <Icon name="close" size={14} />
     </button>
   </header>
-  {#if legend.kind === 'categories' && labels}
-    <ul>
-      {#each legend.items as item (item.key)}
-        <li data-testid="legend-item"><span class="swatch" style:background={item.color}></span>{labels[item.key]}</li>
+  {#if views}
+    <div class="views" role="radiogroup" aria-label={m.viewGroup}>
+      {#each MAP_VIEWS as v (v)}
+        <button
+          type="button"
+          role="radio"
+          class={['hud-button', { active: view === v }]}
+          aria-checked={view === v}
+          title={m.viewHints[v]}
+          data-testid={`legend-view-${v}`}
+          onclick={() => bridge.setOverlayView(v)}
+        >{viewLabel(v)}</button>
       {/each}
-    </ul>
-  {:else if legend.kind === 'scale'}
-    <div class="bar" style:background={gradient} data-testid="legend-scale"></div>
-    <div class="ticks num">
-      <span>{legend.min}</span>
-      <span>{(legend.min + legend.max) / 2}</span>
-      <span>{legend.max}</span>
     </div>
-    {#if ends}
-      <div class="ends"><span>{ends[0]}</span><span>{ends[1]}</span></div>
-    {/if}
   {/if}
-  <p class="hint">{t.hints[mode]}</p>
+  {#each legend.sections as section, k (k)}
+    {#if section.kind === 'categories'}
+      <ul>
+        {#each section.items as item (item.key)}
+          <li data-testid="legend-item" data-key={item.key}><span class="swatch" style:background={item.color}></span>{labels?.[item.key] ?? item.key}</li>
+        {/each}
+      </ul>
+    {:else}
+      {@const text = t.scales[section.key]}
+      <div class="scale" data-testid="legend-scale" data-key={section.key}>
+        <span class="scale-title">{text.title}</span>
+        <div class="bar" style:background={gradient(section)}></div>
+        <div class="ticks num">
+          {#each section.ticks as value, i (i)}
+            <span>{tick(section, value, i === section.ticks.length - 1)}</span>
+          {/each}
+        </div>
+        <div class="ends"><span>{text.ends[0]}</span><span>{text.ends[1]}</span></div>
+      </div>
+    {/if}
+  {/each}
+  <p class="hint">{views ? m.viewHints[view] : t.hints[mode]}</p>
   <p class="key">{t.cycleHint}</p>
 </div>
 
 <style>
   .legend {
-    width: 214px;
+    width: 228px;
     padding: 8px 10px 9px;
     font-size: 12px;
   }
@@ -67,11 +96,31 @@
     font-weight: 650;
   }
 
-  .hud-button {
+  header .hud-button {
     min-width: 22px;
     height: 22px;
     padding: 0;
     color: var(--hud-muted);
+  }
+
+  .views {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+    margin-bottom: 6px;
+  }
+
+  .views .hud-button {
+    height: 24px;
+    padding: 0 6px;
+    font-size: 12px;
+    color: var(--hud-muted);
+  }
+
+  .views .active {
+    background: rgb(90 169 255 / 0.22);
+    box-shadow: inset 0 0 0 1.5px var(--hud-active);
+    color: var(--hud-text);
   }
 
   ul {
@@ -80,6 +129,13 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  ul + .scale,
+  .scale + ul,
+  .scale + .scale,
+  ul + ul {
+    margin-top: 6px;
   }
 
   li {
@@ -94,6 +150,13 @@
     height: 12px;
     border-radius: 3px;
     box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25);
+  }
+
+  .scale-title {
+    display: block;
+    margin-bottom: 3px;
+    color: var(--hud-text);
+    font-size: 11px;
   }
 
   .bar {

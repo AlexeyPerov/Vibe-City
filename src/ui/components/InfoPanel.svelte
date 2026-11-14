@@ -1,15 +1,21 @@
 <script lang="ts">
   import type { TileDetails } from '../../game/ui-bridge.ts';
+  import { cssColor, LANDFILL_COLOR } from '../../render/overlay-modes.ts';
   import { formatCount, formatMoney } from '../format.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
+  import DesirabilityBreakdown from './DesirabilityBreakdown.svelte';
   import GrowthBlockers from './GrowthBlockers.svelte';
   import Icon from './Icon.svelte';
+  import InfoFacility from './InfoFacility.svelte';
+  import InfoLandfill from './InfoLandfill.svelte';
+  import InfoZone from './InfoZone.svelte';
 
   let { tile }: { tile: TileDetails } = $props();
 
   const { bridge } = getHud();
   const t = en.info;
+  const d = en.inspect;
 
   const b = $derived(tile.building);
   const zoneColor = $derived(tile.zone ? `var(--zone-${tile.zone.toLowerCase()})` : 'var(--hud-faint)');
@@ -28,7 +34,13 @@
 
   <dl>
     <dt>{t.zone}</dt>
-    <dd><span class="swatch" style:background={zoneColor}></span>{tile.zone ? en.zones[tile.zone] : t.noZone}</dd>
+    <dd>
+      <span class="swatch" style:background={tile.landfill ? cssColor(LANDFILL_COLOR) : zoneColor}></span>{tile.landfill ? d.landfill : tile.zone ? en.zones[tile.zone] : t.noZone}
+    </dd>
+    {#if tile.density}
+      <dt>{d.density}</dt>
+      <dd data-testid="info-density" data-density={tile.density.density}>{d.densityValue(tile.density)}</dd>
+    {/if}
     {#if tile.road}
       <dt>{t.road}</dt>
       <dd>
@@ -44,6 +56,9 @@
       <dd>{t.yes}</dd>
     {/if}
   </dl>
+  {#if tile.density?.above}<p class="note warn" data-testid="info-density-above">{d.densityAbove}</p>{/if}
+  {#if tile.pile > 0}<p class="note warn" data-testid="info-pile">{d.pile(tile.pile)}</p>{/if}
+  {#if tile.landfill}<InfoLandfill landfill={tile.landfill} />{/if}
 
   {#if b}
     <section class="building" style:--kind={kindColor} data-testid="info-building">
@@ -52,6 +67,7 @@
         {#if b.stage !== null}<span class="badge">{t.stage(b.stage)}</span>{/if}
         <span class={['badge', b.state]}>{t.states[b.state]}</span>
       </div>
+      {#if b.abandonCause === 'fire'}<p class="note bad">{d.abandonedFire}</p>{/if}
       <dl>
         {#if b.capacityUnit}
           <dt>{b.capacityUnit === 'residents' ? t.residents : t.jobs}</dt>
@@ -64,7 +80,7 @@
             <span class={b.output.working ? 'good' : 'bad'}>{b.output.working ? t.working : t.notWorking}</span>
           </dd>
         {/if}
-        {#if b.class !== 'zone'}
+        {#if b.class === 'utility'}
           <dt>{t.upkeep}</dt>
           <dd class="num">{t.perMonth(formatMoney(b.upkeep))}</dd>
         {/if}
@@ -84,6 +100,8 @@
           <dd class="num bad">{t.months(b.troubleMonths)}</dd>
         {/if}
       </dl>
+      {#if b.class === 'civic'}<InfoFacility building={b} />{/if}
+      {#if b.zoneInfo}<InfoZone info={b.zoneInfo} />{/if}
     </section>
   {/if}
 
@@ -101,6 +119,7 @@
       <span class="track"><span class="fill good-fill" style:width={`${tile.desirability}%`}></span></span>
       <span class="num value">{tile.desirability}</span>
     </div>
+    {#if tile.breakdown}<DesirabilityBreakdown breakdown={tile.breakdown} shortage={tile.shortage} />{/if}
     <div class="meter" data-testid="info-pollution">
       <span>{t.pollution}</span>
       <span class="track"><span class="fill bad-fill" style:width={`${tile.pollution}%`}></span></span>
@@ -115,8 +134,20 @@
 
 <style>
   .info {
-    width: 270px;
+    width: 290px;
+    /* Set by the HUD: below the notices, shorter while the city summary is open. */
+    max-height: var(--info-max, calc(100vh - 150px));
+    overflow-y: auto;
     padding: 10px 12px 12px;
+  }
+
+  .note {
+    margin: 4px 0 0;
+    font-size: 12px;
+  }
+
+  .warn {
+    color: var(--hud-warn);
   }
 
   header {

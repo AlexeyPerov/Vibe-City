@@ -1,0 +1,495 @@
+// Diagnostics texts (P2-11, GAME_DESIGN proto-2 §7): the P2-11 maps and their legends, the inspector's
+// services, indicators, street waste, facilities, parks, landfills and desirability breakdown, the city
+// summary and the alerts about changes of the city. Numbers of the rules come from BALANCE, the figures
+// themselves from the snapshot: nothing here computes a game number.
+
+import { BALANCE } from '../../core/config/balance.ts';
+import type { BuildTarget, CityProblem, ProblemAction, StoppedReason } from '../../core/contracts.ts';
+import type { BacklogView, BuildingService, DensityLimit, LandfillDiagnostics, ParkDiagnostics, ShortageView } from '../../core/sim/diagnostics.ts';
+import type { DesirabilityTerms } from '../../core/sim/fields.ts';
+import type { MapKind, MapView } from '../../core/sim/maps.ts';
+import type { NotificationParams } from '../../core/sim/notifications.ts';
+import type { BuildingKind, Department, ServiceKind } from '../../core/types.ts';
+import { ALERT_RULES, type AlertKey } from '../../game/city-alerts.ts';
+import type { MapLegendKey, ScaleKey } from '../../render/overlay-modes.ts';
+import { formatCount, formatMoney, formatShare, formatSigned } from '../format.ts';
+import type { NotificationText } from './notifications.ts';
+
+const plural = (n: number, one: string, many: string): string => `${formatCount(n)} ${n === 1 ? one : many}`;
+const months = (n: number): string => plural(n, 'month', 'months');
+const FREE = BALANCE.waste.street.freePerBuilding;
+const CAP = BALANCE.parks.cap;
+const RAMP = BALANCE.social.effects.penaltyRamp;
+/** Crime / fire risk level the risk alert counts from. */
+const ALERT_LEVEL = ALERT_RULES.risk.level;
+
+const serviceNames: Record<ServiceKind, string> = { police: 'Police', fire: 'Fire protection', education: 'Schools', health: 'Hospitals' };
+const serviceBuilding: Record<ServiceKind, [string, string]> = {
+  police: ['police station', 'police stations'],
+  fire: ['fire station', 'fire stations'],
+  education: ['school', 'schools'],
+  health: ['hospital', 'hospitals'],
+};
+/** What a service's demand counts. */
+const serviceUnits: Record<ServiceKind, string> = { police: 'residents', fire: 'risk points', education: 'pupils', health: 'residents' };
+const departmentNames: Record<Department, string> = { police: 'Police', fire: 'Fire', education: 'Education', health: 'Health', parks: 'Parks', waste: 'Waste' };
+
+const kindNames: Record<BuildingKind, string> = {
+  R: 'a home',
+  C: 'a shop',
+  I: 'a factory',
+  power_plant: 'a power plant',
+  water_pump: 'a water pump',
+  park: 'a park',
+  plaza: 'a plaza',
+  police_station: 'a police station',
+  fire_station: 'a fire station',
+  school: 'a school',
+  hospital: 'a hospital',
+  recycling_center: 'a recycling center',
+  incinerator: 'an incinerator',
+};
+
+// ---------------------------------------------------------------- maps
+
+const mapNames: Record<MapKind, string> = {
+  parks: 'Parks',
+  police: 'Police and crime',
+  fire: 'Fire protection and risk',
+  education: 'Schools and education',
+  health: 'Hospitals and health',
+  waste: 'Waste',
+};
+
+const mapHints: Record<MapKind, string> = {
+  parks: `Working parks lift homes and shops nearby, all together at most +${CAP} desirability; industry gets none`,
+  police: 'Coverage: who the police stations really serve, not just who is in range. Result: crime 0–100',
+  fire: 'Coverage: who the fire stations really cover. Result: fire risk 0–100 (street waste raises it)',
+  education: `Coverage: who has a school place. Result: education 0–100 of homes (new homes start at ${BALANCE.social.neutral.education})`,
+  health: `Coverage: who a hospital treats. Result: health 0–100 of homes (new homes start at ${BALANCE.social.neutral.health})`,
+  waste: `Street waste above ${FREE} units a building lowers the block's desirability and health; landfills by fill`,
+};
+
+const facilityWords: Record<MapKind, string> = {
+  parks: 'Park or plaza',
+  police: 'Police station',
+  fire: 'Fire station',
+  education: 'School',
+  health: 'Hospital',
+  waste: 'Recycling center or incinerator',
+};
+
+const coverageLabels: Record<Exclude<MapLegendKey, 'facility' | 'facility_down' | 'clean'>, string> = {
+  served: 'Served in full',
+  over_capacity: 'In reach, but no places left',
+  out_of_range: 'Out of reach of any',
+  not_working: 'Only stopped ones in reach',
+  no_road: 'No road to the highway',
+  reached: 'Needs none, in reach (helps)',
+};
+
+/** One scale of a legend: its title with the unit and the words at both ends. */
+export interface ScaleText {
+  title: string;
+  ends: readonly [string, string];
+}
+
+const scales: Record<ScaleKey, ScaleText> = {
+  pollution: { title: 'Pollution, 0–100', ends: ['Clean', 'Heavy'] },
+  desirability: { title: 'Desirability, 0–100', ends: ['Low', 'High'] },
+  parks: { title: `Park lift, desirability points (max +${CAP})`, ends: ['None', 'Most'] },
+  crime: { title: 'Crime, 0–100', ends: ['Safe', 'High'] },
+  fire: { title: 'Fire risk, 0–100', ends: ['Low', 'High'] },
+  education: { title: `Education, 0–100 (new homes ${BALANCE.social.neutral.education})`, ends: ['Low', 'High'] },
+  health: { title: `Health, 0–100 (new homes ${BALANCE.social.neutral.health})`, ends: ['Poor', 'Good'] },
+  waste: { title: `Street waste, units above ${FREE}`, ends: ['A little', 'Full penalty'] },
+  landfill: { title: 'Landfill fill, %', ends: ['Empty', 'Full'] },
+};
+
+export const mapTexts = {
+  names: mapNames,
+  hints: mapHints,
+  scales,
+  /** Legend labels of the map keys for `kind`. */
+  labels: (kind: MapKind): Record<MapLegendKey, string> => ({
+    ...coverageLabels,
+    facility: `${facilityWords[kind]}: working`,
+    facility_down: `${facilityWords[kind]}: stopped or being built`,
+    clean: `Collected (${FREE} units or less)`,
+  }),
+  views: { coverage: 'Coverage', result: 'Result' } as Record<MapView, string>,
+  viewGroup: 'What the map shows',
+  viewHints: {
+    coverage: 'What each building really gets: places run out, so being in range is not being served',
+    result: 'The value the service moves, per building',
+  } as Record<MapView, string>,
+  resultNames: { police: 'Crime', fire: 'Fire risk', education: 'Education', health: 'Health' } as Record<ServiceKind, string>,
+};
+
+// ---------------------------------------------------------------- inspector
+
+const termNames: Record<Exclude<keyof DesirabilityTerms, 'weights' | 'total'>, string> = {
+  base: 'Base',
+  road: 'By a road',
+  trees: 'Trees',
+  pollution: 'Pollution',
+  shops: 'Shops nearby',
+  customers: 'Customers nearby',
+  highwayNoise: 'Highway noise',
+  logistics: 'Near the highway',
+  abandoned: 'Abandoned buildings',
+  parks: 'Parks',
+  health: 'Health of the district',
+  education: 'Education of the district',
+  crime: 'Crime',
+  fireRisk: 'Fire risk',
+  waste: 'Street waste',
+  socialCap: 'Cap on services and waste',
+  landfill: 'Landfill nearby',
+};
+/** Terms shown in the breakdown, in this order. */
+export const BREAKDOWN_TERMS = Object.keys(termNames) as (keyof typeof termNames)[];
+/** Terms the service shortage factor scales (when negative). */
+export const SCALED_TERMS: readonly (keyof typeof termNames)[] = ['health', 'education', 'crime', 'fireRisk'];
+
+const stopReasons: Record<StoppedReason, string> = {
+  no_road: 'no road to the highway within reach',
+  no_power: 'no power — it needs a power plant on its roads with power to spare',
+  no_water: 'no water — it needs a water pump on its roads',
+  unfunded: 'its department is funded at 0%',
+};
+
+function serviceLine(s: BuildingService): string {
+  const [one] = serviceBuilding[s.service];
+  const unit = serviceUnits[s.service];
+  switch (s.gap) {
+    case 'not_needed':
+      return s.reached ? `Needs none; a working ${one} reaches it` : `Needs none; no working ${one} reaches it`;
+    case 'none':
+      return `All ${formatCount(s.demand)} ${unit} served`;
+    case 'over_capacity':
+      return `${formatCount(s.served)} of ${formatCount(s.demand)} ${unit}: the ${one} in reach has no places left`;
+    case 'out_of_range':
+      return `Not served: no ${one} within reach`;
+    case 'not_working':
+      return `Not served: the ${one} in reach does not work`;
+    case 'no_road':
+      return 'Not served: no road to the highway';
+  }
+}
+
+export const inspectorTexts = {
+  density: 'Density',
+  densityValue: (d: DensityLimit): string =>
+    d.density === 'none'
+      ? 'None'
+      : `${d.density.charAt(0).toUpperCase()}${d.density.slice(1)}: up to stage ${d.maxStage}${d.merge ? ', 2×2 merges' : ''}`,
+  densityAbove: 'Above its density: keeps its stage, grows no further',
+  services: 'Services',
+  serviceNames,
+  serviceLine,
+  serviceGood: (s: BuildingService): boolean => s.gap === 'none' || (s.gap === 'not_needed' && s.reached),
+  indicators: 'Indicators',
+  crime: 'Crime',
+  fireRisk: 'Fire risk',
+  education: 'Education',
+  health: 'Health',
+  /** "52 → 85": now and where the monthly step takes it. */
+  towards: (value: number, target: number): string => (value === target ? `${value}` : `${value} → ${target}`),
+  towardsHint: 'Now → where it moves a little each month with the services it gets',
+  backlog: 'Street waste',
+  backlogValue: (b: BacklogView): string => `${formatCount(b.units)} units (${FREE} harmless)`,
+  backlogEffect: (b: BacklogView): string =>
+    `${formatSigned(b.desirability)} desirability, ${formatSigned(b.health)} health, +${formatCount(b.fireRisk)} fire risk`,
+  backlogUnreachable: 'Not collected: no road to the highway',
+  pile: (units: number): string => `Street pile: ${formatCount(units)} units waiting to be collected`,
+
+  // Civic buildings.
+  status: 'Status',
+  statusText: (status: string, department: Department | null): string =>
+    status === 'working'
+      ? 'Working'
+      : status === 'construction'
+        ? 'Being built'
+        : status === 'unfunded'
+          ? `Not working: ${department ? departmentNames[department] : 'its'} funding is 0%`
+          : `Not working: ${stopReasons[status as StoppedReason]}`,
+  fix: (status: string): string | null =>
+    status === 'no_road' ? 'Build a road to it'
+    : status === 'no_power' ? 'Build a power plant'
+    : status === 'no_water' ? 'Build a water pump'
+    : status === 'unfunded' ? 'Raise its funding in the Budget'
+    : null,
+  funding: 'Funding',
+  capacity: 'Capacity',
+  capacityValue: (effective: number, nominal: number, unit: string): string =>
+    effective === nominal ? `${formatCount(nominal)} ${unit}` : `${formatCount(effective)} of ${formatCount(nominal)} ${unit}`,
+  serves: 'Serves',
+  servesValue: (served: number, demand: number, unit: string): string => `${formatCount(served)} of ${formatCount(demand)} ${unit} needed in reach`,
+  short: (n: number, unit: string): string => `${formatCount(n)} ${unit} in reach go unserved`,
+  overloaded: 'At its limit: people in reach go short. Raise funding or build another one nearby',
+  wasteOverloaded: 'Ran at its limit last month while waste stayed on the streets',
+  reach: (radius: number): string => `Reach: ${radius} tiles`,
+  wasteUnits: 'units a month',
+  recyclingNote: `Recycles at most ${Math.round(BALANCE.waste.recycling.maxShare * 100)}% of the new waste`,
+  upkeep: (now: number, full: number): string => (now === full ? `${formatMoney(now)}/month` : `${formatMoney(now)}/month (${formatMoney(full)} at 100%)`),
+
+  // Parks.
+  park: 'Effect',
+  parkWorking: (p: ParkDiagnostics): string =>
+    p.lots === 0
+      ? `No homes or shops within ${p.radius} tiles to lift`
+      : `Adds up to +${p.ownMax.toFixed(1)} desirability to ${plural(p.lots, 'home or shop lot', 'home and shop lots')} within ${p.radius} tiles`,
+  parkRule: (p: ParkDiagnostics): string =>
+    `+${p.bonus} next to it at 100% funding, less with distance; now at ${p.funding}%. Shops get ${Math.round(BALANCE.parks.zoneShare.C * 100)}%, industry none`,
+  parkTerm: (p: ParkDiagnostics): string => `There the parks term is +${p.termMean.toFixed(1)} on average: all parks together, at most +${p.cap}`,
+  parkIdle: (status: string): string =>
+    `Adds nothing now: ${status === 'construction' ? 'still being built' : status === 'unfunded' ? 'parks funding is 0%' : 'no road to the highway within reach'}`,
+  parkLots: (n: number): string => `${plural(n, 'home or shop lot', 'home and shop lots')} in reach`,
+
+  // Landfills.
+  landfill: 'Landfill',
+  holds: 'Holds',
+  landfillHolds: (l: LandfillDiagnostics): string =>
+    `${formatCount(l.stored)} of ${formatCount(l.capacity)} units (${formatShare(l.fill)})`,
+  intake: 'Intake',
+  intakeValue: (l: LandfillDiagnostics): string =>
+    l.intakeStop === 'no_road' ? 'Takes nothing: no road to the highway'
+    : l.intakeStop === 'unfunded' ? 'Takes nothing: waste funding is 0%'
+    : l.intakeStop === 'full' ? 'Full: takes nothing more'
+    : `Up to ${formatCount(l.intakeLimit)} units this month`,
+  decay: 'Decomposes',
+  decayValue: (l: LandfillDiagnostics): string =>
+    `${(l.decayPermille / 10).toLocaleString('en-US')}% of its contents a month (${formatCount(l.decayNextMonth)} units next month)`,
+  dezone: 'Remove the zone',
+  dezoneValue: (l: LandfillDiagnostics): string => {
+    if (l.canDezone) return 'Empty: the zone can be removed with Dezone';
+    const when =
+      l.monthsToEmpty === null ? 'more than 100 years'
+      : l.monthsToEmpty < 24 ? `~${months(l.monthsToEmpty)}`
+      : `~${Math.round(l.monthsToEmpty / 12)} years`;
+    return `Only once empty: after it stops taking waste (no road to it, or waste funding at 0%) it empties in ${when}`;
+  },
+
+  // Desirability breakdown.
+  breakdown: 'Desirability breakdown',
+  breakdownToggle: (open: boolean): string => (open ? 'Hide the breakdown' : 'Why this value?'),
+  termNames,
+  total: 'Now',
+  layer: (layer: number, now: number): string =>
+    layer === now ? 'Growth reads this value; it is updated at the end of each month' : `Growth reads ${layer} until the end of the month`,
+  shortage: (s: ShortageView): string =>
+    `Shortage penalties at ${formatShare(s.factor)}: ${formatShare(s.ramp)} by population (0 below ${formatCount(RAMP.from)}, full from ${formatCount(RAMP.to)})` +
+    (s.adaptation < 1 ? ` × ${formatShare(s.adaptation)} while the city adapts to the new rules` : ''),
+  abandonedFire: 'Burnt out in a local fire',
+};
+
+// ---------------------------------------------------------------- city summary
+
+const buildTargets: Record<BuildTarget, string> = {
+  power_plant: 'Build a power plant',
+  water_pump: 'Build a water pump',
+  park: 'Build a park',
+  plaza: 'Build a plaza',
+  police_station: 'Build a police station',
+  fire_station: 'Build a fire station',
+  school: 'Build a school',
+  hospital: 'Build a hospital',
+  recycling_center: 'Build a recycling center',
+  incinerator: 'Build an incinerator',
+  landfill: 'Zone a landfill',
+  road: 'Build a road',
+  density: 'Raise the density',
+};
+
+const stoppedTitles: Record<StoppedReason, string> = {
+  no_road: 'Civic buildings without a road',
+  no_power: 'Civic buildings without power',
+  no_water: 'Civic buildings without water',
+  unfunded: 'Civic buildings unfunded',
+};
+
+function problemTitle(p: CityProblem): string {
+  const d = p.detail;
+  switch (p.code) {
+    case 'funds_negative':
+      return 'The city is in debt';
+    case 'forecast_deficit':
+      return `Funds go below zero in ${months(d.month ?? 0)}`;
+    case 'adaptation':
+      return `Transition to the new rules: ${months(d.monthsLeft ?? 0)} left`;
+    case 'service_over_capacity':
+      return `${serviceNames[p.service ?? 'police']}: no places left`;
+    case 'service_out_of_range':
+      return `${serviceNames[p.service ?? 'police']}: out of reach`;
+    case 'facility_not_working':
+      return stoppedTitles[p.reason ?? 'no_road'];
+    case 'no_road_access':
+      return 'Buildings without a road';
+    case 'waste_unfunded':
+      return 'Waste not collected: no funding';
+    case 'waste_no_handling':
+      return 'Waste not collected: nowhere to take it';
+    case 'waste_landfill_full':
+      return 'Landfills are full';
+    case 'waste_capacity':
+      return 'Waste collection falls short';
+    case 'landfill_filling':
+      return (d.months ?? 0) > 0 ? `Landfills full in ~${months(d.months ?? 0)}` : 'Landfills are full';
+    case 'density_limit':
+      return 'Density holds growth back';
+  }
+}
+
+function problemBody(p: CityProblem): string {
+  const d = p.detail;
+  const unit = p.service ? serviceUnits[p.service] : '';
+  const [one, many] = p.service ? serviceBuilding[p.service] : ['', ''];
+  switch (p.code) {
+    case 'funds_negative':
+      return `Funds are ${formatMoney(d.funds ?? 0)}: nothing can be built. Raise taxes, cut funding or take the loan.`;
+    case 'forecast_deficit':
+      return `With today’s taxes, funding and buildings, funds reach ${formatMoney(d.funds ?? 0)} then. A forecast, not a promise.`;
+    case 'adaptation':
+      return `This city was saved by an earlier version. Service shortage penalties and waste run at ${formatShare(d.scale ?? 0)} of full strength and rise every month; no local fires until the end.`;
+    case 'service_over_capacity':
+      return `${formatCount(p.amount)} ${unit} go unserved within reach of a working ${one}: nearer buildings took all its places. More funding or another ${one} adds places.`;
+    case 'service_out_of_range':
+      return `${formatCount(p.amount)} ${unit} have no ${one} within reach — ${many} elsewhere do not help them. Build one closer.`;
+    case 'facility_not_working':
+      return `${plural(p.count, 'building does', 'buildings do')} not work: ${stopReasons[p.reason ?? 'no_road']}. Upkeep is still paid.`;
+    case 'no_road_access':
+      return 'No road to the highway within reach: no service reaches them and their waste is not collected.';
+    case 'waste_unfunded':
+      return 'Waste funding is 0%: landfills take nothing and plants stand still. Waste piles up by homes and shops.';
+    case 'waste_no_handling':
+      return 'There is no landfill and no working recycling center or incinerator. Zone a landfill next to a road.';
+    case 'waste_landfill_full':
+      return `All ${plural(d.tiles ?? 0, 'landfill tile is', 'landfill tiles are')} full. Zone more landfill or burn waste.`;
+    case 'waste_capacity':
+      return (d.capacity ?? 0) >= (d.generation ?? 0)
+        ? `The city can take ${formatCount(d.capacity ?? 0)} units a month of the ${formatCount(d.generation ?? 0)} it makes: the backlog shrinks slowly.`
+        : `The city can take ${formatCount(d.capacity ?? 0)} units a month but makes ${formatCount(d.generation ?? 0)}: more landfill intake or plants needed.`;
+    case 'landfill_filling':
+      return `${formatCount(p.amount)} units of room left at the current flow. Zone more before waste piles up on the streets.`;
+    case 'density_limit':
+      return `${plural(d.low ?? 0, 'building', 'buildings')} on low and ${formatCount(d.medium ?? 0)} on medium density stand at the top stage they allow while their zone has demand to grow.`;
+  }
+}
+
+function actionLabel(a: ProblemAction): string {
+  if (a.kind === 'build') return buildTargets[a.target];
+  if (a.kind === 'funding') return `${departmentNames[a.department]} funding`;
+  return a.tab === 'forecast' ? 'Open the forecast' : 'Open the budget';
+}
+
+export const problemTexts = {
+  title: 'City issues',
+  open: (count: number): string => (count > 0 ? `City issues (${formatCount(count)})` : 'City issues: none'),
+  intro: 'Causes that hold the city back, the most people affected first.',
+  cityWide: 'Whole city',
+  districts: 'Districts',
+  none: 'No problems right now: services, waste and money are in order.',
+  problemTitle,
+  problemBody,
+  affected: (p: CityProblem): string =>
+    p.code === 'facility_not_working'
+      ? `${plural(p.count, 'building', 'buildings')} · ${formatCount(p.affected)} residents and jobs left without service`
+      : p.code === 'landfill_filling'
+        ? plural(p.count, 'landfill tile', 'landfill tiles')
+        : `${formatCount(p.affected)} residents and jobs · ${plural(p.count, 'building', 'buildings')}`,
+  shortage: (s: ShortageView): string | null =>
+    s.factor >= 1 ? null : `Service shortage penalties now at ${formatShare(s.factor)}${s.adaptation < 1 ? ` (transition ${formatShare(s.adaptation)})` : ''}`,
+  show: 'Show',
+  showHint: 'Go to the worst place and inspect it',
+  actionLabel,
+  severities: { critical: 'Critical', warning: 'Warning', info: 'Note' } as Record<CityProblem['severity'], string>,
+  close: 'Close city issues',
+};
+
+// ---------------------------------------------------------------- alerts
+
+const num = (p: NotificationParams, key: string): number => {
+  const v = Number(p[key]);
+  return Number.isFinite(v) ? v : 0;
+};
+const str = (p: NotificationParams, key: string): string => String(p[key] ?? '');
+const service = (p: NotificationParams): ServiceKind => {
+  const s = str(p, 'service');
+  return s === 'fire' || s === 'education' || s === 'health' ? s : 'police';
+};
+
+const stoppedRecovered: Record<StoppedReason, string> = {
+  no_road: 'roads to civic buildings',
+  no_power: 'power for civic buildings',
+  no_water: 'water for civic buildings',
+  unfunded: 'funding of civic buildings',
+};
+
+/** What came back to normal, by the alert slot (`city-alerts.ts`). */
+function recoveredItem(slot: string): string {
+  const [what, which] = slot.split(':');
+  if (what === 'overload') return `${serviceNames[service({ service: which ?? '' })].toLowerCase()} places`;
+  if (what === 'stopped') return stoppedRecovered[which as StoppedReason] ?? 'civic buildings';
+  if (what === 'street_waste') return 'waste collection';
+  if (what === 'landfill') return 'landfill room';
+  if (what === 'risk') return which === 'fire' ? 'fire risk' : 'crime';
+  if (what === 'forecast') return 'the budget forecast';
+  return slot;
+}
+
+const wasteCauses: Record<string, string> = {
+  waste_unfunded: 'waste funding is 0%',
+  waste_no_handling: 'there is no landfill and no working plant',
+  waste_landfill_full: 'the landfills are full',
+  waste_capacity: 'collection is short of capacity',
+};
+
+export const alertTexts: Record<AlertKey, (p: NotificationParams) => NotificationText> = {
+  service_overloaded: (p) => ({
+    title: `${serviceNames[service(p)]}: no places left`,
+    body: `${formatCount(num(p, 'units'))} ${serviceUnits[service(p)]} in ${plural(num(p, 'buildings'), 'building', 'buildings')} go unserved within reach. Raise funding or build another ${serviceBuilding[service(p)][0]}.`,
+  }),
+  facilities_stopped: (p) => ({
+    title: stoppedTitles[(str(p, 'reason') as StoppedReason)] ?? 'Civic buildings stopped',
+    body: `${plural(num(p, 'count'), 'building does', 'buildings do')} not work: ${stopReasons[str(p, 'reason') as StoppedReason] ?? str(p, 'reason')}.`,
+  }),
+  street_waste: (p) => ({
+    title: 'Waste piles up on the streets',
+    body: `${plural(num(p, 'buildings'), 'building has', 'buildings have')} more than ${FREE} units out: ${wasteCauses[str(p, 'cause')] ?? 'collection falls short'}.`,
+  }),
+  landfill_filling: (p) =>
+    num(p, 'months') > 0
+      ? { title: `Landfills full in ~${months(num(p, 'months'))}`, body: 'Zone more landfill or build an incinerator before waste piles up.' }
+      : { title: 'Landfills are full', body: 'Zone more landfill or build an incinerator.' },
+  high_risk: (p) =>
+    str(p, 'risk') === 'fire'
+      ? { title: 'High fire risk', body: `${formatCount(num(p, 'percent'))}% of residents and jobs are in buildings at fire risk ${ALERT_LEVEL} or more. Fire stations and waste collection lower it.` }
+      : { title: 'High crime', body: `${formatCount(num(p, 'percent'))}% of residents and jobs are in buildings with crime ${ALERT_LEVEL} or more. Police stations and jobs lower it.` },
+  forecast_deficit: (p) => ({
+    title: 'Deficit ahead',
+    body: `With today’s taxes and funding, funds go below zero in ${months(num(p, 'month'))}. See the forecast in the Budget.`,
+  }),
+  recovered: (p) => ({
+    title: 'Back to normal',
+    body: `Resolved: ${str(p, 'items').split(',').filter(Boolean).map(recoveredItem).join(', ')}.`,
+  }),
+  fire_damaged: (p) => ({
+    title: 'Fire: a building is lost',
+    body: `A fire burnt out ${kindNames[str(p, 'kind') as BuildingKind] ?? 'a building'}; it stands abandoned until the city clears it. Fire stations lower the risk and the damage.`,
+  }),
+  fire_extinguished: (p) => ({
+    title: 'Fire put out',
+    body: `A fire in ${kindNames[str(p, 'kind') as BuildingKind] ?? 'a building'} was put out; the building stands.`,
+  }),
+  funds_recovered: (p) => ({ title: 'Funds back above zero', body: `Funds: ${formatMoney(num(p, 'funds'))}. Building is possible again.` }),
+  loan_repaid: () => ({ title: 'Loan repaid', body: 'The loan is paid off; a new one can be taken.' }),
+  adaptation_ending: (p) => ({
+    title: 'Transition ends next month',
+    body: `Service shortage penalties and waste (now ${formatCount(num(p, 'percent'))}%) reach full strength after next month, and local fires can start.`,
+  }),
+  adaptation_ended: () => ({
+    title: 'New rules in full',
+    body: 'The transition is over: service shortage penalties and waste at full strength; local fires can happen.',
+  }),
+};

@@ -1,0 +1,450 @@
+// What the inspector says about one object (GAME_DESIGN proto-2 §7, P2-11): a home or a workplace, a
+// civic building, a park, a landfill tile. Every number comes from the functions the simulation itself
+// runs — the service allocation, `cityRisks`, the indicator targets, `streetWastePressure`, the park
+// field, the landfill intake and decomposition, `densityAllows` — so the inspector, the maps and the city
+// summary never use a formula of their own. Pure and read-only: derived data, never saved, no RNG.
+
+import { BALANCE } from '../config/balance.ts';
+import { placeableSpec } from '../config/civic.ts';
+import type { CoverageGap, FacilityStatus, ServiceAllocation, WasteMassReport } from '../contracts.ts';
+import type { GameState } from '../state.ts';
+import {
+  densityOf,
+  isCivicKind,
+  SERVICE_KINDS,
+  ZoneType,
+  zoneKeyOf,
+  type CivicKind,
+  type Density,
+  type Department,
+  type ServiceKind,
+  type TileIndex,
+  type TileRect,
+} from '../types.ts';
+import { stageKeyOf, type Building } from '../world/buildings.ts';
+import { landfillCellAt } from '../world/waste-store.ts';
+import { adaptationScale } from './adaptation.ts';
+import { capacityOf } from './economy.ts';
+import { effectiveCapacity, upkeepAtFunding } from './finance.ts';
+import { densityAllows, hasRoadAccess, MERGE_DENSITY } from './growth-rules.ts';
+import { isParkBuilding, parkBonusAt, parkField, parkShare, footprintDistance } from './parks.ts';
+import { footprintsDistance } from './service-allocation.ts';
+import { allocateServices, facilityStatus, type CityServices } from './services.ts';
+import { cityRisks, educationTarget, healthTarget, wasteHealthExtra, type BuildingRisk } from './social.ts';
+import { penaltyRamp } from './social-field.ts';
+import { streetWastePressure } from './waste-effects.ts';
+
+const W = BALANCE.waste;
+const FIXED = W.fixedPoint;
+/** `monthsToEmpty` gives up past this: a full tile takes decades (decay is a share of what is left). */
+export const EMPTY_HORIZON_MONTHS = 1200;
+
+/** What one moment of the city gives every diagnostic: the four allocations and the risks of R/C/I. */
+export interface DiagnosticsContext {
+  services: CityServices;
+  /** `cityRisks` with street waste (maps, inspector, fires), by building id. */
+  risks: Map<number, BuildingRisk>;
+}
+
+/** Allocates the services (unless the caller has them) and the risks once, for any number of questions. */
+export function diagnosticsContext(state: GameState, services: CityServices = allocateServices(state)): DiagnosticsContext {
+  const risks = new Map<number, BuildingRisk>();
+  for (const r of cityRisks(state, services)) risks.set(r.id, r);
+  return { services, risks };
+}
+
+/** Residents of an active R building, jobs of an active C or I; 0 for anything else. */
+export function peopleOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>): number {
+  if (b.state !== 'active') return 0;
+  return b.kind === 'R' || b.kind === 'C' || b.kind === 'I' ? capacityOf(b.kind, stageKeyOf(b)) : 0;
+}
+
+/** Share of the service shortage penalties now (social-field.ts): the population ramp times the v1 transition. */
+export interface ShortageView {
+  factor: number;
+  /** 0 up to 1 000 residents, 1 from 5 000. */
+  ramp: number;
+  /** The v1 transition (GAME_DESIGN §6): 1 for cities started under the new rules or after it. */
+  adaptation: number;
+}
+
+export function shortageView(state: Pick<GameState, 'stats' | 'adaptation' | 'tick'>): ShortageView {
+  const ramp = penaltyRamp(state.stats.population);
+  const adaptation = adaptationScale(state);
+  return { factor: ramp * adaptation, ramp, adaptation };
+}
+
+// ---------------------------------------------------------------- homes and workplaces
+
+/** One service as one building gets it. */
+export interface BuildingService {
+  service: ServiceKind;
+  /** Units it needs (0: not a consumer of this service, like shops for the police). */
+  demand: number;
+  served: number;
+  /** Effect coverage 0..1 — what crime, fire risk, education and health read (P2-D19). */
+  coverage: number;
+  /** Why it is not fully served; `not_needed` when it has no demand. */
+  gap: CoverageGap | 'not_needed';
+  /** No demand, but a working facility reaches it (its effect coverage is 1). */
+  reached: boolean;
+}
+
+function consumerOf(a: ServiceAllocation, id: number) {
+  let lo = 0;
+  let hi = a.consumers.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const c = a.consumers[mid]!;
+    if (c.id === id) return c;
+    if (c.id < id) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return null;
+}
+
+/** The four services of an active R/C/I building. */
+export function buildingServices(ctx: DiagnosticsContext, id: number): BuildingService[] {
+  return SERVICE_KINDS.map((service) => {
+    const a = ctx.services[service];
+    const c = consumerOf(a, id);
+    if (c) return { service, demand: c.demand, served: c.served, coverage: c.coverage, gap: c.gap, reached: false };
+    const reached = a.reached.includes(id);
+    return { service, demand: 0, served: 0, coverage: reached ? 1 : 0, gap: 'not_needed', reached };
+  });
+}
+
+/** Density of a lot or footprint (its lowest tile) and what it allows (GAME_DESIGN §1). */
+export interface DensityLimit {
+  density: Density;
+  /** Highest stage it allows, 0 for `none`. */
+  maxStage: number;
+  /** Four high lots in a square may merge into 2×2. */
+  merge: boolean;
+  /** The building stands above it (a lowered density): it keeps its stage but does not grow. */
+  above: boolean;
+}
+
+export function densityLimit(state: GameState, rect: TileRect, b: Building | null = null): DensityLimit {
+  const { world } = state;
+  let lowest = 3;
+  for (let y = rect.y; y < rect.y + rect.h; y++) {
+    for (let x = rect.x; x < rect.x + rect.w; x++) lowest = Math.min(lowest, world.density[y * world.width + x] ?? 0);
+  }
+  const density = densityOf(lowest) ?? 'none';
+  const maxStage = density === 'none' ? 0 : BALANCE.density.maxStage[density];
+  const above = b !== null && b.state !== 'construction' && !densityAllows(density, stageKeyOf(b));
+  return { density, maxStage, merge: density === MERGE_DENSITY, above };
+}
+
+/** A building's street backlog and what it costs (GAME_DESIGN §5.1). */
+export interface BacklogView {
+  units: number;
+  /** Harmless units per building. */
+  free: number;
+  /** Penalties of the units above `free` (`streetWastePressure`): desirability and health ≤ 0, fire risk ≥ 0. */
+  desirability: number;
+  health: number;
+  fireRisk: number;
+  /** The building has a road to the highway: its waste can be collected. */
+  reachable: boolean;
+}
+
+export function backlogOf(state: GameState, b: Building): BacklogView {
+  const p = streetWastePressure(b.waste);
+  return {
+    units: b.waste,
+    free: W.street.freePerBuilding,
+    desirability: p.desirability,
+    health: p.health,
+    fireRisk: p.fireRisk,
+    reachable: hasRoadAccess(state, b),
+  };
+}
+
+/** The proto-2 view of a home or workplace. */
+export interface ZoneDiagnostics {
+  /** The four services while active; empty otherwise. */
+  services: BuildingService[];
+  /** 0..100 while active, `null` otherwise; fire risk includes the street backlog's share. */
+  crime: number | null;
+  fireRisk: number | null;
+  /** R only, while active: the value and the target it moves to each month. */
+  education: { value: number; target: number } | null;
+  health: { value: number; target: number } | null;
+  backlog: BacklogView;
+  density: DensityLimit;
+}
+
+export function zoneDiagnostics(state: GameState, ctx: DiagnosticsContext, b: Building): ZoneDiagnostics {
+  const active = b.state === 'active';
+  const services = active ? buildingServices(ctx, b.id) : [];
+  const risk = ctx.risks.get(b.id);
+  const cover = (s: ServiceKind): number => services.find((x) => x.service === s)?.coverage ?? 0;
+  const home = active && b.kind === 'R';
+  const pollution = state.world.pollution[b.y * state.world.width + b.x] ?? 0;
+  return {
+    services,
+    crime: risk?.crime ?? null,
+    fireRisk: risk?.fireRisk ?? null,
+    education: home ? { value: b.education, target: educationTarget(cover('education')) } : null,
+    health: home ? { value: b.health, target: healthTarget(cover('health'), pollution, wasteHealthExtra(b)) } : null,
+    backlog: backlogOf(state, b),
+    density: densityLimit(state, b, b),
+  };
+}
+
+// ---------------------------------------------------------------- civic buildings
+
+/** A civic building at work: status, funding, capacity and, for services, its load and reach. */
+export interface FacilityDiagnostics {
+  kind: CivicKind;
+  status: FacilityStatus;
+  department: Department | null;
+  funding: number;
+  /** Upkeep a month at the current funding, and at 100%. */
+  upkeep: number;
+  upkeepFull: number;
+  /** Capacity at 100% funding and now (0 unless working), in the service's units or waste units a month. */
+  nominal: number;
+  effective: number;
+  /** Chebyshev reach from the footprint; 0 for parks' own rule (see `ParkDiagnostics`) and waste plants. */
+  radius: number;
+  service: ServiceKind | null;
+  /** Service facilities: units it serves now (`null` for other kinds). */
+  served: number | null;
+  /** Service facilities: demand of the consumers with a road within its radius, and what of it is unserved. */
+  demandInReach: number | null;
+  unservedInReach: number | null;
+  /** Works at its limit while people it reaches go short (the overload marker, P2-08). */
+  overloaded: boolean;
+}
+
+/**
+ * Service facilities giving all they can while a consumer within their radius goes short of places
+ * (`over_capacity`): the facility is the bottleneck, not the distance. The overload marker (P2-08)
+ * and the inspector read this one rule.
+ */
+export function overloadedServices(state: GameState, services: CityServices): Set<number> {
+  const out = new Set<number>();
+  for (const service of SERVICE_KINDS) {
+    const a = services[service];
+    const short = a.consumers.filter((c) => c.gap === 'over_capacity').map((c) => state.buildingIndex.get(c.id)).filter((b) => b !== undefined);
+    if (short.length === 0) continue;
+    for (const f of a.facilities) {
+      if (f.status !== 'working' || f.effective <= 0 || f.served < f.effective) continue;
+      const b = state.buildingIndex.get(f.id);
+      if (!b || !isCivicKind(b.kind)) continue;
+      const radius = placeableSpec(b.kind).radius;
+      if (short.some((c) => footprintsDistance(b, c) <= radius)) out.add(f.id);
+    }
+  }
+  return out;
+}
+
+/**
+ * Waste plants that ran at their capacity in the last closed month while waste stayed on the streets
+ * with road access (`unprocessed` of the mass report): more of that kind would have helped.
+ */
+export function overloadedWastePlants(state: GameState, report: WasteMassReport | null): Set<number> {
+  const out = new Set<number>();
+  if (!report || report.unprocessed <= 0) return out;
+  const recyclingFull = report.recyclingCapacity > 0 && report.recycled >= report.recyclingCapacity;
+  const burningFull = report.incinerationCapacity > 0 && report.burned >= report.incinerationCapacity;
+  for (const b of state.buildings) {
+    if ((b.kind === 'recycling_center' && recyclingFull) || (b.kind === 'incinerator' && burningFull)) out.add(b.id);
+  }
+  return out;
+}
+
+/** The service a civic kind provides (its department, when that is one of the four services). */
+export function serviceOf(kind: CivicKind): ServiceKind | null {
+  const d = placeableSpec(kind).department;
+  return SERVICE_KINDS.find((s) => s === d) ?? null;
+}
+
+export function facilityDiagnostics(
+  state: GameState,
+  ctx: DiagnosticsContext,
+  b: Building,
+  wasteReport: WasteMassReport | null = null,
+): FacilityDiagnostics {
+  if (!isCivicKind(b.kind)) throw new TypeError(`facilityDiagnostics: ${b.kind} is not a civic building`);
+  const spec = placeableSpec(b.kind);
+  const department = spec.department;
+  const funding = department ? state.economy.funding[department] : 100;
+  const status = facilityStatus(state, b);
+  const service = serviceOf(b.kind);
+  let served: number | null = null;
+  let demandInReach: number | null = null;
+  let unservedInReach: number | null = null;
+  let overloaded = false;
+  if (service) {
+    const a = ctx.services[service];
+    served = a.facilities.find((f) => f.id === b.id)?.served ?? 0;
+    demandInReach = 0;
+    unservedInReach = 0;
+    for (const c of a.consumers) {
+      const consumer = state.buildingIndex.get(c.id);
+      if (!consumer || c.gap === 'no_road' || footprintsDistance(b, consumer) > spec.radius) continue;
+      demandInReach += c.demand;
+      unservedInReach += c.demand - c.served;
+    }
+    overloaded = overloadedServices(state, ctx.services).has(b.id);
+  } else if (b.kind === 'recycling_center' || b.kind === 'incinerator') {
+    overloaded = overloadedWastePlants(state, wasteReport).has(b.id);
+  }
+  return {
+    kind: b.kind,
+    status,
+    department,
+    funding,
+    upkeep: department ? upkeepAtFunding(spec.upkeep, funding) : spec.upkeep,
+    upkeepFull: spec.upkeep,
+    nominal: spec.capacity,
+    effective: status === 'working' ? effectiveCapacity(spec.capacity, funding) : 0,
+    radius: spec.radius,
+    service,
+    served,
+    demandInReach,
+    unservedInReach,
+    overloaded,
+  };
+}
+
+// ---------------------------------------------------------------- parks
+
+/** What a park or plaza adds to the homes and shops around it (GAME_DESIGN §2). */
+export interface ParkDiagnostics {
+  /** Chebyshev reach from the footprint and the bonus next to it, before funding and the zone share. */
+  radius: number;
+  bonus: number;
+  /** Parks funding, percent. */
+  funding: number;
+  /** R and C lots (built or not) within its reach. */
+  lots: number;
+  /** What it adds there now — bonus by distance × funding × zone share, 0 unless working: mean and most. */
+  ownMean: number;
+  ownMax: number;
+  /** The whole parks term of those lots now (every park, capped at `cap`, × funding × share): the mean. */
+  termMean: number;
+  cap: number;
+}
+
+export function parkDiagnostics(state: GameState, b: Building): ParkDiagnostics {
+  if (!isParkBuilding(b)) throw new TypeError(`parkDiagnostics: ${b.kind} is not a park`);
+  const spec = placeableSpec(b.kind);
+  const { world } = state;
+  const funding = state.economy.funding.parks;
+  const working = facilityStatus(state, b) === 'working';
+  const field = parkField(state);
+  const r = spec.radius;
+  let lots = 0;
+  let own = 0;
+  let ownMax = 0;
+  let term = 0;
+  for (let y = Math.max(0, b.y - r); y <= Math.min(world.height - 1, b.y + b.h - 1 + r); y++) {
+    for (let x = Math.max(0, b.x - r); x <= Math.min(world.width - 1, b.x + b.w - 1 + r); x++) {
+      const i = y * world.width + x;
+      const zone = zoneKeyOf(world.zone[i] ?? 0);
+      if (zone !== 'R' && zone !== 'C') continue;
+      const share = parkShare(zone);
+      const bonus = parkBonusAt(b.kind, footprintDistance(b, x, y));
+      if (bonus <= 0) continue;
+      lots += 1;
+      const mine = working ? (bonus * funding * share) / 100 : 0;
+      own += mine;
+      ownMax = Math.max(ownMax, mine);
+      term += field ? (field[i] ?? 0) * share : 0;
+    }
+  }
+  return {
+    radius: r,
+    bonus: BALANCE.parks.bonus[b.kind],
+    funding,
+    lots,
+    ownMean: lots > 0 ? own / lots : 0,
+    ownMax,
+    termMean: lots > 0 ? term / lots : 0,
+    cap: BALANCE.parks.cap,
+  };
+}
+
+// ---------------------------------------------------------------- landfills
+
+/** Why a landfill tile takes nothing this month. */
+export type IntakeStop = 'no_road' | 'unfunded' | 'full';
+
+/** One landfill tile (GAME_DESIGN §5.3): contents, intake, decomposition and when it can be dezoned. */
+export interface LandfillDiagnostics {
+  tile: TileIndex;
+  stored: number;
+  capacity: number;
+  free: number;
+  /** stored / capacity, 0..1. */
+  fill: number;
+  /** A road to the highway within reach: needed to take waste. */
+  access: boolean;
+  /** Waste funding, percent. */
+  funding: number;
+  /** Most it may take this month (`landfillIntakes`): 0 without road, funding or room. */
+  intakeLimit: number;
+  intakeStop: IntakeStop | null;
+  /** Units the next month's decomposition takes (`decayPermille` of the contents, with the tile's remainder). */
+  decayNextMonth: number;
+  decayPermille: number;
+  /** Months until it is empty if it takes nothing more; `null` beyond `EMPTY_HORIZON_MONTHS`; 0 when empty. */
+  monthsToEmpty: number | null;
+  /** Empty: the zone can be removed, or a road or a utility may take the tile. */
+  canDezone: boolean;
+  /** Landfill tiles of the city. */
+  tiles: number;
+}
+
+/** Months of decomposition alone (the rule of `decomposeLandfills`) until `stored` reaches 0. */
+export function monthsToEmpty(stored: number, remainder: number, limit = EMPTY_HORIZON_MONTHS): number | null {
+  let s = stored;
+  let rem = remainder;
+  for (let m = 0; m <= limit; m++) {
+    if (s === 0) return m;
+    const milli = s * W.landfill.decayPermille + rem;
+    const units = Math.min(s, Math.floor(milli / FIXED));
+    rem = milli - Math.floor(milli / FIXED) * FIXED;
+    s -= units;
+  }
+  return null;
+}
+
+/** The landfill tile `tile`, `null` when the tile is not zoned landfill. */
+export function landfillDiagnostics(state: GameState, tile: TileIndex): LandfillDiagnostics | null {
+  const { world, waste } = state;
+  if (world.zone[tile] !== ZoneType.Landfill) return null;
+  const { capacityPerTile, intakePerTile, decayPermille } = W.landfill;
+  const cell = landfillCellAt(waste, tile);
+  const stored = cell?.stored ?? 0;
+  const free = Math.max(0, capacityPerTile - stored);
+  const funding = state.economy.funding.waste;
+  const access = world.access[tile] === 1;
+  const perTile = effectiveCapacity(intakePerTile, funding);
+  const intakeLimit = access ? Math.min(free, perTile) : 0;
+  const intakeStop: IntakeStop | null = !access ? 'no_road' : perTile === 0 ? 'unfunded' : free === 0 ? 'full' : null;
+  const milli = stored * decayPermille + (cell?.remainder ?? 0);
+  let tiles = 0;
+  for (let i = 0; i < world.zone.length; i++) if (world.zone[i] === ZoneType.Landfill) tiles += 1;
+  return {
+    tile,
+    stored,
+    capacity: capacityPerTile,
+    free,
+    fill: stored / capacityPerTile,
+    access,
+    funding,
+    intakeLimit,
+    intakeStop,
+    decayNextMonth: Math.min(stored, Math.floor(milli / FIXED)),
+    decayPermille,
+    monthsToEmpty: monthsToEmpty(stored, cell?.remainder ?? 0),
+    canDezone: stored === 0,
+    tiles,
+  };
+}

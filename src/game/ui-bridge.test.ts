@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { BALANCE } from '../core/config/balance.ts';
 import { stampBuilding } from '../core/rules/test-helpers.ts';
+import { troubleTown } from '../core/sim/diagnostics-fixtures.ts';
 import { createNewGame } from '../core/state.ts';
 import type { Speed } from './loop.ts';
 import { GameSession } from './session.ts';
 import type { ToolId, ToolUiState } from './tools/index.ts';
-import type { OverlayMode } from '../render/overlay-modes.ts';
+import type { MapView, OverlayMode } from '../render/overlay-modes.ts';
 import { NOTIFICATION_LOG_SIZE, randomSeed, RANDOM_SEED_MAX, UiBridge, type UiSnapshot } from './ui-bridge.ts';
 
 function setup(speed: Speed = 1) {
@@ -250,10 +252,15 @@ describe('UiBridge overlays (T15)', () => {
     const listeners = new Set<(m: OverlayMode) => void>();
     const control = {
       mode: 'none' as OverlayMode,
+      view: 'coverage' as MapView,
       setMode(mode: OverlayMode) {
         if (mode === control.mode) return;
         control.mode = mode;
         for (const l of listeners) l(mode);
+      },
+      setView(view: MapView) {
+        control.view = view;
+        for (const l of listeners) l(control.mode);
       },
       subscribe(run: (m: OverlayMode) => void) {
         listeners.add(run);
@@ -284,5 +291,42 @@ describe('UiBridge overlays (T15)', () => {
     const { bridge } = setup();
     bridge.setOverlay('power');
     expect(bridge.snapshot.overlay).toBe('none');
+  });
+});
+
+describe('UiBridge city summary and alerts (P2-11)', () => {
+  it('the summary is in the snapshot only while its panel is open; the count is always there', () => {
+    const session = new GameSession(troubleTown().state, { speed: 0 });
+    const bridge = new UiBridge(session);
+    expect(bridge.snapshot.issues).toBeNull();
+    expect(bridge.snapshot.issueSummary.count).toBeGreaterThan(0);
+    const off = bridge.watch('issues');
+    const issues = bridge.snapshot.issues!;
+    expect(issues.map((p) => p.code)).toContain('service_over_capacity');
+    expect(bridge.snapshot.issueSummary.count).toBe(issues.filter((p) => p.severity !== 'info').length);
+    off();
+    bridge.refresh();
+    expect(bridge.snapshot.issues).toBeNull();
+    bridge.dispose();
+  });
+
+  it('a month close turns a new cause into one alert with its tile; a loaded city is the silent baseline', () => {
+    const town = troubleTown();
+    const session = new GameSession(town.state, { speed: 0 });
+    const bridge = new UiBridge(session);
+    session.step(BALANCE.time.daysPerMonth);
+    // What was wrong at the start stays quiet.
+    const quiet = bridge.notifications.filter((n) => n.key === 'facilities_stopped' || n.key === 'service_overloaded');
+    expect(quiet).toEqual([]);
+    bridge.setFunding('police', 0); // the police station stops: a second unfunded facility doubles the cause
+    session.step(BALANCE.time.daysPerMonth);
+    const alerts = bridge.notifications.filter((n) => n.key === 'facilities_stopped');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({ severity: 'warning', params: { reason: 'unfunded', count: 2 } });
+    expect(alerts[0]!.tile).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+    // A new city: a new baseline and an empty log.
+    bridge.newCity({ name: 'Fresh', seed: 3, size: 32 });
+    expect(bridge.notifications).toEqual([]);
+    bridge.dispose();
   });
 });

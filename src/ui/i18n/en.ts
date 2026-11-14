@@ -9,7 +9,10 @@ import type { SaveErrorCode } from '../../persistence/errors.ts';
 import { formatCount, formatMoney } from '../format.ts';
 import { growthTexts, overlayTexts } from './growth.ts';
 import { adaptationTexts, budgetTexts, servicesTexts } from './management.ts';
-import { notificationTexts } from './notifications.ts';
+import { alertTexts, inspectorTexts, mapTexts, problemTexts } from './diagnostics.ts';
+import { notificationTexts, type NotificationText } from './notifications.ts';
+import type { NotificationParams } from '../../core/sim/notifications.ts';
+import type { UiNotificationKey } from '../../game/ui-snapshot.ts';
 import { newCityFireTexts, newToolCosts, newToolHints, newToolNames, toolTexts } from './tools.ts';
 
 const toolNames: Record<ToolId, string> = {
@@ -270,8 +273,12 @@ export const en = {
   },
   growth: growthTexts,
   overlays: overlayTexts,
+  inspect: inspectorTexts,
+  maps: mapTexts,
+  issues: problemTexts,
   notifications: {
-    texts: notificationTexts,
+    /** The simulation's notifications and the session's alerts (P2-11). */
+    texts: { ...notificationTexts, ...alertTexts } as Record<UiNotificationKey, (p: NotificationParams) => NotificationText>,
     severities,
     dismiss: 'Dismiss',
     log: 'Notifications',
