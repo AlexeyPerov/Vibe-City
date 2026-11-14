@@ -1,0 +1,67 @@
+// First steps of a new city (the HUD's checklist, DECISIONS P2-D49): which of them the city and the
+// session have done now. Read from the state as it is, never from clicks, so a loaded city shows what
+// it already has, the steps can be done in any order, and one that is undone (a road bulldozed, the
+// clock paused) opens again. DOM-free; the UI snapshot carries the result.
+
+import { HIGHWAY_NET } from '../core/rules/roads.ts';
+import { inNetwork } from '../core/sim/utilities.ts';
+import type { GameState } from '../core/state.ts';
+import { RoadType, ZoneType } from '../core/types.ts';
+import type { Speed } from './loop.ts';
+
+/** The checklist in its order: README "How to play" (roads, zones, power and water, the clock). */
+export const FIRST_STEP_IDS = ['road', 'homes', 'jobs', 'power', 'water', 'clock'] as const;
+export type FirstStepId = (typeof FIRST_STEP_IDS)[number];
+
+/** Done or not, per step. */
+export type FirstStepsProgress = Record<FirstStepId, boolean>;
+
+/** The steps the city itself holds (a save keeps them); the clock is the session's. */
+export const CITY_STEP_IDS: readonly FirstStepId[] = FIRST_STEP_IDS.filter((id) => id !== 'clock');
+
+/**
+ * What is done now:
+ * - `road`: a street (not the highway) connected to the highway;
+ * - `homes` / `jobs`: an R / a C or I tile with road access (within `roads.accessRadius` of a connected
+ *   road; the highway counts), built on or not — a zone out of reach grows nothing;
+ * - `power` / `water`: a power plant / a water pump on the road network (`inNetwork`, the rule that makes
+ *   a utility work);
+ * - `clock`: the clock runs (`speed` > 0).
+ * Stops scanning as soon as everything it looks for is found.
+ */
+export function firstStepsProgress(state: GameState, speed: Speed): FirstStepsProgress {
+  const { world } = state;
+  const { road, roadNet, zone, access } = world;
+  let hasRoad = false;
+  let homes = false;
+  let jobs = false;
+  for (let i = 0; i < road.length && !(hasRoad && homes && jobs); i++) {
+    if (!hasRoad && road[i] === RoadType.Road && roadNet[i] === HIGHWAY_NET) hasRoad = true;
+    const z = zone[i];
+    if (z === ZoneType.None || access[i] !== 1) continue;
+    if (z === ZoneType.R) homes = true;
+    else if (z === ZoneType.C || z === ZoneType.I) jobs = true;
+  }
+  let power = false;
+  let water = false;
+  for (const b of state.buildings) {
+    if (power && water) break;
+    if (!power && b.kind === 'power_plant') power = inNetwork(world, b);
+    else if (!water && b.kind === 'water_pump') water = inNetwork(world, b);
+  }
+  return { road: hasRoad, homes, jobs, power, water, clock: speed > 0 };
+}
+
+/** Every step the city holds is done: a grown city (the checklist leaves it alone). */
+export function cityStepsDone(progress: FirstStepsProgress): boolean {
+  return CITY_STEP_IDS.every((id) => progress[id]);
+}
+
+export function allStepsDone(progress: FirstStepsProgress): boolean {
+  return FIRST_STEP_IDS.every((id) => progress[id]);
+}
+
+/** The first open step in the checklist's order, `null` when all are done. */
+export function nextStep(progress: FirstStepsProgress): FirstStepId | null {
+  return FIRST_STEP_IDS.find((id) => !progress[id]) ?? null;
+}

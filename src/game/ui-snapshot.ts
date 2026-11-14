@@ -13,6 +13,7 @@ import type { CityStats, FundingLevels, MonthReport, PerZone } from '../core/sta
 import type { TileCoord } from '../core/types.ts';
 import type { OverlayMode } from '../render/overlay-modes.ts';
 import type { AlertKey } from './city-alerts.ts';
+import { firstStepsProgress, type FirstStepsProgress } from './first-steps.ts';
 import type { Speed } from './loop.ts';
 import type { GameSession } from './session.ts';
 import { describeTile, type TileDetails } from './tile-details.ts';
@@ -47,6 +48,8 @@ export interface ResourceBalance {
 }
 
 export interface UiSnapshot {
+  /** Which city of the session is in play (`GameSession.cityKey`): changes with every new city or load. */
+  cityKey: number;
   name: string;
   seed: number;
   mapSize: number;
@@ -116,6 +119,8 @@ export interface UiSnapshot {
   selected: TileDetails | null;
   /** The latest notifications (up to `NOTIFICATION_LOG_SIZE`), oldest first. */
   notifications: UiNotification[];
+  /** The first steps done now (the HUD's checklist for a new city, P2-D49). */
+  firstSteps: FirstStepsProgress;
 }
 
 /** Deep copy of plain JSON data: the snapshot never hands out live state objects. */
@@ -204,6 +209,7 @@ export function buildUiSnapshot(
   const live = computeStats(state);
   const selectedTile = session.selectedTile;
   return {
+    cityKey: session.cityKey,
     name: state.meta.name,
     seed: state.meta.seed,
     mapSize: state.world.width,
@@ -245,5 +251,6 @@ export function buildUiSnapshot(
     selectedTile: selectedTile ? { ...selectedTile } : null,
     selected: details.selected,
     notifications: notifications.map((n) => ({ ...n, params: { ...n.params }, tile: n.tile && { ...n.tile } })),
+    firstSteps: firstStepsProgress(state, session.speed),
   };
 }

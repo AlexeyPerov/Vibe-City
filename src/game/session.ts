@@ -46,6 +46,8 @@ export class GameSession {
   readonly #eventListeners = new Set<(events: SimEvent[]) => void>();
   /** Grows whenever the city may have changed: every applied command, run of ticks and replaced state. */
   #revision = 0;
+  /** Grows when another city replaces the one in play (`replaceState`). */
+  #cityKey = 0;
   #diagnostics: { revision: number; funding: string; ctx: DiagnosticsContext } | null = null;
 
   constructor(state: GameState, options: SessionOptions = {}) {
@@ -66,6 +68,14 @@ export class GameSession {
   /** Applied commands of this session (not saved). */
   get commandLog(): readonly CommandLogEntry[] {
     return this.#log;
+  }
+
+  /**
+   * Which city of the session is in play: 0 for the one it started with, one more after every new city or
+   * load (`replaceState`). The HUD's first steps look at a city afresh when it changes (P2-D49).
+   */
+  get cityKey(): number {
+    return this.#cityKey;
   }
 
   /** Commands waiting for the next tick. */
@@ -155,6 +165,7 @@ export class GameSession {
   /** New game or load: drops queued commands and the log, tells listeners to rebuild everything. */
   replaceState(next: GameState): void {
     this.#state = next;
+    this.#cityKey += 1;
     this.#queue = [];
     this.#log = [];
     this.#selectedTile = null;

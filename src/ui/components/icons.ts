@@ -76,6 +76,8 @@ export const ICONS = {
   warning: { stroke: ['M12 3.5L2.5 20h19z', 'M12 10v4.5', 'M12 17.2v.01'] },
   critical: { stroke: ['M8 3h8l5 5v8l-5 5H8l-5-5V8z', 'M12 7.5v6', 'M12 16.5v.01'] },
   target: { stroke: ['M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14z', 'M12 2v4', 'M12 18v4', 'M2 12h4', 'M18 12h4'] },
+  /** A done step of the first steps checklist (P2-D49). */
+  check: { stroke: ['M5 12.5l4.5 4.5L19 7.5'] },
   // Save / Load dialog (T14).
   download: { stroke: ['M12 3.5v11', 'M7.5 10l4.5 4.5 4.5-4.5', 'M4.5 16.5v3.5h15v-3.5'] },
   upload: { stroke: ['M12 15V4', 'M7.5 8.5L12 4l4.5 4.5', 'M4.5 16.5v3.5h15v-3.5'] },

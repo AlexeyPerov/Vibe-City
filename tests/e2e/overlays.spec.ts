@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { collectConsoleErrors, clickTile as clickAt, gotoGame, settleChunks } from './helpers.ts';
+import { collectConsoleErrors, clickTile as clickAt, gotoGame, NEW_PLAYER, settleChunks } from './helpers.ts';
 
 // Data overlays and the "why isn't it growing?" inspector (T15). Seed 42 on 64×64: the highway runs
 // along row 39. A paused game (speed=0): commands apply at once.
@@ -184,26 +184,32 @@ async function box(locator: Locator) {
 const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a): boolean =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-test('layout at 1366×768: overlay toggle and legend keep off the other panels and the map centre', async ({ page }) => {
-  await page.setViewportSize({ width: 1366, height: 768 });
-  const errors = await boot(page);
-  await town(page);
-  await page.getByTestId('overlay-desirability').click();
-  await clickTile(page, 29, 36);
-  const panels = [
-    await box(page.getByTestId('overlay-legend')),
-    await box(page.getByTestId('overlay-toggle')),
-    await box(page.getByTestId('demand-bars')),
-    await box(page.getByTestId('toolbar')),
-    await box(page.getByTestId('info-panel')),
-    await box(page.locator('.top .hud-panel').nth(0)),
-    await box(page.locator('.top .hud-panel').nth(1)),
-  ];
-  for (let i = 0; i < panels.length; i++) {
-    for (let j = i + 1; j < panels.length; j++) expect(overlap(panels[i]!, panels[j]!), `panels ${i} and ${j}`).toBe(false);
-  }
-  const centre = { x: 1366 * 0.3, y: 768 * 0.3, width: 1366 * 0.4, height: 768 * 0.4 };
-  for (const p of panels.slice(0, 2)) expect(overlap(p, centre)).toBe(false);
-  await page.screenshot({ path: 'test-results/shots/overlay-layout-1366.png' });
-  expect(errors).toEqual([]);
+test.describe('layout', () => {
+  // A new player's browser: the town has no pump yet, so the first steps checklist (P2-D49) is on screen.
+  test.use({ storageState: NEW_PLAYER });
+
+  test('layout at 1366×768: overlay toggle and legend keep off the other panels and the map centre', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const errors = await boot(page);
+    await town(page);
+    await page.getByTestId('overlay-desirability').click();
+    await clickTile(page, 29, 36);
+    const panels = [
+      await box(page.getByTestId('overlay-legend')),
+      await box(page.getByTestId('overlay-toggle')),
+      await box(page.getByTestId('demand-bars')),
+      await box(page.getByTestId('toolbar')),
+      await box(page.getByTestId('info-panel')),
+      await box(page.locator('.top .hud-panel').nth(0)),
+      await box(page.locator('.top .hud-panel').nth(1)),
+      await box(page.getByTestId('first-steps')),
+    ];
+    for (let i = 0; i < panels.length; i++) {
+      for (let j = i + 1; j < panels.length; j++) expect(overlap(panels[i]!, panels[j]!), `panels ${i} and ${j}`).toBe(false);
+    }
+    const centre = { x: 1366 * 0.3, y: 768 * 0.3, width: 1366 * 0.4, height: 768 * 0.4 };
+    for (const p of [...panels.slice(0, 2), panels.at(-1)!]) expect(overlap(p, centre)).toBe(false);
+    await page.screenshot({ path: 'test-results/shots/overlay-layout-1366.png' });
+    expect(errors).toEqual([]);
+  });
 });

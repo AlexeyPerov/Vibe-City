@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { clickTile as clickAt, collectConsoleErrors, gotoGame, snapshot } from './helpers.ts';
+import { clickTile as clickAt, collectConsoleErrors, gotoGame, NEW_PLAYER, snapshot } from './helpers.ts';
 
 // Svelte HUD (T13): numbers from the real snapshot, toolbar and speed buttons, budget with tax
 // sliders, info panel, notifications, new city, rename, keyboard isolation and the layout at the
@@ -249,45 +249,51 @@ test('new city dialog and renaming in the top bar', async ({ page }) => {
 const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a): boolean =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-for (const size of [
-  { width: 1920, height: 1080 },
-  { width: 1366, height: 768 },
-]) {
-  test(`layout at ${size.width}×${size.height}: panels keep off the map centre and each other`, async ({ page }) => {
-    await page.setViewportSize(size);
-    const errors = await boot(page);
-    await page.evaluate(() => window.__city!.dispatch({ type: 'zone', rect: { x: 20, y: 2, w: 4, h: 4 }, zone: 'I' }));
-    await clickTile(page, 21, 3);
-    await expect(page.getByTestId('info-panel')).toBeVisible();
-    // The toast comes last. It expires after 6 s of real time, and under load a SwiftShader frame takes
-    // up to ~2 s (aiming at a tile, or Playwright's "stable" check, alone can outlive it): every panel is
-    // measured at once, in the page, as soon as a toast is there. The stack's own box is not shifted by
-    // the toast's slide-in animation.
-    await page.evaluate(() => window.__city!.step(30));
-    const measured = await page.waitForFunction(() => {
-      if (!document.querySelector('[data-testid="toast"]')) return null;
-      const rect = (el: Element | null | undefined, what: string) => {
-        if (!el) throw new Error(`${what} is not on screen`);
-        const r = el.getBoundingClientRect();
-        return { x: r.x, y: r.y, width: r.width, height: r.height };
-      };
-      const byId = (id: string) => rect(document.querySelector(`[data-testid="${id}"]`), id);
-      const cards = document.querySelectorAll('.top .hud-panel');
-      return [rect(cards[0], 'top card 1'), rect(cards[1], 'top card 2'), ...['toolbar', 'demand-bars', 'info-panel', 'toasts'].map(byId)];
+// A new player's browser: the first steps checklist (P2-D49) heads the right column, above the toasts.
+test.describe('layout', () => {
+  test.use({ storageState: NEW_PLAYER });
+
+  for (const size of [
+    { width: 1920, height: 1080 },
+    { width: 1366, height: 768 },
+  ]) {
+    test(`layout at ${size.width}×${size.height}: panels (the first steps too) keep off the map centre and each other`, async ({ page }) => {
+      await page.setViewportSize(size);
+      const errors = await boot(page);
+      await page.evaluate(() => window.__city!.dispatch({ type: 'zone', rect: { x: 20, y: 2, w: 4, h: 4 }, zone: 'I' }));
+      await clickTile(page, 21, 3);
+      await expect(page.getByTestId('info-panel')).toBeVisible();
+      // The toast comes last. It expires after 6 s of real time, and under load a SwiftShader frame takes
+      // up to ~2 s (aiming at a tile, or Playwright's "stable" check, alone can outlive it): every panel is
+      // measured at once, in the page, as soon as a toast is there. The stack's own box is not shifted by
+      // the toast's slide-in animation.
+      await page.evaluate(() => window.__city!.step(30));
+      const measured = await page.waitForFunction(() => {
+        if (!document.querySelector('[data-testid="toast"]')) return null;
+        const rect = (el: Element | null | undefined, what: string) => {
+          if (!el) throw new Error(`${what} is not on screen`);
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        };
+        const byId = (id: string) => rect(document.querySelector(`[data-testid="${id}"]`), id);
+        const cards = document.querySelectorAll('.top .hud-panel');
+        return [rect(cards[0], 'top card 1'), rect(cards[1], 'top card 2'), ...['toolbar', 'demand-bars', 'info-panel', 'toasts', 'first-steps'].map(byId)];
+      });
+      const panels = (await measured.jsonValue())!; // resolves once the function returns a value
+      expect(panels[5]!.height, 'the toast stack').toBeGreaterThan(0);
+      for (let i = 0; i < panels.length; i++) {
+        for (let j = i + 1; j < panels.length; j++) expect(overlap(panels[i]!, panels[j]!), `panels ${i} and ${j}`).toBe(false);
+      }
+      // The middle of the screen and of the map (the whole map is in view at start) stays clear.
+      const centre = { x: size.width * 0.3, y: size.height * 0.3, width: size.width * 0.4, height: size.height * 0.4 };
+      const mapCentre = await page.evaluate(() => window.__city!.tileToScreen(32, 32));
+      for (const p of panels) {
+        expect(overlap(p, centre)).toBe(false);
+        expect(overlap(p, { ...mapCentre, width: 1, height: 1 })).toBe(false);
+      }
+      await page.screenshot({ path: `test-results/shots/hud-${size.width}x${size.height}.png` });
+      expect(errors).toEqual([]);
     });
-    const panels = (await measured.jsonValue())!; // resolves once the function returns a value
-    expect(panels[5]!.height, 'the toast stack').toBeGreaterThan(0);
-    for (let i = 0; i < panels.length; i++) {
-      for (let j = i + 1; j < panels.length; j++) expect(overlap(panels[i]!, panels[j]!), `panels ${i} and ${j}`).toBe(false);
-    }
-    // The middle of the screen and of the map (the whole map is in view at start) stays clear.
-    const centre = { x: size.width * 0.3, y: size.height * 0.3, width: size.width * 0.4, height: size.height * 0.4 };
-    const mapCentre = await page.evaluate(() => window.__city!.tileToScreen(32, 32));
-    for (const p of panels) {
-      expect(overlap(p, centre)).toBe(false);
-      expect(overlap(p, { ...mapCentre, width: 1, height: 1 })).toBe(false);
-    }
-    await page.screenshot({ path: `test-results/shots/hud-${size.width}x${size.height}.png` });
-    expect(errors).toEqual([]);
-  });
-}
+  }
+});
+

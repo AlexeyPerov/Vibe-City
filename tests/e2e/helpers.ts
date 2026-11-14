@@ -15,6 +15,13 @@ export interface Tile {
 
 export type QueryParams = Record<string, string | number | boolean>;
 
+/**
+ * A new player's browser (`test.use({ storageState: NEW_PLAYER })`): nothing in localStorage, so a new
+ * city shows the "First steps" checklist (P2-D49). Every other test runs in a returning player's browser
+ * that closed it long ago (playwright.config.ts).
+ */
+export const NEW_PLAYER = { cookies: [], origins: [] };
+
 /** The project runs against the static build (`npm run preview`): the debug API needs `?debug=1` there. */
 export function isStaticBuild(): boolean {
   return test.info().project.metadata?.['build'] === 'static';

@@ -7,6 +7,7 @@ import type { BuildingKind, BuildingState, StageKey, ZoneDensity, ZoneKey } from
 import type { ToolId } from '../../game/tools/types.ts';
 import type { SaveErrorCode } from '../../persistence/errors.ts';
 import { formatCount, formatMoney } from '../format.ts';
+import { firstStepsTexts } from './first-steps.ts';
 import { growthTexts, overlayTexts } from './growth.ts';
 import { adaptationTexts, budgetTexts, servicesTexts } from './management.ts';
 import { alertTexts, inspectorTexts, mapTexts, problemTexts } from './diagnostics.ts';
@@ -288,6 +289,8 @@ export const en = {
   inspect: inspectorTexts,
   maps: mapTexts,
   issues: problemTexts,
+  /** The first steps checklist of a new city (P2-D49). */
+  firstSteps: firstStepsTexts,
   /** The controls window (`?` or F1, the keyboard button of the top bar). */
   controls: {
     title: 'Controls',

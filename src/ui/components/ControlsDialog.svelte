@@ -8,11 +8,18 @@
   // Mouse, camera, time and every build tool with its key. The tools come from the registry, so the
   // window lists what the keys really do.
 
-  let { onclose }: { onclose: () => void } = $props();
+  interface Props {
+    onclose: () => void;
+    /** Brings the first steps checklist back (P2-D49). */
+    onFirstSteps: () => void;
+  }
+
+  let { onclose, onFirstSteps }: Props = $props();
 
   const { bridge } = getHud();
   const t = en.controls;
   const r = t.rows;
+  const steps = en.firstSteps;
 
   // Reading the controls is not playing: the clock waits, like in the other system dialogs (P2-D44).
   onMount(() => bridge.holdClock());
@@ -41,6 +48,10 @@
 {/snippet}
 
 <Modal title={t.title} {onclose} testid="controls-dialog" width={720}>
+  <p class="first-steps">
+    <span><strong>{steps.reopenTitle}</strong> {steps.reopenHint}</span>
+    <button type="button" class="hud-button outlined" data-testid="controls-first-steps" onclick={onFirstSteps}>{steps.reopen}</button>
+  </p>
   <div class="columns">
     <div>
       {@render table(t.mouse, mouse)}
@@ -59,6 +70,28 @@
 
   section + section {
     margin-top: 14px;
+  }
+
+  .first-steps {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin: 0 0 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--hud-divider);
+    color: var(--hud-muted);
+  }
+
+  .first-steps strong {
+    color: var(--hud-text);
+    font-weight: 600;
+  }
+
+  .first-steps .hud-button {
+    flex: none;
+    height: 28px;
+    padding: 0 12px;
   }
 
   h3 {

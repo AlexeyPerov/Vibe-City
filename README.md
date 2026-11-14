@@ -31,9 +31,10 @@ npm install
 npm run dev          # http://127.0.0.1:5280
 ```
 
-The first visit starts a new 64×64 city; after that the page continues your autosave. **New** in the
-top bar starts another city (name, seed, map size 32 / 64 / 128, and whether **local fires** can break
-out — on by default; the city keeps the choice in its saves).
+The first visit starts a new 64×64 city with a **First steps** checklist (see below); after that the
+page continues your autosave. **New** in the top bar starts another city (name, seed, map size
+32 / 64 / 128, and whether **local fires** can break out — on by default; the city keeps the choice in
+its saves).
 
 Static build, the way players get it (saves go to the browser's IndexedDB):
 
@@ -48,6 +49,17 @@ The ports are deliberately not Vite's defaults (5173/4173). If 5280 is taken, Vi
 port and prints it.
 
 ## How to play
+
+A new city opens with a **First steps** checklist at the top right: build a road off the highway, zone
+homes, zone jobs, build a power plant and a water pump, start the clock. Each step ticks itself off when
+the city has it, in any order; the next one says why, and every open one has a button that picks its
+tool (with the map that goes with it) or starts the clock. While you inspect a tile only the next step
+shows, and City issues or the notification log take its place while they are open. It never blocks the
+game: **Skip tutorial** in its header hides it at any moment with one click (no confirmation). When all
+six are done it says so with two tips and goes away by itself (its button then reads **Close**). Either
+way this browser remembers it (in its local storage, not in your saves) and it does not come back for
+later cities; a city that already has every step when it opens (a grown save) never shows it. **Show
+first steps** at the top of the Controls window (`?`) brings it back.
 
 1. Drag a **road** (`R`) off the highway that crosses the map: the highway is the city's link to the
    outside world. Only roads connected to it count.
@@ -238,7 +250,7 @@ about $0.56–0.70 a month each.
 | `G` | Grid on/off (always on while building) |
 | `O` | Cycle map overlays (12 maps; the legend switches a service map between coverage and result) |
 | `F3` | Performance overlay |
-| `?` or `F1` (or the `?` button in the top bar) | Controls: every mouse action and key, the build tools from the toolbar (pauses the clock) |
+| `?` or `F1` (or the `?` button in the top bar) | Controls: every mouse action and key, the build tools from the toolbar, **Show first steps** (pauses the clock) |
 
 Dragging: a **road** follows an L-shaped path from where you pressed to the cursor, along the longer
 axis first (`Shift` swaps the bend); **zones, the density brush, landfills, dezoning and bulldozing**
@@ -297,7 +309,9 @@ Notes:
 - Before the first `npm run test:e2e`, install the browser: `npx playwright install chromium`.
   E2E starts its own servers; `E2E_PORT` and `E2E_PREVIEW_PORT` move them (needed when another copy of
   the repository runs e2e at the same time). Tests act like a player — the mouse on the canvas, the
-  HUD buttons — and read the game state through `window.__city`.
+  HUD buttons — and read the game state through `window.__city`. They run as a returning player whose
+  browser closed the First steps checklist long ago (`storageState` in `playwright.config.ts`); tests of
+  the checklist and of the HUD layout use `NEW_PLAYER` from `tests/e2e/helpers.ts`.
 - Headless Chromium draws WebGL in software (SwiftShader), so e2e never measures FPS. Frame rate is
   measured only in a browser window: `npm run perf` (add `--build` for the static build). `npm run
   bench` covers the simulation without a browser.

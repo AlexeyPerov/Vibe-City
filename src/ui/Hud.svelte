@@ -5,6 +5,7 @@
   import CityIssuesPanel from './components/CityIssuesPanel.svelte';
   import ControlsDialog from './components/ControlsDialog.svelte';
   import DemandBars from './components/DemandBars.svelte';
+  import FirstSteps from './components/FirstSteps.svelte';
   import HudTooltip from './components/HudTooltip.svelte';
   import InfoPanel from './components/InfoPanel.svelte';
   import NewCityDialog from './components/NewCityDialog.svelte';
@@ -18,6 +19,7 @@
   import TopBar from './components/TopBar.svelte';
   import { showMap } from './actions.ts';
   import { ContextMapFollower } from './context-map.ts';
+  import { createFirstSteps } from './first-steps.svelte.ts';
   import { setHud, type HudContext } from './session-context.ts';
   import type { BudgetTab } from './i18n/management.ts';
   import { createSnapshotState } from './snapshot.svelte.ts';
@@ -34,6 +36,9 @@
   const snapshot = createSnapshotState(bridge);
   setHud({ bridge, snapshot, tools });
   onDestroy(() => snapshot.dispose());
+  // The first steps checklist of a new city (P2-D49); this browser remembers when it is done or closed.
+  const firstSteps = createFirstSteps(bridge);
+  onDestroy(() => firstSteps.dispose());
 
   // Picking a tool opens the map of what it builds; leaving it closes that map (the player's own stays).
   const contextMaps = new ContextMapFollower();
@@ -51,12 +56,16 @@
   let logOpen = $state(false);
   /** Notifications up to this id have been seen in the log. */
   let lastRead = $state(0);
+  /** Height of the first steps panel (it heads the right column; the info panel keeps below it). */
+  let stepsHeight = $state(0);
 
   const notifications = $derived(snapshot.current.notifications);
   const unread = $derived(logOpen ? 0 : notifications.filter((n) => n.id > lastRead).length);
   /** The info panel belongs to the inspect tool (build tools drop the selection). */
   const selected = $derived(snapshot.current.tool === 'inspect' ? snapshot.current.selected : null);
   const overlay = $derived(snapshot.current.overlay);
+  /** City issues and the log take the column's top while open: the checklist steps aside until they close. */
+  const stepsShown = $derived(firstSteps.shown && !issuesOpen && !logOpen);
 
   function setLog(open: boolean) {
     logOpen = open;
@@ -68,6 +77,14 @@
   function setIssues(open: boolean) {
     issuesOpen = open;
     if (open) setLog(false);
+  }
+
+  /** The Controls window's "Show first steps": the checklist comes back at the top of the column. */
+  function showFirstSteps() {
+    controlsOpen = false;
+    issuesOpen = false;
+    if (logOpen) setLog(false);
+    firstSteps.reopen();
   }
 
   function openBudget(tab: BudgetTab = 'overview') {
@@ -95,7 +112,7 @@
 <svelte:document onmousedown={keepGameKeys} />
 <svelte:window onkeydown={helpKey} />
 
-<div class={['hud', { split: issuesOpen && selected !== null }]}>
+<div class={['hud', { split: issuesOpen && selected !== null }]} style:--steps-h={stepsShown ? `${stepsHeight}px` : '0px'}>
   <div class="region top">
     <TopBar
       {unread}
@@ -109,6 +126,9 @@
     />
   </div>
   <div class="region notices">
+    {#if stepsShown}
+      <div class="steps" bind:offsetHeight={stepsHeight}><FirstSteps steps={firstSteps} compact={selected !== null} /></div>
+    {/if}
     {#if issuesOpen}
       <CityIssuesPanel onclose={() => setIssues(false)} onBudget={openBudget} />
     {:else}
@@ -132,19 +152,21 @@
 {#if budgetOpen}<BudgetPanel tab={budgetTab} onclose={() => (budgetOpen = false)} />{/if}
 {#if servicesOpen}<ServicesPanel onclose={() => (servicesOpen = false)} onBudget={openBudget} />{/if}
 {#if newCityOpen}<NewCityDialog onclose={() => (newCityOpen = false)} />{/if}
-{#if controlsOpen}<ControlsDialog onclose={() => (controlsOpen = false)} />{/if}
+{#if controlsOpen}<ControlsDialog onclose={() => (controlsOpen = false)} onFirstSteps={showFirstSteps} />{/if}
 {#if saveLoadOpen && bridge.saves}<SaveLoadDialog saves={bridge.saves} onclose={() => (saveLoadOpen = false)} />{/if}
 
 <style>
   /*
-   * The right column: the notices (toasts, the log or the city summary) under the top bar, the info
-   * panel above the bottom edge. Their heights are shared through variables, so the info panel never
-   * reaches under the top bar and, with the city summary open (`split`), the two stack without overlap.
+   * The right column: the first steps of a new city (P2-D49) and the notices (toasts, the log or the city
+   * summary) under the top bar, the info panel above the bottom edge. Their heights are shared through
+   * variables, so the info panel never reaches under the top bar or the checklist and, with the city
+   * summary open (`split`; the checklist steps aside then), the two stack without overlap.
    */
   .hud {
     --notices-top: calc(var(--hud-edge) + 52px);
     --info-bottom: 30px;
-    --info-max: calc(100vh - var(--notices-top) - var(--info-bottom) - 8px);
+    /* `--steps-h`: the first steps panel at the top of the column, 0 while it is not shown (P2-D49). */
+    --info-max: calc(100vh - var(--notices-top) - var(--steps-h, 0px) - var(--info-bottom) - 8px);
     position: absolute;
     inset: 0;
     pointer-events: none;
@@ -168,6 +190,11 @@
   .notices {
     top: var(--notices-top);
     right: var(--hud-edge);
+  }
+
+  /* The checklist heads the column; toasts follow under it. */
+  .steps {
+    padding-bottom: var(--hud-gap);
   }
 
   .bottom-left {
