@@ -141,6 +141,25 @@ describe('UiBridge updates', () => {
     expect(published).toHaveLength(2);
   });
 
+  it('Undo (P2-D52): the snapshot shows what it reverses; a press publishes at once with the money back', () => {
+    const paused = setup(0);
+    paused.session.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' });
+    expect(paused.published.at(-1)).toMatchObject({ funds: 20_000 - 20, undo: { action: { type: 'zone', tiles: 4 }, refund: 20 } });
+    paused.published.length = 0;
+    expect(paused.bridge.undo().result).toMatchObject({ ok: true, refund: 20 });
+    expect(paused.published).toHaveLength(1);
+    expect(paused.published[0]).toMatchObject({ funds: 20_000, undo: null });
+
+    const running = setup(1);
+    running.session.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' });
+    running.session.step(1);
+    running.bridge.undo();
+    expect(running.bridge.snapshot).toMatchObject({ pendingCommands: 1, funds: 20_000 - 20, undo: null });
+    running.session.step(1);
+    running.bridge.update(0);
+    expect(running.bridge.snapshot).toMatchObject({ pendingCommands: 0, funds: 20_000, undo: null });
+  });
+
   it('shows tool commands on a paused map without waiting for the throttle', () => {
     const { session, published } = setup(0);
     session.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' });

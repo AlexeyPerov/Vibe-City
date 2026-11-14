@@ -56,6 +56,12 @@ export type Command =
   /** The one loan of `BALANCE.loan` (P2-03): paid out at once as a loan draw; `loan_outstanding` while one runs. */
   | { type: 'takeLoan' }
   /**
+   * Reverses one earlier build action (`cmd-undo.ts`, DECISIONS P2-D52) and refunds what it charged, while
+   * the month it was applied in is still open and the world still shows what it did. `action` is the
+   * record `applyCommandRecorded` returned for it; the session keeps those records (not saved).
+   */
+  | { type: 'undo'; action: UndoRecord }
+  /**
    * Debug only (T12, `cmd-debug.ts`): any building on free tiles. Defaults: 1×1, stage 1 (a 2×2 zone
    * building is stage 3), `active`, variant from the simulation RNG.
    */
@@ -86,6 +92,7 @@ const COMMAND_TYPES: Record<CommandType, true> = {
   zoneLandfill: true,
   setFunding: true,
   takeLoan: true,
+  undo: true,
   debugSpawnBuilding: true,
 };
 
@@ -97,6 +104,32 @@ export const PLANNED_COMMANDS: Readonly<Partial<Record<CommandType, string>>> = 
 
 /** Civic kinds `placeBuilding` refuses with `not_implemented` until the task named here places them. */
 export const PLANNED_PLACEMENTS: Readonly<Partial<Record<CivicKind, string>>> = {};
+
+/** The build commands an `undo` can reverse (P2-D52): what they did is captured when they apply. */
+export type UndoableCommand = CommandOf<'buildRoad' | 'zone' | 'zoneLandfill' | 'setZoneDensity' | 'placeBuilding'>;
+
+/**
+ * What an accepted build command did, enough to check that the world still shows it and to reverse it
+ * (`cmd-undo.ts`, DECISIONS P2-D52). Plain JSON: it travels inside the `undo` command, so a replayed log
+ * reverses the same thing. The refund is not stored: it is the command's price recomputed from BALANCE.
+ */
+export interface UndoRecord {
+  /** The command it reverses (kind, zone, density, building kind and place). */
+  cmd: UndoableCommand;
+  /** Tick at which it was applied: it can be undone while the month of this tick is open. */
+  tick: number;
+  /** Tiles it changed (its validation's `affected`), in that order. */
+  tiles: TileIndex[];
+  /** Per tile, before the command: `zone + 8 × density code + 64 × tree` (`packTile`). */
+  before: number[];
+  /** `setZoneDensity` only: per tile, the building on it then (0 for an empty lot) and its stage (0 without one). */
+  buildings?: number[];
+  levels?: number[];
+  /** `nextBuildingId` right after it: buildings with this id or higher appeared later. */
+  since: number;
+  /** `placeBuilding` only: the id of the building it placed. */
+  building?: number;
+}
 
 export function isCommandType(type: unknown): type is CommandType {
   return typeof type === 'string' && Object.hasOwn(COMMAND_TYPES, type);
@@ -127,6 +160,12 @@ export type IssueCode =
   | 'landfill_not_empty'
   /** P2-03: a loan is outstanding; a second one is refused. */
   | 'loan_outstanding'
+  /** P2-D52: the month the action was applied in has closed (its upkeep and effects are booked). */
+  | 'undo_expired'
+  /** P2-D52: the tiles no longer show what the action did (bulldozed, rezoned, paved over…). */
+  | 'undo_changed'
+  /** P2-D52: a building appeared on the lots or along the road since, or one there grew. */
+  | 'undo_built'
   /** Valid command, but no tile would change. */
   | 'nothing_to_do'
   | 'invalid_value'
@@ -150,6 +189,8 @@ export interface ValidationResult {
   /** Tiles that would actually change (for previews). */
   affected: TileIndex[];
   issues: Issue[];
+  /** Money it gives back (only `undo`, P2-D52): booked against the open month's capital outflows. */
+  refund?: number;
 }
 
 export function accepted(cost = 0, affected: TileIndex[] = [], issues: Issue[] = []): ValidationResult {

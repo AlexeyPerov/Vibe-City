@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTypingTarget, keyCodeOf, stepSpeed } from './input.ts';
+import { isTypingTarget, isUndoShortcut, keyCodeOf, stepSpeed } from './input.ts';
 import { DENSITY_DOWN_CODES, DENSITY_UP_CODES, ESCAPE_CODE, TOOL_DEFS, TOOL_FAMILIES } from './tools/registry.ts';
 
 /** A keyboard event as a test (or an automation tool) builds it. */
@@ -79,5 +79,36 @@ describe('keyCodeOf: the code first, the key when an event has no code (playtest
       expect(code !== null && density.has(code), k).toBe(isDensityKey);
       if (isDensityKey) expect(others.has(code!), k).toBe(false);
     }
+  });
+});
+
+describe('isUndoShortcut: Ctrl+Z / ⌘Z (P2-D52)', () => {
+  const press = (k: string, code: string, mods: Partial<Record<'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey', boolean>>) => ({
+    key: k,
+    code,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...mods,
+  });
+
+  it('Ctrl+Z and ⌘Z, by the letter the layout types; also without a code (automation tools)', () => {
+    expect(isUndoShortcut(press('z', 'KeyZ', { ctrlKey: true }))).toBe(true);
+    expect(isUndoShortcut(press('z', 'KeyZ', { metaKey: true }))).toBe(true);
+    expect(isUndoShortcut(press('z', '', { metaKey: true }))).toBe(true);
+    expect(isUndoShortcut(press('Z', 'KeyZ', { ctrlKey: true }))).toBe(true); // Caps Lock
+    // AZERTY: the Z is where QWERTY has W; the key under Z types w.
+    expect(isUndoShortcut(press('z', 'KeyW', { ctrlKey: true }))).toBe(true);
+    expect(isUndoShortcut(press('w', 'KeyZ', { ctrlKey: true }))).toBe(false);
+    // A layout without Latin letters: the physical key.
+    expect(isUndoShortcut(press('я', 'KeyZ', { ctrlKey: true }))).toBe(true);
+  });
+
+  it('not without Ctrl/⌘, not with Shift (redo elsewhere) or Alt, not another letter', () => {
+    expect(isUndoShortcut(press('z', 'KeyZ', {}))).toBe(false);
+    expect(isUndoShortcut(press('Z', 'KeyZ', { ctrlKey: true, shiftKey: true }))).toBe(false);
+    expect(isUndoShortcut(press('z', 'KeyZ', { ctrlKey: true, altKey: true }))).toBe(false);
+    expect(isUndoShortcut(press('y', 'KeyY', { ctrlKey: true }))).toBe(false);
   });
 });

@@ -261,6 +261,7 @@ about $0.56–0.70 a month each.
 | `O` | Cycle map overlays (12 maps; the legend switches a service map between coverage and result) |
 | `F3` | Performance overlay |
 | `?` or `F1` (or the `?` button in the top bar) | Controls: every mouse action and key, the build tools from the toolbar, **Show first steps** (pauses the clock) |
+| `Ctrl+Z` (`⌘Z` on a Mac), or **Undo** left of the toolbar | Undo the last build action — road, zone, landfill, density, building — with its full price back, until the month ends (see below) |
 
 Dragging: a **road** follows an L-shaped path from where you pressed to the cursor, along the longer
 axis first (`Shift` swaps the bend); **zones, the density brush, landfills, dezoning and bulldozing**
@@ -270,6 +271,18 @@ where the action is impossible, and the tooltip says why; yellow tiles change an
 will stand idle as things are (zone lots and landfill tiles with no connected road within 3 tiles).
 Hovering, previewing and cancelling never cost anything; without enough money you can still pick any
 tool, but the paid action is refused with the reason.
+
+**Undo.** After a build action an **Undo** button appears left of the toolbar, with the money it gives
+back (`+$5,000`); `Ctrl+Z` (`⌘Z` on a Mac) does the same, except while you type in a field or a window is
+open. It takes back the latest road, zoning, landfill, density change or building — the tiles get their
+zones, density and trees back — and refunds exactly what the action cost; press again for the one
+before it (up to 20). Its tooltip says what, where, how much and until when. An undo is possible only
+while the month in which you built is still running (the month's end bills upkeep and counts the
+building in the city, so a plant cannot work for free), and only while the map still shows what the
+action did: once a house has started on the zoned lots, a building has appeared within 3 tiles of the
+new road, or the building was bulldozed, the button reads *can't* and its tooltip says why — and the
+older actions below it wait. Bulldozing and dezoning cannot be undone, nor can tax, funding and loan
+changes. While paused there is no hurry; at 3x a month passes in about a second.
 
 ## Saves
 

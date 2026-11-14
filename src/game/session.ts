@@ -9,14 +9,16 @@ import {
   type SimEvent,
   type WorldChange,
 } from '../core/events.ts';
-import { applyCommand } from '../core/rules/apply.ts';
-import { rejected, type Command, type ValidationResult } from '../core/rules/commands.ts';
+import { applyCommandRecorded } from '../core/rules/apply.ts';
+import { isUndoableCommand } from '../core/rules/cmd-undo.ts';
+import { rejected, type Command, type UndoableCommand, type UndoRecord, type ValidationResult } from '../core/rules/commands.ts';
 import { getCommandHandler, type ApplyContext } from '../core/rules/registry.ts';
 import { validateCommand } from '../core/rules/validate.ts';
+import { monthIndexOf } from '../core/sim/clock.ts';
 import { diagnosticsContext, type DiagnosticsContext } from '../core/sim/diagnostics.ts';
 import { stepTick } from '../core/sim/tick.ts';
 import type { GameState } from '../core/state.ts';
-import type { TileCoord } from '../core/types.ts';
+import type { TileCoord, TileIndex } from '../core/types.ts';
 import { inBounds } from '../core/world/world.ts';
 import { FixedStepLoop, type Speed } from './loop.ts';
 
@@ -35,12 +37,33 @@ export interface CommandLogEntry {
 
 export type Unsubscribe = () => void;
 
+/** Most build actions the session remembers for Undo (P2-D52); older ones drop off. */
+export const UNDO_DEPTH = 20;
+
+/**
+ * What `undo()` would reverse now (P2-D52): a build command still waiting in the queue (it is withdrawn,
+ * nothing was charged yet) or the latest applied one that is not being undone already.
+ */
+export type UndoTarget =
+  /** `tiles`: what it would change now (its validation's `affected`), for the HUD's label. */
+  | { kind: 'queued'; cmd: UndoableCommand; tiles: TileIndex[] }
+  | { kind: 'applied'; record: UndoRecord };
+
+export interface UndoOutcome {
+  /** What was undone or tried; `null` when there was nothing to undo. */
+  target: UndoTarget | null;
+  /** The undo's validation (`refund` = money back); a withdrawn command costs and refunds nothing. */
+  result: ValidationResult;
+}
+
 export class GameSession {
   #state: GameState;
   readonly #loop: FixedStepLoop;
   readonly #devCommands: boolean;
   #queue: Command[] = [];
   #log: CommandLogEntry[] = [];
+  /** Build actions that may still be undone, oldest first; `pending` while their undo waits in the queue. */
+  #undo: { record: UndoRecord; pending: boolean }[] = [];
   #selectedTile: TileCoord | null = null;
   readonly #changeListeners = new Set<(change: WorldChange) => void>();
   readonly #eventListeners = new Set<(events: SimEvent[]) => void>();
@@ -81,6 +104,53 @@ export class GameSession {
   /** Commands waiting for the next tick. */
   get pendingCommands(): readonly Command[] {
     return this.#queue;
+  }
+
+  /**
+   * Build actions of this session that an undo may still reverse, oldest first (P2-D52): applied in the
+   * open month, at most `UNDO_DEPTH`. Session memory: not saved, cleared by a new city or a load.
+   */
+  get undoStack(): readonly UndoRecord[] {
+    return this.#undo.map((e) => e.record);
+  }
+
+  /** How many presses of Undo have something to reverse now: queued build commands and records not being undone. */
+  get undoSteps(): number {
+    return this.#queue.filter(isUndoableCommand).length + this.#undo.filter((e) => !e.pending).length;
+  }
+
+  /** What `undo()` would reverse now, or `null`: the latest queued build command, else the latest record. */
+  undoTarget(): UndoTarget | null {
+    for (let k = this.#queue.length - 1; k >= 0; k--) {
+      const cmd = this.#queue[k]!;
+      if (isUndoableCommand(cmd)) return { kind: 'queued', cmd, tiles: validateCommand(this.#state, cmd).affected };
+    }
+    for (let k = this.#undo.length - 1; k >= 0; k--) {
+      const entry = this.#undo[k]!;
+      if (!entry.pending) return { kind: 'applied', record: entry.record };
+    }
+    return null;
+  }
+
+  /**
+   * The player's Undo (P2-D52): a build command still in the queue is withdrawn (it never happens, nothing
+   * was charged); otherwise the latest applied one is reversed by an `undo` command, through `dispatch` —
+   * at once while paused, at the next tick while running (the HUD sees its validation now). Records go
+   * strictly last-in first-out: one the world no longer matches stops the chain, with its reason.
+   */
+  undo(): UndoOutcome {
+    const target = this.undoTarget();
+    if (!target) return { target, result: rejected('nothing_to_do', 'nothing to undo') };
+    if (target.kind === 'queued') {
+      this.#queue.splice(this.#queue.lastIndexOf(target.cmd), 1);
+      this.#emit(createWorldChange(), []);
+      return { target, result: { ok: true, cost: 0, affected: [], issues: [], refund: 0 } };
+    }
+    const entry = this.#undo.find((e) => e.record === target.record)!;
+    const result = this.dispatch({ type: 'undo', action: target.record });
+    // Running: queued; the entry leaves when the tick applies it (or is free again if it fails there).
+    if (result.ok && this.#undo.includes(entry)) entry.pending = true;
+    return { target, result };
   }
 
   /** Tile picked with the inspect tool (T04); the info panel and the inspector read it (T13, T15). */
@@ -129,8 +199,9 @@ export class GameSession {
     }
     const ctx: ApplyContext = { changes: createWorldChange(), events: [] };
     const tick = this.#state.tick;
-    const result = applyCommand(this.#state, cmd, ctx);
+    const { result, undo } = applyCommandRecorded(this.#state, cmd, ctx);
     if (result.ok) this.#log.push({ tick, cmd });
+    this.#noteUndo(cmd, result.ok, undo);
     this.#emit(ctx.changes, ctx.events);
     return result;
   }
@@ -168,6 +239,7 @@ export class GameSession {
     this.#cityKey += 1;
     this.#queue = [];
     this.#log = [];
+    this.#undo = [];
     this.#selectedTile = null;
     this.#emit(fullWorldChange(), []);
   }
@@ -181,13 +253,41 @@ export class GameSession {
       const commands = this.#queue;
       this.#queue = [];
       const result = stepTick(this.#state, commands);
-      for (const { cmd, result: outcome } of result.commands) {
+      for (const { cmd, result: outcome, undo } of result.commands) {
         if (outcome.ok) this.#log.push({ tick, cmd });
+        this.#noteUndo(cmd, outcome.ok, undo);
       }
       mergeChanges(changes, result.changes);
       events.push(...result.events);
     }
+    // A month close ends the undo of everything applied before it (the undo itself would refuse).
+    const month = monthIndexOf(this.#state.tick);
+    if (this.#undo.some((e) => monthIndexOf(e.record.tick) !== month)) {
+      this.#undo = this.#undo.filter((e) => monthIndexOf(e.record.tick) === month);
+    }
     this.#emit(changes, events);
+  }
+
+  /** Keeps the undo stack in step with an applied (or refused) command. */
+  #noteUndo(cmd: Command, ok: boolean, record: UndoRecord | null): void {
+    if (cmd.type === 'undo') {
+      const k = this.#undoEntryOf(cmd.action);
+      if (k < 0) return;
+      if (ok) this.#undo.splice(k, 1);
+      else this.#undo[k]!.pending = false;
+      return;
+    }
+    if (!ok || !record) return;
+    this.#undo.push({ record, pending: false });
+    if (this.#undo.length > UNDO_DEPTH) this.#undo.splice(0, this.#undo.length - UNDO_DEPTH);
+  }
+
+  /** The entry an `undo` command names: the same record, or an equal copy (the debug console), latest first. */
+  #undoEntryOf(action: UndoRecord): number {
+    for (let k = this.#undo.length - 1; k >= 0; k--) if (this.#undo[k]!.record === action) return k;
+    const json = JSON.stringify(action);
+    for (let k = this.#undo.length - 1; k >= 0; k--) if (JSON.stringify(this.#undo[k]!.record) === json) return k;
+    return -1;
   }
 
   #emit(changes: WorldChange, events: SimEvent[]): void {

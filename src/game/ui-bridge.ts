@@ -18,13 +18,15 @@ import type { GraphicsSettings } from '../render/quality.ts';
 import { CityAlerts, type Alert } from './city-alerts.ts';
 import type { Speed } from './loop.ts';
 import type { SaveManager } from './saves.ts';
-import type { GameSession, Unsubscribe } from './session.ts';
+import type { GameSession, UndoOutcome, Unsubscribe } from './session.ts';
 import type { ToolId, ToolStateStore } from './tools/index.ts';
 import { buildUiSnapshot, snapshotDetails, type SnapshotDetails, type SnapshotViews, type UiNotification, type UiSnapshot } from './ui-snapshot.ts';
 
 export type { DepartmentEffect } from '../core/sim/departments.ts';
 export type { BuildingDetails, DesirabilityBreakdown, TileDetails, TileGrowth, UtilityOutput } from './tile-details.ts';
 export type * from './ui-management.ts';
+export type { UndoOutcome } from './session.ts';
+export type { UndoActionView, UndoView } from './undo-view.ts';
 export {
   buildUiSnapshot,
   type IssueSummary,
@@ -277,6 +279,23 @@ export class UiBridge {
     this.#problems = null;
     this.refresh();
     return result;
+  }
+
+  /**
+   * The HUD's Undo (button or Ctrl+Z, P2-D52): the session reverses the latest build action — at once while
+   * paused, at the next tick while running — or withdraws one still in the queue. The snapshot follows.
+   */
+  undo(): UndoOutcome {
+    this.#dispatching = true;
+    let outcome: UndoOutcome;
+    try {
+      outcome = this.#session.undo();
+    } finally {
+      this.#dispatching = false;
+    }
+    this.#problems = null;
+    this.refresh();
+    return outcome;
   }
 
   setTaxRate(zone: ZoneKey, rate: number): ValidationResult {

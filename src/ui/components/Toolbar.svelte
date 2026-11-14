@@ -16,6 +16,7 @@
   import type { IconName } from './icons.ts';
   import ToolPalette from './ToolPalette.svelte';
   import { DENSITY_ICONS, TOOL_ICONS } from './tool-icons.ts';
+  import UndoButton from './UndoButton.svelte';
 
   const { snapshot, tools } = getHud();
   const t = en.tools;
@@ -62,6 +63,7 @@
 </script>
 
 <div class={['bar', { raised }]}>
+  <UndoButton />
   {#if zoning}
     <div class="picker">
       <DensityPicker value={zoneDensity} onselect={(density) => tools.setZoneDensity(density)} />

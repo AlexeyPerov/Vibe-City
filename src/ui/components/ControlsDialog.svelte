@@ -3,6 +3,7 @@
   import { TOOL_DEFS, TOOL_FAMILIES } from '../../game/tools/index.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
+  import { isMacPlatform } from '../undo.ts';
   import Modal from './Modal.svelte';
 
   // Mouse, camera, time and every build tool with its key. The tools come from the registry, so the
@@ -32,6 +33,7 @@
     ...TOOL_FAMILIES.map((f) => [f.hotkey, `${en.tools.families[f.id]}: ${t.family(en.tools.familyHints[f.id].toLowerCase())}`] as const),
     r.density,
     r.shift,
+    en.undo.controls(en.undo.shortcut(isMacPlatform(typeof navigator === 'undefined' ? undefined : navigator))),
   ];
 </script>
 

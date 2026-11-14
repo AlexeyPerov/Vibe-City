@@ -2,8 +2,8 @@
 
 import type { LocalFireReport, WasteMassReport } from '../contracts.ts';
 import { createWorldChange, type SimEvent, type WorldChange } from '../events.ts';
-import { applyCommand } from '../rules/apply.ts';
-import type { Command, ValidationResult } from '../rules/commands.ts';
+import { applyCommandRecorded } from '../rules/apply.ts';
+import type { Command, UndoRecord, ValidationResult } from '../rules/commands.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import type { CityStats, GameState } from '../state.ts';
 import { isMonthStart } from './clock.ts';
@@ -85,6 +85,8 @@ export const SYSTEMS: readonly SimSystem[] = [
 export interface CommandOutcome {
   cmd: Command;
   result: ValidationResult;
+  /** What an accepted build command did, for a later `undo` (P2-D52); `null` otherwise. */
+  undo: UndoRecord | null;
 }
 
 export interface TickResult {
@@ -111,8 +113,8 @@ export function stepTick(
   const outcomes: CommandOutcome[] = [];
 
   for (const cmd of commands) {
-    const result = applyCommand(state, cmd, ctx);
-    outcomes.push({ cmd, result });
+    const { result, undo } = applyCommandRecorded(state, cmd, ctx);
+    outcomes.push({ cmd, result, undo });
     if (!result.ok) ctx.events.push({ kind: 'commandRejected', cmd, issues: result.issues });
   }
 

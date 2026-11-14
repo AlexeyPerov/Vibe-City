@@ -18,6 +18,7 @@ import type { Speed } from './loop.ts';
 import type { GameSession } from './session.ts';
 import { describeTile, type TileDetails } from './tile-details.ts';
 import type { ToolId } from './tools/index.ts';
+import { undoView, type UndoView } from './undo-view.ts';
 import { adaptationView, budgetView, servicesView, type AdaptationView, type BudgetView, type ServicesView } from './ui-management.ts';
 
 /** A notification of the simulation (core) or an alert of the session about a change of the city (P2-11). */
@@ -121,6 +122,8 @@ export interface UiSnapshot {
   notifications: UiNotification[];
   /** The first steps done now (the HUD's checklist for a new city, P2-D49). */
   firstSteps: FirstStepsProgress;
+  /** What the Undo button would reverse now and whether it can (P2-D52); `null` with nothing to undo. */
+  undo: UndoView | null;
 }
 
 /** Deep copy of plain JSON data: the snapshot never hands out live state objects. */
@@ -252,5 +255,6 @@ export function buildUiSnapshot(
     selected: details.selected,
     notifications: notifications.map((n) => ({ ...n, params: { ...n.params }, tile: n.tile && { ...n.tile } })),
     firstSteps: firstStepsProgress(state, session.speed),
+    undo: undoView(session),
   };
 }

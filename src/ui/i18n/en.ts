@@ -15,6 +15,7 @@ import { notificationTexts, type NotificationText } from './notifications.ts';
 import type { NotificationParams } from '../../core/sim/notifications.ts';
 import type { UiNotificationKey } from '../../game/ui-snapshot.ts';
 import { newCityFireTexts, newToolCosts, newToolHints, newToolNames, toolTexts } from './tools.ts';
+import { undoTexts } from './undo.ts';
 
 const toolNames: Record<ToolId, string> = {
   inspect: 'Inspect',
@@ -94,6 +95,9 @@ const issues: Record<IssueCode, string> = {
   zoned: 'Zoned land: remove the zone first',
   landfill_not_empty: 'The landfill still holds waste: it can be cleared only once the waste has decomposed',
   loan_outstanding: 'A loan is still being repaid',
+  undo_expired: 'Too late: the month it was built in has ended',
+  undo_changed: 'It has changed since: bulldozed, rezoned or built over',
+  undo_built: 'A building has appeared there since',
   nothing_to_do: 'Nothing to change',
   invalid_value: 'Cannot do that here',
   unknown_command: 'Unknown action',
@@ -291,6 +295,7 @@ export const en = {
   issues: problemTexts,
   /** The first steps checklist of a new city (P2-D49). */
   firstSteps: firstStepsTexts,
+  undo: undoTexts,
   /** The controls window (`?` or F1, the keyboard button of the top bar). */
   controls: {
     title: 'Controls',

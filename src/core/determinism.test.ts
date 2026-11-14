@@ -113,10 +113,12 @@ describe('determinism', () => {
     session.setSpeed(0);
     session.dispatch({ type: 'setTaxRate', zone: 'C', rate: 2 }); // applied immediately while paused
     session.dispatch({ type: 'zone', rect: { x: 31, y: 5, w: 3, h: 20 }, zone: 'R' });
+    session.dispatch({ type: 'zone', rect: { x: 34, y: 5, w: 2, h: 20 }, zone: 'C' });
+    expect(session.undo().result.ok).toBe(true); // P2-D52: the C zoning is reversed by a logged command
     session.setSpeed(2);
     session.dispatch({ type: 'bulldoze', rect: { x: 29, y: 10, w: 3, h: 2 } });
     session.step(100);
-    expect(session.commandLog).toHaveLength(5);
+    expect(session.commandLog.map((e) => e.cmd.type)).toEqual(['setTaxRate', 'buildRoad', 'setTaxRate', 'zone', 'zone', 'undo', 'bulldoze']);
 
     const script = session.commandLog.map(({ tick, cmd }) => [tick, cmd] as [number, Command]);
     expect(run(7, session.state.tick, script)).toBe(hashState(session.state));

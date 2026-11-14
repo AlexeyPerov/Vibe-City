@@ -209,6 +209,18 @@ export function chargeCapital(economy: EconomyState, cost: number): void {
   economy.ledger.capitalOutflows += cost;
 }
 
+/**
+ * An undo's refund (P2-D52): the money comes back and the open month's capital outflows shrink by the same
+ * amount, so the month reads as if the undone action had never been paid. Never more than the month spent.
+ */
+export function refundCapital(economy: EconomyState, amount: number): void {
+  if (!Number.isSafeInteger(amount) || amount < 0 || amount > economy.ledger.capitalOutflows) {
+    throw new RangeError(`refundCapital: amount must be a whole number in 0..${economy.ledger.capitalOutflows}, got ${amount}`);
+  }
+  economy.funds += amount;
+  economy.ledger.capitalOutflows -= amount;
+}
+
 /** A loan draw: the money arrives at once and is booked as a loan draw, not as income. */
 export function receiveLoan(economy: EconomyState, amount: number): void {
   economy.funds += amount;

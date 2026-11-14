@@ -10,6 +10,7 @@ import { setFunding, takeLoan } from './cmd-finance.ts';
 import { zoneLandfill } from './cmd-landfill.ts';
 import { placeBuilding } from './cmd-place.ts';
 import { buildRoad } from './cmd-roads.ts';
+import { undo } from './cmd-undo.ts';
 import { dezone, zone } from './cmd-zones.ts';
 import type { Command, CommandOf, CommandType, ValidationResult } from './commands.ts';
 
@@ -55,3 +56,4 @@ registerCommand('setZoneDensity', setZoneDensity);
 registerCommand('setFunding', setFunding);
 registerCommand('takeLoan', takeLoan);
 registerCommand('zoneLandfill', zoneLandfill);
+registerCommand('undo', undo);

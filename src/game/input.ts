@@ -81,6 +81,18 @@ export function keyCodeOf(e: Pick<KeyboardEvent, 'code' | 'key' | 'location'>): 
   return KEY_CODES[key] ?? null;
 }
 
+/**
+ * Ctrl+Z (⌘Z on a Mac): the HUD's Undo (DECISIONS P2-D52). The one shortcut with Ctrl/⌘ the game takes:
+ * matched like the browser's own — by the letter the layout types (`z`), and by the physical key (`KeyZ`)
+ * on a layout without Latin letters. With Shift (redo elsewhere) or Alt it is not Undo.
+ */
+export function isUndoShortcut(e: Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>): boolean {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
+  const key = e.key ?? '';
+  if (/^[a-z]$/i.test(key)) return key.toLowerCase() === 'z';
+  return e.code === 'KeyZ';
+}
+
 /** Keys typed into form fields or editable content are not game hotkeys. */
 export function isTypingTarget(target: EventTarget | null): boolean {
   const el = target as { tagName?: string; isContentEditable?: boolean } | null;
