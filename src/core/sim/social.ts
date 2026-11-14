@@ -96,10 +96,10 @@ export function fireRiskOf(zone: ZoneKey, stage: StageKey, fireCoverage: number,
 
 /** Effect coverage of the four services by building id (missing: 0). */
 export interface CoverageMaps {
-  police: Map<number, number>;
-  fire: Map<number, number>;
-  education: Map<number, number>;
-  health: Map<number, number>;
+  police: ReadonlyMap<number, number>;
+  fire: ReadonlyMap<number, number>;
+  education: ReadonlyMap<number, number>;
+  health: ReadonlyMap<number, number>;
 }
 
 export function coverageMaps(services: CityServices): CoverageMaps {

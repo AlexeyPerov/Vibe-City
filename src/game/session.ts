@@ -13,6 +13,7 @@ import { applyCommand } from '../core/rules/apply.ts';
 import { rejected, type Command, type ValidationResult } from '../core/rules/commands.ts';
 import { getCommandHandler, type ApplyContext } from '../core/rules/registry.ts';
 import { validateCommand } from '../core/rules/validate.ts';
+import { diagnosticsContext, type DiagnosticsContext } from '../core/sim/diagnostics.ts';
 import { stepTick } from '../core/sim/tick.ts';
 import type { GameState } from '../core/state.ts';
 import type { TileCoord } from '../core/types.ts';
@@ -43,6 +44,9 @@ export class GameSession {
   #selectedTile: TileCoord | null = null;
   readonly #changeListeners = new Set<(change: WorldChange) => void>();
   readonly #eventListeners = new Set<(events: SimEvent[]) => void>();
+  /** Grows whenever the city may have changed: every applied command, run of ticks and replaced state. */
+  #revision = 0;
+  #diagnostics: { revision: number; funding: string; ctx: DiagnosticsContext } | null = null;
 
   constructor(state: GameState, options: SessionOptions = {}) {
     this.#state = state;
@@ -77,6 +81,23 @@ export class GameSession {
   /** Session state like the speed, not a command. `null` or a tile off the map clears the selection. */
   selectTile(tile: TileCoord | null): void {
     this.#selectedTile = tile && inBounds(this.#state.world, tile.x, tile.y) ? { x: tile.x, y: tile.y } : null;
+  }
+
+  /**
+   * The service allocation and risks of the city now (`diagnosticsContext`), made once per moment and
+   * shared by the UI bridge (summary, inspector, windows, month-close alerts), the facility markers and the
+   * service maps (P2-13, DECISIONS P2-D34): on a 128×128 city one allocation is ~5 ms, and a month close
+   * used to make three in one frame. A moment ends with any applied command, run of ticks, load or
+   * funding change (the funding is in the key, for code that sets it on the state directly).
+   */
+  diagnostics(): DiagnosticsContext {
+    const f = this.#state.economy.funding;
+    const funding = `${f.police},${f.fire},${f.education},${f.health},${f.parks},${f.waste}`;
+    const known = this.#diagnostics;
+    if (known && known.revision === this.#revision && known.funding === funding) return known.ctx;
+    const ctx = diagnosticsContext(this.#state);
+    this.#diagnostics = { revision: this.#revision, funding, ctx };
+    return ctx;
   }
 
   /** Validation only (tool previews). */
@@ -159,6 +180,7 @@ export class GameSession {
   }
 
   #emit(changes: WorldChange, events: SimEvent[]): void {
+    this.#revision += 1;
     if (!isEmptyChange(changes)) for (const listener of this.#changeListeners) listener(changes);
     if (events.length > 0) for (const listener of this.#eventListeners) listener(events);
   }

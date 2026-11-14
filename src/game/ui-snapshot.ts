@@ -127,13 +127,52 @@ function copyJson<T>(value: T): T {
 export interface SnapshotViews {
   budget?: boolean;
   services?: boolean;
-  /** The city summary panel is open (P2-11): rank the problems now. */
+  /** The city summary panel is open (P2-11): the snapshot carries the ranked problems. */
   issues?: boolean;
-  /** Problems the bridge already ranked (its cache for the summary button); computed when absent. */
+  /**
+   * Problems the bridge already ranked for this moment (its cache for the summary button, fresh while the
+   * panel is open); ranked here when absent.
+   */
   problems?: CityProblem[] | null;
   /** The last month's waste mass report the bridge saw (not kept in the state). */
   wasteReport?: WasteMassReport | null;
   overlayView?: MapView;
+  /**
+   * The service allocation and risks of this moment when the caller shares one (made on first use):
+   * the inspector, the summary and the services window then allocate once together (P2-13).
+   */
+  diagnostics?: () => DiagnosticsContext;
+}
+
+/**
+ * The parts of a snapshot that need the service allocation or the budget forecast — the open windows,
+ * the summary and the inspector — and so cost the most on a big city (~10 ms each on 128×128 before
+ * P2-13). The bridge may hand the same details to several snapshots in a row (`DETAILS_INTERVAL_MS`).
+ */
+export interface SnapshotDetails {
+  budget: BudgetView | null;
+  services: ServicesView | null;
+  issues: CityProblem[] | null;
+  issueSummary: IssueSummary;
+  selected: TileDetails | null;
+}
+
+/** The costly parts of a snapshot of the session now; one allocation serves all of them. */
+export function snapshotDetails(session: GameSession, views: SnapshotViews = {}): SnapshotDetails {
+  const { state } = session;
+  const selectedTile = session.selectedTile;
+  let ctx: DiagnosticsContext | null = null;
+  const diagnostics = (): DiagnosticsContext => (ctx ??= views.diagnostics?.() ?? diagnosticsContext(state));
+  const problems = views.problems ?? cityProblems(state, diagnostics());
+  return {
+    budget: views.budget ? budgetView(state) : null,
+    services: views.services ? servicesView(state, views.wasteReport ?? null, diagnostics().services) : null,
+    issues: views.issues ? copyJson(problems) : null,
+    issueSummary: issueSummary(problems),
+    selected: selectedTile
+      ? describeTile(state, selectedTile.x, selectedTile.y, { diagnostics, wasteReport: views.wasteReport ?? null })
+      : null,
+  };
 }
 
 /** Count and worst severity of a problem list (info notes do not count). */
@@ -148,22 +187,22 @@ export function issueSummary(problems: readonly CityProblem[]): IssueSummary {
   return { count, worst };
 }
 
-/** A fresh snapshot of the session (also what `__city.getSnapshot()` returns, with both windows). */
+/**
+ * A snapshot of the session (also what `__city.getSnapshot()` returns, with both windows). `details`:
+ * the costly parts when the caller already has them for this moment (the bridge's reuse), else built now.
+ */
 export function buildUiSnapshot(
   session: GameSession,
   tool: ToolId | null = null,
   notifications: readonly UiNotification[] = [],
   overlay: OverlayMode = 'none',
   views: SnapshotViews = {},
+  details: SnapshotDetails = snapshotDetails(session, views),
 ): UiSnapshot {
   const { state } = session;
   const { economy, stats } = state;
   const live = computeStats(state);
   const selectedTile = session.selectedTile;
-  // One allocation for the inspector and the summary of this snapshot, made only if one of them asks.
-  let ctx: DiagnosticsContext | null = null;
-  const diagnostics = (): DiagnosticsContext => (ctx ??= diagnosticsContext(state));
-  const problems = views.issues ? cityProblems(state, diagnostics()) : (views.problems ?? null);
   return {
     name: state.meta.name,
     seed: state.meta.seed,
@@ -191,8 +230,8 @@ export function buildUiSnapshot(
     history: copyJson(economy.history),
     funding: { ...economy.funding },
     adaptation: adaptationView(state),
-    budget: views.budget ? budgetView(state) : null,
-    services: views.services ? servicesView(state, views.wasteReport ?? null) : null,
+    budget: details.budget,
+    services: details.services,
     deficitStreak: economy.deficitStreak,
     power: { supply: stats.powerSupply, demand: stats.powerDemand },
     water: { supply: stats.waterSupply, demand: stats.waterDemand },
@@ -200,13 +239,11 @@ export function buildUiSnapshot(
     tool,
     overlay,
     overlayView: views.overlayView ?? 'coverage',
-    issues: views.issues && problems ? copyJson(problems) : null,
-    issueSummary: issueSummary(problems ?? cityProblems(state, diagnostics())),
+    issues: details.issues,
+    issueSummary: details.issueSummary,
     shortage: shortageView(state),
     selectedTile: selectedTile ? { ...selectedTile } : null,
-    selected: selectedTile
-      ? describeTile(state, selectedTile.x, selectedTile.y, { diagnostics, wasteReport: views.wasteReport ?? null })
-      : null,
+    selected: details.selected,
     notifications: notifications.map((n) => ({ ...n, params: { ...n.params }, tile: n.tile && { ...n.tile } })),
   };
 }

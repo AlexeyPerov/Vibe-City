@@ -17,7 +17,7 @@ import { computeBudget, computeStats } from '../core/sim/economy.ts';
 import { loanPaymentDue, loanSchedule, newLoan, sumExpenses, type LoanPayment, type LoanScheduleRow } from '../core/sim/finance.ts';
 import { forecast } from '../core/sim/forecast.ts';
 import { isParkBuilding, parkField, parkShare } from '../core/sim/parks.ts';
-import { allocateServices, cityCoverage, facilityStatus } from '../core/sim/services.ts';
+import { allocateServices, cityCoverage, facilityStatus, type CityServices } from '../core/sim/services.ts';
 import { cityGenerationMilli, streetWaste, wasteCapacities, wastePlants, type WasteCapacities } from '../core/sim/waste.ts';
 import type { GameState, PerZone } from '../core/state.ts';
 import { DEPARTMENTS, SERVICE_KINDS, ZoneType, type ServiceKind } from '../core/types.ts';
@@ -266,8 +266,9 @@ function countOf(state: GameState, buildings: readonly Building[]): FacilityCoun
   return { buildings: buildings.length, statuses };
 }
 
-export function serviceViews(state: GameState): ServiceView[] {
-  const all = allocateServices(state);
+/** `services`: the allocation of this moment when the caller already has one (the snapshot shares it, P2-13). */
+export function serviceViews(state: GameState, services?: CityServices): ServiceView[] {
+  const all = services ?? allocateServices(state);
   return SERVICE_KINDS.map((service) => {
     const a = all[service];
     const statuses = statusCounts();
@@ -349,7 +350,7 @@ export function parksView(state: GameState): ParksView {
   };
 }
 
-export function servicesView(state: GameState, lastWasteReport: WasteMassReport | null = null): ServicesView {
-  return { services: serviceViews(state), waste: wasteView(state, lastWasteReport), parks: parksView(state) };
+export function servicesView(state: GameState, lastWasteReport: WasteMassReport | null = null, services?: CityServices): ServicesView {
+  return { services: serviceViews(state, services), waste: wasteView(state, lastWasteReport), parks: parksView(state) };
 }
 

@@ -55,21 +55,58 @@ interface Rect {
   h: number;
 }
 
+/**
+ * `1 − dist/radius` of a footprint `w × h` over the box it reaches (`NaN` where it does not): the same
+ * expression the stamp used per tile, so the values are identical; kept per (w, h, radius), since a
+ * city has a handful of source shapes and a month close stamps thousands of sources (P2-13).
+ */
+interface Kernel {
+  reach: number;
+  /** Row length: `w + 2 · reach`. */
+  cols: number;
+  falloff: Float64Array;
+}
+
+const kernels = new Map<string, Kernel>();
+
+function kernelOf(w: number, h: number, radius: number): Kernel {
+  const key = `${w},${h},${radius}`;
+  const known = kernels.get(key);
+  if (known) return known;
+  const reach = Math.ceil(radius);
+  const cols = w + 2 * reach;
+  const rows = h + 2 * reach;
+  const r2 = radius * radius;
+  const falloff = new Float64Array(cols * rows);
+  // Offsets from the footprint's top-left tile; the centre is at (w/2, h/2) from it.
+  for (let oy = -reach; oy < h + reach; oy++) {
+    const dy = oy + 0.5 - h / 2;
+    for (let ox = -reach; ox < w + reach; ox++) {
+      const dx = ox + 0.5 - w / 2;
+      const d2 = dx * dx + dy * dy;
+      falloff[(oy + reach) * cols + ox + reach] = d2 >= r2 ? Number.NaN : 1 - Math.sqrt(d2) / radius;
+    }
+  }
+  const kernel = { reach, cols, falloff };
+  kernels.set(key, kernel);
+  return kernel;
+}
+
 /** Adds `strength · max(0, 1 − dist/radius)` of one source to every tile it reaches. */
 function stampSource(world: World, acc: Float64Array, b: Rect, { strength, radius }: PollutionSource): void {
   const { width, height } = world;
-  const cx = b.x + b.w / 2;
-  const cy = b.y + b.h / 2;
-  const reach = Math.ceil(radius);
-  const r2 = radius * radius;
-  for (let y = Math.max(0, b.y - reach); y <= Math.min(height - 1, b.y + b.h - 1 + reach); y++) {
-    const dy = y + 0.5 - cy;
-    for (let x = Math.max(0, b.x - reach); x <= Math.min(width - 1, b.x + b.w - 1 + reach); x++) {
-      const dx = x + 0.5 - cx;
-      const d2 = dx * dx + dy * dy;
-      if (d2 >= r2) continue;
+  const { reach, cols, falloff } = kernelOf(b.w, b.h, radius);
+  const y0 = Math.max(0, b.y - reach);
+  const y1 = Math.min(height - 1, b.y + b.h - 1 + reach);
+  const x0 = Math.max(0, b.x - reach);
+  const x1 = Math.min(width - 1, b.x + b.w - 1 + reach);
+  for (let y = y0; y <= y1; y++) {
+    const row = (y - b.y + reach) * cols + reach - b.x;
+    for (let x = x0; x <= x1; x++) {
+      const k = falloff[row + x]!;
+      if (k !== k) continue; // NaN: out of reach
       const i = y * width + x;
-      acc[i] = (acc[i] ?? 0) + strength * (1 - Math.sqrt(d2) / radius);
+      acc[i] = (acc[i] ?? 0) + strength * k;
     }
   }
 }

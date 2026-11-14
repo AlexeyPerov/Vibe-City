@@ -8,7 +8,8 @@
 // which changes no tile: the layer compares the six funding levels every frame (cheap) instead of
 // rebuilding anything. Overload needs a service allocation (~1 ms on 64×64, ~4 ms on 128×128, P2-04):
 // it is recomputed at most every `OVERLOAD_INTERVAL_MS`, at once on a month close, a funding change or
-// a load. Nothing here touches chunks: a funding change never rebuilds the city.
+// a load, from the session's allocation of the moment that the HUD shares (P2-13). Nothing here touches
+// chunks: a funding change never rebuilds the city.
 
 import '@babylonjs/core/Meshes/thinInstanceMesh';
 import { Constants } from '@babylonjs/core/Engines/constants';
@@ -19,7 +20,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import type { WasteMassReport } from '../core/contracts.ts';
 import type { SimEvent, WorldChange } from '../core/events.ts';
-import { allocateServices } from '../core/sim/services.ts';
+import { allocateServices, type CityServices } from '../core/sim/services.ts';
 import type { GameState } from '../core/state.ts';
 import { DEPARTMENTS, SERVICE_KINDS } from '../core/types.ts';
 import type { Building } from '../core/world/buildings.ts';
@@ -50,7 +51,8 @@ export interface SmokeEmitter {
   z: number;
 }
 
-export type MarkerSource = Pick<GameSession, 'state' | 'onChange' | 'onEvents'>;
+/** `diagnostics`: the session's allocation of the moment, shared with the HUD (P2-13); computed here without it. */
+export type MarkerSource = Pick<GameSession, 'state' | 'onChange' | 'onEvents'> & Partial<Pick<GameSession, 'diagnostics'>>;
 
 export interface FacilityMarkersOptions {
   /** Height of a building's mesh (the building layer's cache); a fixed guess without one. */
@@ -191,7 +193,8 @@ export class FacilityMarkers {
 
   #computeOverloaded(state: GameState): Set<number> {
     const kinds = new Set(SERVICE_KINDS.map(serviceBuildingKind));
-    const out = state.buildings.some((b) => (kinds as Set<string>).has(b.kind)) ? overloadedServices(state, allocateServices(state)) : new Set<number>();
+    const services = (): CityServices => this.#session.diagnostics?.().services ?? allocateServices(state);
+    const out = state.buildings.some((b) => (kinds as Set<string>).has(b.kind)) ? overloadedServices(state, services()) : new Set<number>();
     for (const id of overloadedWastePlants(state, this.#waste)) out.add(id);
     return out;
   }

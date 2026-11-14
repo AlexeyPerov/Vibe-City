@@ -143,7 +143,7 @@ declare global {
   interface Window {
     __city?: CityDebugApi;
     /** Raw objects for poking around in devtools (unstable, debug builds only). */
-    __cityDev?: { session: GameSession; saves?: SaveManager } & Partial<DebugViews>;
+    __cityDev?: { session: GameSession; saves?: SaveManager; bridge?: UiBridge } & Partial<DebugViews>;
   }
 }
 
@@ -291,6 +291,6 @@ export function installDebugApi(
 ): CityDebugApi {
   const api = createDebugApi(session, views, bridge, saves);
   window.__city = api;
-  window.__cityDev = { session, ...views, ...(saves ? { saves } : {}) };
+  window.__cityDev = { session, ...views, ...(saves ? { saves } : {}), ...(bridge ? { bridge } : {}) };
   return api;
 }

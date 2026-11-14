@@ -13,6 +13,11 @@ export interface ViewOptions {
   /** Game speed during the run (0 = paused, 3 = fastest). */
   speed: 0 | 1 | 2 | 3;
   warmupMs: number;
+  /**
+   * P2-13: the city summary panel and the services window open and a home inspected during the run —
+   * the HUD's costliest snapshots (service allocation, ranking, inspector). Left open: reload after.
+   */
+  panels?: boolean;
 }
 
 export interface PerfSample {
@@ -47,6 +52,20 @@ export async function runView(o: ViewOptions): Promise<ViewRun> {
   city.setSpeed(0);
   city.setCamera({ x: width / 2, y: height / 2, zoom: o.zoom });
   const zoom = city.view().zoom;
+  if (o.panels) {
+    const click = (id: string): void => {
+      const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      if (!el) throw new Error(`perf: no [data-testid="${id}"]`);
+      el.click();
+    };
+    click('open-issues');
+    click('open-services');
+    const state = dev.session.state;
+    const home = state.buildings
+      .filter((b) => b.kind === 'R' && b.state === 'active')
+      .sort((a, b) => Math.hypot(a.x - width / 2, a.y - height / 2) - Math.hypot(b.x - width / 2, b.y - height / 2))[0];
+    if (home) dev.session.selectTile({ x: home.x, y: home.y });
+  }
   const w0 = await frame();
   let last = w0;
   while (last - w0 < o.warmupMs) last = await frame();
@@ -184,6 +203,96 @@ export async function runEdits(o: { settleMs: number }): Promise<EditRun[]> {
     runs.push({
       name: edit.name,
       tile,
+      ok,
+      dispatchMs,
+      frameMsMax: sorted.at(-1) ?? 0,
+      frameMsMedian: sorted[sorted.length >> 1] ?? 0,
+      cpuMsMax,
+      chunksRebuilt: dev.renderer!.chunks.stats.rebuiltTotal - rebuilt0,
+    });
+  }
+  return runs;
+}
+
+/**
+ * P2-13: a series on a paused city — every department's funding moved and back, a park, a police
+ * station and a school built, a service building and a 2×2 bulldozed — each inside a frame like an
+ * input handler, then `settleMs` of frames. A funding change must rebuild no chunk (P2-08, P2-D23).
+ */
+export async function runSeries(o: { settleMs: number }): Promise<EditRun[]> {
+  const city = window.__city!;
+  const dev = window.__cityDev!;
+  const session = dev.session;
+  const frame = (): Promise<number> => new Promise((done) => requestAnimationFrame(done));
+  const { width, height } = session.state.world;
+  type Cmd = Parameters<typeof city.dispatch>[0];
+  const near = (x: number, y: number): number => Math.hypot(x - width / 2, y - height / 2);
+  /** The free place nearest the centre where `make` passes validation (searched on the city as it is now). */
+  const placeFor = (make: (x: number, y: number) => Cmd): { tile: { x: number; y: number }; cmd: Cmd } | null => {
+    const tiles: { x: number; y: number }[] = [];
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) tiles.push({ x, y });
+    tiles.sort((a, b) => near(a.x, a.y) - near(b.x, b.y));
+    for (const t of tiles) {
+      const cmd = make(t.x, t.y);
+      if (session.preview(cmd).ok) return { tile: t, cmd };
+    }
+    return null;
+  };
+  const steps: { name: string; pick: () => { tile: { x: number; y: number } | null; cmd: Cmd } | null }[] = [];
+  const departments = ['police', 'fire', 'education', 'health', 'parks', 'waste'] as const;
+  for (const department of departments) {
+    steps.push({ name: `funding ${department} 50`, pick: () => ({ tile: null, cmd: { type: 'setFunding', department, level: 50 } }) });
+  }
+  for (const department of departments) {
+    steps.push({ name: `funding ${department} 100`, pick: () => ({ tile: null, cmd: { type: 'setFunding', department, level: 100 } }) });
+  }
+  steps.push({ name: 'funding education 0', pick: () => ({ tile: null, cmd: { type: 'setFunding', department: 'education', level: 0 } }) });
+  steps.push({ name: 'funding education 100', pick: () => ({ tile: null, cmd: { type: 'setFunding', department: 'education', level: 100 } }) });
+  const place = (kind: 'park' | 'police_station' | 'school') => () => placeFor((x, y) => ({ type: 'placeBuilding', kind, x, y }));
+  steps.push({ name: 'build park', pick: place('park') });
+  steps.push({ name: 'build police station', pick: place('police_station') });
+  steps.push({ name: 'build school', pick: place('school') });
+  const bulldozeOf = (pred: (b: (typeof session.state.buildings)[number]) => boolean) => () => {
+    const b = session.state.buildings.filter(pred).sort((p, q) => near(p.x, p.y) - near(q.x, q.y))[0];
+    return b ? { tile: { x: b.x, y: b.y }, cmd: { type: 'bulldoze', rect: { x: b.x, y: b.y, w: 1, h: 1 } } as Cmd } : null;
+  };
+  steps.push({ name: 'bulldoze fire station', pick: bulldozeOf((b) => b.kind === 'fire_station' && b.state === 'active') });
+  steps.push({ name: 'bulldoze hospital', pick: bulldozeOf((b) => b.kind === 'hospital' && b.state === 'active') });
+  steps.push({ name: 'bulldoze 2×2 home', pick: bulldozeOf((b) => b.kind === 'R' && b.w === 2) });
+
+  city.setSpeed(0);
+  const runs: EditRun[] = [];
+  for (const step of steps) {
+    let last = await frame();
+    const quiet = last;
+    while (last - quiet < 2200 || dev.renderer!.chunks.stats.pending > 0) last = await frame();
+    const picked = step.pick();
+    const rebuilt0 = dev.renderer!.chunks.stats.rebuiltTotal;
+    let ok = false;
+    let dispatchMs = 0;
+    last = await new Promise<number>((done) =>
+      requestAnimationFrame((now) => {
+        if (picked) {
+          const t0 = performance.now();
+          ok = city.dispatch(picked.cmd).ok;
+          dispatchMs = performance.now() - t0;
+        }
+        done(now);
+      }),
+    );
+    const start = last;
+    const intervals: number[] = [];
+    let cpuMsMax = 0;
+    while (last - start < o.settleMs) {
+      const now = await frame();
+      intervals.push(now - last);
+      last = now;
+      if (cpuMsMax === 0 && now - start >= 500) cpuMsMax = city.perf().cpuMsMax;
+    }
+    const sorted = [...intervals].sort((a, b) => a - b);
+    runs.push({
+      name: step.name,
+      tile: picked?.tile ?? null,
       ok,
       dispatchMs,
       frameMsMax: sorted.at(-1) ?? 0,

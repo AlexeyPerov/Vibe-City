@@ -1,12 +1,28 @@
-// Results of `npm run bench` (tools/bench.ts, T19): statistics, the console table and the PASS/FAIL
-// rows of PLAN §6 that a Node run checks.
+// Results of `npm run bench` (tools/bench.ts, T19, P2-13): statistics, the console table and the
+// PASS/FAIL rows of the proto-2 PLAN §7 that a Node run checks.
 
+import type { ServiceKind } from '../src/core/types.ts';
 import type { SimMapSize } from '../src/core/state.ts';
 import type { StrategyName } from './strategies/index.ts';
 
+/** Load put on a fixture city before it is timed (P2-13): what the month close must still afford. */
+export type Pressure = 'overload' | 'backlog' | 'landfill-full';
+export const PRESSURES: readonly Pressure[] = ['overload', 'backlog', 'landfill-full'];
+
+/**
+ * A city to time: grown by the autoplayer until it saturates (`strategy`), or a save fixture
+ * (`fixtures/saves/<fixture>.json`) with an optional pressure.
+ */
 export interface Scenario {
   size: SimMapSize;
-  strategy: StrategyName;
+  strategy: StrategyName | null;
+  fixture?: string;
+  pressure?: Pressure;
+}
+
+export function scenarioName(sc: Pick<Scenario, 'size' | 'strategy' | 'fixture' | 'pressure'>): string {
+  if (sc.fixture) return `${sc.fixture}${sc.pressure ? `+${sc.pressure}` : ''}`;
+  return `${sc.size}×${sc.size} ${sc.strategy}`;
 }
 
 export interface Stats {
@@ -35,6 +51,18 @@ export interface SaturationResult {
   population: number;
 }
 
+/** The city a fixture scenario starts from (after its pressure, before the warm-up). */
+export interface CityResult {
+  buildings: number;
+  population: number;
+  /** Civic buildings of the four services. */
+  facilities: number;
+  landfillTiles: number;
+  /** Units on landfills and in street backlogs (buildings and piles). */
+  landfillStored: number;
+  streetWaste: number;
+}
+
 export interface EditResult {
   name: string;
   ms: Stats;
@@ -46,36 +74,117 @@ export interface SaveResult {
   loadMs: number;
 }
 
+/**
+ * The proto-2 parts of the save on their own (P2-13): the density layer, the five new building columns,
+ * the 120-month history table and the small JSON parts (waste store, funding, ledger, loan, options,
+ * incidents, adaptation) — bytes and their encode / decode time with the save's codecs.
+ */
+export interface SavePartsResult {
+  bytes: number;
+  share: number;
+  encodeMs: number;
+  decodeMs: number;
+  parts: Record<string, number>;
+}
+
+/** One service of a city: what the allocation has to look at (the criterion "no all-pairs pass"). */
+export interface ServicePairs {
+  service: ServiceKind;
+  facilities: number;
+  working: number;
+  consumers: number;
+  /** Facility–consumer pairs within the radius that the allocation orders (working, road, demand). */
+  admissible: number;
+  /** facilities × consumers: what an all-pairs pass would visit. */
+  allPairs: number;
+  demand: number;
+  served: number;
+  /** One `allocate` of this service, median of 5. */
+  ms: number;
+}
+
 export interface ScenarioResult extends Scenario {
-  seed: number;
-  saturation: SaturationResult;
+  name: string;
+  seed: number | null;
+  saturation: SaturationResult | null;
+  city: CityResult;
+  warmup: number;
   ticks: number;
+  /** Every tick. */
   tick: Stats;
+  /** Ticks without a month end (PLAN §7 "ordinary tick"). */
+  ordinary: Stats;
+  /** Month ends: the whole tick of the last day of a month. */
+  monthTick: Stats;
+  /** All monthly steps of a month end together. */
   month: Stats;
   daily: Record<string, Stats>;
   monthly: Record<string, Stats>;
+  services: ServicePairs[];
   edits: EditResult[];
   save: SaveResult;
+  saveParts: SavePartsResult;
   hash: string;
 }
 
+/** Allocation of one service on a synthetic map with many facilities (P2-13): pairs grow with the radius, not with F × C. */
+export interface ScalingResult {
+  size: number;
+  facilities: number;
+  consumers: number;
+  admissible: number;
+  allPairs: number;
+  ms: number;
+}
+
 const ms = (s: Stats): string => `${s.mean.toFixed(3).padStart(8)} ${s.p95.toFixed(3).padStart(8)} ${s.max.toFixed(3).padStart(8)}`;
+const kb = (bytes: number): string => `${(bytes / 1024).toFixed(1)} KB`;
 
 export function printScenario(r: ScenarioResult, log: (s: string) => void): void {
+  const c = r.city;
+  log(
+    `  city: ${c.buildings} buildings, ${c.population} people, ${c.facilities} service buildings, ${c.landfillTiles} landfill tiles ` +
+      `(${c.landfillStored} units), street waste ${c.streetWaste}; warm-up ${r.warmup} ticks`,
+  );
   log(`  ${r.ticks} ticks (${r.month.n} month ends), ms       mean      p95      max`);
   log(`  tick                         ${ms(r.tick)}`);
+  log(`  ordinary tick                ${ms(r.ordinary)}`);
   for (const [name, s] of Object.entries(r.daily)) log(`    daily ${name.padEnd(20)} ${ms(s)}`);
+  log(`  month-end tick               ${ms(r.monthTick)}`);
   log(`  month end (all monthly)      ${ms(r.month)}`);
   for (const [name, s] of Object.entries(r.monthly)) log(`    monthly ${name.padEnd(18)} ${ms(s)}`);
+  for (const s of r.services) {
+    log(
+      `  ${s.service.padEnd(9)} ${String(s.facilities).padStart(3)} facilities (${s.working} working), ${s.consumers} consumers: ` +
+        `${s.admissible} pairs of ${s.allPairs} all-pairs, served ${s.served} of ${s.demand}, allocate ${s.ms.toFixed(2)} ms`,
+    );
+  }
   for (const e of r.edits) log(`  edit ${e.name.padEnd(23)} ${ms(e.ms)}   (${e.ms.n} edits)`);
   log(`  save ${r.save.serializeMs.toFixed(1)} ms, load ${r.save.loadMs.toFixed(1)} ms, ${Math.round(r.save.bytes / 1024)} KB; hash ${r.hash}`);
+  const p = r.saveParts;
+  log(
+    `    proto-2 parts ${kb(p.bytes)} (${(p.share * 100).toFixed(0)}%): encode ${p.encodeMs.toFixed(2)} ms, decode ${p.decodeMs.toFixed(2)} ms — ` +
+      Object.entries(p.parts).map(([k, v]) => `${k} ${kb(v)}`).join(', '),
+  );
+}
+
+export function printScaling(rows: readonly ScalingResult[], log: (s: string) => void): void {
+  log('\nAllocation scaling (one service, synthetic map, catalogue police stations)');
+  log('  map    facilities  consumers  admissible pairs   all-pairs    allocate ms');
+  for (const r of rows) {
+    log(
+      `  ${`${r.size}×${r.size}`.padEnd(8)} ${String(r.facilities).padStart(8)} ${String(r.consumers).padStart(10)} ${String(r.admissible).padStart(17)} ` +
+        `${String(r.allPairs).padStart(11)} ${r.ms.toFixed(2).padStart(13)}`,
+    );
+  }
 }
 
 export interface Check {
   metric: string;
   budget: string;
   actual: string;
-  pass: boolean;
+  /** `null`: measured without a budget (256×256, PLAN §7). */
+  pass: boolean | null;
 }
 
 /**
@@ -87,37 +196,45 @@ export interface Check {
  */
 export const SAVE_BUDGET_KB_64 = 240;
 
+/** proto-2 PLAN §7: p95 of an ordinary tick and of a month end, by map size. */
+export const TICK_BUDGET_MS: Partial<Record<SimMapSize, number>> = { 64: 1, 128: 4 };
+export const MONTH_BUDGET_MS: Partial<Record<SimMapSize, number>> = { 64: 10, 128: 40 };
+
 /** p95 of a month end on 64×64 (proto-2 PLAN §7: the close now allocates services, waste and fires). */
-export const MONTH_BUDGET_MS_64 = 10;
+export const MONTH_BUDGET_MS_64 = MONTH_BUDGET_MS[64]!;
 
 /**
- * PLAN rows a Node run checks (proto-2 PLAN §7: tick ≤ 1 ms on 64 and ≤ 4 ms on 128, month end p95
- * ≤ 10 ms on 64 and ≤ 40 ms on 128). 128×128 is held to the 64×64 budgets scaled by the area (×4), the
- * 256 tick row interpolates between them (D-46).
+ * PLAN rows a Node run checks (proto-2 PLAN §7): p95 of an ordinary tick ≤ 1 ms on 64 and ≤ 4 ms on 128,
+ * p95 of a month end ≤ 10 ms on 64 and ≤ 40 ms on 128; the save of a 64×64 ≤ 200 ms and ≤ 240 KB (128×128:
+ * the same scaled by the area, for information). 256×256 is reported without a budget.
  */
 export function checks(results: readonly ScenarioResult[]): Check[] {
   const out: Check[] = [];
   const f = (n: number): string => n.toFixed(3);
   for (const r of results) {
-    const name = `${r.size}×${r.size} ${r.strategy}`;
-    const scale = r.size === 128 ? 4 : 1;
+    const tick = TICK_BUDGET_MS[r.size];
+    const month = MONTH_BUDGET_MS[r.size];
+    out.push({
+      metric: `Ordinary tick p95, ${r.name}`,
+      budget: tick === undefined ? 'no budget' : `≤ ${tick} ms`,
+      actual: `${f(r.ordinary.p95)} ms (mean ${f(r.ordinary.mean)})`,
+      pass: tick === undefined ? null : r.ordinary.p95 <= tick,
+    });
+    out.push({
+      metric: `Month end p95, ${r.name}`,
+      budget: month === undefined ? 'no budget' : `≤ ${month} ms`,
+      actual: `${f(r.month.p95)} ms (max ${f(r.month.max)})`,
+      pass: month === undefined ? null : r.month.p95 <= month,
+    });
     if (r.size === 64 || r.size === 128) {
+      const scale = r.size === 128 ? 4 : 1;
       const note = scale > 1 ? ' (×4 area)' : '';
-      out.push({ metric: `Tick, ${name}`, budget: `≤ ${1 * scale} ms mean${note}`, actual: `${f(r.tick.mean)} ms`, pass: r.tick.mean <= 1 * scale });
-      const month = MONTH_BUDGET_MS_64 * scale;
-      out.push({ metric: `Month recompute, ${name}`, budget: `≤ ${month} ms (p95)${note}`, actual: `${f(r.month.p95)} ms (max ${f(r.month.max)})`, pass: r.month.p95 <= month });
       out.push({
-        metric: `Save / load, ${name}`,
+        metric: `Save / load, ${r.name}`,
         budget: `≤ ${200 * scale} ms, ≤ ${SAVE_BUDGET_KB_64 * scale} KB${note}`,
         actual: `${r.save.serializeMs.toFixed(1)} / ${r.save.loadMs.toFixed(1)} ms, ${Math.round(r.save.bytes / 1024)} KB`,
-        pass:
-          r.save.serializeMs <= 200 * scale &&
-          r.save.loadMs <= 200 * scale &&
-          r.save.bytes <= SAVE_BUDGET_KB_64 * 1024 * scale,
+        pass: r.save.serializeMs <= 200 * scale && r.save.loadMs <= 200 * scale && r.save.bytes <= SAVE_BUDGET_KB_64 * 1024 * scale,
       });
-    }
-    if (r.size === 256) {
-      out.push({ metric: `Tick, ${name}`, budget: '≤ 10 ms mean', actual: `${f(r.tick.mean)} ms (p95 ${f(r.tick.p95)})`, pass: r.tick.mean <= 10 });
     }
   }
   return out;

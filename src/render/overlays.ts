@@ -24,7 +24,7 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
 import { BALANCE } from '../core/config/balance.ts';
 import type { SimEvent, WorldChange } from '../core/events.ts';
-import { diagnosticsContext } from '../core/sim/diagnostics.ts';
+import { diagnosticsContext, type DiagnosticsContext } from '../core/sim/diagnostics.ts';
 import { isServiceMap, mapData, type MapData, type MapKind, type MapView } from '../core/sim/maps.ts';
 import type { GameState } from '../core/state.ts';
 import { DEPARTMENTS } from '../core/types.ts';
@@ -100,7 +100,11 @@ export interface OverlayOptions {
 }
 
 /** What the layer reads: the world and its changes; month closes and other events when available. */
-export type OverlaySource = ChunkSource & { onEvents?: (listener: (events: SimEvent[]) => void) => () => void };
+/** `diagnostics`: the session's allocation of the moment, shared with the HUD and the markers (P2-13). */
+export type OverlaySource = ChunkSource & {
+  onEvents?: (listener: (events: SimEvent[]) => void) => () => void;
+  diagnostics?: () => DiagnosticsContext;
+};
 
 function fundingSignature(state: GameState): string {
   return DEPARTMENTS.map((d) => state.economy.funding[d]).join(',');
@@ -299,7 +303,7 @@ export class OverlayLayer {
     if (!this.#dataStale) return;
     const now = this.#now();
     if (!this.#dataForced && now - this.#dataAt < MAP_DATA_INTERVAL_MS) return;
-    this.#data = mapData(state, mode, this.#view, isServiceMap(mode) ? diagnosticsContext(state) : null);
+    this.#data = mapData(state, mode, this.#view, isServiceMap(mode) ? (this.#session.diagnostics?.() ?? diagnosticsContext(state)) : null);
     this.#stats.dataBuilds += 1;
     this.#dataAt = now;
     this.#dataStale = false;

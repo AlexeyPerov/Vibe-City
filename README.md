@@ -207,8 +207,8 @@ Try `http://127.0.0.1:5280/?load=fixture:demo-64` for a grown city of ~10 000 pe
 | `npm run test:e2e` | Playwright (Chromium): the dev server on port 5299 and a fresh static build on 4299 |
 | `npm run verify` | `check` + `test` + `build` — must be green before a commit |
 | `npm run sim -- …` | Plays a city in the console with an autoplayer, no browser |
-| `npm run bench` | Simulation benchmark in Node with PASS/FAIL against the performance budget |
-| `npm run perf` | Frame rate and frame timings in a real browser window |
+| `npm run bench` | Simulation benchmark in Node with PASS/FAIL against the performance budget: grown cities and the demo/stress fixtures, also under pressure (`--fixtures`, `--pressure`, `--json`) |
+| `npm run perf` | Frame rate and frame timings in a real browser window: zoom levels, 3x speed with the HUD panels open, edits, funding/build/demolition series, save/load (`--build`, `--quality low`) |
 | `npm run shots` | Screenshots of the demo city into `test-results/shots/` |
 
 Notes:
@@ -257,7 +257,8 @@ and the work journal of the first prototype remain in the local, ignored `specs/
 The [proto-2 plan and agent handoff](specs/proto-2/README.md), including working art references,
 are versioned in `specs/proto-2/`: density, parks, services, waste, the budget with a loan, saves v2,
 the build tools, the management windows and the diagnostics (maps, inspector, city issues, alerts) are
-in the game; balance, performance and acceptance are still ahead.
+in the game, the balance is tuned and the performance pass is done; the final e2e regression and
+acceptance are still ahead.
 
 ## Known limitations
 

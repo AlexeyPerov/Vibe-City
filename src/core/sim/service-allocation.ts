@@ -9,9 +9,11 @@
 // over 100% however many facilities reach it. Facilities far away do not help a consumer outside their
 // radius, whatever capacity they have left.
 //
-// Pairs are found through spatial buckets of consumer anchors (ARCHITECTURE §7): a facility looks only
-// at the buckets its reach box touches, so the work grows with the consumers near facilities, not with
-// consumers × facilities.
+// Pairs are found through spatial buckets (ARCHITECTURE §7): every bucket lists the facilities whose
+// reach box touches it, and a consumer looks only at the facilities of its anchor's bucket, so the work
+// grows with the consumers near facilities, not with consumers × facilities. Consumers are visited in id
+// order and a bucket lists its facilities in id order, so one stable counting sort by (distance, facility)
+// puts the pairs in the order of the rule without comparing them (P2-13, P2-D33).
 
 import type { ConsumerCoverage, CoverageGap, FacilityLoad, FacilityStatus, ServiceAllocation } from '../contracts.ts';
 import type { ServiceKind } from '../types.ts';
@@ -52,11 +54,11 @@ export function footprintsDistance(a: Footprint, b: Footprint): number {
 }
 
 /** Side of a spatial bucket, in tiles. */
-const BUCKET = 16;
+const BUCKET = 8;
 /** A consumer footprint is at most this many tiles wide or tall (2×2 R/C/I). */
 const MAX_SIDE = 2;
 
-/** Consumers grouped by the bucket of their anchor tile (compressed rows: `start[k]..start[k + 1]`). */
+/** Facilities grouped by the buckets their reach box overlaps (compressed rows: `start[k]..start[k + 1]`). */
 interface Buckets {
   cols: number;
   rows: number;
@@ -64,39 +66,62 @@ interface Buckets {
   items: Int32Array;
 }
 
-function bucketConsumers(consumers: readonly AllocationConsumer[]): Buckets {
+/**
+ * The bucket grid covers the consumer anchors (tile coordinates ≥ 0); a facility is listed in every
+ * bucket its reach box overlaps — the box of anchors whose footprint may lie within its radius (a 2×2
+ * consumer anchored one tile up or left of the box still reaches into it). Facilities are given in id
+ * order, so every bucket lists them by id too.
+ */
+function bucketFacilities(facilities: readonly AllocationFacility[], consumers: readonly AllocationConsumer[]): Buckets {
   let maxX = 0;
   let maxY = 0;
   for (const c of consumers) {
-    maxX = Math.max(maxX, c.x);
-    maxY = Math.max(maxY, c.y);
+    if (c.x > maxX) maxX = c.x;
+    if (c.y > maxY) maxY = c.y;
   }
   const cols = Math.floor(maxX / BUCKET) + 1;
   const rows = Math.floor(maxY / BUCKET) + 1;
-  const cellOf = (c: AllocationConsumer): number => Math.floor(c.y / BUCKET) * cols + Math.floor(c.x / BUCKET);
-  const start = new Int32Array(cols * rows + 1);
-  for (const c of consumers) start[cellOf(c) + 1]! += 1;
-  for (let k = 0; k < cols * rows; k++) start[k + 1]! += start[k]!;
-  const fill = start.slice(0, cols * rows);
-  const items = new Int32Array(consumers.length);
-  // Consumers are in id order, so every bucket lists its consumers by id too.
-  consumers.forEach((c, k) => {
-    items[fill[cellOf(c)]!++] = k;
+  const cells = cols * rows;
+  const boxes = new Int32Array(facilities.length * 4);
+  facilities.forEach((f, fi) => {
+    const r = f.radius;
+    boxes[4 * fi] = Math.max(0, Math.floor((f.x - r - (MAX_SIDE - 1)) / BUCKET));
+    boxes[4 * fi + 1] = Math.max(0, Math.floor((f.y - r - (MAX_SIDE - 1)) / BUCKET));
+    boxes[4 * fi + 2] = Math.min(cols - 1, Math.floor((f.x + f.w - 1 + r) / BUCKET));
+    boxes[4 * fi + 3] = Math.min(rows - 1, Math.floor((f.y + f.h - 1 + r) / BUCKET));
   });
+  const start = new Int32Array(cells + 1);
+  const forEachCell = (fi: number, visit: (cell: number) => void): void => {
+    for (let cy = boxes[4 * fi + 1]!; cy <= boxes[4 * fi + 3]!; cy++) {
+      for (let cx = boxes[4 * fi]!; cx <= boxes[4 * fi + 2]!; cx++) visit(cy * cols + cx);
+    }
+  };
+  for (let fi = 0; fi < facilities.length; fi++) forEachCell(fi, (cell) => (start[cell + 1]! += 1));
+  for (let k = 0; k < cells; k++) start[k + 1]! += start[k]!;
+  const fill = start.slice(0, cells);
+  const items = new Int32Array(start[cells]!);
+  for (let fi = 0; fi < facilities.length; fi++) forEachCell(fi, (cell) => (items[fill[cell]!++] = fi));
   return { cols, rows, start, items };
 }
 
-/** Calls `visit(k)` for every consumer position whose anchor lies in a bucket the box overlaps. */
-function forEachNear(b: Buckets, x0: number, y0: number, x1: number, y1: number, visit: (k: number) => void): void {
-  const cx0 = Math.max(0, Math.floor(x0 / BUCKET));
-  const cy0 = Math.max(0, Math.floor(y0 / BUCKET));
-  const cx1 = Math.min(b.cols - 1, Math.floor(x1 / BUCKET));
-  const cy1 = Math.min(b.rows - 1, Math.floor(y1 / BUCKET));
-  for (let cy = cy0; cy <= cy1; cy++) {
-    for (let cx = cx0; cx <= cx1; cx++) {
-      const cell = cy * b.cols + cx;
-      for (let p = b.start[cell]!; p < b.start[cell + 1]!; p++) visit(b.items[p]!);
+/** A growable list of admissible pairs: sort key `distance · F + facility` and consumer position. */
+class Pairs {
+  key = new Int32Array(1024);
+  consumer = new Int32Array(1024);
+  length = 0;
+
+  push(key: number, consumer: number): void {
+    if (this.length === this.key.length) {
+      const key = new Int32Array(this.length * 2);
+      const con = new Int32Array(this.length * 2);
+      key.set(this.key);
+      con.set(this.consumer);
+      this.key = key;
+      this.consumer = con;
     }
+    this.key[this.length] = key;
+    this.consumer[this.length] = consumer;
+    this.length += 1;
   }
 }
 
@@ -141,34 +166,77 @@ export function allocate(
   const F = facilities.length;
   const C = consumers.length;
   const reach = new Uint8Array(C);
-  // Admissible pairs as one sortable number: (distance · F + facility) · C + consumer, positions by id.
   let maxRadius = 0;
   for (const f of facilities) maxRadius = Math.max(maxRadius, f.radius);
-  if (!Number.isSafeInteger((maxRadius + 1) * F * C)) throw new RangeError('allocate: too many facilities and consumers');
-  const keys: number[] = [];
+  // Pair keys `distance · F + facility` are 32-bit integers.
+  if ((maxRadius + 1) * F > 0x7fffffff || C > 0x7fffffff) throw new RangeError('allocate: too many facilities and consumers');
+  // Admissible pairs in the order consumers are visited: by consumer id, then facility id.
+  const pairs = new Pairs();
+  let maxDistance = 0;
   if (C > 0 && F > 0) {
-    const buckets = bucketConsumers(consumers);
+    const buckets = bucketFacilities(facilities, consumers);
+    const { cols, start, items } = buckets;
+    // Facility geometry and state as flat integers: this loop is the hottest of a month close (P2-13).
+    const geo = new Int32Array(F * 6);
     facilities.forEach((f, fi) => {
-      const working = f.status === 'working';
-      const r = f.radius;
-      // A 2×2 consumer anchored one tile up or left of the box still reaches into it.
-      forEachNear(buckets, f.x - r - (MAX_SIDE - 1), f.y - r - (MAX_SIDE - 1), f.x + f.w - 1 + r, f.y + f.h - 1 + r, (ci) => {
-        const c = consumers[ci]!;
-        const d = footprintsDistance(f, c);
-        if (d > r) return;
-        reach[ci]! |= working ? IN_RANGE_WORKING : IN_RANGE_DOWN;
-        if (working && c.road && c.demand > 0 && f.effective > 0) keys.push((d * F + fi) * C + ci);
-      });
+      geo.set([f.x, f.x + f.w - 1, f.y, f.y + f.h - 1, f.radius, f.status !== 'working' ? 0 : f.effective > 0 ? 2 : 1], fi * 6);
     });
+    for (let ci = 0; ci < C; ci++) {
+      const c = consumers[ci]!;
+      const wants = c.road && c.demand > 0;
+      const cx0 = c.x;
+      const cx1 = c.x + c.w - 1;
+      const cy0 = c.y;
+      const cy1 = c.y + c.h - 1;
+      const cell = Math.floor(cy0 / BUCKET) * cols + Math.floor(cx0 / BUCKET);
+      let flags = 0;
+      for (let p = start[cell]!; p < start[cell + 1]!; p++) {
+        const fi = items[p]!;
+        const g = fi * 6;
+        const r = geo[g + 4]!;
+        // footprintsDistance, inline.
+        const dx = cx0 > geo[g + 1]! ? cx0 - geo[g + 1]! : geo[g]! > cx1 ? geo[g]! - cx1 : 0;
+        if (dx > r) continue;
+        const dy = cy0 > geo[g + 3]! ? cy0 - geo[g + 3]! : geo[g + 2]! > cy1 ? geo[g + 2]! - cy1 : 0;
+        if (dy > r) continue;
+        const d = dx > dy ? dx : dy;
+        const state = geo[g + 5]!;
+        if (state === 0) {
+          flags |= IN_RANGE_DOWN;
+          continue;
+        }
+        flags |= IN_RANGE_WORKING;
+        if (wants && state === 2) {
+          pairs.push(d * F + fi, ci);
+          if (d > maxDistance) maxDistance = d;
+        }
+      }
+      reach[ci] = flags;
+    }
   }
-  const order = Float64Array.from(keys).sort();
+  // Stable counting sort by (distance, facility): within one key the consumers stay in id order, so
+  // the pairs go by distance, then facility id, then consumer id (GAME_DESIGN §3.2).
+  const N = pairs.length;
+  const offsets = new Int32Array((maxDistance + 1) * F + 1);
+  for (let p = 0; p < N; p++) offsets[pairs.key[p]! + 1]! += 1;
+  for (let k = 0; k + 1 < offsets.length; k++) offsets[k + 1]! += offsets[k]!;
+  const orderFacility = new Int32Array(N);
+  const orderConsumer = new Int32Array(N);
+  for (let p = 0; p < N; p++) {
+    const key = pairs.key[p]!;
+    const at = offsets[key]!++;
+    orderFacility[at] = key % F;
+    orderConsumer[at] = pairs.consumer[p]!;
+  }
 
-  const left = facilities.map((f) => (f.status === 'working' ? f.effective : 0));
-  const facilityServed = new Array<number>(F).fill(0);
-  const unmet = consumers.map((c) => c.demand);
-  for (const key of order) {
-    const ci = key % C;
-    const fi = Math.floor(key / C) % F;
+  const left = new Float64Array(F);
+  facilities.forEach((f, fi) => (left[fi] = f.status === 'working' ? f.effective : 0));
+  const facilityServed = new Float64Array(F);
+  const unmet = new Float64Array(C);
+  consumers.forEach((c, ci) => (unmet[ci] = c.demand));
+  for (let p = 0; p < N; p++) {
+    const ci = orderConsumer[p]!;
+    const fi = orderFacility[p]!;
     const give = Math.min(left[fi]!, unmet[ci]!);
     if (give <= 0) continue;
     left[fi]! -= give;
@@ -232,13 +300,20 @@ function searchIds(length: number, idAt: (k: number) => number, id: number): num
   return -1;
 }
 
+/** Coverage maps of allocations already asked about: an allocation is never changed after `allocate`. */
+const coverageMaps = new WeakMap<ServiceAllocation, ReadonlyMap<number, number>>();
+
 /**
  * Effect coverage of every building with demand or reach, by id (monthly loops over many buildings:
- * one map instead of a search each). Buildings missing from the map have 0.
+ * one map instead of a search each). Buildings missing from the map have 0. Built once per allocation
+ * and shared (P2-13): one month close reads the police and fire maps four times each.
  */
-export function coverageMap(a: ServiceAllocation): Map<number, number> {
+export function coverageMap(a: ServiceAllocation): ReadonlyMap<number, number> {
+  const known = coverageMaps.get(a);
+  if (known) return known;
   const map = new Map<number, number>();
   for (const c of a.consumers) map.set(c.id, c.coverage);
   for (const id of a.reached) map.set(id, 1);
+  coverageMaps.set(a, map);
   return map;
 }

@@ -7,7 +7,7 @@ import type { Speed } from './loop.ts';
 import { GameSession } from './session.ts';
 import type { ToolId, ToolUiState } from './tools/index.ts';
 import type { MapView, OverlayMode } from '../render/overlay-modes.ts';
-import { NOTIFICATION_LOG_SIZE, randomSeed, RANDOM_SEED_MAX, UiBridge, type UiSnapshot } from './ui-bridge.ts';
+import { DETAILS_INTERVAL_MS, NOTIFICATION_LOG_SIZE, randomSeed, RANDOM_SEED_MAX, UiBridge, type UiSnapshot } from './ui-bridge.ts';
 
 function setup(speed: Speed = 1) {
   const session = new GameSession(createNewGame({ seed: 5, name: 'Testville' }), { speed });
@@ -130,6 +130,15 @@ describe('UiBridge updates', () => {
     paused.bridge.setCityName('  Riverside ');
     expect(paused.bridge.snapshot.name).toBe('Riverside');
     expect(paused.bridge.setCityName('').ok).toBe(false);
+  });
+
+  it('a paused HUD command publishes one snapshot, however many reports the session sends (P2-13)', () => {
+    const { bridge, published } = setup(0);
+    expect(bridge.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' }).ok).toBe(true);
+    expect(published).toHaveLength(1);
+    expect(published[0]!.funds).toBe(20_000 - 20);
+    expect(bridge.setCityName('').ok).toBe(false); // rejected: still one snapshot
+    expect(published).toHaveLength(2);
   });
 
   it('shows tool commands on a paused map without waiting for the throttle', () => {
@@ -307,6 +316,59 @@ describe('UiBridge city summary and alerts (P2-11)', () => {
     off();
     bridge.refresh();
     expect(bridge.snapshot.issues).toBeNull();
+    bridge.dispose();
+  });
+
+  it('while running, the summary and the inspector are rebuilt at most every DETAILS_INTERVAL_MS; a HUD action at once (P2-13)', () => {
+    const town = troubleTown();
+    const session = new GameSession(town.state, { speed: 1 });
+    const bridge = new UiBridge(session);
+    const off = bridge.watch('issues');
+    const house = town.state.buildings.find((b) => b.kind === 'R' && b.state === 'active')!;
+    session.selectTile({ x: house.x, y: house.y });
+    session.step(1);
+    expect(bridge.update(1000)).toBe(true);
+    const first = bridge.snapshot;
+    expect(first.selected?.x).toBe(house.x);
+    session.step(1);
+    expect(bridge.update(1100)).toBe(true);
+    // A newer snapshot (date) with the same details: the allocation was not run again.
+    expect(bridge.snapshot.tick).toBe(first.tick + 1);
+    expect(bridge.snapshot.issues).toBe(first.issues);
+    expect(bridge.snapshot.selected).toBe(first.selected);
+    session.step(1);
+    expect(bridge.update(1000 + DETAILS_INTERVAL_MS)).toBe(true);
+    expect(bridge.snapshot.selected).not.toBe(first.selected);
+    expect(bridge.snapshot.issues).toEqual(first.issues);
+    // Another selection, or a HUD command, does not wait.
+    const reused = bridge.snapshot;
+    session.step(1);
+    session.selectTile(null);
+    expect(bridge.update(1000 + DETAILS_INTERVAL_MS + 100)).toBe(true);
+    expect(bridge.snapshot.selected).toBeNull();
+    bridge.setFunding('police', 50);
+    expect(bridge.snapshot.issues).not.toBe(reused.issues);
+    off();
+    bridge.dispose();
+  });
+
+  it('a paused edit leaves the summary count as it was until an update ranks it again, at most every DETAILS_INTERVAL_MS (P2-13)', () => {
+    const town = troubleTown();
+    const session = new GameSession(town.state, { speed: 0 });
+    const bridge = new UiBridge(session);
+    const before = bridge.snapshot.issueSummary;
+    const bulldoze = (b: { x: number; y: number }) => session.dispatch({ type: 'bulldoze', rect: { x: b.x, y: b.y, w: 1, h: 1 } });
+    expect(bulldoze(town.hospital).ok).toBe(true); // the unfunded hospital goes: one problem less
+    expect(bridge.snapshot.issueSummary).toEqual(before); // the edit's own snapshot did not rank again
+    expect(bridge.update(1000)).toBe(true);
+    const after = bridge.snapshot.issueSummary;
+    expect(after.count).toBeLessThan(before.count);
+    expect(bulldoze(town.school).ok).toBe(true); // the school without a road goes too
+    expect(bridge.update(1100)).toBe(true);
+    expect(bridge.snapshot.issueSummary).toEqual(after); // too soon
+    expect(bridge.update(1000 + DETAILS_INTERVAL_MS)).toBe(true);
+    expect(bridge.snapshot.issueSummary.count).toBeLessThan(after.count);
+    expect(bridge.update(2000)).toBe(false); // ranked: nothing left to publish
     bridge.dispose();
   });
 

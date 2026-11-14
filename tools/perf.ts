@@ -1,9 +1,11 @@
-// `npm run perf` (T19): frame rate and frame timings of the game in a browser window with a real GPU
-// (PLAN §6). Playwright opens the stress and demo cities (`?load=fixture:<name>`), runs ten seconds
-// per view — farthest, middle and close zoom, panning across the map — and ten seconds of the
-// farthest view at 3x speed, then one-tile edits (the frame after an edit) and a save/load round
-// trip. FPS (average, 1% low), frame times, draw calls, GPU/CPU time and chunk rebuilds go to the
-// console with a PASS/FAIL table against PLAN §6, and to test-results/perf/<label>.json.
+// `npm run perf` (T19, P2-13): frame rate and frame timings of the game in a browser window with a real
+// GPU (proto-2 PLAN §7). Playwright opens the stress and demo cities (`?load=fixture:<name>`), runs ten
+// seconds per view — farthest, middle and close zoom, panning across the map — ten seconds of the
+// farthest view at 3x speed, and (P2-13) the same with the city summary, the services window and the
+// inspector open; then one-tile edits (the frame after an edit), a series of funding changes, civic
+// builds and demolitions, and a save/load round trip. FPS (average, 1% low), frame times, draw calls,
+// GPU/CPU time and chunk rebuilds go to the console with a PASS/FAIL table, and to
+// test-results/perf/<label>.json.
 //
 //   npm run perf                                   # own dev server (port 5297), headed Chromium, 1920×1080
 //   npm run perf -- --build                        # static build (vite build + preview), like players get it
@@ -19,7 +21,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type Page } from '@playwright/test';
-import { pageInfo, runEdits, runSaveLoad, runView, type EditRun, type SaveLoadRun } from './perf-page.ts';
+import { pageInfo, runEdits, runSaveLoad, runSeries, runView, type EditRun, type SaveLoadRun } from './perf-page.ts';
 import { checks, printFixture, viewResult, type FixtureResult, type ViewResult, type ViewSpec } from './perf-report.ts';
 
 const OUT_DIR = 'test-results/perf';
@@ -34,6 +36,8 @@ const VIEWS: readonly ViewSpec[] = [
   { name: 'mid', zoom: 26, pan: true, speed: 0 },
   { name: 'close', zoom: 10, pan: true, speed: 0 },
   { name: 'overview-3x', zoom: 999, pan: false, speed: 3 },
+  // Last: it leaves the panels open (the edits below reload the city).
+  { name: 'panels-3x', zoom: 999, pan: false, speed: 3, panels: true },
 ];
 
 function options() {
@@ -144,19 +148,21 @@ async function main(): Promise<void> {
       const info = await page.evaluate(pageInfo);
       const views: ViewResult[] = [];
       for (const spec of opts.views) {
-        const run = await page.evaluate(runView, { zoom: spec.zoom, seconds: opts.seconds, pan: spec.pan, speed: spec.speed, warmupMs: 1500 });
+        const run = await page.evaluate(runView, { zoom: spec.zoom, seconds: opts.seconds, pan: spec.pan, speed: spec.speed, warmupMs: 1500, panels: spec.panels ?? false });
         views.push(viewResult(spec, run));
       }
       let edits: EditRun[] = [];
+      let series: EditRun[] = [];
       let saveLoad: SaveLoadRun | null = null;
       if (!opts['no-edits']) {
         // A fresh copy of the city: the 3x run above has moved it on.
         await open(page, `${server.url}/?load=fixture:${name}&${query}`);
         await page.evaluate((zoom) => window.__city!.setCamera({ zoom }), 26);
         edits = await page.evaluate(runEdits, { settleMs: 2000 });
+        series = await page.evaluate(runSeries, { settleMs: 1500 });
         saveLoad = await page.evaluate(runSaveLoad, SAVE_SLOT);
       }
-      const result: FixtureResult = { name, info, openMs, views, edits, saveLoad };
+      const result: FixtureResult = { name, info, openMs, views, edits, series, saveLoad };
       results.push(result);
       printFixture(result);
     }
@@ -164,7 +170,7 @@ async function main(): Promise<void> {
     const env = await page.evaluate(pageInfo);
     const table = checks(results, firstScreenMs, opts.quality);
     console.log(`\n${env.gpu}; ${env.canvas.width}×${env.canvas.height} render buffer, quality ${env.quality}${opts.uncapped ? ', uncapped' : ''}${opts.headless ? ', HEADLESS (SwiftShader)' : ''}`);
-    console.log('PLAN §6 (browser)');
+    console.log('proto-2 PLAN §7 (browser; first-prototype PLAN §6 rows marked)');
     for (const c of table) {
       const verdict = c.pass === null ? ' n/a' : c.pass ? 'PASS' : 'FAIL';
       console.log(`  ${verdict}  ${c.metric.padEnd(62)} ${c.budget.padEnd(26)} ${c.actual}`);

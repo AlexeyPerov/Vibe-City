@@ -12,7 +12,7 @@ import { BALANCE } from '../config/balance.ts';
 import { placeableSpec, serviceBuildingKind } from '../config/civic.ts';
 import type { FacilityStatus, ServiceAllocation } from '../contracts.ts';
 import type { GameState } from '../state.ts';
-import { isCivicKind, isZoneKey, SERVICE_KINDS, type ServiceKind } from '../types.ts';
+import { isCivicKind, isZoneKey, SERVICE_KINDS, ZONE_KEYS, type ServiceKind, type StageKey, type ZoneKey } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { effectiveCapacity } from './finance.ts';
 import { hasRoadAccess } from './growth-rules.ts';
@@ -37,6 +37,24 @@ export function facilityStatus(state: GameState, b: Building): FacilityStatus {
   return 'working';
 }
 
+type DemandTable = Record<ServiceKind, Record<ZoneKey, Record<StageKey, number>>>;
+
+/** `serviceDemandOf` of an active building by service, zone and stage, computed once (P2-13: a month close asks ~40 000 times on 128×128). */
+const DEMAND_TABLE: DemandTable = (() => {
+  const capacity = BALANCE.buildings.capacity;
+  const out = {} as DemandTable;
+  for (const service of SERVICE_KINDS) {
+    const byZone = {} as Record<ZoneKey, Record<StageKey, number>>;
+    for (const zone of ZONE_KEYS) {
+      const c = capacity[zone];
+      const d = DEMAND[service][zone];
+      byZone[zone] = { 1: Math.round(c[1] * d), 2: Math.round(c[2] * d), 3: Math.round(c[3] * d), big: Math.round(c.big * d) };
+    }
+    out[service] = byZone;
+  }
+  return out;
+})();
+
 /**
  * Whole units of `service` an active R/C/I building needs (GAME_DESIGN §3.2): its capacity (residents
  * or jobs) times `services.demand[service][zone]`, rounded. 0 for construction, abandoned and every
@@ -44,7 +62,7 @@ export function facilityStatus(state: GameState, b: Building): FacilityStatus {
  */
 export function serviceDemandOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>, service: ServiceKind): number {
   if (b.state !== 'active' || !isZoneKey(b.kind)) return 0;
-  return Math.round(BALANCE.buildings.capacity[b.kind][stageKeyOf(b)] * DEMAND[service][b.kind]);
+  return DEMAND_TABLE[service][b.kind][stageKeyOf(b)];
 }
 
 /** Facility side of one service building: status, catalog capacity and radius, capacity at the current funding. */
@@ -75,16 +93,36 @@ export function serviceFacilities(state: GameState, service: ServiceKind): Alloc
 }
 
 /** Active R/C/I of the city with their geometry and road access, in id order (shared by the four services). */
-function activeZoneBuildings(state: GameState): { b: Building; road: boolean }[] {
-  const out: { b: Building; road: boolean }[] = [];
-  for (const b of state.buildings) {
-    if (b.state === 'active' && isZoneKey(b.kind)) out.push({ b, road: hasRoadAccess(state, b) });
-  }
-  return out;
+interface ZoneConsumers {
+  /** One consumer per building; `demand` is set for the service being allocated. */
+  consumers: AllocationConsumer[];
+  /** Zone and stage of each consumer: its demand is looked up per service. */
+  zones: ZoneKey[];
+  stages: StageKey[];
 }
 
-function consumersOf(zone: readonly { b: Building; road: boolean }[], service: ServiceKind): AllocationConsumer[] {
-  return zone.map(({ b, road }) => ({ id: b.id, x: b.x, y: b.y, w: b.w, h: b.h, demand: serviceDemandOf(b, service), road }));
+function activeZoneBuildings(state: GameState): ZoneConsumers {
+  const consumers: AllocationConsumer[] = [];
+  const zones: ZoneKey[] = [];
+  const stages: StageKey[] = [];
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || !isZoneKey(b.kind)) continue;
+    consumers.push({ id: b.id, x: b.x, y: b.y, w: b.w, h: b.h, demand: 0, road: hasRoadAccess(state, b) });
+    zones.push(b.kind);
+    stages.push(stageKeyOf(b));
+  }
+  return { consumers, zones, stages };
+}
+
+/**
+ * The consumer list with the demands of `service`. `allocate` only reads its input during the call, so
+ * the four services share one list of objects (P2-13); the next call rewrites the demands.
+ */
+function consumersOf(zone: ZoneConsumers, service: ServiceKind): AllocationConsumer[] {
+  const table = DEMAND_TABLE[service];
+  const { consumers, zones, stages } = zone;
+  for (let k = 0; k < consumers.length; k++) consumers[k]!.demand = table[zones[k]!][stages[k]!];
+  return consumers;
 }
 
 /** The allocation of one service in the city now. */

@@ -8,6 +8,8 @@ export interface ViewSpec {
   zoom: number;
   pan: boolean;
   speed: 0 | 3;
+  /** The summary, the services window and the inspector open during the run (P2-13). */
+  panels?: boolean;
 }
 
 export interface ViewResult {
@@ -36,6 +38,8 @@ export interface FixtureResult {
   openMs: number;
   views: ViewResult[];
   edits: EditRun[];
+  /** Funding changes, civic builds and demolitions (P2-13). */
+  series: EditRun[];
   saveLoad: SaveLoadRun | null;
 }
 
@@ -89,8 +93,8 @@ export function printFixture(r: FixtureResult): void {
         `${String(v.ticks).padStart(6)} ${String(v.chunksRebuilt).padStart(7)} ${String(v.shadowRenders).padStart(7)}  ${v.buildingChunkMs.avg.toFixed(2)}/${v.buildingChunkMs.max.toFixed(2)}`,
     );
   }
-  for (const e of r.edits) {
-    const where = e.tile ? `(${e.tile.x}, ${e.tile.y})` : '(no target)';
+  for (const e of [...r.edits, ...r.series]) {
+    const where = e.tile ? `(${e.tile.x}, ${e.tile.y})` : e.name.startsWith('funding') ? '' : '(no target)';
     console.log(
       `  edit ${e.name.padEnd(18)} ${where.padEnd(10)} ${e.ok ? 'ok ' : 'NO '} dispatch ${e.dispatchMs.toFixed(2)} ms, ` +
         `frame max ${f1(e.frameMsMax)} (median ${f1(e.frameMsMedian)}), CPU max ${f1(e.cpuMsMax)} ms, ${e.chunksRebuilt} chunks`,
@@ -102,30 +106,45 @@ export function printFixture(r: FixtureResult): void {
   }
 }
 
-/** PLAN §6 rows that a browser run can check. `null`: not measured in this run. */
+/** Worst FPS over the views of a city (the panels view included). */
+function worstView(r: FixtureResult | undefined): ViewResult | null {
+  return r?.views.reduce<ViewResult | null>((w, v) => (!w || v.fps < w.fps ? v : w), null) ?? null;
+}
+
+/**
+ * Rows a browser run can check: proto-2 PLAN §7 (≥ 50 FPS on 64×64, ≥ 30 on 128×128 at 1920×1080 High,
+ * worst view), the funding rule of P2-08/P2-13, and the first prototype's PLAN §6 rows that still apply
+ * (draw calls, the frame after an edit, save/load, first screen). `null`: not measured in this run.
+ */
 export function checks(results: readonly FixtureResult[], firstScreenMs: number | null, quality: string): Check[] {
   const out: Check[] = [];
   const small = results.filter((r) => r.info.mapSize === 64);
-  const view = (r: FixtureResult, name: string): ViewResult | undefined => r.views.find((v) => v.name === name);
   const built = small.find((r) => r.name === 'stress-64') ?? small[0];
-  const overview = built && view(built, 'overview');
+  const worst64 = worstView(built);
   out.push({
-    metric: `FPS, built-up 64×64, whole map (${built?.name ?? '—'})`,
-    budget: '≥ 55 avg, 1% low ≥ 45',
-    actual: overview ? `${f1(overview.fps)} / ${f1(overview.fps1Low)}` : '—',
-    pass: overview ? overview.fps >= 55 && overview.fps1Low >= 45 : null,
+    metric: `FPS, built-up 64×64, worst view (${built?.name ?? '—'}: ${worst64?.name ?? '—'})`,
+    budget: '≥ 50',
+    actual: worst64 ? `${f1(worst64.fps)} (1% low ${f1(worst64.fps1Low)})` : '—',
+    pass: worst64 ? worst64.fps >= 50 : null,
   });
   const stress = results.find((r) => r.info.mapSize === 128);
-  const worst128 = stress?.views.reduce<ViewResult | null>((w, v) => (!w || v.fps < w.fps ? v : w), null);
+  const worst128 = worstView(stress);
   out.push({
     metric: `FPS, stress 128×128, worst view (${worst128?.name ?? '—'})`,
     budget: '≥ 30',
     actual: worst128 ? `${f1(worst128.fps)} (1% low ${f1(worst128.fps1Low)})` : '—',
     pass: worst128 ? worst128.fps >= 30 : null,
   });
+  const funding = results.flatMap((r) => r.series.filter((e) => e.ok && e.name.startsWith('funding')));
+  out.push({
+    metric: 'Funding change rebuilds no chunk (all cities)',
+    budget: '0 chunks',
+    actual: funding.length > 0 ? `${Math.max(...funding.map((e) => e.chunksRebuilt))} chunks max over ${funding.length} changes` : '—',
+    pass: funding.length > 0 ? funding.every((e) => e.chunksRebuilt === 0) : null,
+  });
   const draws = small.flatMap((r) => r.views.map((v) => v.drawCalls.max));
   out.push({
-    metric: `Draw calls, 64×64, ${quality === 'high' ? 'with shadows' : 'quality low (no shadows!)'}`,
+    metric: `Draw calls, 64×64, ${quality === 'high' ? 'with shadows' : 'quality low (no shadows!)'} (T19 §6)`,
     budget: '≤ 150',
     actual: draws.length > 0 ? String(Math.max(...draws)) : '—',
     pass: draws.length > 0 ? Math.max(...draws) <= 150 : null,
@@ -134,7 +153,7 @@ export function checks(results: readonly FixtureResult[], firstScreenMs: number 
   const editWork = edits.map((e) => e.dispatchMs + e.cpuMsMax);
   const hitch = edits.some((e) => e.frameMsMax > Math.max(e.frameMsMedian, 1000 / 60) * 1.5);
   out.push({
-    metric: 'Frame after a one-tile edit, 64×64 (dispatch + CPU max)',
+    metric: 'Frame after a one-tile edit, 64×64 (dispatch + CPU max) (T19 §6)',
     budget: '≤ 16 ms, no dropped frame',
     actual: edits.length > 0 ? `${f1(Math.max(...editWork))} ms, frame max ${f1(Math.max(...edits.map((e) => e.frameMsMax)))} ms` : '—',
     pass: edits.length > 0 ? Math.max(...editWork) <= 16 && !hitch : null,
@@ -147,7 +166,7 @@ export function checks(results: readonly FixtureResult[], firstScreenMs: number 
     pass: saves.length > 0 ? saves.every((s) => s.saveMs <= 200 && s.loadAndDrawMs <= 200) : null,
   });
   out.push({
-    metric: 'First screen (new city, first page load on a fresh server)',
+    metric: 'First screen (new city, first page load on a fresh server) (T19 §6)',
     budget: '≤ 3 000 ms',
     actual: firstScreenMs === null ? '—' : `${Math.round(firstScreenMs)} ms`,
     pass: firstScreenMs === null ? null : firstScreenMs <= 3000,

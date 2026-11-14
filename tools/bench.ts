@@ -1,45 +1,88 @@
-// `npm run bench` (T19): simulation benchmark without a browser (PLAN §6). For each map the
-// autoplayer grows a city until it saturates (a year with < 2 % more buildings and < 5 % more
-// people, or `--max-years`), then the clock runs `--ticks` more days with every system timed:
-// the whole tick, each daily system and, at month ends, each monthly recompute. Then one-tile edits
-// (the simulation side of "the frame after an edit") and save/load. A PASS/FAIL table against PLAN §6
-// closes the run; the exit code is 1 when a row fails.
+// `npm run bench` (T19, P2-13): simulation benchmark without a browser (proto-2 PLAN §7). Two kinds of
+// cities:
+// - grown: the autoplayer grows a city until it saturates (a year with < 2 % more buildings and < 5 %
+//   more people, or `--max-years`);
+// - fixtures: a save of `fixtures/saves/` (demo-64 has all five proto-2 systems, stress-64 and
+//   stress-128 are the dense worst cases with services, waste plants and loaded landfills), optionally
+//   under pressure (P2-13): `overload` — the four service departments at 25 % funding, every facility
+//   at its limit; `backlog` — waste collection unfunded, street backlogs grow everywhere;
+//   `landfill-full` — every landfill tile full, nothing is accepted and full landfills pollute.
+// Then `--warmup` untimed days (JIT, caches), then `--ticks` days with every system timed: the whole
+// tick, ordinary ticks apart from month ends (PLAN §7 budgets p95 of both), each daily system and each
+// monthly step. Then the service allocation of the city (facilities, admissible pairs against
+// facilities × consumers, time), one-tile edits, save / load and the proto-2 parts of the save on their
+// own. A synthetic allocation-scaling table and the PASS/FAIL table against PLAN §7 close the run; the
+// exit code is 1 when a row fails. 256×256 is measured without a budget.
 //
-//   npm run bench                              # 64 reasonable, 64 stress, 128 stress, 256 stress
-//   npm run bench -- --size 256                # one map size (its default strategy)
+//   npm run bench                              # grown 64/64/128/256 + demo-64, stress-64, stress-128 with pressures
+//   npm run bench -- --size 256                # one grown map size (its default strategy)
 //   npm run bench -- --size 64 --strategy stress --seed 3 --ticks 7200
+//   npm run bench -- --fixtures stress-128 --pressure all     # fixtures only (also `--pressure none`)
 //   npm run bench -- --json                    # also test-results/bench/<label>.json (history of runs)
 //
-// `reasonable` is the baseline player; on 128 and 256 it does not fill the map within decades (256:
-// 1 650 buildings after 30 years), so the bigger maps use the `stress` player, which zones every
-// block — the dense worst case (128: ~11 400 buildings, 256: ~23 000).
+// `reasonable` is the baseline player; on 128 and 256 it does not fill the map within decades, so the
+// bigger maps use the `stress` player, which zones every block — the dense worst case.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { serviceBuildingKind } from '../src/core/config/civic.ts';
+import { BALANCE } from '../src/core/config/balance.ts';
 import { hashState } from '../src/core/hash.ts';
 import type { Command } from '../src/core/rules/commands.ts';
+import { computeStats } from '../src/core/sim/economy.ts';
+import { hasRoadAccess } from '../src/core/sim/growth-rules.ts';
+import { allocate, footprintsDistance, type AllocationConsumer, type AllocationFacility } from '../src/core/sim/service-allocation.ts';
+import { serviceDemandOf, serviceFacilities } from '../src/core/sim/services.ts';
 import { stepTick, SYSTEMS, type MonthlyStep, type SimSystem } from '../src/core/sim/tick.ts';
 import { isSimMapSize, SIM_MAP_SIZES, type GameState, type SimMapSize } from '../src/core/state.ts';
+import { isZoneKey, SERVICE_KINDS, ZoneType } from '../src/core/types.ts';
 import { GameSession } from '../src/game/session.ts';
 import { deserialize, parseSaveText, saveFileText, serialize } from '../src/persistence/format.ts';
+import { decodeHistory, encodeHistory } from '../src/persistence/history-table.ts';
+import { copyJson } from '../src/persistence/json.ts';
+import { decodeTable, encodeTable } from '../src/persistence/table.ts';
+import { decodeTyped, encodeTyped } from '../src/persistence/typed.ts';
 import { Autoplayer } from './autoplayer.ts';
-import { checks, printScenario, stats, type EditResult, type SaturationResult, type SaveResult, type Scenario, type ScenarioResult } from './bench-report.ts';
+import {
+  checks,
+  PRESSURES,
+  printScaling,
+  printScenario,
+  scenarioName,
+  stats,
+  type CityResult,
+  type EditResult,
+  type Pressure,
+  type SaturationResult,
+  type SavePartsResult,
+  type SaveResult,
+  type ScalingResult,
+  type Scenario,
+  type ScenarioResult,
+  type ServicePairs,
+} from './bench-report.ts';
 import { createStrategy, isStrategyName, type StrategyName } from './strategies/index.ts';
 
 const OUT_DIR = 'test-results/bench';
+const FIXTURE_DIR = 'fixtures/saves';
 
-const DEFAULT_SCENARIOS: readonly Scenario[] = [
+const GROWN: readonly Scenario[] = [
   { size: 64, strategy: 'reasonable' },
   { size: 64, strategy: 'stress' },
   { size: 128, strategy: 'stress' },
   { size: 256, strategy: 'stress' },
 ];
+const DEFAULT_FIXTURES = ['demo-64', 'stress-64', 'stress-128'];
+/** Fixtures that are also timed under every pressure by default (the dense ones). */
+const PRESSURED_FIXTURES = new Set(['stress-64', 'stress-128']);
 const DEFAULT_STRATEGY: Record<SimMapSize, StrategyName> = { 32: 'reasonable', 64: 'reasonable', 128: 'stress', 256: 'stress' };
 const MAX_YEARS: Record<SimMapSize, number> = { 32: 20, 64: 30, 128: 25, 256: 20 };
 
 interface Timings {
   tick: number[];
+  ordinary: number[];
+  monthTick: number[];
   /** All monthly steps of a month end together. */
   month: number[];
   daily: Record<string, number[]>;
@@ -64,16 +107,20 @@ function timedSystems(t: Timings): SimSystem[] {
 
 /** Runs `ticks` days; returns the timings. */
 function runTicks(state: GameState, ticks: number): Timings {
-  const t: Timings = { tick: [], month: [], daily: {}, monthly: {} };
+  const t: Timings = { tick: [], ordinary: [], monthTick: [], month: [], daily: {}, monthly: {} };
   const systems = timedSystems(t);
   for (let i = 0; i < ticks; i++) {
     const before = Object.values(t.monthly).reduce((n, xs) => n + xs.length, 0);
     const t0 = performance.now();
     stepTick(state, [], systems);
-    t.tick.push(performance.now() - t0);
+    const dt = performance.now() - t0;
+    t.tick.push(dt);
     const monthly = Object.values(t.monthly);
     if (monthly.reduce((n, xs) => n + xs.length, 0) > before) {
       t.month.push(monthly.reduce((sum, xs) => sum + xs.at(-1)!, 0));
+      t.monthTick.push(dt);
+    } else {
+      t.ordinary.push(dt);
     }
   }
   return t;
@@ -93,6 +140,131 @@ function saturate(player: Autoplayer, maxYears: number): SaturationResult {
     prev = now;
   }
   return { years, saturated, seconds: (performance.now() - t0) / 1000, ...prev };
+}
+
+/** A fixture city under pressure, made through ordinary commands where the game has one. */
+function applyPressure(state: GameState, pressure: Pressure): void {
+  const session = new GameSession(state, { speed: 0 });
+  const fund = (department: 'police' | 'fire' | 'education' | 'health' | 'waste', level: number): void => {
+    if (!session.dispatch({ type: 'setFunding', department, level }).ok) throw new Error(`setFunding ${department} ${level} refused`);
+  };
+  if (pressure === 'overload') for (const d of ['police', 'fire', 'education', 'health'] as const) fund(d, 25);
+  if (pressure === 'backlog') fund('waste', 0);
+  if (pressure === 'landfill-full') {
+    // No command fills a landfill: the store is set directly (a bench-only city). Every landfill tile
+    // holds its capacity, so nothing is accepted and every tile pollutes at full strength.
+    const { zone, width } = state.world;
+    const full = BALANCE.waste.landfill.capacityPerTile;
+    state.waste.landfill = [];
+    for (let i = 0; i < zone.length; i++) if (zone[i] === ZoneType.Landfill) state.waste.landfill.push({ tile: i, stored: full, remainder: 0 });
+    if (state.waste.landfill.length === 0) throw new Error(`landfill-full: the city (${width}×${width}) has no landfill`);
+  }
+}
+
+function cityOf(state: GameState): CityResult {
+  const kinds = new Set<string>(SERVICE_KINDS.map(serviceBuildingKind));
+  let streetWaste = 0;
+  for (const b of state.buildings) streetWaste += b.waste;
+  for (const p of state.waste.street) streetWaste += p.amount;
+  let landfillTiles = 0;
+  for (const z of state.world.zone) if (z === ZoneType.Landfill) landfillTiles++;
+  return {
+    buildings: state.buildings.length,
+    population: computeStats(state).population,
+    facilities: state.buildings.filter((b) => kinds.has(b.kind)).length,
+    landfillTiles,
+    landfillStored: state.waste.landfill.reduce((s, c) => s + c.stored, 0),
+    streetWaste,
+  };
+}
+
+const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[xs.length >> 1]!;
+
+function timeIt(run: () => unknown, times = 5): number {
+  const out: number[] = [];
+  for (let k = 0; k < times; k++) {
+    const t0 = performance.now();
+    run();
+    out.push(performance.now() - t0);
+  }
+  return median(out);
+}
+
+/** The allocation of each service: facilities, pairs it orders against an all-pairs pass, time. */
+function servicePairs(state: GameState): ServicePairs[] {
+  const zone = state.buildings.filter((b) => b.state === 'active' && isZoneKey(b.kind));
+  const road = zone.map((b) => hasRoadAccess(state, b));
+  return SERVICE_KINDS.map((service) => {
+    const facilities = serviceFacilities(state, service);
+    const consumers: AllocationConsumer[] = zone.map((b, k) => ({ id: b.id, x: b.x, y: b.y, w: b.w, h: b.h, demand: serviceDemandOf(b, service), road: road[k]! }));
+    let admissible = 0;
+    for (const f of facilities) {
+      if (f.status !== 'working' || f.effective === 0) continue;
+      for (const c of consumers) if (c.road && c.demand > 0 && footprintsDistance(f, c) <= f.radius) admissible++;
+    }
+    const a = allocate(service, facilities, consumers);
+    return {
+      service,
+      facilities: facilities.length,
+      working: facilities.filter((f) => f.status === 'working').length,
+      consumers: consumers.length,
+      admissible,
+      allPairs: facilities.length * consumers.length,
+      demand: a.demand,
+      served: a.served,
+      ms: timeIt(() => allocate(service, facilities, consumers)),
+    };
+  });
+}
+
+/** A deterministic generator for synthetic layouts. */
+function lcg(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 2 ** 32;
+  };
+}
+
+/**
+ * One service on a synthetic map: a consumer (10 units) on 60 % of the tiles, `facilities` police stations
+ * of the catalogue at random places — with 25 every station is over capacity, with 400 their circles
+ * overlap many times. The admissible pairs follow facilities × the consumers within their radius, not
+ * facilities × all consumers.
+ */
+function allocationScaling(): ScalingResult[] {
+  const out: ScalingResult[] = [];
+  const spec = BALANCE.civic.police_station;
+  for (const size of [128, 256]) {
+    const rnd = lcg(size);
+    const consumers: AllocationConsumer[] = [];
+    for (let i = 0; i < size * size; i++) if (rnd() < 0.6) consumers.push({ id: i + 1, x: i % size, y: Math.floor(i / size), w: 1, h: 1, demand: 10, road: true });
+    for (const count of [25, 100, 400]) {
+      const facilities: AllocationFacility[] = Array.from({ length: count }, (_, k) => ({
+        id: 1_000_000 + k,
+        x: Math.floor(rnd() * (size - 2)),
+        y: Math.floor(rnd() * (size - 2)),
+        w: 2,
+        h: 2,
+        status: 'working',
+        nominal: spec.capacity,
+        effective: spec.capacity,
+        radius: spec.radius,
+      }));
+      let admissible = 0;
+      for (const f of facilities) for (const c of consumers) if (footprintsDistance(f, c) <= f.radius) admissible++;
+      allocate('police', facilities, consumers);
+      out.push({
+        size,
+        facilities: count,
+        consumers: consumers.length,
+        admissible,
+        allPairs: count * consumers.length,
+        ms: timeIt(() => allocate('police', facilities, consumers)),
+      });
+    }
+  }
+  return out;
 }
 
 /**
@@ -130,6 +302,16 @@ function runEdits(state: GameState): EditResult[] {
       name: 'water pump',
       ms: stats(make(() => tiles((i) => world.road[i] === 0 && world.building[i] === 0 && world.access[i] === 1).map((t) => ({ type: 'placeBuilding', kind: 'water_pump', x: t.x, y: t.y }) as Command))),
     },
+    {
+      name: 'funding change',
+      ms: stats(
+        make(() => {
+          const out: Command[] = [];
+          for (const level of [50, 100, 75, 0, 100]) for (const department of ['police', 'parks', 'waste', 'education'] as const) out.push({ type: 'setFunding', department, level });
+          return out;
+        }),
+      ),
+    },
   ];
 }
 
@@ -146,33 +328,99 @@ function runSaveLoad(state: GameState): SaveResult {
     deserialize(parseSaveText(text));
     load.push(performance.now() - t0);
   }
-  const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[xs.length >> 1]!;
   return { bytes: Buffer.byteLength(text), serializeMs: median(save), loadMs: median(load) };
 }
 
-function runScenario(sc: Scenario, seed: number, ticks: number, maxYears: number | undefined, log: (s: string) => void): ScenarioResult {
-  const player = new Autoplayer({ seed, size: sc.size, strategy: createStrategy(sc.strategy), createdAt: '2000-01-01T00:00:00.000Z' });
-  const saturation = saturate(player, maxYears ?? MAX_YEARS[sc.size]);
-  log(
-    `${sc.size}×${sc.size} ${sc.strategy} seed ${seed}: ${saturation.saturated ? 'saturated' : 'stopped'} after ${saturation.years} years ` +
-      `(${saturation.seconds.toFixed(1)} s), ${saturation.buildings} buildings, ${saturation.population} people`,
-  );
-  const t = runTicks(player.state, ticks);
+/** The proto-2 parts of the save on their own, through the same codecs and pretty JSON as the file. */
+function runSaveParts(state: GameState, totalBytes: number): SavePartsResult {
+  const { world, buildings, economy } = state;
+  const columns = buildings.map((b) => ({ education: b.education, health: b.health, waste: b.waste, wasteRemainder: b.wasteRemainder, abandonCause: b.abandonCause }));
+  const small = {
+    waste: state.waste,
+    funding: economy.funding,
+    ledger: economy.ledger,
+    loan: economy.loan,
+    options: state.options,
+    incidents: state.incidents,
+    adaptation: state.adaptation,
+  };
+  const text = (v: unknown): string => JSON.stringify(v, null, 2);
+  const encode = (): Record<string, string> => ({
+    density: text(encodeTyped(world.density)),
+    buildingColumns: text(encodeTable(columns, 'buildings', copyJson)),
+    history: text(encodeHistory(economy.history, 'history')),
+    other: text(copyJson(small, '')),
+  });
+  const parts = encode();
+  const decode = (): void => {
+    decodeTyped(JSON.parse(parts.density!), 'density', { length: world.density.length });
+    decodeTable(JSON.parse(parts.buildingColumns!), 'buildings');
+    decodeHistory(JSON.parse(parts.history!), 'history');
+    JSON.parse(parts.other!);
+  };
+  const bytes = Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, Buffer.byteLength(v)]));
+  const sum = Object.values(bytes).reduce((a, b) => a + b, 0);
+  return { bytes: sum, share: sum / totalBytes, encodeMs: timeIt(encode), decodeMs: timeIt(decode), parts: bytes };
+}
+
+interface Opts {
+  seed: number;
+  ticks: number;
+  warmup: number;
+  maxYears: number | undefined;
+}
+
+function runScenario(sc: Scenario, opts: Opts, log: (s: string) => void): ScenarioResult {
+  const name = scenarioName(sc);
+  let state: GameState;
+  let saturation: SaturationResult | null = null;
+  if (sc.fixture) {
+    state = deserialize(parseSaveText(readFileSync(join(FIXTURE_DIR, `${sc.fixture}.json`), 'utf8')));
+    if (sc.pressure) applyPressure(state, sc.pressure);
+    log(`${name}: fixture ${state.world.width}×${state.world.height}, hash ${hashState(state)}`);
+  } else {
+    const player = new Autoplayer({ seed: opts.seed, size: sc.size, strategy: createStrategy(sc.strategy!), createdAt: '2000-01-01T00:00:00.000Z' });
+    saturation = saturate(player, opts.maxYears ?? MAX_YEARS[sc.size]);
+    state = player.state;
+    log(
+      `${name} seed ${opts.seed}: ${saturation.saturated ? 'saturated' : 'stopped'} after ${saturation.years} years ` +
+        `(${saturation.seconds.toFixed(1)} s), ${saturation.buildings} buildings, ${saturation.population} people`,
+    );
+  }
+  const city = cityOf(state);
+  for (let i = 0; i < opts.warmup; i++) stepTick(state);
+  const t = runTicks(state, opts.ticks);
+  const save = runSaveLoad(state);
   const result: ScenarioResult = {
     ...sc,
-    seed,
+    size: state.world.width as SimMapSize,
+    name,
+    seed: sc.fixture ? null : opts.seed,
     saturation,
-    ticks,
+    city,
+    warmup: opts.warmup,
+    ticks: opts.ticks,
     tick: stats(t.tick),
+    ordinary: stats(t.ordinary),
+    monthTick: stats(t.monthTick),
     month: stats(t.month),
     daily: Object.fromEntries(Object.entries(t.daily).map(([k, v]) => [k, stats(v)])),
     monthly: Object.fromEntries(Object.entries(t.monthly).map(([k, v]) => [k, stats(v)])),
-    edits: runEdits(player.state),
-    save: runSaveLoad(player.state),
-    hash: hashState(player.state),
+    services: servicePairs(state),
+    edits: runEdits(state),
+    save,
+    saveParts: runSaveParts(state, save.bytes),
+    hash: hashState(state),
   };
   printScenario(result, log);
   return result;
+}
+
+function fixtureSize(name: string): SimMapSize {
+  const m = /-(\d+)$/.exec(name);
+  const size = m ? Number(m[1]) : NaN;
+  if (!isSimMapSize(size)) throw new Error(`fixture "${name}": cannot tell its map size from the name`);
+  return size;
 }
 
 function options() {
@@ -180,35 +428,60 @@ function options() {
     options: {
       size: { type: 'string' },
       strategy: { type: 'string' },
+      fixtures: { type: 'string' },
+      pressure: { type: 'string' },
       seed: { type: 'string', default: '1' },
       ticks: { type: 'string', default: '3600' },
+      warmup: { type: 'string', default: '360' },
       'max-years': { type: 'string' },
+      'no-scaling': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
       label: { type: 'string' },
       help: { type: 'boolean', default: false },
     },
   });
   if (values.help) {
-    console.log('Usage: npm run bench -- [--size 64|128|256] [--strategy <name>] [--seed n] [--ticks n] [--max-years n] [--json] [--label name]');
+    console.log(
+      'Usage: npm run bench -- [--size 64|128|256] [--strategy <name>] [--fixtures a,b] [--pressure none|all|overload,backlog,landfill-full]\n' +
+        '                        [--seed n] [--ticks n] [--warmup n] [--max-years n] [--no-scaling] [--json] [--label name]',
+    );
     process.exit(0);
   }
-  let scenarios = DEFAULT_SCENARIOS;
+  const grownOnly = values.size !== undefined || values.strategy !== undefined;
+  const fixturesOnly = values.fixtures !== undefined || values.pressure !== undefined;
+  let grown: readonly Scenario[] = fixturesOnly && !grownOnly ? [] : GROWN;
   if (values.size !== undefined) {
     const size = Number(values.size);
     if (!isSimMapSize(size)) throw new Error(`--size must be one of ${SIM_MAP_SIZES.join(', ')}`);
-    scenarios = [{ size, strategy: DEFAULT_STRATEGY[size] }];
+    grown = [{ size, strategy: DEFAULT_STRATEGY[size] }];
   }
   if (values.strategy !== undefined) {
     const strategy = values.strategy;
     if (!isStrategyName(strategy)) throw new Error(`unknown strategy "${strategy}"`);
-    scenarios = [...new Set(scenarios.map((s) => s.size))].map((size) => ({ size, strategy }));
+    grown = [...new Set(grown.map((s) => s.size))].map((size) => ({ size, strategy }));
   }
+  const fixtureNames = grownOnly && !fixturesOnly ? [] : values.fixtures ? values.fixtures.split(',').filter(Boolean) : DEFAULT_FIXTURES;
+  const pressureArg = values.pressure;
+  const pressuresOf = (name: string): readonly Pressure[] => {
+    if (pressureArg === undefined) return PRESSURED_FIXTURES.has(name) ? PRESSURES : [];
+    if (pressureArg === 'none') return [];
+    if (pressureArg === 'all') return PRESSURES;
+    const list = pressureArg.split(',').filter(Boolean);
+    for (const p of list) if (!(PRESSURES as readonly string[]).includes(p)) throw new Error(`unknown pressure "${p}"`);
+    return list as Pressure[];
+  };
+  const fixtures: Scenario[] = fixtureNames.flatMap((fixture) => {
+    const size = fixtureSize(fixture);
+    return [{ size, strategy: null, fixture }, ...pressuresOf(fixture).map((pressure) => ({ size, strategy: null, fixture, pressure }))];
+  });
   const label = values.label ?? `bench-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}`;
   return {
-    scenarios,
+    scenarios: [...grown, ...fixtures],
     seed: Number(values.seed),
     ticks: Number(values.ticks),
+    warmup: Number(values.warmup),
     maxYears: values['max-years'] === undefined ? undefined : Number(values['max-years']),
+    scaling: !values['no-scaling'],
     json: values.json,
     label,
   };
@@ -218,18 +491,23 @@ function main(): void {
   const opts = options();
   const log = (s: string): void => console.log(s);
   log(`node ${process.version}, ${process.platform}/${process.arch}`);
-  const results = opts.scenarios.map((sc) => runScenario(sc, opts.seed, opts.ticks, opts.maxYears, log));
+  const results = opts.scenarios.map((sc) => runScenario(sc, opts, log));
+  const scaling = opts.scaling ? allocationScaling() : [];
+  if (scaling.length > 0) printScaling(scaling, log);
   const table = checks(results);
-  log('\nPLAN §6 (simulation, Node)');
-  for (const c of table) log(`  ${c.pass ? 'PASS' : 'FAIL'}  ${c.metric.padEnd(34)} ${c.budget.padEnd(30)} ${c.actual}`);
+  log('\nproto-2 PLAN §7 (simulation, Node)');
+  for (const c of table) {
+    const verdict = c.pass === null ? 'info' : c.pass ? 'PASS' : 'FAIL';
+    log(`  ${verdict.padEnd(4)}  ${c.metric.padEnd(44)} ${c.budget.padEnd(30)} ${c.actual}`);
+  }
   if (opts.json) {
     mkdirSync(OUT_DIR, { recursive: true });
     const file = join(OUT_DIR, `${opts.label}.json`);
-    const report = { label: opts.label, takenAt: new Date().toISOString(), node: process.version, platform: `${process.platform}/${process.arch}`, results, checks: table };
+    const report = { label: opts.label, takenAt: new Date().toISOString(), node: process.version, platform: `${process.platform}/${process.arch}`, results, scaling, checks: table };
     writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
     log(`report: ${file}`);
   }
-  if (table.some((c) => !c.pass)) process.exitCode = 1;
+  if (table.some((c) => c.pass === false)) process.exitCode = 1;
 }
 
 main();

@@ -7,7 +7,7 @@ import type { CityProblem, WasteMassReport } from '../core/contracts.ts';
 import type { SimEvent } from '../core/events.ts';
 import type { Command, ValidationResult } from '../core/rules/commands.ts';
 import { departmentEffect, type DepartmentEffect } from '../core/sim/departments.ts';
-import { diagnosticsContext } from '../core/sim/diagnostics.ts';
+import type { DiagnosticsContext } from '../core/sim/diagnostics.ts';
 import type { MapView } from '../core/sim/maps.ts';
 import { cityProblems } from '../core/sim/problems.ts';
 import { createNewGame } from '../core/state.ts';
@@ -20,7 +20,7 @@ import type { Speed } from './loop.ts';
 import type { SaveManager } from './saves.ts';
 import type { GameSession, Unsubscribe } from './session.ts';
 import type { ToolId, ToolStateStore } from './tools/index.ts';
-import { buildUiSnapshot, type UiNotification, type UiSnapshot } from './ui-snapshot.ts';
+import { buildUiSnapshot, snapshotDetails, type SnapshotDetails, type SnapshotViews, type UiNotification, type UiSnapshot } from './ui-snapshot.ts';
 
 export type { DepartmentEffect } from '../core/sim/departments.ts';
 export type { BuildingDetails, DesirabilityBreakdown, TileDetails, TileGrowth, UtilityOutput } from './tile-details.ts';
@@ -39,6 +39,14 @@ export type ManagementWindow = 'budget' | 'services' | 'issues';
 
 /** Minimum time between snapshots driven by the simulation (10 Hz). */
 export const SNAPSHOT_INTERVAL_MS = 100;
+/**
+ * While the simulation runs, the costly parts of the snapshot — open windows, the city summary, the
+ * inspector (`SnapshotDetails`, a service allocation each: ~10 ms on 128×128) — are rebuilt at most this
+ * often; snapshots in between reuse them. A HUD action, a month close, a load, a paused change, another
+ * selection, window, tool, map view or funding level rebuilds them at once (P2-13, DECISIONS P2-D34),
+ * like the maps (`MAP_DATA_INTERVAL_MS`) and the facility markers.
+ */
+export const DETAILS_INTERVAL_MS = 500;
 /** Notifications kept for the log. */
 export const NOTIFICATION_LOG_SIZE = 50;
 /** Seeds offered for new cities: short enough to read out and type. */
@@ -113,15 +121,28 @@ export class UiBridge {
   readonly #alerts = new CityAlerts();
   /**
    * The city summary as of the last look (the summary button's count): ranked again after a month close,
-   * a load, a HUD command or a paused change; every snapshot while the panel is open.
+   * a load or a HUD command; every snapshot while the panel is open. A paused change (a tool's edit)
+   * makes it stale: ranked again by `update` at most every `DETAILS_INTERVAL_MS` (P2-13), so an edit's
+   * frame does not pay for a service allocation (~5 ms on 128×128) and a drag of edits pays for two a second.
    */
   #problems: CityProblem[] | null = null;
+  #problemsStale = false;
+  #rankedAt = Number.NEGATIVE_INFINITY;
+  /** The costly parts of the last snapshot, what they were built for and when (`DETAILS_INTERVAL_MS`). */
+  #details: SnapshotDetails | null = null;
+  #detailsKey = '';
+  #detailsAt = Number.NEGATIVE_INFINITY;
+  /** Time of the last `update`; snapshots published from it may reuse `#details`. */
+  #now = 0;
+  #throttled = false;
+  /** Inside `dispatch`: the paused session's reports wait for its one snapshot. */
+  #dispatching = false;
 
   constructor(session: GameSession, options: UiBridgeOptions = {}) {
     this.#session = session;
     this.#options = options;
     this.#resumeSpeed = session.speed === 0 ? 1 : session.speed;
-    this.#alerts.reset(session.state, diagnosticsContext(session.state));
+    this.#alerts.reset(session.state, session.diagnostics());
     this.#offs.push(
       session.onChange((change) => {
         if (change.full) {
@@ -130,10 +151,11 @@ export class UiBridge {
           this.#notifications = [];
           this.#wasteReport = null;
           this.#problems = null;
-          this.#alerts.reset(session.state, diagnosticsContext(session.state));
+          this.#alerts.reset(session.state, session.diagnostics());
           this.refresh();
         } else {
-          if (session.speed === 0) this.#problems = null;
+          // A paused change (a tool's command, a debug step) changes the city at the same tick.
+          if (session.speed === 0) this.#problemsStale = true;
           this.#changed();
         }
       }),
@@ -218,7 +240,13 @@ export class UiBridge {
     if (nowMs - this.#lastUpdate < (this.#options.intervalMs ?? SNAPSHOT_INTERVAL_MS)) return false;
     if (!this.#dirty && this.#signature() === this.#seen) return false;
     this.#lastUpdate = nowMs;
-    this.refresh();
+    this.#now = nowMs;
+    this.#throttled = true;
+    try {
+      this.refresh();
+    } finally {
+      this.#throttled = false;
+    }
     return true;
   }
 
@@ -227,12 +255,22 @@ export class UiBridge {
     this.#dirty = false;
     this.#snapshot = this.#build();
     this.#seen = this.#signature();
+    // A stale summary waits for a later `update` (see `#problems`).
+    if (this.#problemsStale) this.#dirty = true;
     for (const listener of this.#listeners) listener(this.#snapshot);
   }
 
   /** A command from the HUD; the snapshot follows right away. */
   dispatch(cmd: Command): ValidationResult {
-    const result = this.#session.dispatch(cmd);
+    // A paused session applies the command at once and reports the change and its events: one snapshot
+    // after all of them, not one per report (P2-13: each one ranked the city's problems again).
+    this.#dispatching = true;
+    let result: ValidationResult;
+    try {
+      result = this.#session.dispatch(cmd);
+    } finally {
+      this.#dispatching = false;
+    }
     this.#problems = null;
     this.refresh();
     return result;
@@ -328,15 +366,45 @@ export class UiBridge {
 
   #build(): UiSnapshot {
     const { state } = this.#session;
-    if (this.#watching.issues > 0 || this.#problems === null) this.#problems = cityProblems(state, diagnosticsContext(state));
-    return buildUiSnapshot(this.#session, this.#tool, this.#notifications, this.#options.overlays?.mode ?? 'none', {
+    const overlayView = this.#options.overlays?.view ?? 'coverage';
+    const key = this.#detailsKeyOf(overlayView);
+    const reuse =
+      this.#throttled &&
+      this.#session.speed !== 0 &&
+      this.#details !== null &&
+      this.#problems !== null &&
+      key === this.#detailsKey &&
+      this.#now - this.#detailsAt < DETAILS_INTERVAL_MS;
+    const views: SnapshotViews = {
       budget: this.#watching.budget > 0,
       services: this.#watching.services > 0,
       issues: this.#watching.issues > 0,
-      problems: this.#problems,
       wasteReport: this.#wasteReport,
-      overlayView: this.#options.overlays?.view ?? 'coverage',
-    });
+      overlayView,
+    };
+    if (!reuse || this.#details === null) {
+      const diagnostics = (): DiagnosticsContext => this.#session.diagnostics();
+      const due = this.#problemsStale && this.#throttled && this.#now - this.#rankedAt >= DETAILS_INTERVAL_MS;
+      if (this.#watching.issues > 0 || this.#problems === null || due) {
+        this.#problems = cityProblems(state, diagnostics());
+        this.#problemsStale = false;
+        this.#rankedAt = this.#now;
+      }
+      this.#details = snapshotDetails(this.#session, { ...views, problems: this.#problems, diagnostics });
+      this.#detailsKey = key;
+      this.#detailsAt = this.#now;
+    }
+    return buildUiSnapshot(this.#session, this.#tool, this.#notifications, this.#options.overlays?.mode ?? 'none', views, this.#details);
+  }
+
+  /** What the details were built for, besides the moment: selection, windows, tool, map view, money settings. */
+  #detailsKeyOf(overlayView: MapView): string {
+    const { selectedTile, state } = this.#session;
+    const w = this.#watching;
+    const sel = selectedTile ? `${selectedTile.x},${selectedTile.y}` : '-';
+    const f = state.economy.funding;
+    const t = state.economy.taxRates;
+    return `${sel}|${w.budget},${w.services},${w.issues}|${this.#tool}|${overlayView}|${f.police},${f.fire},${f.education},${f.health},${f.parks},${f.waste}|${t.R},${t.C},${t.I}|${state.economy.loan?.outstanding ?? '-'}`;
   }
 
   /** A cheap fingerprint of what the HUD shows and can change without a world change or an event. */
@@ -352,8 +420,8 @@ export class UiBridge {
 
   /** A paused world changes only through commands: show them now. Running, the 10 Hz throttle applies. */
   #changed(): void {
-    if (this.#session.speed === 0) this.refresh();
-    else this.#dirty = true;
+    if (this.#session.speed !== 0) this.#dirty = true;
+    else if (!this.#dispatching) this.refresh();
   }
 
   #collect(events: readonly SimEvent[]): void {
@@ -378,7 +446,7 @@ export class UiBridge {
     if (monthClosed) {
       // Several months in one batch (`step`): the alerts compare the city at its end with the last look.
       this.#problems = null;
-      alerts.push(...this.#alerts.monthClosed(state, diagnosticsContext(state)));
+      alerts.push(...this.#alerts.monthClosed(state, this.#session.diagnostics()));
     }
     for (const a of alerts) {
       this.#notifications.push({
