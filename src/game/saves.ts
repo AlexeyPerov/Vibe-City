@@ -3,7 +3,7 @@
 // visibility, the HUD reaches it through the UI bridge, `__city.save/load` through the debug API.
 // A city is never replaced with progress no save holds: New City, Load and Import keep it in a slot of
 // previous cities first, and a page started on another city moves the autosave there before it first
-// writes over it (P2-D57).
+// writes over it (P2-D57). Quick save (Ctrl+S / ⌘S) writes the city to its own named slot (P2-D62).
 
 import type { GameState } from '../core/state.ts';
 import { AutosaveScheduler, type AutosaveReason, type AutosaveStash } from '../persistence/autosave.ts';
@@ -13,9 +13,12 @@ import { deserialize, saveFileText, serialize, type SaveFile } from '../persiste
 import {
   AUTOSAVE_SLOT,
   checkSlotName,
+  cityIdOf,
   isPreviousSlot,
+  isReservedSlot,
   isSlotName,
   nextPreviousSlot,
+  quickSaveSlot,
   sameSave,
   saveMetaOf,
   sortSaves,
@@ -26,6 +29,11 @@ import type { GameSession } from './session.ts';
 
 /** `?load=fixture:<name>` and `__city.load('fixture:<name>')` read `fixtures/saves/<name>.json`. */
 export const FIXTURE_PREFIX = 'fixture:';
+
+/** A slot a player's own save lives in: not a fixture, the autosave or a previous city (P2-D62). */
+function isNamedSlot(name: string | null): name is string {
+  return name !== null && !name.startsWith(FIXTURE_PREFIX) && isSlotName(name) && !isReservedSlot(name);
+}
 
 export interface SaveSource {
   store: SaveStore;
@@ -199,11 +207,12 @@ interface KeptPoint extends SavePoint {
 type AutosaveSlot = 'session' | 'kept' | 'other';
 
 /**
- * What keeps a city that comes into play: `saved` — its save, fixture or file; `new` — nothing to keep
- * until it is built in; `unkept` — nothing (the autosave slot at most: loaded from it, or a previous city
- * whose slot the replaced city took); `previous` — the previous-city slot it was loaded from.
+ * What keeps a city that comes into play: `saved` — its fixture or file; `named` — its named slot (quick
+ * save writes there, P2-D62); `new` — nothing to keep until it is built in; `unkept` — nothing (the
+ * autosave slot at most: loaded from it, or a previous city whose slot the replaced city took);
+ * `previous` — the previous-city slot it was loaded from.
  */
-type Origin = 'saved' | 'new' | 'unkept' | { previous: string; savedAt: string | null };
+type Origin = 'saved' | 'new' | 'unkept' | { named: string } | { previous: string; savedAt: string | null };
 
 export class SaveManager {
   readonly #session: GameSession;
@@ -219,6 +228,13 @@ export class SaveManager {
   #moveFailed = false;
   /** Writes of previous cities, one after another (each picks its slot from the list it reads). */
   #previousQueue: Promise<unknown> = Promise.resolve();
+  /**
+   * The named slot of the city in play (P2-D62): the one it was loaded from or last saved to under a name
+   * in this page; `null` — none (a new city, a fixture, a file, the autosave or a previous city).
+   */
+  #own: string | null;
+  /** The quick save being written: a second press meanwhile is the same save. */
+  #quick: Promise<SaveMeta> | null = null;
 
   constructor(session: GameSession, options: SaveManagerOptions) {
     this.#session = session;
@@ -228,6 +244,7 @@ export class SaveManager {
     this.#startupError = startup?.error && startup.requested !== null ? { name: startup.requested, error: startup.error } : null;
     const from = startup?.loadedFrom ?? null;
     this.#kept = from === AUTOSAVE_SLOT ? null : { ...this.#point, ticks: from !== null, from: null };
+    this.#own = isNamedSlot(from) ? from : null;
     // A plain start that found no autosave: nothing in the slot to lose.
     const noAutosave = startup?.requested === AUTOSAVE_SLOT && from === null && startup.error === null;
     this.#slot = from === AUTOSAVE_SLOT ? 'session' : noAutosave ? 'kept' : 'other';
@@ -253,6 +270,7 @@ export class SaveManager {
       // The replaced city in the slot was kept just now, or a save holds it (or the player let it go).
       if (this.#slot === 'session') this.#slot = 'kept';
       this.#kept = { ...this.#point, ticks: true, from: null }; // `#replace` says what keeps it
+      this.#own = null; // and which named slot is its own
     });
     // Started from the stash: put it into the store, where the save list and other tabs see it.
     if (startup?.fromStash && this.autosave.enabled) {
@@ -309,9 +327,47 @@ export class SaveManager {
   async save(name: string): Promise<SaveMeta> {
     checkSlotName(name);
     if (isPreviousSlot(name)) throw new SaveError('invalid_name', `"${name}" is kept for previous cities`);
+    return this.#writeNamed(name, this.#current(), this.#session.cityKey, this.#file());
+  }
+
+  /**
+   * The slot quick save would write now (P2-D62): the city's own named slot, else the one named after it
+   * in `list` (`quickSaveSlot`). The Save / Load dialog offers it in its name field.
+   */
+  quickSlot(list: readonly SaveMeta[]): string {
+    return quickSaveSlot(list, this.#quickCity(), this.#own);
+  }
+
+  /**
+   * Quick save (Ctrl+S / ⌘S, P2-D62): the city as it is now, without a dialog and without stopping the
+   * clock, to its own named slot (overwritten), else to the slot `quickSlot` picks from the save list.
+   * From then on that slot is its own and nothing needs keeping. Works with autosave off too — it is the
+   * player's own act, like Save in the dialog. A failed write rejects and changes nothing: the city stays.
+   */
+  quickSave(): Promise<SaveMeta> {
+    this.#quick ??= this.#quickSave().finally(() => {
+      this.#quick = null;
+    });
+    return this.#quick;
+  }
+
+  async #quickSave(): Promise<SaveMeta> {
+    // The city as it was when the key was pressed: the list is read first, the clock goes on meanwhile.
     const point = this.#current();
     const city = this.#session.cityKey;
     const file = this.#file();
+    const target = this.#quickCity();
+    const name = this.#own ?? quickSaveSlot(await this.#options.store.list(), target);
+    return this.#writeNamed(name, point, city, file);
+  }
+
+  #quickCity(): { name: string; cityId: string | null; tick: number } {
+    const { meta, tick } = this.#session.state;
+    return { name: meta.name, cityId: cityIdOf(meta), tick };
+  }
+
+  /** Writes `file` (the city `city` at `point`) to `name`; if that city is still in play, the save holds it. */
+  async #writeNamed(name: string, point: SavePoint, city: number, file: SaveFile): Promise<SaveMeta> {
     await this.#options.store.save(name, file);
     if (this.#session.cityKey === city) {
       if (name === AUTOSAVE_SLOT) {
@@ -319,6 +375,7 @@ export class SaveManager {
         this.#slot = 'session';
       } else {
         this.#kept = { ...point, ticks: true, from: null };
+        this.#own = name;
       }
     }
     return saveMetaOf(name, file);
@@ -332,7 +389,10 @@ export class SaveManager {
    */
   async load(name: string, options: ReplaceOptions = {}): Promise<SaveMeta | null> {
     const { state, savedAt } = await readSaved(this.#options, name);
-    if (!isPreviousSlot(name)) return this.#replaceKeeping(state, name === AUTOSAVE_SLOT ? 'unkept' : 'saved', options);
+    if (!isPreviousSlot(name)) {
+      const origin: Origin = name === AUTOSAVE_SLOT ? 'unkept' : isNamedSlot(name) ? { named: name } : 'saved';
+      return this.#replaceKeeping(state, origin, options);
+    }
     const stays: Origin = { previous: name, savedAt };
     if (!this.#mustKeep(options)) return this.#replaceKeeping(state, stays, options);
     // A previous city loaded: the current one goes back to its own slot, or takes the loaded one's — no
@@ -406,11 +466,13 @@ export class SaveManager {
 
   #replace(state: GameState, origin: Origin): void {
     this.#session.replaceState(state);
-    if (origin === 'saved') return; // the change listener's default: a save, fixture or file holds it
+    if (origin === 'saved') return; // the change listener's default: a fixture or file holds it, no slot
     if (origin === 'unkept') {
       this.#kept = null;
     } else if (origin === 'new') {
       this.#kept = { ...this.#current(), ticks: false, from: null };
+    } else if ('named' in origin) {
+      this.#own = origin.named; // its save holds it (the listener's default) and is its own slot
     } else {
       this.#kept = { ...this.#current(), ticks: true, from: { name: origin.previous, savedAt: origin.savedAt } };
     }

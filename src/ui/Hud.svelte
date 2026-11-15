@@ -17,6 +17,7 @@
   import Notifications from './components/Notifications.svelte';
   import OverlayLegend from './components/OverlayLegend.svelte';
   import OverlayToggle from './components/OverlayToggle.svelte';
+  import QuickSave from './components/QuickSave.svelte';
   import SaveLoadDialog from './components/SaveLoadDialog.svelte';
   import ServicesPanel from './components/ServicesPanel.svelte';
   import Toolbar from './components/Toolbar.svelte';
@@ -241,6 +242,10 @@
     {/if}
   </div>
   <div class="region bottom-center"><Toolbar /></div>
+  {#if bridge.saves}
+    <!-- Quick save's key and its note, centred under the top bar (P2-D62). -->
+    <div class="region quick-save"><QuickSave saves={bridge.saves} onSaveLoad={() => (saveLoadOpen = true)} /></div>
+  {/if}
   {#if selected}
     <div class="region bottom-right" {@attach infoIn && measureHeight((h) => (infoHeight = h))}><InfoPanel tile={selected} /></div>
   {/if}
@@ -394,6 +399,17 @@
   .bottom-right {
     right: calc(var(--hud-edge) + var(--side-space));
     bottom: var(--info-bottom);
+  }
+
+  /* Under the top bar, in the middle of the map left of a side panel (nothing else stands there). */
+  .quick-save {
+    top: var(--notices-top);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .docked .quick-save {
+    left: calc((100% - var(--side-w) - var(--hud-gap)) / 2);
   }
 
   /*

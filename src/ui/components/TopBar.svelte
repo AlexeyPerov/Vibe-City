@@ -6,6 +6,7 @@
   import { TOP_BAR_ICONS_WIDTH } from '../hud-layout.ts';
   import { getHud } from '../session-context.ts';
   import type { SidePanelId } from '../side-panel.ts';
+  import { isMacPlatform } from '../undo.ts';
   import GraphicsMenu from './GraphicsMenu.svelte';
   import Icon from './Icon.svelte';
   import SpeedControl from './SpeedControl.svelte';
@@ -38,6 +39,8 @@
    */
   const iconsOnly = new MediaQuery(`(max-width: ${TOP_BAR_ICONS_WIDTH}px)`);
   const tip = (name: string, hint: string): string => (iconsOnly.current ? `${name}: ${hint.charAt(0).toLowerCase()}${hint.slice(1)}` : hint);
+  /** Quick save's key on this platform (P2-D62), in the Save / Load button's tip. */
+  const quickKey = en.saves.quick.shortcut(isMacPlatform(typeof navigator === 'undefined' ? undefined : navigator));
 
   /** The rename field is open with this draft. */
   let draft: string | null = $state(null);
@@ -153,7 +156,7 @@
       type="button"
       class="hud-button"
       aria-label={h.saveLoad}
-      data-tip={tip(h.saveLoad, h.saveLoadHint)}
+      data-tip={tip(h.saveLoad, h.saveLoadHint(quickKey))}
       disabled={!onSaveLoad}
       data-testid="open-save-load"
       onclick={() => onSaveLoad?.()}

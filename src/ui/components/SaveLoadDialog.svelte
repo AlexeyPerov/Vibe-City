@@ -1,18 +1,19 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { KeepError, type ReplaceOptions, type SaveManager } from '../../game/saves.ts';
   import { isSaveError } from '../../persistence/errors.ts';
   import { downloadSave, readSaveFile, SAVE_FILE_ACCEPT } from '../../persistence/file-io.ts';
   import { isPreviousSlot, toSlotName, type SaveMeta } from '../../persistence/slots.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
+  import { isMacPlatform } from '../undo.ts';
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
   import SaveList from './SaveList.svelte';
 
   let { saves, onclose }: { saves: SaveManager; onclose: () => void } = $props();
 
-  const { bridge, snapshot } = getHud();
+  const { bridge } = getHud();
   const t = en.saves;
 
   // Saving, loading or importing: the city waits; its speed comes back when the dialog closes (P2-D44).
@@ -36,7 +37,14 @@
 
   /** `null` while the list loads. */
   let list = $state<SaveMeta[] | null>(null);
-  let nameText = $state(toSlotName(snapshot.current.name) || 'city');
+  /**
+   * The name field starts at the slot quick save writes (P2-D62): the city's own one, else the one named
+   * after it; the first list may move it on (`name-2` when another city has that name), unless the player
+   * has typed meanwhile. Then it is `settled`.
+   */
+  let nameText = $state(untrack(() => saves.quickSlot([])));
+  let settled = false;
+  const quickKey = t.quick.shortcut(isMacPlatform(typeof navigator === 'undefined' ? undefined : navigator));
   let busy = $state(false);
   let status = $state<Status | null>(null);
   /** The slot a second press of Save overwrites. */
@@ -58,6 +66,13 @@
   const reserved = $derived(isPreviousSlot(slot));
   const exists = $derived(list?.some((m) => m.name === slot) ?? false);
   const confirming = $derived(exists && overwrite === slot);
+  /** The slot Ctrl+S / ⌘S writes; the list changes with every save here, the city does not (the clock waits). */
+  const quickSlot = $derived(list ? saves.quickSlot(list) : null);
+  const nameHint = $derived.by(() => {
+    if (reserved) return t.reservedName(slot);
+    if (confirming) return t.overwriteHint(slot);
+    return slot === quickSlot ? `${t.nameHint(slot)} · ${t.quick.fieldHint(quickKey)}` : t.nameHint(slot);
+  });
   /**
    * What Load and Import do with the current city (P2-D57); the list names the slot it goes to. The city
    * only changes with a save here (which lists again): the dialog holds the clock.
@@ -67,6 +82,8 @@
   async function refresh() {
     try {
       list = await saves.list();
+      if (!settled) nameText = saves.quickSlot(list);
+      settled = true; // only the first list picks it: after a save the field keeps what was saved
     } catch (error) {
       list = [];
       status = errorStatus(error);
@@ -177,7 +194,10 @@
           id="save-name"
           type="text"
           bind:value={nameText}
-          oninput={() => (overwrite = null)}
+          oninput={() => {
+            overwrite = null;
+            settled = true;
+          }}
           maxlength={64}
           autocomplete="off"
           spellcheck="false"
@@ -190,7 +210,7 @@
         </button>
       </div>
       <small id="save-name-hint" class={reserved ? 'error' : 'hint'} data-testid="save-name-hint">
-        {reserved ? t.reservedName(slot) : confirming ? t.overwriteHint(slot) : t.nameHint(slot)}
+        {nameHint}
       </small>
     </form>
 

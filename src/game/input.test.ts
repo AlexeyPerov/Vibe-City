@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Renderer } from '../render/renderer.ts';
-import { createInput, isTypingTarget, isUndoShortcut, keyCodeOf, stepSpeed, type TilePointerEvent } from './input.ts';
+import { createInput, isQuickSaveShortcut, isTextField, isTypingTarget, isUndoShortcut, keyCodeOf, stepSpeed, type TilePointerEvent } from './input.ts';
 import type { GameSession } from './session.ts';
 import { DENSITY_DOWN_CODES, DENSITY_UP_CODES, ESCAPE_CODE, TOOL_DEFS, TOOL_FAMILIES } from './tools/registry.ts';
 
@@ -112,6 +112,49 @@ describe('isUndoShortcut: Ctrl+Z / ⌘Z (P2-D52)', () => {
     expect(isUndoShortcut(press('Z', 'KeyZ', { ctrlKey: true, shiftKey: true }))).toBe(false);
     expect(isUndoShortcut(press('z', 'KeyZ', { ctrlKey: true, altKey: true }))).toBe(false);
     expect(isUndoShortcut(press('y', 'KeyY', { ctrlKey: true }))).toBe(false);
+  });
+});
+
+describe('isQuickSaveShortcut: Ctrl+S / ⌘S (P2-D62)', () => {
+  const press = (k: string, code: string, mods: Partial<Record<'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey', boolean>>) => ({
+    key: k,
+    code,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...mods,
+  });
+
+  it('Ctrl+S and ⌘S by the letter the layout types, also without a code; the physical key without Latin letters', () => {
+    expect(isQuickSaveShortcut(press('s', 'KeyS', { ctrlKey: true }))).toBe(true);
+    expect(isQuickSaveShortcut(press('s', 'KeyS', { metaKey: true }))).toBe(true);
+    expect(isQuickSaveShortcut(press('s', '', { ctrlKey: true }))).toBe(true); // the app's built-in browser
+    expect(isQuickSaveShortcut(press('S', 'KeyS', { metaKey: true }))).toBe(true); // Caps Lock
+    expect(isQuickSaveShortcut(press('ы', 'KeyS', { ctrlKey: true }))).toBe(true);
+    // Dvorak: the S is where QWERTY has ;, the key under S types o.
+    expect(isQuickSaveShortcut(press('s', 'Semicolon', { ctrlKey: true }))).toBe(true);
+    expect(isQuickSaveShortcut(press('o', 'KeyS', { ctrlKey: true }))).toBe(false);
+  });
+
+  it('not S alone (pan down), not with Shift or Alt, not Ctrl+Z', () => {
+    expect(isQuickSaveShortcut(press('s', 'KeyS', {}))).toBe(false);
+    expect(isQuickSaveShortcut(press('S', 'KeyS', { ctrlKey: true, shiftKey: true }))).toBe(false);
+    expect(isQuickSaveShortcut(press('s', 'KeyS', { metaKey: true, altKey: true }))).toBe(false);
+    expect(isQuickSaveShortcut(press('z', 'KeyZ', { ctrlKey: true }))).toBe(false);
+    expect(isUndoShortcut(press('s', 'KeyS', { ctrlKey: true }))).toBe(false);
+  });
+
+  it('text fields keep their keys; a slider, check box or button with the focus does not', () => {
+    const el = (tagName: string, extra: Record<string, unknown> = {}) => ({ tagName, ...extra }) as unknown as EventTarget;
+    for (const type of ['text', 'search', 'number', '', 'TEXT']) expect(isTextField(el('INPUT', { type })), type).toBe(true);
+    expect(isTextField(el('textarea'))).toBe(true);
+    expect(isTextField(el('DIV', { isContentEditable: true }))).toBe(true);
+    for (const type of ['range', 'checkbox', 'radio', 'button', 'file']) expect(isTextField(el('INPUT', { type })), type).toBe(false);
+    expect(isTextField(el('BUTTON'))).toBe(false);
+    expect(isTextField(el('SELECT'))).toBe(false);
+    expect(isTextField(el('CANVAS'))).toBe(false);
+    expect(isTextField(null)).toBe(false);
   });
 });
 

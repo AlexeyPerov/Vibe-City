@@ -338,6 +338,7 @@ about $0.56–0.70 a month each.
 | `F3` | Performance overlay |
 | `?` or `F1` (or the `?` button in the top bar) | Controls: every mouse action and key, the build tools from the toolbar, **Show first steps** (pauses the clock) |
 | `Ctrl+Z` (`⌘Z` on a Mac), or **Undo** left of the toolbar | Undo the last build action — road, zone, landfill, density, building — with its full price back, until the month ends (see below) |
+| `Ctrl+S` (`⌘S` on a Mac) | Quick save: the city to its own save right away, without a window or a pause (see *Saves*) |
 
 Dragging: a **road** follows an L-shaped path from where you pressed to the cursor, along the longer
 axis first (`Shift` swaps the bend); **zones, the density brush, landfills, dezoning and bulldozing**
@@ -370,6 +371,15 @@ changes. While paused there is no hurry; at 3x a month passes in about a second.
 - **Save / Load** in the top bar: save under a name, load, delete, **Export** a city to a
   `.citysave.json` file and **Import** one back — files move between the dev server and the static
   build.
+- **Quick save**: `Ctrl+S` (`⌘S` on a Mac) saves the city as it is, without a window and without pausing;
+  a note under the top bar says where: *Saved “Demo City” as demo-city*. It writes over the city's own
+  save — the one you loaded it from or last saved it as — and otherwise uses a save named after the city,
+  if that one is free or holds this same city (not further on in game time); else `demo-city-2`, `-3`…
+  It never writes over another city's save of the same name, the autosave or a previous city. Save / Load
+  starts its name field at that save (*Ctrl+S quick-saves here*). If the save fails (the dev server is
+  down, the browser storage is full), the note says why and stays, with a **Save / Load** button — the
+  city stays in play, untouched. The key is the browser's own while you type in a field or a dialog is
+  open. There is no quick load: use Load in Save / Load, which says first what happens to the current city.
 - **Autosave**: once every 12 game months and when you leave or hide the tab (at most every 30 s, only
   if you played since). Opening the game without URL parameters continues the autosave.
 - **Previous cities**: a city with unsaved progress (played since it was last saved, loaded or imported,
@@ -393,7 +403,7 @@ changes. While paused there is no hurry; at 3x a month passes in about a second.
 | `?seed=42`, `?size=32\|64\|128` | Start a new city with this seed / map size (instead of the autosave; once you play it, the old autosave moves to the previous cities before it is written over — `?load=` too) |
 | `?load=<name>` | Load a save by name; `?load=fixture:<name>` loads a city from `fixtures/saves/` (e.g. `fixture:demo-64`) |
 | `?speed=0..3` | Initial speed (0 = paused) |
-| `?autosave=0` | Never write the autosave from this tab — nor previous cities: New / Load / Import keep no copy |
+| `?autosave=0` | Never write the autosave from this tab — nor previous cities: New / Load / Import keep no copy (Save and quick save still write: you ask for them) |
 | `?quality=low\|high` | Graphics quality for this page only (`?shadows=0` = `low`) |
 | `?debug=1` | Performance overlay and the `window.__city` debug API in the static build (always on in dev) |
 

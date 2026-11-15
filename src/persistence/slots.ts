@@ -54,6 +54,11 @@ export interface SaveMeta {
   savedAt: string | null;
   version: number | null;
   summary: SaveSummary | null;
+  /**
+   * Which city the file holds, across all its saves (`cityIdOf`: map seed and founding time); `null` when
+   * the file does not say. Quick save tells this city's save from another city's of the same name by it.
+   */
+  cityId: string | null;
   /** Size of the file (dev files); `null` in browser storage. */
   bytes: number | null;
   /** The file is not a readable save (bad JSON, another format): it can only be deleted. */
@@ -74,9 +79,27 @@ function isSummary(v: unknown): v is SaveSummary {
   return ['tick', 'population', 'funds', 'mapWidth', 'mapHeight', 'buildings'].every((k) => isNumber(s[k]));
 }
 
+/**
+ * One city across its saves, renamed or not (UX review Low 2): its map seed and founding time
+ * (`state.meta`, set when the city is created). `null` without a founding time (old test cities).
+ */
+export function cityIdOf(meta: { seed: number; createdAt: string }): string | null {
+  return meta.createdAt ? `${meta.seed}@${meta.createdAt}` : null;
+}
+
+/** The city identity of a save file's state (`state.meta`), when the file has one. */
+function fileCityId(file: Record<string, unknown>): string | null {
+  const state = file.state;
+  if (typeof state !== 'object' || state === null) return null;
+  const meta = (state as Record<string, unknown>).meta;
+  if (typeof meta !== 'object' || meta === null) return null;
+  const { seed, createdAt } = meta as Record<string, unknown>;
+  return isNumber(seed) && isString(createdAt) ? cityIdOf({ seed, createdAt }) : null;
+}
+
 /** List metadata of slot `name` holding `data` (parsed JSON, or `undefined` if it did not parse). */
 export function saveMetaOf(name: string, data: unknown, bytes: number | null = null): SaveMeta {
-  const meta: SaveMeta = { name, city: null, savedAt: null, version: null, summary: null, bytes, broken: true };
+  const meta: SaveMeta = { name, city: null, savedAt: null, version: null, summary: null, cityId: null, bytes, broken: true };
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return meta;
   const file = data as Record<string, unknown>;
   if (file.format !== 'city-builder-save') return meta;
@@ -87,6 +110,7 @@ export function saveMetaOf(name: string, data: unknown, bytes: number | null = n
     savedAt: field(file, 'savedAt', isString),
     version: field(file, 'version', isNumber),
     summary: summary && { ...summary },
+    cityId: fileCityId(file),
     broken: false,
   };
 }
@@ -130,4 +154,49 @@ export function nextPreviousSlot(
   const age = (meta: SaveMeta | null): string => (meta === null || meta.broken ? '' : (meta.savedAt ?? ''));
   const [oldest] = [...slots].sort((a, b) => age(a.meta).localeCompare(age(b.meta)) || a.name.localeCompare(b.name));
   return { name: oldest!.name, replaces: oldest!.meta };
+}
+
+/** Slots no player save takes: the autosave and the previous cities. */
+export function isReservedSlot(name: string): boolean {
+  return name === AUTOSAVE_SLOT || isPreviousSlot(name);
+}
+
+/** The slot of a city whose name leaves no letters or digits (`toSlotName` gives `''`). */
+export const QUICK_SAVE_FALLBACK = 'city';
+
+/** The city quick save writes: its name, identity (`cityIdOf`) and game day. */
+export interface QuickSaveCity {
+  name: string;
+  cityId: string | null;
+  tick: number;
+}
+
+/** `base`, then `base-2`, `base-3`…, each a slot name (the base shortened to fit the suffix). */
+function numbered(base: string, k: number): string {
+  if (k === 1) return base;
+  const suffix = `-${k}`;
+  return `${base.slice(0, SLOT_NAME_MAX - suffix.length).replace(/-+$/, '')}${suffix}`;
+}
+
+/**
+ * Where quick save (Ctrl+S / ⌘S, UX review Low 2) writes the city in play: `own` — the named slot it was
+ * loaded from or last saved to in this page — whatever that slot holds (overwriting it is the point).
+ * Without one, the slot named after the city (`toSlotName`, `city` when nothing is left) when it is free
+ * or holds this very city (`cityId`) no further on in game time; else the first such of `name-2`,
+ * `name-3`… Never the autosave or a previous-city slot, never another city's save, an unreadable file or
+ * a later save of this city.
+ */
+export function quickSaveSlot(list: readonly SaveMeta[], city: QuickSaveCity, own: string | null = null): string {
+  if (own !== null && isSlotName(own) && !isReservedSlot(own)) return own;
+  const base = toSlotName(city.name) || QUICK_SAVE_FALLBACK;
+  const byName = new Map(list.map((meta) => [meta.name, meta]));
+  // A free name is among the first `list.length + 1` candidates that are not reserved.
+  for (let k = 1; ; k++) {
+    const name = numbered(base, k);
+    if (isReservedSlot(name)) continue;
+    const meta = byName.get(name);
+    if (!meta) return name;
+    const same = !meta.broken && city.cityId !== null && meta.cityId === city.cityId;
+    if (same && (meta.summary?.tick ?? Number.POSITIVE_INFINITY) <= city.tick) return name;
+  }
 }

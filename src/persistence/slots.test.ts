@@ -4,11 +4,15 @@ import { serialize } from './format.ts';
 import {
   AUTOSAVE_SLOT,
   checkSlotName,
+  cityIdOf,
   isPreviousSlot,
+  isReservedSlot,
   nextPreviousSlot,
   PREVIOUS_SLOTS,
+  quickSaveSlot,
   sameSave,
   saveMetaOf,
+  SLOT_NAME_MAX,
   sortSaves,
   toSlotName,
   type SaveMeta,
@@ -54,5 +58,66 @@ describe('save slots', () => {
     expect(sameSave(a, meta('previous-2', 6, 'Town'))).toBe(false);
     expect(sameSave(a, meta('previous-2', 5, 'Other'))).toBe(false);
     expect(sameSave(broken('x'), broken('y'))).toBe(false);
+  });
+
+  it('a save row knows its city across saves and renames: map seed and founding time (P2-D62)', () => {
+    const founded = '2026-11-15T08:00:00.000Z';
+    const town = { ...createNewGame({ seed: 4, size: 32 }), meta: { name: 'Town', seed: 4, createdAt: founded } };
+    expect(cityIdOf(town.meta)).toBe(`4@${founded}`);
+    expect(saveMetaOf('town', serialize(town, at(1))).cityId).toBe(`4@${founded}`);
+    const renamed = { ...town, meta: { ...town.meta, name: 'Renamed' } };
+    expect(saveMetaOf('other', serialize(renamed, at(2))).cityId).toBe(`4@${founded}`);
+    // No founding time (old test cities), not a save, a file without a state: no identity.
+    expect(cityIdOf({ seed: 4, createdAt: '' })).toBeNull();
+    expect(meta('x', 1).cityId).toBeNull();
+    expect(broken('x').cityId).toBeNull();
+    expect(saveMetaOf('x', { format: 'city-builder-save', name: 'X', savedAt: at(1) }).cityId).toBeNull();
+  });
+
+  describe('quick save slot (P2-D62)', () => {
+    const ID = '4@2026-11-15T08:00:00.000Z';
+    /** A save row of `city` in slot `name`: `id` its identity, `tick` its game day. */
+    const row = (name: string, id: string | null, tick: number, city = 'Savefield'): SaveMeta => ({
+      ...meta(name, 1, city),
+      cityId: id,
+      summary: { tick, population: 0, funds: 0, mapWidth: 32, mapHeight: 32, buildings: 0 },
+    });
+    const savefield = { name: 'Savefield', cityId: ID, tick: 400 };
+
+    it('the city’s own named slot, whatever it holds; a reserved one never', () => {
+      expect(quickSaveSlot([row('mine', 'other-city', 9000)], savefield, 'mine')).toBe('mine');
+      expect(quickSaveSlot([], savefield, 'mine')).toBe('mine');
+      for (const own of [AUTOSAVE_SLOT, 'previous-2', 'Bad Name']) expect(quickSaveSlot([], savefield, own)).toBe('savefield');
+    });
+
+    it('else the slot named after the city: free, or this city no further on; else name-2, name-3…', () => {
+      expect(quickSaveSlot([], savefield)).toBe('savefield');
+      expect(quickSaveSlot([row('savefield', ID, 400)], savefield)).toBe('savefield'); // the same moment again
+      expect(quickSaveSlot([row('savefield', ID, 120)], savefield)).toBe('savefield'); // its older save
+      // Another city of that name, a later save of this one, an unreadable file, a row that does not say.
+      expect(quickSaveSlot([row('savefield', 'other-city', 10)], savefield)).toBe('savefield-2');
+      expect(quickSaveSlot([row('savefield', ID, 401)], savefield)).toBe('savefield-2');
+      expect(quickSaveSlot([broken('savefield')], savefield)).toBe('savefield-2');
+      expect(quickSaveSlot([row('savefield', null, 10)], savefield)).toBe('savefield-2');
+      const taken = [row('savefield', 'a', 10), row('savefield-2', 'b', 10), row('savefield-3', ID, 300)];
+      expect(quickSaveSlot(taken, savefield)).toBe('savefield-3');
+      expect(quickSaveSlot(taken.slice(0, 2), savefield)).toBe('savefield-3');
+      // A city with no identity (no founding time) is never taken for the one in a slot.
+      expect(quickSaveSlot([row('savefield', null, 10)], { ...savefield, cityId: null })).toBe('savefield-2');
+    });
+
+    it('never the autosave or a previous-city slot; a name with nothing usable is "city"; long names fit', () => {
+      expect(quickSaveSlot([], { ...savefield, name: 'Autosave' })).toBe('autosave-2');
+      expect(quickSaveSlot([], { ...savefield, name: 'Previous 1' })).toBe('previous-1-2');
+      expect(quickSaveSlot([], { ...savefield, name: 'Previous' })).toBe('previous');
+      expect(quickSaveSlot([row('previous', 'x', 1)], { ...savefield, name: 'Previous' })).toBe('previous-4'); // -2, -3 are reserved
+      expect(quickSaveSlot([], { ...savefield, name: '東京' })).toBe('city');
+      const long = 'a'.repeat(SLOT_NAME_MAX);
+      const name = quickSaveSlot([row(long, 'x', 1)], { ...savefield, name: long });
+      expect(name).toBe(`${'a'.repeat(SLOT_NAME_MAX - 2)}-2`);
+      expect(() => checkSlotName(name)).not.toThrow();
+      expect([AUTOSAVE_SLOT, ...PREVIOUS_SLOTS].every(isReservedSlot)).toBe(true);
+      expect(isReservedSlot('savefield')).toBe(false);
+    });
   });
 });

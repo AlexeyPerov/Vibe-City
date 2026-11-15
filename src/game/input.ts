@@ -81,16 +81,33 @@ export function keyCodeOf(e: Pick<KeyboardEvent, 'code' | 'key' | 'location'>): 
   return KEY_CODES[key] ?? null;
 }
 
+type ShortcutEvent = Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>;
+
 /**
- * Ctrl+Z (⌘Z on a Mac): the HUD's Undo (DECISIONS P2-D52). The one shortcut with Ctrl/⌘ the game takes:
- * matched like the browser's own — by the letter the layout types (`z`), and by the physical key (`KeyZ`)
- * on a layout without Latin letters. With Shift (redo elsewhere) or Alt it is not Undo.
+ * Ctrl or ⌘ with one letter and nothing else, matched like the browser's own shortcuts: by the letter the
+ * layout types, and by the physical key (`Key<L>`) on a layout without Latin letters.
  */
-export function isUndoShortcut(e: Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>): boolean {
+function isCommandLetter(e: ShortcutEvent, letter: string): boolean {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
   const key = e.key ?? '';
-  if (/^[a-z]$/i.test(key)) return key.toLowerCase() === 'z';
-  return e.code === 'KeyZ';
+  if (/^[a-z]$/i.test(key)) return key.toLowerCase() === letter;
+  return e.code === `Key${letter.toUpperCase()}`;
+}
+
+/**
+ * Ctrl+Z (⌘Z on a Mac): the HUD's Undo (DECISIONS P2-D52). With Shift (redo elsewhere) or Alt it is not
+ * Undo.
+ */
+export function isUndoShortcut(e: ShortcutEvent): boolean {
+  return isCommandLetter(e, 'z');
+}
+
+/**
+ * Ctrl+S (⌘S on a Mac): quick save (DECISIONS P2-D62), taken from the browser's "Save page as". With
+ * Shift or Alt it is not quick save.
+ */
+export function isQuickSaveShortcut(e: ShortcutEvent): boolean {
+  return isCommandLetter(e, 's');
 }
 
 /** Keys typed into form fields or editable content are not game hotkeys. */
@@ -98,6 +115,22 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   const el = target as { tagName?: string; isContentEditable?: boolean } | null;
   if (!el || typeof el.tagName !== 'string') return false;
   return el.isContentEditable === true || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName.toUpperCase());
+}
+
+/** Inputs that take typed text; a slider, check box or button does not. */
+const TEXT_INPUT_TYPES: readonly string[] = ['', 'text', 'search', 'email', 'url', 'tel', 'password', 'number'];
+
+/**
+ * A field the player types text into (a text input, a text area, editable content): its own shortcuts
+ * stay the browser's. Narrower than `isTypingTarget` — a funding slider with the focus is not one.
+ */
+export function isTextField(target: EventTarget | null): boolean {
+  const el = target as { tagName?: string; isContentEditable?: boolean; type?: unknown } | null;
+  if (!el || typeof el.tagName !== 'string') return false;
+  if (el.isContentEditable === true) return true;
+  const tag = el.tagName.toUpperCase();
+  if (tag === 'TEXTAREA') return true;
+  return tag === 'INPUT' && TEXT_INPUT_TYPES.includes(typeof el.type === 'string' ? el.type.toLowerCase() : '');
 }
 
 export function createInput(canvas: HTMLCanvasElement, session: GameSession, renderer: Renderer): GameInput {

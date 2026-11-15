@@ -21,7 +21,11 @@ export interface IndexedDbStoreOptions {
   factory?: IDBFactory;
 }
 
-function storageError(what: string, cause: unknown): SaveError {
+/** A failed request as a `storage` error; a full storage says so and what to do (P2-D62). */
+export function storageError(what: string, cause: unknown): SaveError {
+  if ((cause as { name?: unknown } | null)?.name === 'QuotaExceededError') {
+    return new SaveError('storage', 'Browser storage is full: delete old saves or export the city to a file', { cause });
+  }
   const reason = cause instanceof Error || cause instanceof DOMException ? `: ${cause.message}` : '';
   return new SaveError('storage', `Browser storage failed to ${what}${reason}`, { cause });
 }

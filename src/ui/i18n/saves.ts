@@ -54,3 +54,21 @@ export const keepTexts = {
   replaceAnywayHint: 'Replace the current city without keeping a copy of it',
   createAnyway: 'Create anyway',
 };
+
+/** Quick save, Ctrl+S / ⌘S (DECISIONS P2-D62): the note it shows and where its key is told. */
+export const quickSaveTexts = {
+  shortcut: (mac: boolean): string => (mac ? '⌘S' : 'Ctrl+S'),
+  saving: (city: string): string => `Saving “${city}”…`,
+  saved: (city: string, slot: string): string => `Saved “${city}” as ${slot}`,
+  failed: (city: string): string => `Could not save “${city}”`,
+  failedHint: 'The city is still in play: try again, or export it to a file in Save / Load.',
+  openSaveLoad: 'Save / Load',
+  dismiss: 'Dismiss',
+  /** After "Saves as “slot”" in Save / Load, when the field holds the quick save's slot. */
+  fieldHint: (key: string): string => `${key} quick-saves here`,
+  /** After the top bar's Save / Load hint. */
+  topBarHint: (key: string): string => `Quick save: ${key}`,
+  /** The Controls window's row. */
+  controls: (key: string): readonly [string, string] =>
+    [key, 'Quick save, without a window or a pause'] as const,
+};

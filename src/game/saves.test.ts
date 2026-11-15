@@ -585,3 +585,142 @@ describe('previous cities: a replaced city with unsaved progress is kept (P2-D57
     expect(store.files.get('autosave')!.state.meta.seed).toBe(8);
   });
 });
+
+describe('quick save, Ctrl+S / ⌘S (P2-D62)', () => {
+  it('a city loaded from a named slot overwrites it; from then on nothing needs keeping', async () => {
+    const store = await storeWith({ mine: serialize(town('Mine', 30), at(1)), other: serialize(town('Other', 20), at(2)) });
+    const { session, saves } = page(deserialize(store.files.get('mine')), { store, startup: FROM_SAVE });
+    session.dispatch(road(1, 1, 1, 8));
+    session.step(20);
+    expect(saves.needsKeeping).toBe(true);
+    expect(saves.quickSlot(await saves.list())).toBe('mine');
+    const played = hashState(session.state);
+    expect(await saves.quickSave()).toMatchObject({ name: 'mine', city: 'Mine', summary: { tick: 50 } });
+    expect(hashState(deserialize(store.files.get('mine')))).toBe(played);
+    expect(store.writes).toEqual(['mine']);
+    expect(saves.needsKeeping).toBe(false);
+    expect(saves.keepPlan()).toEqual({ kind: 'saved' });
+    expect(saves.isDirty).toBe(true); // the autosave slot still holds something else: the next autosave writes
+
+    // Loaded from another named slot, it is that slot's turn; Save as moves the city to its new name.
+    await saves.load('other');
+    await saves.quickSave();
+    expect(store.writes).toEqual(['mine', 'other']);
+    await saves.save('other-copy');
+    session.step(5);
+    await saves.quickSave();
+    expect(store.writes).toEqual(['mine', 'other', 'other-copy', 'other-copy']);
+  });
+
+  it('a city with no named slot: the slot named after it, free or its own older save — else name-2; then that one', async () => {
+    const otherCity = serialize(createNewGame({ seed: 8, size: 32, name: 'New City', createdAt: at(0) }), at(0));
+    const store = await storeWith({ 'new-city': otherCity });
+    const fresh = createNewGame({ seed: 9, size: 32, createdAt: at(5) }); // "New City" too
+    const { session, saves } = page(fresh, { store, startup: SEED_PAGE });
+    session.dispatch(road(1, 1, 1, 8));
+    expect(saves.quickSlot(await saves.list())).toBe('new-city-2');
+    expect(await saves.quickSave()).toMatchObject({ name: 'new-city-2', city: 'New City' });
+    expect(store.files.get('new-city')).toEqual(otherCity); // another city's save is never written over
+    // Renamed later: still its own slot.
+    session.dispatch({ type: 'setCityName', name: 'Riverside' });
+    expect(await saves.quickSave()).toMatchObject({ name: 'new-city-2', city: 'Riverside' });
+
+    // Next visit: the autosave continues it, its slot is not known — the save of this very city named
+    // after it is (older in game time): overwritten. A later save of the city is not: riverside-2.
+    const riverside = deserialize(store.files.get('new-city-2'));
+    await store.save('riverside', serialize(riverside, at(10)));
+    await store.save('autosave', serialize(riverside, at(11)));
+    const next = page(deserialize(store.files.get('autosave')), { store, startup: FROM_AUTOSAVE });
+    next.session.step(30);
+    store.writes = [];
+    expect(await next.saves.quickSave()).toMatchObject({ name: 'riverside' });
+    const branch = page(riverside, { store, startup: FROM_AUTOSAVE }); // the same city, 30 days behind that save
+    expect(await branch.saves.quickSave()).toMatchObject({ name: 'riverside-2' });
+    expect(store.writes).toEqual(['riverside', 'riverside-2']);
+  });
+
+  it('a fixture, a file, the autosave, a previous city and a new city have no slot of their own', async () => {
+    const store = await storeWith({ 'previous-1': serialize(town('Kept', 30), at(1)), autosave: serialize(town('Auto', 40), at(2)) });
+    const { session, saves, fixtures } = setupWith(store);
+    fixtures.set('demo', JSON.parse(JSON.stringify(serialize(town('Demo City', 20), at(3)))));
+    await saves.load('fixture:demo');
+    expect(saves.quickSlot([])).toBe('demo-city');
+    await saves.importData(serialize(town('Imported', 20), at(4)));
+    expect(saves.quickSlot([])).toBe('imported');
+    await saves.load('autosave', { keep: false });
+    expect(saves.quickSlot([])).toBe('auto');
+    await saves.load('previous-1', { keep: false });
+    expect(saves.quickSlot([])).toBe('kept');
+    expect(await saves.quickSave()).toMatchObject({ name: 'kept' }); // never the previous-city slot itself
+    await saves.newCity(createNewGame({ seed: 3, size: 32 }));
+    expect(session.state.meta.name).toBe('New City');
+    expect(saves.quickSlot([])).toBe('new-city');
+  });
+
+  it('works with autosave off (the player’s own act); one write for presses while it is written', async () => {
+    const { store, session, saves } = page(grownTown(40), { startup: SEED_PAGE, autosave: false });
+    session.dispatch(road(1, 1, 1, 8));
+    const first = saves.quickSave();
+    expect(saves.quickSave()).toBe(first);
+    await first;
+    expect(store.writes).toEqual(['savefield']);
+    expect(saves.keepPlan()).toEqual({ kind: 'saved' });
+    await saves.quickSave(); // a later press writes again
+    expect(store.writes).toEqual(['savefield', 'savefield']);
+  });
+
+  it('a failed write changes nothing: the city stays in play, unsaved, and the next press tries the same slot', async () => {
+    const store = new MemoryStore();
+    const save = store.save.bind(store);
+    let full = true;
+    store.save = async (name, file) => {
+      if (full) throw new SaveError('storage', 'Browser storage is full: delete old saves or export the city to a file');
+      return save(name, file);
+    };
+    const { session, saves } = page(grownTown(40), { store, startup: SEED_PAGE });
+    session.dispatch(road(1, 1, 1, 8));
+    const city = session.state;
+    const error = await saves.quickSave().catch((e: unknown) => e);
+    expect(isSaveError(error, 'storage'), String(error)).toBe(true);
+    expect(session.state).toBe(city);
+    expect(saves.needsKeeping).toBe(true);
+    full = false;
+    expect(await saves.quickSave()).toMatchObject({ name: 'savefield' });
+    expect(saves.needsKeeping).toBe(false);
+  });
+
+  it('the city as it was at the press; replaced meanwhile, the new city does not take that slot', async () => {
+    const store = new MemoryStore();
+    const list = store.list.bind(store);
+    const waiting: (() => void)[] = []; // the list reads of the quick save and of the autosave's move
+    store.list = () => new Promise((done) => waiting.push(() => void list().then(done)));
+    const { session, saves } = page(grownTown(40), { store, startup: SEED_PAGE });
+    session.dispatch(road(1, 1, 1, 8));
+    const pressed = hashState(session.state);
+    const saving = saves.quickSave();
+    await flush();
+    await saves.newCity(createNewGame({ seed: 3, size: 32, name: 'Next' }), { keep: false });
+    store.list = list;
+    for (const release of waiting) release();
+    expect(await saving).toMatchObject({ name: 'savefield', city: 'Savefield' });
+    expect(hashState(deserialize(store.files.get('savefield')))).toBe(pressed);
+    expect(saves.quickSlot([])).toBe('next');
+  });
+});
+
+/** `setup` on a given store, paused. */
+function setupWith(store: MemoryStore) {
+  const fixtures = new Map<string, unknown>();
+  const session = new GameSession(createNewGame({ seed: 5, size: 32 }), { speed: 0 });
+  let second = 0;
+  const saves = new SaveManager(session, {
+    store,
+    fixture: async (name) => {
+      if (!fixtures.has(name)) throw new SaveError('not_found', name);
+      return fixtures.get(name);
+    },
+    now: () => new Date(Date.UTC(2026, 10, 9, 12, 0, second++)).toISOString(),
+    startup: SEED_PAGE,
+  });
+  return { session, saves, fixtures };
+}

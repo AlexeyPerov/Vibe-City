@@ -133,3 +133,28 @@ test('static build: New City keeps the played city as a previous city in Indexed
   await expect(page.getByTestId('hud-date')).toHaveText(city.dateLabel);
   expect(errors).toEqual([]);
 });
+
+test('static build: Ctrl+S quick-saves to IndexedDB with autosave off, no dialog; another page loads it back bit for bit (P2-D62)', async ({ page }) => {
+  const errors = collectConsoleErrors(page);
+  await gotoGame(page, { load: 'fixture:e2e-start', speed: 0, autosave: 0 }); // quick save is the player's act: it writes
+  const at = await highwayFrame(page);
+  await selectTool(page, 'road');
+  await dragTiles(page, at(10, 0), at(10, 6));
+  await page.keyboard.press('Escape');
+  const city = await advance(page, 20);
+  const expected = await hash(page);
+  await page.keyboard.press('Control+s');
+  await expect(page.getByTestId('quick-save-note')).toHaveText(`Saved “${city.name}” as starter-town`);
+  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
+
+  await gotoGame(page, { seed: 14, size: 32, speed: 0, autosave: 0 }); // another page: the save waits in IndexedDB
+  await page.getByTestId('open-save-load').click();
+  const row = page.getByTestId('save-row-starter-town');
+  await expect(row).toContainText(city.name);
+  await expect(row).toContainText(`${city.population.toLocaleString('en-US')} residents`);
+  await page.getByTestId('save-load-starter-town').click();
+  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
+  expect(await hash(page)).toBe(expected);
+  await expect(page.getByTestId('hud-date')).toHaveText(city.dateLabel);
+  expect(errors).toEqual([]);
+});

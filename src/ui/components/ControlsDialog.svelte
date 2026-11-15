@@ -25,8 +25,9 @@
   // Reading the controls is not playing: the clock waits, like in the other system dialogs (P2-D44).
   onMount(() => bridge.holdClock());
 
+  const mac = isMacPlatform(typeof navigator === 'undefined' ? undefined : navigator);
   const mouse = [r.left, r.pan, r.right, r.wheel, r.demand];
-  const camera = [r.keys, r.space, r.speed, r.escape, r.grid, r.maps, r.perf, r.help];
+  const camera = [r.keys, r.space, r.speed, r.escape, r.grid, r.maps, r.perf, r.help, en.saves.quick.controls(en.saves.quick.shortcut(mac))];
   /** Tools with a key of their own: short names, two to a row (the window fits 1024×640, UX review Medium 7). */
   const keys: (readonly [string, string])[] = TOOL_DEFS.filter((d) => d.codes.length > 0).map((d) => [d.hotkey, en.tools.names[d.tool.id]] as const);
   /** Then the families (one key, the next kind on every press) and the modifiers. */
@@ -35,7 +36,7 @@
     r.density,
     r.shift,
     r.replace,
-    en.undo.controls(en.undo.shortcut(isMacPlatform(typeof navigator === 'undefined' ? undefined : navigator))),
+    en.undo.controls(en.undo.shortcut(mac)),
   ];
 </script>
 

@@ -15,7 +15,7 @@ import { alertTexts, inspectorTexts, mapTexts, problemTexts } from './diagnostic
 import { notificationTexts, type NotificationText } from './notifications.ts';
 import type { NotificationParams } from '../../core/sim/notifications.ts';
 import type { UiNotificationKey } from '../../game/ui-snapshot.ts';
-import { keepTexts } from './saves.ts';
+import { keepTexts, quickSaveTexts } from './saves.ts';
 import { newCityFireTexts, newToolCosts, newToolHints, newToolNames, toolTexts } from './tools.ts';
 import { undoTexts } from './undo.ts';
 
@@ -194,7 +194,7 @@ export const en = {
     servicesHint: 'Police, fire, schools, hospitals, waste and parks',
     adaptation: adaptationTexts,
     saveLoad: 'Save / Load',
-    saveLoadHint: 'Save, load, export and import cities',
+    saveLoadHint: (key: string): string => `Save, load, export and import cities. ${quickSaveTexts.topBarHint(key)}`,
     newCity: 'New',
     /** The New button's accessible name (its icon stands alone on a narrow window). */
     newCityLabel: 'New city',
@@ -303,7 +303,7 @@ export const en = {
     title: 'Controls',
     open: 'Controls and hotkeys (? or F1)',
     mouse: 'Mouse',
-    camera: 'Camera and time',
+    camera: 'Camera, time and saving',
     tools: 'Build tools',
     rows: {
       left: ['Left button', 'Use the tool: click, or drag a road, a zone or an area'],
@@ -384,6 +384,7 @@ export const en = {
     startFailed: (name: string): string => `Could not load “${name}” at start, a new city began instead.`,
     errors: saveErrors,
     ...keepTexts,
+    quick: quickSaveTexts,
   },
   newCity: {
     title: 'New city',

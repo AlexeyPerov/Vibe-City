@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { saveMetaOf } from '../../src/persistence/slots.ts';
 import { advance, collectConsoleErrors, dragTiles, gotoGame, hash, highwayFrame, selectTool, snapshot, waitForGame } from './helpers.ts';
 
 // Saves (T14): Save / Load dialog with dev files, `?load=` and fixtures, export and import, autosave on
@@ -25,6 +26,7 @@ const ready = waitForGame;
  * Saves of this page only: the test answers /__saves itself, because parallel tests share the e2e saves
  * folder with its `autosave` and previous-city slots (the server side is covered by the first test).
  * Fixtures still come from the dev server. `files`: slot → JSON text; `puts`: the slots written, in order.
+ * The list rows are the dev middleware's (`saveMetaOf`, with the city identity quick save looks at).
  */
 async function pageSaves(page: Page, initial: Record<string, string> = {}): Promise<{ files: Map<string, string>; puts: string[] }> {
   const files = new Map(Object.entries(initial));
@@ -35,10 +37,7 @@ async function pageSaves(page: Page, initial: Record<string, string> = {}): Prom
     if (name.startsWith('fixtures/')) {
       await route.continue();
     } else if (name === '') {
-      const list = [...files].map(([slot, text]) => {
-        const file = JSON.parse(text) as { name: string; savedAt: string; version: number; summary: unknown };
-        return { name: slot, city: file.name, savedAt: file.savedAt, version: file.version, summary: file.summary, bytes: null, broken: false };
-      });
+      const list = [...files].map(([slot, text]) => saveMetaOf(slot, JSON.parse(text)));
       await route.fulfill({ json: list });
     } else if (request.method() === 'PUT') {
       files.set(name, request.postData() ?? '');
@@ -312,6 +311,138 @@ test('a ?seed= page moves the old autosave to a previous city once its new city 
   await expect(page.getByTestId('new-city-dialog')).toHaveCount(0);
   expect(saves.puts).toHaveLength(written);
   expect(errors).toEqual([]);
+});
+
+/**
+ * Records whether the page took the last Ctrl/⌘+S from the browser ("Save page as"): a window listener in
+ * the capture phase added after the game's own reads `defaultPrevented` — before a modal dialog or the
+ * Budget panel stops the key on its way up.
+ */
+async function watchSaveKey(page: Page): Promise<() => Promise<boolean | null>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __saveKey: boolean | null };
+    w.__saveKey = null;
+    window.addEventListener('keydown', (e) => {
+      if (e.key.toLowerCase() === 's' && (e.ctrlKey || e.metaKey)) w.__saveKey = e.defaultPrevented;
+    }, { capture: true });
+  });
+  return () =>
+    page.evaluate(() => {
+      const w = window as unknown as { __saveKey: boolean | null };
+      const seen = w.__saveKey;
+      w.__saveKey = null;
+      return seen;
+    });
+}
+
+const QUICK_KEY = /(Ctrl\+S|⌘S)/;
+
+test('Ctrl+S quick-saves the city without a dialog or a pause; it is listed and loads back bit for bit (P2-D62)', async ({ page }) => {
+  const saves = await pageSaves(page);
+  const errors = await boot(page, '?load=fixture:e2e-start&speed=0');
+  const prevented = await watchSaveKey(page);
+  const note = page.getByTestId('quick-save-note');
+  expect(await page.getByTestId('open-save-load').getAttribute('data-tip')).toMatch(new RegExp(`Quick save: ${QUICK_KEY.source}`));
+  await buildStreet(page);
+  const city = await snapshot(page);
+  const saved = await hash(page);
+
+  // A fixture has no save of its own: the slot is named after the city. The browser's dialog never opens.
+  await page.keyboard.press('Control+s');
+  await expect(note).toHaveText(`Saved “${city.name}” as starter-town`);
+  expect(await prevented()).toBe(true);
+  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
+  expect(saves.puts).toEqual(['starter-town']);
+  await expect(note).toHaveCount(0); // it goes by itself
+
+  // Played on, then loaded back from Save / Load: the quick-saved city, bit for bit. The field offers its slot.
+  await advance(page, 30);
+  await page.getByTestId('open-save-load').click();
+  const row = page.getByTestId('save-row-starter-town');
+  await expect(row).toContainText(city.name);
+  await expect(row).toContainText(`${city.population.toLocaleString('en-US')} residents`);
+  await expect(page.getByTestId('save-name')).toHaveValue('starter-town');
+  await expect(page.getByTestId('save-name-hint')).toHaveText(new RegExp(`^Saves as “starter-town” · ${QUICK_KEY.source} quick-saves here$`));
+  await page.getByTestId('save-load-starter-town').click();
+  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
+  expect(await hash(page)).toBe(saved);
+  expect(saves.puts).toEqual(['starter-town', 'previous-1']); // the 30 played days were kept first (P2-D57)
+
+  // Loaded from it, the city writes over its own slot; the clock runs on at 3x while it saves.
+  await page.getByTestId('speed-3').click();
+  const before = (await snapshot(page)).tick;
+  await page.keyboard.press('Control+s');
+  await expect(note).toHaveText(`Saved “${city.name}” as starter-town`);
+  expect(await prevented()).toBe(true);
+  expect(saves.puts).toEqual(['starter-town', 'previous-1', 'starter-town']);
+  const running = await snapshot(page);
+  expect(running.speed).toBe(3);
+  await expect.poll(async () => (await snapshot(page)).tick).toBeGreaterThan(before);
+  await page.getByTestId('speed-0').click();
+
+  // With the keys in the Budget panel (not a modal window) it saves too.
+  await page.getByTestId('open-budget').click();
+  await expect(page.getByTestId('budget-panel')).toBeFocused();
+  await page.keyboard.press('Control+s');
+  await expect(note).toHaveText(`Saved “${city.name}” as starter-town`);
+  expect(await prevented()).toBe(true);
+  await expect.poll(() => saves.puts.length).toBe(4);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('budget-panel')).toHaveCount(0);
+
+  // Over a modal window or in a text field, the key is not the game's: nothing is written.
+  await page.keyboard.press('F1');
+  await expect(page.getByTestId('controls-dialog')).toContainText(new RegExp(`${QUICK_KEY.source}\\s*Quick save`));
+  await page.keyboard.press('Control+s');
+  expect(await prevented()).toBe(false);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('city-name').click();
+  await page.getByTestId('city-name-input').press('Control+s');
+  expect(await prevented()).toBe(false);
+  await page.getByTestId('city-name-input').press('Escape');
+  expect(saves.puts).toHaveLength(4);
+  expect(errors).toEqual([]);
+});
+
+test('a failed quick save says why and keeps the city in play; Save / Load is one click away (P2-D62)', async ({ page }) => {
+  const saves = await pageSaves(page, { 'fire-town': readFileSync(resolve('fixtures/saves/e2e-start.json'), 'utf8') });
+  let full = true;
+  // Registered after pageSaves, so asked first: the dev server's disk is full while `full` holds.
+  await page.route('**/__saves/**', async (route: Route) => {
+    if (full && route.request().method() === 'PUT') await route.fulfill({ status: 500, json: { error: 'storage', message: 'ENOSPC: no space left on device' } });
+    else await route.fallback();
+  });
+  const errors = await boot(page, '?load=fixture:e2e-fire&speed=0');
+  const city = await advance(page, 10);
+  const expected = await hash(page);
+
+  await page.keyboard.press('Control+s');
+  const note = page.getByTestId('quick-save-note');
+  await expect(note).toHaveAttribute('data-tone', 'bad');
+  await expect(note).toContainText(`Could not save “${city.name}”`);
+  await expect(note).toContainText('The storage is not available.');
+  await expect(note).toContainText('ENOSPC: no space left on device');
+  await expect(note).toContainText('The city is still in play');
+  expect(await hash(page)).toBe(expected);
+  expect(saves.puts).toEqual([]);
+  // "Fire Town" has a save named after it that holds another city: it is not that one's slot.
+  full = false;
+  await page.getByTestId('quick-save-dismiss').click();
+  await expect(note).toHaveCount(0);
+  await page.keyboard.press('Control+s');
+  await expect(note).toHaveText(`Saved “${city.name}” as fire-town-2`);
+  expect(saves.puts).toEqual(['fire-town-2']);
+  expect(JSON.parse(saves.files.get('fire-town')!).name).toBe('Starter Town');
+
+  // The failure's button opens Save / Load, where the city can be exported or saved under another name.
+  full = true;
+  await page.keyboard.press('Control+s');
+  await expect(note).toHaveAttribute('data-tone', 'bad');
+  await page.getByTestId('quick-save-open').click();
+  await expect(page.getByTestId('save-load-dialog')).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await expect(page.getByTestId('save-name')).toHaveValue('fire-town-2');
+  expect(errors.filter((e) => !/status of 500/.test(e))).toEqual([]);
 });
 
 test('?load=fixture: loads a committed fixture; a missing save opens the dialog with the reason', async ({ page }) => {
