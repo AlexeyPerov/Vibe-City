@@ -9,6 +9,7 @@
   import Icon from './Icon.svelte';
   import InfoFacility from './InfoFacility.svelte';
   import InfoLandfill from './InfoLandfill.svelte';
+  import InfoSection from './InfoSection.svelte';
   import InfoZone from './InfoZone.svelte';
 
   let { tile }: { tile: TileDetails } = $props();
@@ -95,10 +96,6 @@
           <dt>{t.upkeep}</dt>
           <dd class="num">{t.perMonth(formatMoney(b.upkeep))}</dd>
         {/if}
-        {#if b.powerUse > 0 || b.waterUse > 0}
-          <dt>{t.uses}</dt>
-          <dd class="num">{t.use(b.powerUse, b.waterUse)}</dd>
-        {/if}
         {#if b.readyInDays !== null}
           <dt>{t.readyIn}</dt>
           <dd class="num">{t.days(b.readyInDays)}</dd>
@@ -112,11 +109,25 @@
         {/if}
       </dl>
       {#if b.class === 'civic'}<InfoFacility building={b} />{/if}
-      {#if b.zoneInfo}<InfoZone info={b.zoneInfo} shortage={tile.shortage} />{/if}
     </section>
   {/if}
 
-  <section class="services">
+  <!--
+    What the player asks first — why the lot or the building does not grow — right after what stands
+    there; the services, indicators and land fold below it on a short window (UX review Medium 7).
+  -->
+  {#if tile.growth}
+    <GrowthBlockers growth={tile.growth} building={b} zone={tile.zone} />
+  {/if}
+
+  {#if b?.zoneInfo}<InfoZone info={b.zoneInfo} shortage={tile.shortage} />{/if}
+
+  <InfoSection
+    id="land"
+    title={d.sections.land}
+    summary={d.landSummary(tile.power, tile.water, tile.desirability)}
+    tone={(b || tile.zone) && !(tile.power && tile.water) ? 'warn' : 'muted'}
+  >
     <div class="flags">
       <span class={['flag', { on: tile.power }]} data-testid="info-power">
         <Icon name="power" size={14} />{t.power}
@@ -124,6 +135,9 @@
       <span class={['flag', 'water', { on: tile.water }]} data-testid="info-water">
         <Icon name="water" size={14} />{t.water}
       </span>
+      {#if b && (b.powerUse > 0 || b.waterUse > 0)}
+        <span class="uses num" data-testid="info-uses">{t.uses}: {t.use(b.powerUse, b.waterUse)}</span>
+      {/if}
     </div>
     <div class="meter" data-testid="info-desirability">
       <span>{t.desirability}</span>
@@ -136,17 +150,14 @@
       <span class="track"><span class="fill bad-fill" style:width={`${tile.pollution}%`}></span></span>
       <span class="num value">{tile.pollution}</span>
     </div>
-  </section>
-
-  {#if tile.growth}
-    <GrowthBlockers growth={tile.growth} building={b} zone={tile.zone} />
-  {/if}
+  </InfoSection>
 </aside>
 
 <style>
   .info {
     box-sizing: border-box;
-    width: 316px; /* 290 px of content, as before, plus padding and border */
+    /* 290 px of content, as before, plus padding and border; a side panel's width while it stacks into its column. */
+    width: var(--info-w, 316px);
     /* Set by the HUD: below the notices, shorter while the city summary is open (padding included). */
     max-height: var(--info-max, calc(100vh - 150px));
     overflow-y: auto;
@@ -264,8 +275,15 @@
 
   .flags {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 6px;
     margin-bottom: 8px;
+  }
+
+  .uses {
+    color: var(--hud-muted);
+    font-size: 12px;
   }
 
   .flag {

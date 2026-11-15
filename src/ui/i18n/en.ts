@@ -196,6 +196,8 @@ export const en = {
     saveLoad: 'Save / Load',
     saveLoadHint: 'Save, load, export and import cities',
     newCity: 'New',
+    /** The New button's accessible name (its icon stands alone on a narrow window). */
+    newCityLabel: 'New city',
     newCityHint: 'Start a new city',
     log: 'Notifications',
     logHint: (unread: number): string => (unread > 0 ? `Notifications (${formatCount(unread)} new)` : 'Notifications'),

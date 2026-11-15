@@ -23,6 +23,10 @@ Built with [Babylon.js](https://www.babylonjs.com/) 9, [Svelte](https://svelte.d
 - A desktop browser with **WebGL2**: current Chrome, Edge or Firefox. The prototype is tested in
   Chrome / Chromium only; other browsers with WebGL2 should work but have not been checked. Mouse and
   keyboard; phones and tablets are not supported.
+- A window of **1024×640 or larger**. On narrow and short windows the HUD gets compact so the map keeps
+  its middle: up to 1260 px wide the top bar's buttons show icons only (hover for the name), up to
+  720 px high the overlays panel is a single **Maps** button, and below 1600 px wide City issues and
+  the inspector stack into the Budget / Services panel's column instead of standing beside it.
 
 ## Quick start
 
@@ -124,9 +128,12 @@ first steps** at the top of the Controls window (`?`) brings it back.
    Budget and Services open as a **panel at the right edge**, under the top bar — one at a time; the top
    bar button opens it in place of the other one and closes it when pressed again. Nothing dims or
    covers the middle of the map: the clock runs, the open map and the markers change as you move a
-   slider, and the camera, clicks on the map (inspecting a building) and the tools work as usual. The
-   notifications, City issues and the inspector stand left of the panel (the first steps checklist
-   steps aside until it closes). Keys go where you last clicked: in the panel they move its sliders and
+   slider, and the camera, clicks on the map (inspecting a building) and the tools work as usual. On a
+   window 1600 px wide or wider the notifications, City issues and the inspector stand left of the
+   panel; on a narrower one they would cover the middle of the map, so City issues (or the notification
+   log) take the top of the panel's column, the inspector its bottom, and the panel the height between
+   them (toasts still show left of the panel, at the top). The first steps checklist steps aside until
+   the panel closes. Keys go where you last clicked: in the panel they move its sliders and
    tabs and pick no tool; after a click on the map they are the game's again. `Esc` closes the panel from
    anywhere — before City issues or the notification log, so a budget opened from a fix closes first.
 8. **Public buildings** come in three toolbar groups, each with a palette above the toolbar while it
@@ -214,7 +221,10 @@ first steps** at the top of the Controls window (`?`) brings it back.
    from green: teal is good, amber is short (connected or in reach, but not enough), vermilion is
    missing — and every state where nothing serves a building (no road in reach, out of reach, only
    stopped buildings in reach, no road) or a public building is stopped is also **striped**, on the map
-   and on its legend swatch. Scales run from vermilion through yellow to teal-blue.
+   and on its legend swatch. Scales run from vermilion through yellow to teal-blue. On a window 720 px
+   high or less the overlays panel is one **Maps** button showing the map that is on: it opens the
+   twelve maps, named, beside it (from the keyboard too: `Enter` opens it on the current map, `Esc`
+   closes it); a legend taller than the room under the top bar scrolls instead of covering it.
    **Inspect** (`Q`) a tile: the info panel answers *"Why isn't it growing?"* with a checklist of
    everything the next step needs — *Stage 2 needs all of these*: a road to the highway, power (from
    stage 2), water (from stage 3), a density that allows the stage, demand, desirability and age, each
@@ -226,7 +236,12 @@ first steps** at the top of the Controls window (`?`) brings it back.
    reach…; muted, with a note, while a missing service costs nothing yet — below 1,000 residents),
    crime, fire risk, education and health (now → where they are heading) and its street waste;
    *Why this value?* breaks desirability down into every term, with service penalties marked by the
-   share they count at (small towns and cities in the v1 transition pay less). A public building shows
+   share they count at (small towns and cities in the v1 transition pay less). The checklist comes
+   right after what stands on the tile; **Services**, **Indicators** and **Power, water and land** fold
+   below it under a one-line gist (*All served*, *Crime 6 · fire risk 13*, *Desirability 67* or *No
+   power or water*): open on a window 900 px tall or taller, folded on a shorter one until you open
+   them, and they stay as you left them for every tile you inspect. A checklist with nothing crossed
+   folds the same way to one line, *Stage 3: all 7 conditions met*. A public building shows
    whether it works and why not, its funding, capacity, how much of the need in its reach it serves —
    and how much of the rest other buildings of the service serve and how much is left without a place —
    and its upkeep; a park, how much it adds to the lots around it; a landfill tile, how much it holds,
@@ -314,7 +329,7 @@ about $0.56–0.70 a month each.
 | `B` | Waste: landfill, recycling center, incinerator (the kind used last; again: the next one) |
 | `Shift` + click with a building tool | Replace the homes, shops and factories in the way (their demolition is added to the price; see *Building over zoned land and houses*) |
 | `G` | Grid on/off (always on while building) |
-| `O` | Cycle map overlays (12 maps; the legend switches a service map between coverage and result) |
+| `O` | Cycle map overlays (12 maps; the legend switches a service map between coverage and result; on a short window the **Maps** button lists them by name) |
 | `F3` | Performance overlay |
 | `?` or `F1` (or the `?` button in the top bar) | Controls: every mouse action and key, the build tools from the toolbar, **Show first steps** (pauses the clock) |
 | `Ctrl+Z` (`⌘Z` on a Mac), or **Undo** left of the toolbar | Undo the last build action — road, zone, landfill, density, building — with its full price back, until the month ends (see below) |

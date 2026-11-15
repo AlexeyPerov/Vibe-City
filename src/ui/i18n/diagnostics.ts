@@ -202,6 +202,17 @@ export const inspectorTexts = {
   /** "52 → 85": now and where the monthly step takes it. */
   towards: (value: number, target: number): string => (value === target ? `${value}` : `${value} → ${target}`),
   towardsHint: 'Now → where it moves a little each month with the services it gets',
+  /**
+   * The inspector's folding sections (UX review Medium 7) and what a folded one still says: services
+   * short of what the building needs, the indicators, the land under it.
+   */
+  sections: { services: 'Services', indicators: 'Indicators', land: 'Power, water and land' } as const,
+  servicesSummary: (short: number, total: number): string =>
+    short === 0 ? (total === 0 ? 'None needed' : 'All served') : `${formatCount(short)} of ${formatCount(total)} short`,
+  indicatorsSummary: (crime: number | null, fireRisk: number | null): string =>
+    [crime === null ? '' : `crime ${crime}`, fireRisk === null ? '' : `fire risk ${fireRisk}`].filter(Boolean).join(' · ').replace(/^./, (c) => c.toUpperCase()),
+  landSummary: (power: boolean, water: boolean, desirability: number): string =>
+    power && water ? `Desirability ${desirability}` : !power && !water ? 'No power or water' : power ? 'No water' : 'No power',
   backlog: 'Street waste',
   backlogValue: (b: BacklogView): string => `${formatCount(b.units)} units (${FREE} harmless)`,
   backlogEffect: (b: BacklogView): string =>

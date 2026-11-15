@@ -342,8 +342,10 @@
   .log {
     display: flex;
     flex-direction: column;
-    width: 340px;
-    max-height: min(460px, calc(100vh - 220px));
+    box-sizing: border-box;
+    /* A side panel's column while the column stacks into it (UX review Medium 7). */
+    width: var(--column-w, 340px);
+    max-height: var(--log-max, min(460px, calc(100vh - 220px)));
   }
 
   .log header {

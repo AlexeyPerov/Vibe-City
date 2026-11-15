@@ -130,4 +130,19 @@ describe('diagnostics texts (P2-11)', () => {
     );
     expect(t.shortage({ factor: 1, ramp: 1, adaptation: 1 })).toBeNull();
   });
+
+  it('a folded inspector section still says the gist (UX review Medium 7)', () => {
+    const i = en.inspect;
+    expect(i.servicesSummary(0, 4)).toBe('All served');
+    expect(i.servicesSummary(0, 0)).toBe('None needed');
+    expect(i.servicesSummary(2, 4)).toBe('2 of 4 short');
+    expect(i.indicatorsSummary(6, 13)).toBe('Crime 6 · fire risk 13');
+    expect(i.indicatorsSummary(null, 13)).toBe('Fire risk 13');
+    expect(i.indicatorsSummary(null, null)).toBe('');
+    expect(i.landSummary(true, true, 60)).toBe('Desirability 60');
+    expect(i.landSummary(false, true, 41)).toBe('No power');
+    expect(i.landSummary(true, false, 41)).toBe('No water');
+    expect(i.landSummary(false, false, 12)).toBe('No power or water');
+    expect(Object.values(i.sections)).toEqual(['Services', 'Indicators', 'Power, water and land']);
+  });
 });

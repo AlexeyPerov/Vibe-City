@@ -196,6 +196,8 @@ export const growthTexts = {
   chance: (p: number): string => `~${Math.max(1, Math.round(p * 100))}% chance each month`,
   /** Heading of the checklist: every condition is needed, not one of them. */
   needs: (step: GrowthStep): string => `${capital(stepGoal(step))} needs all of these`,
+  /** The folded checklist of a tile that meets every condition of its next step (UX review Medium 7). */
+  allMet: (step: GrowthStep, count: number): string => `${capital(stepGoal(step))}: all ${formatCount(count)} conditions met`,
   /** Unmet conditions of the checklist. */
   missing: (n: number): string => `${formatCount(n)} missing`,
   /** One line of the checklist: a met condition with its numbers, or what is wrong. */
@@ -224,4 +226,8 @@ export const overlayTexts = {
   hotkey: 'O',
   cycleHint: 'O switches overlays',
   close: 'Hide the overlay',
+  /** The Maps button of a short window (UX review Medium 7): the twelve maps open in a popover. */
+  menu: 'Maps',
+  menuLabel: (shown: string | null): string => (shown === null ? 'Maps' : `Maps: ${shown}`),
+  menuHint: 'Click for all twelve maps; O cycles them',
 };

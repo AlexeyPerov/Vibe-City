@@ -42,6 +42,8 @@ export const ICONS = {
   water: { fill: ['M12 2.5c-3.8 4.8-6.5 8.4-6.5 11.7a6.5 6.5 0 0 0 13 0c0-3.3-2.7-6.9-6.5-11.7z'] },
   pause: { fill: ['M6.5 5h3.5v14H6.5z', 'M14 5h3.5v14H14z'] },
   play: { fill: ['M7 4.5l12.5 7.5L7 19.5z'] },
+  /** UX review Medium 7: the Maps button of a short window — stacked map sheets. */
+  maps: { stroke: ['M12 3.5l9 4.5-9 4.5-9-4.5z', 'M3 12.5l9 4.5 9-4.5', 'M3 16.5l9 4.5 9-4.5'] },
   budget: { stroke: ['M3 20.5h18', 'M6 20.5v-7', 'M11 20.5V8', 'M16 20.5v-10', 'M20.5 4.5l-5 4-4-2.5-6.5 4.5'] },
   // City services window (P2-10): a public building with columns.
   services: { stroke: ['M3.5 9L12 4l8.5 5z', 'M6 11.5v6', 'M10 11.5v6', 'M14 11.5v6', 'M18 11.5v6', 'M3.5 20.5h17'] },

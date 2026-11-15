@@ -1,5 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
-import { advance, buildingsOfKind, clickTile, collectConsoleErrors, gotoGame, NEW_PLAYER, snapshot, view, waitForCameraIdle } from './helpers.ts';
+import {
+  advance,
+  buildingsOfKind,
+  clickTile,
+  collectConsoleErrors,
+  gotoGame,
+  mapCoverage,
+  NEW_PLAYER,
+  pickMap,
+  snapshot,
+  view,
+  waitForCameraIdle,
+} from './helpers.ts';
 
 // The Budget and Services side panels (DECISIONS P2-D54): docked at the right edge, not modal. The city
 // stays visible and alive beside them — the clock, the open map, the camera, clicks on the map — and the
@@ -80,7 +92,8 @@ test.describe('at 1280×800', () => {
     expect(Math.hypot(panned.target.x - zoomed.target.x, panned.target.y - zoomed.target.y)).toBeGreaterThan(1);
     await expect(panel).toBeVisible();
 
-    // A click on the map inspects: the info panel stands left of the side panel.
+    // A click on the map inspects: below 1600 px the column beside the panel would reach the screen centre,
+    // so the info panel takes the bottom of the panel's column and the panel ends above it (UX review Medium 7).
     const station = await page.evaluate(() => {
       const c = window.__city!;
       const n = c.getSnapshot().mapSize;
@@ -93,7 +106,12 @@ test.describe('at 1280×800', () => {
     await expect(info).toBeVisible();
     await expect(info).toContainText('Police station');
     const infoBox = (await info.boundingBox())!;
-    expect(infoBox.x + infoBox.width).toBeLessThanOrEqual(box.x);
+    const shorter = (await panel.boundingBox())!;
+    expect(infoBox.x).toBeCloseTo(box.x, 0);
+    expect(infoBox.width).toBeCloseTo(box.width, 0);
+    expect(shorter.y).toBeCloseTo(box.y, 0);
+    expect(shorter.y + shorter.height).toBeLessThanOrEqual(infoBox.y);
+    expect(await onMap(page, { x: 640, y: 400 }), 'the screen centre shows the map').toBe(true);
 
     // The keys follow the click: on the map they are the game's (X picks the bulldozer, the panel stays);
     // Esc closes the panel and only it, the next Esc drops the tool.
@@ -195,13 +213,15 @@ test.describe('at 1280×800', () => {
 });
 
 // A new player's browser: the first steps checklist (P2-D49) steps aside for the panel and comes back.
+// Below 1600 px City issues and the info panel stack into the panel's column (UX review Medium 7): the
+// screen centre stays the map's and so does about half of the window, whatever is open.
 test.describe('layout', () => {
   test.use({ storageState: NEW_PLAYER });
 
   for (const size of [
-    { width: 1024, height: 640 },
-    { width: 1280, height: 800 },
-    { width: 1366, height: 768 },
+    { width: 1024, height: 640, free: 0.47 },
+    { width: 1280, height: 800, free: 0.53 },
+    { width: 1366, height: 768, free: 0.53 },
   ]) {
     test(`layout at ${size.width}×${size.height}: the budget panel keeps off the HUD panels and the map centre`, async ({ page }) => {
       await page.setViewportSize(size);
@@ -227,20 +247,29 @@ test.describe('layout', () => {
         }
       };
       const centre = { x: size.width / 2, y: size.height / 2 };
+      /** The screen centre and at least `size.free` of the window show the map. */
+      const roomy = async (what: string) => {
+        const c = await mapCoverage(page);
+        expect(c.centre, `${what}: the screen centre shows the map`).toBe(true);
+        expect(c.free, `${what}: the share of the window that shows the map`).toBeGreaterThanOrEqual(size.free);
+      };
       await expect(page.getByTestId('first-steps')).toBeVisible();
       await page.getByTestId('open-budget').click();
       await expect(page.getByTestId('budget-panel')).toBeVisible();
       await expect(page.getByTestId('first-steps')).toHaveCount(0); // it steps aside, the map centre stays clear
       expect(await onMap(page, centre), 'the screen centre shows the map').toBe(true);
       await check(['toolbar', 'demand-bars', 'overlay-toggle']);
+      await roomy('the panel');
       // A service map: its legend at the left, the panel at the right.
-      await page.getByTestId('overlay-police').click();
+      await pickMap(page, 'police');
       await check(['toolbar', 'demand-bars', 'overlay-toggle', 'overlay-legend']);
+      await roomy('the panel and a map');
       // Inspecting the tile at the centre: the info panel stands left of the side panel.
       const tile = (await page.evaluate(([x, y]) => window.__city!.screenToTile(x!, y!), [centre.x, centre.y]))!;
       await clickTile(page, tile);
       await expect(page.getByTestId('info-panel')).toBeVisible();
       await check(['toolbar', 'demand-bars', 'overlay-toggle', 'overlay-legend', 'info-panel']);
+      await roomy('the panel, a map and the info panel');
       // The palettes and the density picker above the toolbar (a tool drops the selection): the panel ends above them.
       for (const family of ['services', 'parks', 'waste'] as const) {
         await page.getByTestId(`tool-family-${family}`).click();
@@ -252,12 +281,21 @@ test.describe('layout', () => {
       await page.getByTestId('open-issues').click();
       await expect(page.getByTestId('city-issues')).toBeVisible();
       await check(['toolbar', 'zone-density', 'demand-bars', 'overlay-toggle', 'city-issues']);
+      await roomy('the panel and City issues');
+      // All three: City issues at the top of the panel's column, the info panel at its bottom.
+      await page.getByTestId('tool-inspect').click();
+      await clickTile(page, tile);
+      await expect(page.getByTestId('info-panel')).toBeVisible();
+      await check(['toolbar', 'demand-bars', 'overlay-toggle', 'city-issues', 'info-panel']);
+      await roomy('the panel, City issues and the info panel');
       await page.screenshot({ path: `test-results/shots/side-panel-${size.width}x${size.height}.png` });
-      // Esc closes the panel, then City issues: the checklist is back.
+      // Esc closes the panel, then City issues, then the selection: the checklist is back.
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('budget-panel')).toHaveCount(0);
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('city-issues')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('info-panel')).toHaveCount(0);
       await expect(page.getByTestId('first-steps')).toBeVisible();
       expect(errors).toEqual([]);
     });

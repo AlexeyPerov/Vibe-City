@@ -238,3 +238,36 @@ export async function highwayFrame(page: Page): Promise<(along: number, across: 
   const { axis, at } = found!;
   return (along, across) => (axis === 'row' ? { x: along, y: at + across } : { x: at + across, y: along });
 }
+
+/**
+ * Shows a map like a player: its button in the maps panel, or — on a short window, where the panel is
+ * one Maps button (UX review Medium 7) — the Maps button, then the map in its popover.
+ */
+export async function pickMap(page: Page, kind: string): Promise<void> {
+  const menu = page.getByTestId('overlay-menu');
+  if (await menu.isVisible()) {
+    await menu.click();
+    await expect(page.getByTestId('overlay-popover')).toBeVisible();
+  }
+  await page.getByTestId(`overlay-${kind}`).click();
+}
+
+/**
+ * How much of the window shows the map (UX review Medium 7): the share of the points of an 8 px grid
+ * where the pointer reaches the canvas, not a HUD panel (what a click would hit), and whether the screen
+ * centre does. Transient tips and toasts count as panels while they are there.
+ */
+export async function mapCoverage(page: Page): Promise<{ free: number; centre: boolean }> {
+  return page.evaluate(() => {
+    const step = 8;
+    let free = 0;
+    let all = 0;
+    for (let y = step / 2; y < innerHeight; y += step) {
+      for (let x = step / 2; x < innerWidth; x += step) {
+        all++;
+        if (document.elementFromPoint(x, y)?.id === 'game') free++;
+      }
+    }
+    return { free: free / all, centre: document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.id === 'game' };
+  });
+}

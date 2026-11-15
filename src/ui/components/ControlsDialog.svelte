@@ -27,9 +27,10 @@
 
   const mouse = [r.left, r.pan, r.right, r.wheel, r.demand];
   const camera = [r.keys, r.space, r.speed, r.escape, r.grid, r.maps, r.perf, r.help];
-  /** Tools with a key of their own, then the families (one key, the next kind on every press). */
+  /** Tools with a key of their own: short names, two to a row (the window fits 1024×640, UX review Medium 7). */
+  const keys: (readonly [string, string])[] = TOOL_DEFS.filter((d) => d.codes.length > 0).map((d) => [d.hotkey, en.tools.names[d.tool.id]] as const);
+  /** Then the families (one key, the next kind on every press) and the modifiers. */
   const tools: (readonly [string, string])[] = [
-    ...TOOL_DEFS.filter((d) => d.codes.length > 0).map((d) => [d.hotkey, en.tools.names[d.tool.id]] as const),
     ...TOOL_FAMILIES.map((f) => [f.hotkey, `${en.tools.families[f.id]}: ${t.family(en.tools.familyHints[f.id].toLowerCase())}`] as const),
     r.density,
     r.shift,
@@ -38,19 +39,24 @@
   ];
 </script>
 
-{#snippet table(title: string, rows: readonly (readonly [string, string])[])}
+{#snippet rows(list: readonly (readonly [string, string])[], pairs = false)}
+  <dl class={{ pairs }}>
+    {#each list as [key, what] (key + what)}
+      <dt><kbd>{key}</kbd></dt>
+      <dd>{what}</dd>
+    {/each}
+  </dl>
+{/snippet}
+
+{#snippet table(title: string, list: readonly (readonly [string, string])[])}
   <section>
     <h3>{title}</h3>
-    <dl>
-      {#each rows as [key, what] (key + what)}
-        <dt><kbd>{key}</kbd></dt>
-        <dd>{what}</dd>
-      {/each}
-    </dl>
+    {@render rows(list)}
   </section>
 {/snippet}
 
-<Modal title={t.title} {onclose} testid="controls-dialog" width={720}>
+<!-- Wide and tight enough to fit a 1024×640 window without scrolling (UX review Medium 7). -->
+<Modal title={t.title} {onclose} testid="controls-dialog" width={940}>
   <p class="first-steps">
     <span><strong>{steps.reopenTitle}</strong> {steps.reopenHint}</span>
     <button type="button" class="hud-button outlined" data-testid="controls-first-steps" onclick={onFirstSteps}>{steps.reopen}</button>
@@ -60,7 +66,11 @@
       {@render table(t.mouse, mouse)}
       {@render table(t.camera, camera)}
     </div>
-    {@render table(t.tools, tools)}
+    <section>
+      <h3>{t.tools}</h3>
+      {@render rows(keys, true)}
+      {@render rows(tools)}
+    </section>
   </div>
 </Modal>
 
@@ -68,11 +78,12 @@
   .columns {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 4px 24px;
+    gap: 4px 28px;
+    line-height: 1.3;
   }
 
   section + section {
-    margin-top: 14px;
+    margin-top: 12px;
   }
 
   .first-steps {
@@ -80,8 +91,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    margin: 0 0 14px;
-    padding-bottom: 12px;
+    margin: 0 0 10px;
+    padding-bottom: 10px;
     border-bottom: 1px solid var(--hud-divider);
     color: var(--hud-muted);
   }
@@ -98,7 +109,7 @@
   }
 
   h3 {
-    margin: 0 0 8px;
+    margin: 0 0 6px;
     font-size: 11px;
     font-weight: 650;
     letter-spacing: 0.07em;
@@ -109,9 +120,14 @@
   dl {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: 5px 12px;
+    gap: 3px 12px;
     margin: 0;
     align-items: baseline;
+  }
+
+  dl.pairs {
+    grid-template-columns: max-content 1fr max-content 1fr;
+    margin-bottom: 8px;
   }
 
   dt {
@@ -130,7 +146,7 @@
     border-radius: 4px;
     border: 1px solid rgb(255 255 255 / 0.25);
     background: rgb(255 255 255 / 0.05);
-    font: 600 11px/19px var(--hud-font);
+    font: 600 11px/17px var(--hud-font);
     text-align: center;
     white-space: nowrap;
   }

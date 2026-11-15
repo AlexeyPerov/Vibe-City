@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { clickTile as clickAt, collectConsoleErrors, gotoGame, NEW_PLAYER, snapshot } from './helpers.ts';
+import { clickTile as clickAt, collectConsoleErrors, gotoGame, mapCoverage, NEW_PLAYER, snapshot } from './helpers.ts';
 
 // Svelte HUD (T13): numbers from the real snapshot, toolbar and speed buttons, budget with tax
 // sliders, info panel, notifications, new city, rename, keyboard isolation and the layout at the
@@ -254,8 +254,8 @@ test.describe('layout', () => {
   test.use({ storageState: NEW_PLAYER });
 
   for (const size of [
-    { width: 1920, height: 1080 },
-    { width: 1366, height: 768 },
+    { width: 1920, height: 1080, free: 0.8 },
+    { width: 1366, height: 768, free: 0.68 },
   ]) {
     test(`layout at ${size.width}×${size.height}: panels (the first steps too) keep off the map centre and each other`, async ({ page }) => {
       await page.setViewportSize(size);
@@ -291,6 +291,8 @@ test.describe('layout', () => {
         expect(overlap(p, centre)).toBe(false);
         expect(overlap(p, { ...mapCentre, width: 1, height: 1 })).toBe(false);
       }
+      // Most of the window is the map, the toast and the checklist included (UX review Medium 7).
+      expect((await mapCoverage(page)).free).toBeGreaterThanOrEqual(size.free);
       await page.screenshot({ path: `test-results/shots/hud-${size.width}x${size.height}.png` });
       expect(errors).toEqual([]);
     });

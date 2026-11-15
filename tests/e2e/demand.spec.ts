@@ -9,7 +9,9 @@ import {
   dragTiles,
   gotoGame,
   highwayFrame,
+  mapCoverage,
   NEW_PLAYER,
+  pickMap,
   selectTool,
   settleChunks,
   snapshot,
@@ -176,9 +178,9 @@ test.describe('layout', () => {
   test.use({ storageState: NEW_PLAYER });
 
   for (const size of [
-    { width: 1024, height: 640 },
-    { width: 1280, height: 800 },
-    { width: 1366, height: 768 },
+    { width: 1024, height: 640, free: 0.44 },
+    { width: 1280, height: 800, free: 0.58 },
+    { width: 1366, height: 768, free: 0.58 },
   ]) {
     test(`layout at ${size.width}×${size.height}: the demand panel keeps off the HUD panels and the map centre`, async ({ page }) => {
       await page.setViewportSize(size);
@@ -206,11 +208,18 @@ test.describe('layout', () => {
         }
       };
       const centre = { x: size.width / 2, y: size.height / 2 };
+      /** The screen centre and at least `size.free` of the window show the map (UX review Medium 7). */
+      const roomy = async (what: string) => {
+        const c = await mapCoverage(page);
+        expect(c.centre, `${what}: the screen centre shows the map`).toBe(true);
+        expect(c.free, `${what}: the share of the window that shows the map`).toBeGreaterThanOrEqual(size.free);
+      };
       await expect(page.getByTestId('first-steps')).toBeVisible();
       await page.getByTestId('demand-bar-R').click();
       await expect(panel(page)).toBeVisible();
       expect(await onMap(page, centre), 'the screen centre shows the map').toBe(true);
       await check(['toolbar', 'demand-bars', 'overlay-toggle', 'first-steps']);
+      await roomy('the demand panel');
       // Inspecting a tile right of the centre: the info panel at the right, the checklist above it.
       const spot = { x: size.width * 0.6, y: size.height * 0.6 };
       const tile = (await page.evaluate(([x, y]) => window.__city!.screenToTile(x!, y!), [spot.x, spot.y])) as Tile;
@@ -218,15 +227,15 @@ test.describe('layout', () => {
       await expect(page.getByTestId('info-panel')).toBeVisible();
       await check(['toolbar', 'demand-bars', 'overlay-toggle', 'info-panel']);
       // A service map: its legend tops the column at the left, the panel stands right of it.
-      await page.getByTestId('overlay-police').click();
+      await pickMap(page, 'police');
       await check(['toolbar', 'demand-bars', 'overlay-toggle', 'overlay-legend', 'info-panel']);
-      // The palettes and the density picker above the toolbar: the panel rises above them. (Each family
-      // opens its map; on 1024×640 the waste legend reaches under the top bar, a matter of the compact HUD.)
+      await roomy('the demand panel, a map and the info panel');
+      // The palettes and the density picker above the toolbar: the panel rises above them. Each family
+      // opens its map; the legend keeps under the top bar (it scrolls if it must, UX review Medium 7).
       for (const family of ['services', 'parks', 'waste'] as const) {
         await page.getByTestId(`tool-family-${family}`).click();
-        await check(['toolbar', `tool-palette-${family}`, 'demand-bars', 'overlay-toggle']);
-        const legend = (await boxes(['demand-panel', 'overlay-legend'])).slice(2);
-        expect(overlap(legend[0]!, legend[1]!), `the ${family} legend and the demand panel`).toBe(false);
+        await check(['toolbar', `tool-palette-${family}`, 'demand-bars', 'overlay-toggle', 'overlay-legend']);
+        await roomy(`the demand panel and the ${family} palette`);
       }
       await page.getByTestId('tool-zone-r').click();
       await check(['toolbar', 'zone-density', 'demand-bars', 'overlay-toggle']);
@@ -235,6 +244,7 @@ test.describe('layout', () => {
       await expect(page.getByTestId('city-issues')).toBeVisible();
       await check(['toolbar', 'zone-density', 'demand-bars', 'overlay-toggle', 'city-issues']);
       expect(await onMap(page, centre), 'the screen centre shows the map').toBe(true);
+      await roomy('the demand panel and City issues');
       await page.screenshot({ path: `test-results/shots/demand-panel-${size.width}x${size.height}.png` });
       // Esc closes the demand panel first, then City issues.
       await page.keyboard.press('Escape');

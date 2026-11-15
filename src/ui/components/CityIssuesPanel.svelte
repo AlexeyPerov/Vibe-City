@@ -146,8 +146,10 @@
   .issues {
     display: flex;
     flex-direction: column;
-    width: 360px;
-    /* The HUD shortens it while the info panel is open under it. */
+    box-sizing: border-box;
+    /* The HUD sets the width of a side panel's column while it stacks into it (UX review Medium 7). */
+    width: var(--column-w, 360px);
+    /* The HUD shortens it while the info panel is open under it, or a side panel shares its column. */
     max-height: var(--issues-max, min(560px, calc(100vh - 230px)));
   }
 

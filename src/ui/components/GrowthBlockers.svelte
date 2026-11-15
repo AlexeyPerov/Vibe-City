@@ -3,6 +3,7 @@
   import { isZoneKey, type ZoneKey } from '../../core/types.ts';
   import type { BuildingDetails, TileGrowth } from '../../game/ui-bridge.ts';
   import { en } from '../i18n/en.ts';
+  import { inspectorSections } from '../inspector-sections.svelte.ts';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -25,6 +26,11 @@
   const missing = $derived(growth.checks.filter((c) => c.blocker !== null).length);
   /** Nothing holds the tile back: only chance stands before its next step. */
   const ok = $derived(growth.status.length === 0 && missing === 0);
+  /**
+   * Nothing to fix: the list of met conditions folds on a short window (UX review Medium 7) under one
+   * line that says they are all met; anything unmet shows the whole list.
+   */
+  const folded = $derived(ok && !inspectorSections.isOpen('conditions'));
 </script>
 
 <section class="growth" aria-label={t.title} data-testid="growth-blockers">
@@ -54,11 +60,25 @@
   {/if}
   {#if growth.next !== null && growth.checks.length > 0}
     <div class="checklist" data-testid="growth-checklist" data-step={growth.next}>
-      <p class="needs">
-        <span>{t.needs(growth.next)}</span>
-        {#if missing > 0}<span class="missing" data-testid="growth-missing">{t.missing(missing)}</span>{/if}
-      </p>
-      <ul>
+      {#if ok}
+        <button
+          type="button"
+          class="needs toggle"
+          aria-expanded={!folded}
+          aria-controls="growth-conditions"
+          data-testid="growth-conditions-toggle"
+          onclick={() => inspectorSections.toggle('conditions')}
+        >
+          <span class="chevron" aria-hidden="true"></span>
+          <span>{t.allMet(growth.next, growth.checks.length)}</span>
+        </button>
+      {:else}
+        <p class="needs">
+          <span>{t.needs(growth.next)}</span>
+          {#if missing > 0}<span class="missing" data-testid="growth-missing">{t.missing(missing)}</span>{/if}
+        </p>
+      {/if}
+      <ul id="growth-conditions" hidden={folded}>
         {#each growth.checks as check (check.code)}
           <li
             class={['check', check.blocker ? 'unmet' : 'met']}
@@ -177,6 +197,47 @@
     color: var(--hud-text);
     font-size: 12px;
     font-weight: 600;
+  }
+
+  ul[hidden] {
+    display: none;
+  }
+
+  /* The folding line of a checklist with nothing unmet. */
+  .toggle {
+    justify-content: flex-start;
+    align-items: baseline;
+    gap: 6px;
+    width: 100%;
+    margin: 0 -4px 4px;
+    padding: 2px 4px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .toggle:hover {
+    background: var(--hud-hover);
+  }
+
+  .chevron {
+    flex: none;
+    width: 0;
+    height: 0;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-left: 5px solid var(--hud-muted);
+    transform: translateY(-1px);
+    transition: transform 0.12s;
+  }
+
+  .toggle[aria-expanded='true'] .chevron {
+    transform: translateY(-1px) rotate(90deg);
   }
 
   .missing {

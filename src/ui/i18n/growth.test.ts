@@ -78,6 +78,15 @@ describe('growth texts', () => {
     for (const code of GROWTH_CHECKS) expect(c({ code, value: 1, required: 2, blocker: null }, 3, null).length).toBeGreaterThan(4);
   });
 
+  it('the folded checklist of a tile with nothing unmet, and the Maps button of a short window (UX review Medium 7)', () => {
+    expect(growthTexts.allMet(2, 6)).toBe('Stage 2: all 6 conditions met');
+    expect(growthTexts.allMet('big', 7)).toBe('A 2×2 merge: all 7 conditions met');
+    expect(growthTexts.allMet('lot', 4)).toBe('A building: all 4 conditions met');
+    expect(overlayTexts.menuLabel(null)).toBe('Maps');
+    expect(overlayTexts.menuLabel(overlayTexts.names.police)).toBe(`Maps: ${overlayTexts.names.police}`);
+    expect(overlayTexts.menuHint).toContain('O');
+  });
+
   it('every overlay has a name, a hint and a label for every legend item and scale, in both views (P2-11)', () => {
     for (const mode of OVERLAY_KINDS) {
       expect(overlayTexts.names[mode]).toBeTruthy();

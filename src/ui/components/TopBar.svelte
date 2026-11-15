@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { MediaQuery } from 'svelte/reactivity';
   import { BALANCE } from '../../core/config/balance.ts';
   import { formatCount, formatGameDate, formatMoney, formatMoneyDelta, formatMonthYear } from '../format.ts';
   import { en } from '../i18n/en.ts';
+  import { TOP_BAR_ICONS_WIDTH } from '../hud-layout.ts';
   import { getHud } from '../session-context.ts';
   import type { SidePanelId } from '../side-panel.ts';
   import GraphicsMenu from './GraphicsMenu.svelte';
@@ -30,6 +32,12 @@
   const snap = $derived(snapshot.current);
   const h = en.hud;
   const adaptation = $derived(snap.adaptation);
+  /**
+   * A narrow window (UX review Medium 7): the buttons show their icons only, so the bar keeps one row;
+   * their names stay in the accessible labels and lead the tips.
+   */
+  const iconsOnly = new MediaQuery(`(max-width: ${TOP_BAR_ICONS_WIDTH}px)`);
+  const tip = (name: string, hint: string): string => (iconsOnly.current ? `${name}: ${hint.charAt(0).toLowerCase()}${hint.slice(1)}` : hint);
 
   /** The rename field is open with this draft. */
   let draft: string | null = $state(null);
@@ -62,7 +70,8 @@
 <div class="top">
   <div class="card hud-panel left">
     {#if draft === null}
-      <button type="button" class="hud-button name" aria-label={h.rename} data-tip={h.rename} data-testid="city-name" onclick={startRename}>
+      <!-- The tip names the whole city: a narrow window shortens the name with an ellipsis (UX review Medium 7). -->
+      <button type="button" class="hud-button name" aria-label={h.rename} data-tip={`${h.rename}: ${snap.name}`} data-testid="city-name" onclick={startRename}>
         <span class="name-text">{snap.name}</span>
         <Icon name="pencil" size={13} />
       </button>
@@ -122,27 +131,37 @@
       type="button"
       class={['hud-button', { active: panel === 'budget' }]}
       aria-pressed={panel === 'budget'}
-      data-tip={h.budgetHint}
+      aria-label={h.budget}
+      data-tip={tip(h.budget, h.budgetHint)}
       data-testid="open-budget"
       onclick={onBudget}
     >
-      <Icon name="budget" size={17} /><span>{h.budget}</span>
+      <Icon name="budget" size={17} /><span class="label">{h.budget}</span>
     </button>
     <button
       type="button"
       class={['hud-button', { active: panel === 'services' }]}
       aria-pressed={panel === 'services'}
-      data-tip={h.servicesHint}
+      aria-label={h.services}
+      data-tip={tip(h.services, h.servicesHint)}
       data-testid="open-services"
       onclick={onServices}
     >
-      <Icon name="services" size={17} /><span>{h.services}</span>
+      <Icon name="services" size={17} /><span class="label">{h.services}</span>
     </button>
-    <button type="button" class="hud-button" data-tip={h.saveLoadHint} disabled={!onSaveLoad} data-testid="open-save-load" onclick={() => onSaveLoad?.()}>
-      <Icon name="save" size={17} /><span>{h.saveLoad}</span>
+    <button
+      type="button"
+      class="hud-button"
+      aria-label={h.saveLoad}
+      data-tip={tip(h.saveLoad, h.saveLoadHint)}
+      disabled={!onSaveLoad}
+      data-testid="open-save-load"
+      onclick={() => onSaveLoad?.()}
+    >
+      <Icon name="save" size={17} /><span class="label">{h.saveLoad}</span>
     </button>
-    <button type="button" class="hud-button" data-tip={h.newCityHint} data-testid="open-new-city" onclick={onNewCity}>
-      <Icon name="newCity" size={17} /><span>{h.newCity}</span>
+    <button type="button" class="hud-button" aria-label={h.newCityLabel} data-tip={h.newCityHint} data-testid="open-new-city" onclick={onNewCity}>
+      <Icon name="newCity" size={17} /><span class="label">{h.newCity}</span>
     </button>
     <GraphicsMenu />
     <button
@@ -167,15 +186,16 @@
 </div>
 
 <style>
+  /* One row at every supported width (UX review Medium 7): the city name gives way first. */
   .top {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
     gap: var(--hud-gap);
-    flex-wrap: wrap;
   }
 
   .card {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -191,7 +211,14 @@
     background: var(--hud-divider);
   }
 
+  .left {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
   .name {
+    flex: 0 1 auto;
+    min-width: 48px;
     max-width: 230px;
     font-weight: 650;
     font-size: 14px;
@@ -203,6 +230,7 @@
   }
 
   .name-text {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -320,5 +348,32 @@
 
   .issues.warning .badge {
     background: #b9791d;
+  }
+
+  /*
+   * Narrow windows (UX review Medium 7): the two cards keep one row — the buttons show their icons only
+   * (names in their labels and tips), the city name and the money take less room; a long name with the
+   * transition chip shortens with an ellipsis rather than wrap the bar into a second row.
+   */
+  @media (max-width: 1260px) {
+    .label {
+      display: none;
+    }
+
+    .name {
+      max-width: 150px;
+    }
+
+    .date {
+      min-width: 0;
+    }
+
+    .money {
+      min-width: 0;
+    }
+
+    .divider {
+      margin: 0 2px;
+    }
   }
 </style>

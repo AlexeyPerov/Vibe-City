@@ -107,8 +107,11 @@
   .why {
     display: flex;
     flex-direction: column;
-    /* Left of the screen centre (the map's): 250 px on a 1024 px window, 300 px from 1124 px. */
-    width: clamp(248px, calc(50vw - 262px), 300px);
+    /*
+     * Left of the screen centre (the map's), even beside a map's legend (250 px wide): 232 px on a 1024 px
+     * window, 300 px from 1160 px (UX review Medium 7; it was 250 px, which crossed the centre there).
+     */
+    width: clamp(232px, calc(50vw - 280px), 300px);
     /* The HUD keeps it under the top bar. */
     max-height: var(--demand-max, 440px);
   }

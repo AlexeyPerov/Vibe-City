@@ -80,10 +80,16 @@
 </div>
 
 <style>
+  /*
+   * The HUD keeps the left column under the top bar (UX review Medium 7): a legend taller than the room
+   * left scrolls instead of reaching under it.
+   */
   .legend {
     width: 228px;
     padding: 8px 10px 9px;
     font-size: 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   header {
@@ -194,5 +200,21 @@
     margin-top: 3px;
     color: var(--hud-faint);
     font-size: 11px;
+  }
+
+  /* A short window: the hotkey line goes (the Maps button's tip and the Controls window say it). */
+  @media (max-height: 720px) {
+    .key {
+      display: none;
+    }
+
+    .legend {
+      padding-top: 6px;
+      padding-bottom: 7px;
+    }
+
+    ul {
+      gap: 2px;
+    }
   }
 </style>

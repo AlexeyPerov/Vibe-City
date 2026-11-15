@@ -7,6 +7,7 @@ import {
   funds,
   gotoGame,
   highwayFrame,
+  mapCoverage,
   selectTool,
   snapshot,
   tileInfo,
@@ -140,5 +141,9 @@ test('layout at 1024×640: the Undo button and its note keep off the toolbar and
     for (const b of boxes.slice(2)) expect(overlap(a, b), `${a.id} and ${b.id}`).toBe(false);
   }
   expect(overlap(boxes[0]!, boxes[1]!), 'the note stands above the button').toBe(false);
+  // The compact HUD (UX review Medium 7): the centre and most of the window stay the map.
+  const c = await mapCoverage(page);
+  expect(c.centre).toBe(true);
+  expect(c.free).toBeGreaterThanOrEqual(0.72);
   expect(errors).toEqual([]);
 });

@@ -7,6 +7,7 @@ import {
   dragTiles,
   gotoGame,
   highwayFrame,
+  mapCoverage,
   NEW_PLAYER,
   selectTool,
   settleChunks,
@@ -305,6 +306,10 @@ test.describe('layout', () => {
     }
     const centre = { x: 1366 * 0.3, y: 768 * 0.3, width: 1366 * 0.4, height: 768 * 0.4 };
     for (const p of [...panels.slice(0, 2), panels.at(-1)!]) expect(overlap(p, centre)).toBe(false);
+    // With a map, its legend, the inspector and the checklist on screen, most of the window is still the map.
+    const c = await mapCoverage(page);
+    expect(c.centre).toBe(true);
+    expect(c.free).toBeGreaterThanOrEqual(0.62);
     await page.screenshot({ path: 'test-results/shots/overlay-layout-1366.png' });
     expect(errors).toEqual([]);
   });

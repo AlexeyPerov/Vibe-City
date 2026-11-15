@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import type { ZoneKey } from '../core/types.ts';
   import { familyOf, usesZoneDensity } from '../game/tools/index.ts';
   import type { UiBridge } from '../game/ui-bridge.ts';
@@ -23,6 +24,8 @@
   import { showMap } from './actions.ts';
   import { ContextMapFollower } from './context-map.ts';
   import { createFirstSteps } from './first-steps.svelte.ts';
+  import { DOCK_STACK_QUERY, dockShares } from './hud-layout.ts';
+  import { measureHeight } from './measure.ts';
   import { setHud, type HudContext } from './session-context.ts';
   import { togglePanel, type SidePanelId } from './side-panel.ts';
   import type { BudgetTab } from './i18n/management.ts';
@@ -68,6 +71,14 @@
   let lastRead = $state(0);
   /** Height of the first steps panel (it heads the right column; the info panel keeps below it). */
   let stepsHeight = $state(0);
+  /** Heights of City issues or the log and of the info panel while they share a side panel's column. */
+  let columnHeight = $state(0);
+  let infoHeight = $state(0);
+  /**
+   * A window too narrow for the right column beside an open side panel (UX review Medium 7): City issues
+   * or the log take the top of the panel's column, the info panel its bottom, the panel the rest.
+   */
+  const narrowDock = new MediaQuery(DOCK_STACK_QUERY);
 
   const notifications = $derived(snapshot.current.notifications);
   const unread = $derived(logOpen ? 0 : notifications.filter((n) => n.id > lastRead).length);
@@ -81,6 +92,11 @@
    * the middle of the map: the checklist steps aside until they close.
    */
   const stepsShown = $derived(firstSteps.shown && !issuesOpen && !logOpen && panel === null);
+  const stacked = $derived(panel !== null && narrowDock.current);
+  /** What shares the side panel's column while it is stacked; toasts keep left of the panel. */
+  const columnIn = $derived(stacked && (issuesOpen || logOpen));
+  const infoIn = $derived(stacked && selected !== null);
+  const shares = $derived(dockShares(columnIn, infoIn));
 
   function setLog(open: boolean) {
     logOpen = open;
@@ -148,8 +164,12 @@
 <svelte:window onkeydown={helpKey} />
 
 <div
-  class={['hud', { split: issuesOpen && selected !== null, docked: panel !== null, raised }]}
+  class={['hud', { split: issuesOpen && selected !== null && !stacked, docked: panel !== null, stacked, raised, 'column-in': columnIn, 'info-in': infoIn }]}
   style:--steps-h={stepsShown ? `${stepsHeight}px` : '0px'}
+  style:--column-h={columnIn ? `${columnHeight}px` : '0px'}
+  style:--info-h={infoIn ? `${infoHeight}px` : '0px'}
+  style:--column-share={shares.column}
+  style:--info-share={shares.info}
 >
   <!-- First in the HUD: menus and tips of the other panels draw over it. -->
   {#if panel}
@@ -174,7 +194,7 @@
       onControls={() => (controlsOpen = true)}
     />
   </div>
-  <div class="region notices">
+  <div class="region notices" {@attach columnIn && measureHeight((h) => (columnHeight = h))}>
     {#if stepsShown}
       <div class="steps" bind:offsetHeight={stepsHeight}><FirstSteps steps={firstSteps} compact={selected !== null} /></div>
     {/if}
@@ -196,7 +216,7 @@
   </div>
   <div class="region bottom-center"><Toolbar /></div>
   {#if selected}
-    <div class="region bottom-right"><InfoPanel tile={selected} /></div>
+    <div class="region bottom-right" {@attach infoIn && measureHeight((h) => (infoHeight = h))}><InfoPanel tile={selected} /></div>
   {/if}
 </div>
 
@@ -215,6 +235,7 @@
    * summary open (`split`; the checklist steps aside then), the two stack without overlap.
    */
   .hud {
+    /* Under the top bar: one row at every supported width (its buttons drop their words below 1260 px). */
     --notices-top: calc(var(--hud-edge) + 52px);
     --info-bottom: 30px;
     /* The Budget or Services panel at the right edge (P2-D54); the right column moves left of it. */
@@ -237,6 +258,23 @@
   .hud.docked {
     --side-space: calc(var(--side-w) + var(--hud-gap));
     --info-bottom: calc(var(--hud-edge) + 62px);
+  }
+
+  /*
+   * A window too narrow for the column beside the panel (below 1600 px it would reach the screen centre,
+   * UX review Medium 7): the column stacks into the panel's own column instead, at its width. City issues
+   * or the log take its top, the info panel its bottom (each up to a share of the column's height), the
+   * panel the height between them. Toasts keep left of the panel, at the top, as before (P2-D54): over
+   * the panel they would cover its tabs, and a toast stays while the pointer is over it.
+   */
+  .hud.stacked {
+    --side-space: 0px;
+    --column-w: var(--side-w);
+    --info-w: var(--side-w);
+    --dock-h: calc(100vh - var(--notices-top) - var(--side-bottom));
+    --issues-max: calc(var(--dock-h) * var(--column-share));
+    --log-max: calc(var(--dock-h) * var(--column-share));
+    --info-max: calc(var(--dock-h) * var(--info-share));
   }
 
   .hud.raised {
@@ -265,6 +303,18 @@
     width: var(--side-w);
   }
 
+  .stacked.column-in .side {
+    top: calc(var(--notices-top) + var(--column-h) + var(--hud-gap));
+  }
+
+  .stacked:not(.column-in) .notices {
+    right: calc(var(--hud-edge) + var(--side-w) + var(--hud-gap));
+  }
+
+  .stacked.info-in .side {
+    bottom: calc(var(--info-bottom) + var(--info-h) + var(--hud-gap));
+  }
+
   .notices {
     top: var(--notices-top);
     right: calc(var(--hud-edge) + var(--side-space));
@@ -275,6 +325,10 @@
     padding-bottom: var(--hud-gap);
   }
 
+  /*
+   * The maps panel, the demand bars and, while a map is shown, its legend on top. The column never
+   * reaches under the top bar: a legend taller than the room left scrolls (UX review Medium 7).
+   */
   .bottom-left {
     left: var(--hud-edge);
     bottom: var(--hud-edge);
@@ -282,6 +336,16 @@
     flex-direction: column;
     align-items: flex-start;
     gap: var(--hud-gap);
+    max-height: calc(100vh - var(--notices-top) - var(--hud-edge));
+  }
+
+  .bottom-left > :global(*) {
+    flex: none;
+  }
+
+  .bottom-left > :global([data-testid='overlay-legend']) {
+    flex: 0 1 auto;
+    min-height: 0;
   }
 
   /*
@@ -304,13 +368,6 @@
   .bottom-right {
     right: calc(var(--hud-edge) + var(--side-space));
     bottom: var(--info-bottom);
-  }
-
-  /* Up to ~1260 px the top bar's two cards may wrap into two rows (with the v1 transition chip). */
-  @media (max-width: 1260px) {
-    .hud {
-      --notices-top: calc(var(--hud-edge) + 104px);
-    }
   }
 
   /*

@@ -7,6 +7,7 @@ import {
   gotoGame,
   highwayFrame,
   hoverTile,
+  mapCoverage,
   NEW_PLAYER,
   preview,
   settleChunks,
@@ -97,6 +98,9 @@ test('a new city: the steps from the checklist in any order, the next one explai
   const steps = (await panel(page).boundingBox())!;
   const info = (await page.getByTestId('info-panel').boundingBox())!;
   expect(steps.y + steps.height).toBeLessThanOrEqual(info.y);
+  const room = await mapCoverage(page);
+  expect(room.centre, 'the screen centre shows the map').toBe(true);
+  expect(room.free, 'the share of the window that shows the map').toBeGreaterThanOrEqual(0.7);
 
   // The clock: the last step. "All set" with the tips, finished in this browser at once.
   expect(await stored(page)).toBeNull();

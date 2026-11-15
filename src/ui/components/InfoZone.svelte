@@ -4,6 +4,7 @@
   import { en } from '../i18n/en.ts';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons.ts';
+  import InfoSection from './InfoSection.svelte';
 
   /**
    * Services, indicators and street waste of a home or workplace (P2-11). `shortage`: while the penalty
@@ -19,6 +20,9 @@
   /** A gap the building has now (it needs the service and does not get all of it). */
   const isGap = (s: BuildingService): boolean => s.gap !== 'none' && s.gap !== 'not_needed';
   const gaps = $derived(info.services.some(isGap));
+  /** Services the building needs and does not fully get: the folded section's line (UX review Medium 7). */
+  const short = $derived(info.services.filter(isGap).length);
+  const needed = $derived(info.services.filter((s) => s.gap !== 'not_needed').length);
 
   function tone(s: BuildingService): string {
     if (t.serviceGood(s)) return 'good';
@@ -28,9 +32,8 @@
 </script>
 
 {#if info.services.length > 0}
-  <section aria-label={t.services} data-testid="info-services">
-    <h3>{t.services}</h3>
-    <ul>
+  <InfoSection id="services" title={t.sections.services} summary={t.servicesSummary(short, needed)} tone={short === 0 ? 'good' : free ? 'muted' : 'bad'}>
+    <ul data-testid="info-services">
       {#each info.services as s (s.service)}
         <li
           class={[tone(s)]}
@@ -44,13 +47,12 @@
       {/each}
     </ul>
     {#if free && gaps}<p class="small" data-testid="info-services-later">{t.servicesLater(shortage)}</p>{/if}
-  </section>
+  </InfoSection>
 {/if}
 
 {#if info.crime !== null || info.education !== null}
-  <section aria-label={t.indicators} data-testid="info-indicators">
-    <h3>{t.indicators}</h3>
-    <dl data-tip={t.towardsHint}>
+  <InfoSection id="indicators" title={t.sections.indicators} summary={t.indicatorsSummary(info.crime, info.fireRisk)}>
+    <dl data-tip={t.towardsHint} data-testid="info-indicators">
       {#if info.crime !== null}
         <dt>{t.crime}</dt>
         <dd class="num" data-testid="info-crime">{info.crime}</dd>
@@ -68,7 +70,7 @@
         <dd class="num" data-testid="info-health">{t.towards(info.health.value, info.health.target)}</dd>
       {/if}
     </dl>
-  </section>
+  </InfoSection>
 {/if}
 
 {#if backlog.units > 0}

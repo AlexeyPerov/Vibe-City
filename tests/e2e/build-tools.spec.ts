@@ -6,6 +6,7 @@ import {
   gotoGame,
   highwayFrame,
   hoverTile,
+  mapCoverage,
   NEW_PLAYER,
   parseMoney,
   preview,
@@ -293,10 +294,11 @@ const overlap = (a: { x: number; y: number; width: number; height: number }, b: 
 test.describe('layout', () => {
   test.use({ storageState: NEW_PLAYER });
 
+  // The screen centre and at least `free` of the window keep showing the map (UX review Medium 7).
   for (const size of [
-    { width: 1024, height: 640 },
-    { width: 1280, height: 800 },
-    { width: 1366, height: 768 },
+    { width: 1024, height: 640, free: 0.58 },
+    { width: 1280, height: 800, free: 0.7 },
+    { width: 1366, height: 768, free: 0.7 },
   ]) {
     test(`layout at ${size.width}×${size.height}: the toolbar, its palettes and the first steps keep off the other panels`, async ({ page }) => {
       await page.setViewportSize(size);
@@ -312,27 +314,30 @@ test.describe('layout', () => {
           const cards = document.querySelectorAll('.top .hud-panel');
           return [rect(cards[0], 'top card 1'), rect(cards[1], 'top card 2'), ...list.map((id) => rect(document.querySelector(`[data-testid="${id}"]`), id))];
         }, ids);
-      const check = (panels: Awaited<ReturnType<typeof boxes>>) => {
+      const check = async (panels: Awaited<ReturnType<typeof boxes>>) => {
         for (let i = 0; i < panels.length; i++) {
           for (let j = i + 1; j < panels.length; j++) {
             expect(overlap(panels[i]!, panels[j]!), `${panels[i]!.what} and ${panels[j]!.what}`).toBe(false);
           }
         }
+        const c = await mapCoverage(page);
+        expect(c.centre, 'the screen centre shows the map').toBe(true);
+        expect(c.free, 'the share of the window that shows the map').toBeGreaterThanOrEqual(size.free);
       };
       await expect(page.getByTestId('first-steps')).toBeVisible();
       // Inspecting a tile: the info panel and the toolbar side by side, the checklist (only its next step) above.
       await clickTile(page, { x: 32, y: 44 });
       await expect(page.getByTestId('info-panel')).toBeVisible();
       await expect(page.getByTestId('first-steps')).toHaveAttribute('data-compact', 'true');
-      check(await boxes(['toolbar', 'demand-bars', 'overlay-toggle', 'info-panel', 'first-steps']));
+      await check(await boxes(['toolbar', 'demand-bars', 'overlay-toggle', 'info-panel', 'first-steps']));
       // Each palette and the density picker above the toolbar; the whole checklist again (no selection).
       for (const family of ['services', 'parks', 'waste'] as const) {
         await page.getByTestId(`tool-family-${family}`).click();
         await expect(page.getByTestId('first-steps')).toHaveAttribute('data-compact', 'false');
-        check(await boxes(['toolbar', `tool-palette-${family}`, 'demand-bars', 'overlay-toggle', 'first-steps']));
+        await check(await boxes(['toolbar', `tool-palette-${family}`, 'demand-bars', 'overlay-toggle', 'overlay-legend', 'first-steps']));
       }
       await page.keyboard.press('5');
-      check(await boxes(['toolbar', 'zone-density', 'demand-bars', 'overlay-toggle', 'first-steps']));
+      await check(await boxes(['toolbar', 'zone-density', 'demand-bars', 'overlay-toggle', 'first-steps']));
       await page.screenshot({ path: `test-results/shots/build-tools-${size.width}x${size.height}.png` });
       expect(errors).toEqual([]);
     });
