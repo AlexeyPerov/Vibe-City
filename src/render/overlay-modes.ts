@@ -1,11 +1,19 @@
 // Data overlays (T15): the modes, how each one colours a tile and what its legend shows. Pure data
 // and functions (no Babylon), shared by the overlay layer (overlays.ts) and the HUD legend.
 //
-// Categorical modes (access, power, water) colour a tile green / amber / red; gradient modes
+// Categorical modes (access, power, water) colour a tile teal / amber / vermilion; gradient modes
 // (pollution, desirability) map the 0..100 layer onto a colour ramp. Tiles of the city (zoned,
 // built, roads) are tinted stronger than bare land, so the city reads first. The maps of P2-11 (parks,
 // the four services, waste) colour the cells and values of `core/sim/maps.ts`: a service map shows
 // either the actual coverage of each building or the indicator it moves (`MapView`).
+//
+// Colour vision (P2-D59): the maps read without telling red from green. "Good" is a bluish teal and
+// "bad" a vermilion, apart on the blue–yellow axis and in lightness that protanopia and deuteranopia
+// keep; the states where nothing serves a tile (or a station is stopped) also carry diagonal stripes
+// (`TilePattern`, drawn by `tile-pattern-plugin.ts`, shown on the legend swatches); the ramps run from
+// vermilion through yellow to teal-blue instead of red to green. The colour-vision tests of
+// overlay-modes.test.ts keep every map's states apart under simulated protanopia, deuteranopia and
+// tritanopia (`color-vision.ts`).
 
 import { BALANCE } from '../core/config/balance.ts';
 import { HIGHWAY_NET } from '../core/rules/roads.ts';
@@ -45,17 +53,56 @@ export function nextOverlayMode(mode: OverlayMode): OverlayMode {
 }
 
 /**
+ * A second cue that does not rely on hue (P2-D59): `stripes` — diagonal dark stripes over the tint, on the
+ * map states where nothing serves a tile or a station is stopped; `cross` — a cross-hatch, on the tiles a
+ * tool refuses (previews.ts), so a refused tile over a striped map still reads as refused.
+ */
+export const TILE_PATTERNS = ['none', 'stripes', 'cross'] as const;
+export type TilePattern = (typeof TILE_PATTERNS)[number];
+
+/** Number of a pattern in the overlay's per-vertex `tilePattern` buffer and in the shader. */
+export function patternCode(pattern: TilePattern): number {
+  return TILE_PATTERNS.indexOf(pattern);
+}
+
+/**
+ * Geometry of the patterns, in world units, shared by the shader and the legend swatches. The stripes run
+ * at 45° on screen (`/` for `stripes`; `cross` adds `\`): along the isometric camera's view (alpha −π/4,
+ * beta π/3) the line `3x + z = const` rises to the right. `PATTERN_PERIOD` world units of `3x + z` make one
+ * stripe: about 3.5 stripes across a tile. `PATTERN_DUTY` of a period is ink (`CROSS_DUTY` for each of the
+ * two thinner line sets of the cross); the ink keeps `1 − PATTERN_INK` of the colour under it.
+ */
+export const PATTERN_PERIOD = 1.6;
+export const PATTERN_DUTY = 0.4;
+export const CROSS_DUTY = 0.2;
+export const PATTERN_INK = 0.55;
+
+/** The pattern as CSS layers over a legend swatch: the same ink share and duty as on the map. */
+export function patternCss(pattern: TilePattern): string | null {
+  if (pattern === 'none') return null;
+  const ink = `rgb(0 0 0 / ${PATTERN_INK})`;
+  const lines = (angle: number, on: number, duty: number): string =>
+    `repeating-linear-gradient(${angle}deg, ${ink} 0 ${on}px, transparent ${on}px ${on / duty}px)`;
+  return pattern === 'stripes' ? lines(135, 2, PATTERN_DUTY) : `${lines(135, 1, CROSS_DUTY)}, ${lines(45, 1, CROSS_DUTY)}`;
+}
+
+/**
  * Categorical state of a tile: `good` — has it; `partial` — on the road network but without it
  * (access: the road nearby is not connected to the highway); `bad` — out of reach altogether.
  */
 export type OverlayCategory = 'good' | 'partial' | 'bad';
 export const OVERLAY_CATEGORIES: readonly OverlayCategory[] = ['good', 'partial', 'bad'];
 
+/**
+ * Teal, amber, vermilion (P2-D59): told apart by hue, by the blue–yellow axis that red–green colour
+ * blindness keeps and by lightness; `bad` is striped as well.
+ */
 export const CATEGORY_COLORS: Readonly<Record<OverlayCategory, number>> = {
-  good: 0x3ccf6e,
-  partial: 0xffb02e,
-  bad: 0xf0483e,
+  good: 0x2fbfa8,
+  partial: 0xffbf2e,
+  bad: 0xe04a2a,
 };
+export const CATEGORY_PATTERNS: Readonly<Record<OverlayCategory, TilePattern>> = { good: 'none', partial: 'none', bad: 'stripes' };
 
 /**
  * Opacity of categorical tints on tiles of the city (zone, building, road) and on bare land: land
@@ -73,37 +120,49 @@ export interface RampStop {
   alpha: number;
 }
 
-/** Pollution 0 is no tint at all: clean land stays as it is. */
+/** Pollution 0 is no tint at all: clean land stays as it is. Darker with every step (P2-D59). */
 export const POLLUTION_RAMP: readonly RampStop[] = [
-  { at: 0, color: 0xfff1a1, alpha: 0 },
-  { at: 1, color: 0xfff1a1, alpha: 0.3 },
-  { at: 25, color: 0xffc23d, alpha: 0.52 },
-  { at: 50, color: 0xff7a2a, alpha: 0.66 },
-  { at: 75, color: 0xd8343c, alpha: 0.76 },
-  { at: 100, color: 0x7d1d63, alpha: 0.84 },
+  { at: 0, color: 0xfff3b0, alpha: 0 },
+  { at: 1, color: 0xfff3b0, alpha: 0.3 },
+  { at: 25, color: 0xffd23f, alpha: 0.52 },
+  { at: 50, color: 0xf07028, alpha: 0.68 },
+  { at: 75, color: 0xc22f45, alpha: 0.78 },
+  { at: 100, color: 0x5e1660, alpha: 0.86 },
 ];
 
+/** Bad → good: vermilion, orange, pale yellow, light teal, teal-blue (not red → green, P2-D59). */
+const BAD = 0xc8352c;
+const POOR = 0xf2853a;
+const MIDDLE = 0xf6e27a;
+const FINE = 0x6fcfc0;
+const BEST = 0x1c7f9c;
+
 export const DESIRABILITY_RAMP: readonly RampStop[] = [
-  { at: 0, color: 0xd42f3a, alpha: 0.66 },
-  { at: 30, color: 0xf27a36, alpha: 0.64 },
-  { at: 50, color: 0xf3d548, alpha: 0.62 },
-  { at: 70, color: 0x8fd14f, alpha: 0.64 },
-  { at: 100, color: 0x16a37a, alpha: 0.68 },
+  { at: 0, color: BAD, alpha: 0.66 },
+  { at: 30, color: POOR, alpha: 0.64 },
+  { at: 50, color: MIDDLE, alpha: 0.62 },
+  { at: 70, color: FINE, alpha: 0.64 },
+  { at: 100, color: BEST, alpha: 0.7 },
 ];
 
 /** Levels of the density map: the three densities of R/C/I and the landfill (P2-08). */
 export const DENSITY_LEVELS = ['low', 'medium', 'high', 'landfill'] as const;
 export type DensityLevel = (typeof DENSITY_LEVELS)[number];
 
-/** Density map colours per zone: low is a pale tint, high the zone colour at its deepest (ground ZONE_COLORS). */
+/**
+ * Density map colours per zone: low is a pale tint, medium the zone colour (ground ZONE_COLORS), high the
+ * zone colour at its deepest. The pale R is a little bluer and the pale I a little duller than a plain
+ * tint, so the zones stay apart at low density for colour-blind players too (P2-D59).
+ */
 export const DENSITY_COLORS: Readonly<Record<ZoneKey, readonly [number, number, number]>> = {
-  R: [0x9fe8c4, 0x2fd08a, 0x138a57],
+  R: [0x6ffae2, 0x2fd08a, 0x008469],
   C: [0xa6cdf8, 0x3a8ef0, 0x1a56a8],
-  I: [0xf8d79c, 0xf2a42a, 0xb86c0a],
+  I: [0xe0bf90, 0xf2a42a, 0xb86c0a],
 };
 /** Opacity of the density tint by level: denser reads stronger. */
-export const DENSITY_ALPHA: readonly [number, number, number] = [0.42, 0.6, 0.76];
-export const LANDFILL_COLOR = 0x8a6a3a;
+export const DENSITY_ALPHA: readonly [number, number, number] = [0.5, 0.62, 0.78];
+/** Landfill: a dark umber, darker than every zone tint (the lighter brown read as dense industry, P2-D59). */
+export const LANDFILL_COLOR = 0x5a4636;
 export const LANDFILL_ALPHA = 0.62;
 
 /** Coverage categories of the service maps and the other categorical keys of the P2-11 maps. */
@@ -111,28 +170,44 @@ export const COVERAGE_KEYS = ['served', 'over_capacity', 'out_of_range', 'not_wo
 export type CoverageKey = (typeof COVERAGE_KEYS)[number];
 export type MapLegendKey = CoverageKey | 'facility' | 'facility_down' | 'clean';
 
-/** Colours of the map cells (`MapCell`). */
+/**
+ * Colours of the map cells (`MapCell`). Served is the teal of "good", in reach without places the amber of
+ * "partial"; the states where nothing serves a building — out of reach, only stopped stations, no road — and
+ * a stopped station are striped, apart by colour within the stripes. Stations are pale plates (a working one
+ * plain, a stopped one striped); a building that needs none in reach is a dark teal (P2-D59).
+ */
 export const MAP_CELL_COLORS: Readonly<Record<MapLegendKey, number>> = {
-  served: 0x3ccf6e,
-  over_capacity: 0xffb02e,
-  out_of_range: 0xf0483e,
-  not_working: 0xb276ff,
+  served: CATEGORY_COLORS.good,
+  over_capacity: CATEGORY_COLORS.partial,
+  out_of_range: CATEGORY_COLORS.bad,
+  not_working: 0x8a5cf0,
   no_road: 0x9aa1ab,
-  reached: 0x9fe8a8,
-  facility: 0x3d8bff,
-  facility_down: 0xff5fae,
-  clean: 0x3ccf6e,
+  reached: 0x176e66,
+  facility: 0xeef6ff,
+  facility_down: 0xfaf3ff,
+  clean: CATEGORY_COLORS.good,
 };
-const MAP_CELL_ALPHA: Readonly<Record<MapLegendKey, number>> = {
+export const MAP_CELL_ALPHA: Readonly<Record<MapLegendKey, number>> = {
   served: CITY_ALPHA,
   over_capacity: 0.66,
   out_of_range: 0.66,
   not_working: 0.66,
   no_road: 0.6,
-  reached: 0.38,
+  reached: 0.55,
   facility: 0.8,
-  facility_down: 0.8,
+  facility_down: 0.85,
   clean: 0.28,
+};
+export const MAP_CELL_PATTERNS: Readonly<Record<MapLegendKey, TilePattern>> = {
+  served: 'none',
+  over_capacity: 'none',
+  out_of_range: 'stripes',
+  not_working: 'stripes',
+  no_road: 'stripes',
+  reached: 'none',
+  facility: 'none',
+  facility_down: 'stripes',
+  clean: 'none',
 };
 const CELL_KEY: readonly (MapLegendKey | null)[] = [
   null,
@@ -149,45 +224,48 @@ const CELL_KEY: readonly (MapLegendKey | null)[] = [
   null,
 ];
 
-/** Risks (crime, fire risk): green when low, red when high. */
+/** Darkest end of the "more is worse" ramps (pollution, risks, waste): a deep plum. */
+const WORST = 0x5e1660;
+
+/** Risks (crime, fire risk): teal when low, vermilion and then plum when high. */
 export const RISK_RAMP: readonly RampStop[] = [
-  { at: 0, color: 0x3ccf6e, alpha: 0.55 },
-  { at: 25, color: 0xf3d548, alpha: 0.6 },
-  { at: 50, color: 0xf27a36, alpha: 0.66 },
-  { at: 75, color: 0xd42f3a, alpha: 0.74 },
-  { at: 100, color: 0x7d1d63, alpha: 0.82 },
+  { at: 0, color: CATEGORY_COLORS.good, alpha: 0.55 },
+  { at: 25, color: MIDDLE, alpha: 0.6 },
+  { at: 50, color: POOR, alpha: 0.66 },
+  { at: 75, color: BAD, alpha: 0.74 },
+  { at: 100, color: WORST, alpha: 0.84 },
 ];
 
-/** Education and health: red when low, yellow at the neutral value of new homes, green when high. */
+/** Education and health: vermilion when low, yellow at the neutral value of new homes, teal-blue when high. */
 function indicatorRamp(neutral: number): readonly RampStop[] {
   return [
-    { at: 0, color: 0xd42f3a, alpha: 0.72 },
-    { at: neutral / 2, color: 0xf27a36, alpha: 0.66 },
-    { at: neutral, color: 0xf3d548, alpha: 0.6 },
-    { at: (neutral + 100) / 2, color: 0x8fd14f, alpha: 0.64 },
-    { at: 100, color: 0x16a37a, alpha: 0.7 },
+    { at: 0, color: BAD, alpha: 0.72 },
+    { at: neutral / 2, color: POOR, alpha: 0.66 },
+    { at: neutral, color: MIDDLE, alpha: 0.6 },
+    { at: (neutral + 100) / 2, color: FINE, alpha: 0.64 },
+    { at: 100, color: BEST, alpha: 0.7 },
   ];
 }
 export const EDUCATION_RAMP = indicatorRamp(BALANCE.social.neutral.education);
 export const HEALTH_RAMP = indicatorRamp(BALANCE.social.neutral.health);
 
-/** The parks term, 0 … `parks.cap` desirability points. */
+/** The parks term, 0 … `parks.cap` desirability points: pale lime to a deep blue-green, darker with every step. */
 export const PARKS_RAMP: readonly RampStop[] = [
-  { at: 0, color: 0xc9f2b0, alpha: 0 },
-  { at: 0.5, color: 0xc9f2b0, alpha: 0.3 },
-  { at: BALANCE.parks.cap / 3, color: 0x8fd14f, alpha: 0.5 },
-  { at: (2 * BALANCE.parks.cap) / 3, color: 0x2fa860, alpha: 0.62 },
-  { at: BALANCE.parks.cap, color: 0x0f7a4a, alpha: 0.74 },
+  { at: 0, color: 0xeef9c4, alpha: 0 },
+  { at: 0.5, color: 0xeef9c4, alpha: 0.3 },
+  { at: BALANCE.parks.cap / 3, color: 0xb5e06a, alpha: 0.55 },
+  { at: (2 * BALANCE.parks.cap) / 3, color: 0x3a9e6e, alpha: 0.7 },
+  { at: BALANCE.parks.cap, color: 0x0d4f5a, alpha: 0.82 },
 ];
 
 const STREET = BALANCE.waste.street;
 /** Street waste above the harmless backlog where its desirability penalty is full. */
 export const WASTE_FULL_EXCESS = Math.round(STREET.desirabilityMax / STREET.desirabilityPer);
 export const WASTE_RAMP: readonly RampStop[] = [
-  { at: 0, color: 0xf3d548, alpha: 0.55 },
-  { at: WASTE_FULL_EXCESS / 3, color: 0xf27a36, alpha: 0.66 },
-  { at: (2 * WASTE_FULL_EXCESS) / 3, color: 0xd42f3a, alpha: 0.76 },
-  { at: WASTE_FULL_EXCESS, color: 0x7d1d63, alpha: 0.84 },
+  { at: 0, color: 0xffd23f, alpha: 0.55 },
+  { at: WASTE_FULL_EXCESS / 3, color: 0xf07028, alpha: 0.68 },
+  { at: (2 * WASTE_FULL_EXCESS) / 3, color: 0xc22f45, alpha: 0.78 },
+  { at: WASTE_FULL_EXCESS, color: WORST, alpha: 0.86 },
 ];
 /** Landfill fill, percent (the steps of the landfill drawing: 25 / 60 / 100%, P2-D23). */
 export const LANDFILL_RAMP: readonly RampStop[] = [
@@ -201,6 +279,8 @@ export const LANDFILL_RAMP: readonly RampStop[] = [
 export interface LegendItem {
   key: OverlayCategory | DensityLevel | MapLegendKey;
   color: string;
+  /** The pattern the map draws over the colour (P2-D59); the swatch shows it too. */
+  pattern: TilePattern;
 }
 
 /** Scales of the legends; i18n names each with its unit. */
@@ -241,7 +321,7 @@ function scale(key: ScaleKey, ramp: readonly RampStop[], max: number, open = fal
 }
 
 function items(keys: readonly MapLegendKey[]): LegendCategories {
-  return { kind: 'categories', items: keys.map((key) => ({ key, color: cssColor(MAP_CELL_COLORS[key]) })) };
+  return { kind: 'categories', items: keys.map((key) => ({ key, color: cssColor(MAP_CELL_COLORS[key]), pattern: MAP_CELL_PATTERNS[key] })) };
 }
 
 /** The ramp of a map's values (`result` view of the services, parks, waste). */
@@ -268,8 +348,8 @@ export function overlayLegend(mode: OverlayKind, view: MapView = 'coverage'): Ov
   }
   if (mode === 'density') {
     // Swatches in the residential hue; the hint says the hue follows the zone.
-    const list: LegendItem[] = DENSITY_COLORS.R.map((color, k) => ({ key: DENSITY_LEVELS[k]!, color: cssColor(color) }));
-    list.push({ key: 'landfill', color: cssColor(LANDFILL_COLOR) });
+    const list: LegendItem[] = DENSITY_COLORS.R.map((color, k) => ({ key: DENSITY_LEVELS[k]!, color: cssColor(color), pattern: 'none' }));
+    list.push({ key: 'landfill', color: cssColor(LANDFILL_COLOR), pattern: 'none' });
     return { sections: [{ kind: 'categories', items: list }] };
   }
   if (isMapKind(mode)) {
@@ -284,15 +364,20 @@ export function overlayLegend(mode: OverlayKind, view: MapView = 'coverage'): Ov
     };
   }
   return {
-    sections: [{ kind: 'categories', items: OVERLAY_CATEGORIES.map((category) => ({ key: category, color: cssColor(CATEGORY_COLORS[category]) })) }],
+    sections: [
+      {
+        kind: 'categories',
+        items: OVERLAY_CATEGORIES.map((category) => ({ key: category, color: cssColor(CATEGORY_COLORS[category]), pattern: CATEGORY_PATTERNS[category] })),
+      },
+    ],
   };
 }
 
 /**
  * RGBA of the density map on tile i into out[o..o+3]: an R/C/I tile — empty or built — in its zone's
- * colour at its density level, landfill brown, anything else untinted.
+ * colour at its density level, landfill umber, anything else untinted. No pattern.
  */
-export function densityTileColor(world: World, i: number, out: Float32Array, o: number): void {
+export function densityTileColor(world: World, i: number, out: Float32Array, o: number): number {
   const zone = world.zone[i] ?? ZoneType.None;
   const key = zoneKeyOf(zone);
   if (key) {
@@ -300,10 +385,11 @@ export function densityTileColor(world: World, i: number, out: Float32Array, o: 
     const level = code === DensityCode.high ? 2 : code === DensityCode.medium ? 1 : 0;
     writeRgb(DENSITY_COLORS[key][level]!, out, o);
     out[o + 3] = DENSITY_ALPHA[level]!;
-    return;
+    return NO_PATTERN;
   }
   writeRgb(LANDFILL_COLOR, out, o);
   out[o + 3] = zone === ZoneType.Landfill ? LANDFILL_ALPHA : 0;
+  return NO_PATTERN;
 }
 
 /** Categorical state of tile (x, y) for access, power or water. */
@@ -356,34 +442,49 @@ export function isCityTile(world: World, i: number): boolean {
   return world.zone[i] !== 0 || world.building[i] !== 0 || world.road[i] !== RoadType.None;
 }
 
+const NO_PATTERN = 0;
+const CATEGORY_PATTERN_CODES: Readonly<Record<OverlayCategory, number>> = {
+  good: patternCode(CATEGORY_PATTERNS.good),
+  partial: patternCode(CATEGORY_PATTERNS.partial),
+  bad: patternCode(CATEGORY_PATTERNS.bad),
+};
+const CELL_PATTERN_CODES: readonly number[] = CELL_KEY.map((key) => (key ? patternCode(MAP_CELL_PATTERNS[key]) : NO_PATTERN));
+
 /**
  * RGBA of tile i of a P2-11 map into out[o..o+3]: its cell's colour, or its value on the map's ramp
- * (landfill tiles on the fill ramp). Untinted without data.
+ * (landfill tiles on the fill ramp). Untinted without data. Returns the cell's pattern code.
  */
-export function mapTileColor(data: MapData | null, world: World, i: number, out: Float32Array, o: number): void {
+export function mapTileColor(data: MapData | null, world: World, i: number, out: Float32Array, o: number): number {
   const cell = data ? (data.cells[i] ?? MapCell.none) : MapCell.none;
   if (!data || cell === MapCell.none) {
     out[o + 3] = 0;
-    return;
+    return NO_PATTERN;
   }
   const value = data.values[i] ?? 0;
-  if (cell === MapCell.landfill) return rampColor(LANDFILL_RAMP, value, out, o);
+  if (cell === MapCell.landfill) {
+    rampColor(LANDFILL_RAMP, value, out, o);
+    return NO_PATTERN;
+  }
   if (cell === MapCell.value) {
     rampColor(mapRamp(data.kind), value, out, o);
     // The park term of bare land is what a lot would get there: lighter, like desirability.
     if (data.kind === 'parks' && !isCityTile(world, i)) out[o + 3] = (out[o + 3] ?? 0) * LAND_GRADIENT_SHARE;
-    return;
+    return NO_PATTERN;
   }
   const key = CELL_KEY[cell];
   if (!key) {
     out[o + 3] = 0;
-    return;
+    return NO_PATTERN;
   }
   writeRgb(MAP_CELL_COLORS[key], out, o);
   out[o + 3] = MAP_CELL_ALPHA[key];
+  return CELL_PATTERN_CODES[cell] ?? NO_PATTERN;
 }
 
-/** RGBA (0..1) of tile (x, y) under `mode` into out[o..o+3]; the P2-11 maps read `data`. */
+/**
+ * RGBA (0..1) of tile (x, y) under `mode` into out[o..o+3]; the P2-11 maps read `data`. Returns the code of
+ * the pattern drawn over it (`patternCode`, 0 for none); an untinted tile never has one.
+ */
 export function overlayTileColor(
   mode: OverlayKind,
   world: World,
@@ -392,21 +493,27 @@ export function overlayTileColor(
   out: Float32Array,
   o: number,
   data: MapData | null = null,
-): void {
+): number {
   const i = y * world.width + x;
   if (isMapKind(mode)) return mapTileColor(data && data.kind === mode ? data : null, world, i, out, o);
   if (mode === 'density') return densityTileColor(world, i, out, o);
-  if (mode === 'pollution') return rampColor(POLLUTION_RAMP, world.pollution[i] ?? 0, out, o);
+  if (mode === 'pollution') {
+    rampColor(POLLUTION_RAMP, world.pollution[i] ?? 0, out, o);
+    return NO_PATTERN;
+  }
   if (mode === 'desirability') {
     rampColor(DESIRABILITY_RAMP, world.desirability[i] ?? 0, out, o);
     // Roads are not lots: their value means nothing, and untinted they outline the blocks.
     if (world.road[i] !== RoadType.None) out[o + 3] = 0;
     else if (!isCityTile(world, i)) out[o + 3] = (out[o + 3] ?? 0) * LAND_GRADIENT_SHARE;
-    return;
+    return NO_PATTERN;
   }
   const category = tileCategory(mode, world, x, y);
   writeRgb(CATEGORY_COLORS[category], out, o);
-  out[o + 3] = isCityTile(world, i) ? CITY_ALPHA : LAND_ALPHA[category];
+  const alpha = isCityTile(world, i) ? CITY_ALPHA : LAND_ALPHA[category];
+  out[o + 3] = alpha;
+  // Bare land out of reach stays untinted (only dimmed), so it gets no stripes either.
+  return alpha > 0 ? CATEGORY_PATTERN_CODES[category] : NO_PATTERN;
 }
 
 /** What is left of the scene under an untinted overlay tile: the city steps back while an overlay is on. */

@@ -71,6 +71,10 @@ test('the city maps: buttons, legends with units, coverage and result views', as
   await expect(legend.getByTestId('legend-item')).toHaveCount(8);
   await expect(legend.locator('[data-key="over_capacity"]')).toHaveText('In reach, but no places left');
   await expect(legend.locator('[data-key="out_of_range"]')).toHaveText('Out of reach of any');
+  // Colour vision (P2-D59): the states where nothing serves a building, and a stopped station, are striped.
+  const striped = await legend.locator('[data-testid="legend-item"][data-pattern="stripes"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-key')));
+  expect(striped).toEqual(['out_of_range', 'not_working', 'no_road', 'facility_down']);
+  expect((await view(page)).overlay.patterned).toBeGreaterThan(0);
   await page.getByTestId('legend-view-result').click();
   await expect(legend).toHaveAttribute('data-view', 'result');
   await expect(legend.locator('[data-testid="legend-scale"][data-key="crime"]')).toContainText('Crime, 0–100');

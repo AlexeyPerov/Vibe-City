@@ -1,6 +1,6 @@
 <script lang="ts">
   import { MAP_VIEWS, type MapView } from '../../core/sim/maps.ts';
-  import { hasViews, overlayLegend, type LegendScale, type OverlayKind } from '../../render/overlay-modes.ts';
+  import { hasViews, overlayLegend, patternCss, type LegendScale, type OverlayKind } from '../../render/overlay-modes.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
   import Icon from './Icon.svelte';
@@ -56,7 +56,9 @@
     {#if section.kind === 'categories'}
       <ul>
         {#each section.items as item (item.key)}
-          <li data-testid="legend-item" data-key={item.key}><span class="swatch" style:background={item.color}></span>{labels?.[item.key] ?? item.key}</li>
+          <li data-testid="legend-item" data-key={item.key} data-pattern={item.pattern}>
+            <span class="swatch" style:background-color={item.color} style:background-image={patternCss(item.pattern)}></span>{labels?.[item.key] ?? item.key}
+          </li>
         {/each}
       </ul>
     {:else}

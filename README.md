@@ -161,14 +161,15 @@ first steps** at the top of the Controls window (`?`) brings it back.
    - **Building over zoned land and houses.** Parks, public buildings, plants and pumps go straight onto
      zoned lots: the empty lots (and an empty landfill tile) under them lose their zone as part of the
      placement, free — the tooltip says *Clears the zone of 3 lots* — and an Undo brings the zones back.
-     Homes, shops and factories in the way are never demolished by a plain click: the footprint is red and
-     the tooltip says *3 buildings in the way: hold Shift to replace them (+$30 to demolish)*. Hold
-     **Shift** and the preview turns into a replacement — the buildings to go are marked magenta, the price
-     includes their demolition (what the bulldozer charges) and the tooltip says how many residents lose
-     their homes and how many jobs go; a Shift click places it. A replacement cannot be undone. Roads,
-     the highway, public buildings, plants and pumps stay obstacles — bulldoze those yourself — and so
-     does a landfill that still holds waste. So the fix *Build a fire station* in City issues can put the
-     station right inside a district out of reach.
+     Homes, shops and factories in the way are never demolished by a plain click: the footprint is red
+     (cross-hatched, over the buildings) and the tooltip says *3 buildings in the way: hold Shift to
+     replace them (+$30 to demolish)*. Hold **Shift** and the preview turns into a replacement — the
+     buildings to go are marked magenta, the price includes their demolition (what the bulldozer
+     charges) and the tooltip says how many residents lose their homes and how many jobs go; a Shift
+     click places it. A replacement cannot be undone. Roads, the highway, public buildings, plants and
+     pumps stay obstacles — bulldoze those yourself — and so does a landfill that still holds waste. So
+     the fix *Build a fire station* in City issues can put the station right inside a district out of
+     reach.
    - **How services work.** Each building serves a limited number of people within its radius, nearest
      first: a police station protects 2,500 residents within 12 tiles, a fire station covers 5,000
      *risk points* within 12 (homes, shops and — most — factories carry fire risk), a school teaches
@@ -209,7 +210,11 @@ first steps** at the top of the Controls window (`?`) brings it back.
    served in full, in reach but with no places left, out of reach, only stopped buildings in reach, no
    road — never just the radius; *Result* shows the value the service moves (crime, fire risk,
    education, health, 0–100). The waste map shows street waste above the harmless 4 units a building
-   and how full each landfill tile is. Every legend names its unit.
+   and how full each landfill tile is. Every legend names its unit. The maps read without telling red
+   from green: teal is good, amber is short (connected or in reach, but not enough), vermilion is
+   missing — and every state where nothing serves a building (no road in reach, out of reach, only
+   stopped buildings in reach, no road) or a public building is stopped is also **striped**, on the map
+   and on its legend swatch. Scales run from vermilion through yellow to teal-blue.
    **Inspect** (`Q`) a tile: the info panel answers *"Why isn't it growing?"* with a checklist of
    everything the next step needs — *Stage 2 needs all of these*: a road to the highway, power (from
    stage 2), water (from stage 3), a density that allows the stage, demand, desirability and age, each
@@ -252,7 +257,7 @@ the loan repaid, the end of the transition — are announced once per cause (not
 repeated while they last unless they double, and their end is summed up in one "Back to normal". **Graphics** (sliders icon) switches between High (sun shadows) and Low quality
 and toggles a tilt-shift "miniature" look.
 
-![The demo city with the fire map in its Coverage view (green — served, red — out of reach of any fire station; pins mark public buildings that are overloaded or stopped) and the City issues panel listing the causes with Show and Build buttons](docs-assets/screenshot-city-issues.jpg)
+![The demo city with the fire map in its Coverage view (teal — served, striped vermilion — out of reach of any fire station, amber — in reach but no places left; pins mark public buildings that are overloaded or stopped) and the City issues panel listing the causes with Show and Build buttons](docs-assets/screenshot-city-issues.jpg)
 
 ## Prices and upkeep
 
@@ -317,8 +322,8 @@ about $0.56–0.70 a month each.
 Dragging: a **road** follows an L-shaped path from where you pressed to the cursor, along the longer
 axis first (`Shift` swaps the bend); **zones, the density brush, landfills, dezoning and bulldozing**
 take a rectangle; **plants, pumps, parks and public buildings** follow the cursor and a click places
-them (with `Shift` held, over the homes and shops in the way: magenta tiles are demolished). While you drag, the tooltip shows the cost and the tile count; green tiles change, red tiles are
-where the action is impossible, and the tooltip says why; yellow tiles change and are paid for too, but
+them (with `Shift` held, over the homes and shops in the way: magenta tiles are demolished). While you drag, the tooltip shows the cost and the tile count; green tiles change, red cross-hatched tiles
+are where the action is impossible, and the tooltip says why; yellow tiles change and are paid for too, but
 will stand idle as things are (zone lots and landfill tiles with no connected road within 3 tiles).
 Hovering, previewing and cancelling never cost anything; without enough money you can still pick any
 tool, but the paid action is refused with the reason.

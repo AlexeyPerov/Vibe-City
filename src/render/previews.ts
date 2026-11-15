@@ -1,8 +1,10 @@
 // Tool previews (T04, ARCHITECTURE §7): flat quads just above the ground, drawn as thin instances of
-// one unit quad per colour — green: tiles that change on release; amber: tiles that change but stay
+// one unit quad per colour — mint green: tiles that change on release; amber: tiles that change but stay
 // idle as things stand (zone lots and landfill tiles beyond road reach); magenta: tiles of the buildings
 // a placement with Shift demolishes (P2-D53: drawn over the buildings, with a frame along their outer
-// edges); red: tiles the action cannot touch;
+// edges); red with a dark cross-hatch: tiles the action cannot touch (the hatch reads without telling red
+// from green, and apart from the stripes of a map's "nothing serves it" tiles under it; drawn over the
+// buildings like the demolition tiles, since a refusal is mostly a building in the way, P2-D59);
 // yellow: the outline of a footprint (and of the buildings a density brush covers only in part, P2-09);
 // blue dashes: what a civic building would reach (`area`, P2-08, filled by the placement tools of P2-09);
 // charcoal smog, in three strengths: the pollution footprint — tiles a power plant, an incinerator, new
@@ -20,6 +22,8 @@ import { reachRect } from '../core/sim/placement.ts';
 import type { PlaceableKind, TileRect } from '../core/types.ts';
 import type { PreviewTiles } from '../game/tools/preview-model.ts';
 import { overlayMaterial } from './materials.ts';
+import type { TilePattern } from './overlay-modes.ts';
+import { TilePatternPlugin } from './tile-pattern-plugin.ts';
 
 /** Above the grid (0.012); the outline sits just above the hover frame (0.02). */
 const TILE_Y = 0.016;
@@ -34,13 +38,19 @@ const MIN_OUTLINE = 0.04;
 const MAX_OUTLINE = 0.16;
 const INITIAL_CAPACITY = 64;
 
-const COLORS = {
-  ok: { color: new Color3(0.72, 1, 0.62), alpha: 0.6 },
+/** Colours and opacities of the preview layers (exported for the colour-vision test, P2-D59). */
+export const PREVIEW_COLORS = {
+  /**
+   * Mint: a little bluer than a plain light green, so it stays apart from the amber warning tiles for
+   * red–green colour-blind players too (P2-D59).
+   */
+  ok: { color: new Color3(0.62, 1, 0.8), alpha: 0.6 },
   /**
    * Amber-yellow: allowed and charged, a warning rather than a refusal. Yellower than the industrial
    * zone's orange (0xf2a42a), so it does not read as industrial lots of the zoning view (P2-08).
    */
   warn: { color: new Color3(1, 0.82, 0.12), alpha: 0.72 },
+  /** Refused: red under a dark cross-hatch (`REFUSED_PATTERN`). */
   bad: { color: new Color3(0.98, 0.22, 0.18), alpha: 0.58 },
   /**
    * Magenta: allowed and charged, but it takes buildings down (P2-D53). Apart from red (refused), amber
@@ -60,12 +70,16 @@ const COLORS = {
     { color: new Color3(0.11, 0.1, 0.12), alpha: 0.62 },
   ],
 } as const;
+const COLORS = PREVIEW_COLORS;
 /**
- * Rendering group of the demolition layers: drawn after the scene with the depth cleared (Babylon's default
- * between groups), so the tiles of the buildings to be demolished show over those buildings — a ground
- * quad under a house is otherwise all but hidden by it (P2-D53).
+ * Rendering group of the demolition, refusal and smog layers: drawn after the scene with the depth cleared
+ * (Babylon's default between groups), so the tiles of the buildings to be demolished — or in the way of a
+ * refused placement — show over those buildings: a ground quad under a house is otherwise all but hidden by
+ * it (P2-D53, P2-D59).
  */
 const ON_TOP = 1;
+/** The hue-independent cue of the refused tiles (P2-D59). */
+export const REFUSED_PATTERN: TilePattern = 'cross';
 /** The reach frame is thinner than the footprint outline and dashed, so the two never read as one. */
 const AREA_WIDTH = 0.6;
 const AREA_DASH = 0.5;
@@ -87,7 +101,7 @@ class QuadLayer {
   #count = 0;
   #resized = false;
 
-  constructor(scene: Scene, name: string, style: { color: Color3; alpha: number }, renderingGroupId = 0) {
+  constructor(scene: Scene, name: string, style: { color: Color3; alpha: number }, renderingGroupId = 0, pattern: TilePattern = 'none') {
     const mesh = new Mesh(`preview-${name}`, scene);
     mesh.renderingGroupId = renderingGroupId;
     const vd = new VertexData();
@@ -95,7 +109,9 @@ class QuadLayer {
     vd.normals = [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0];
     vd.indices = [0, 1, 2, 0, 2, 3];
     vd.applyToMesh(mesh, false);
-    mesh.material = overlayMaterial(scene, `preview-${name}`, style.color, style.alpha);
+    const material = overlayMaterial(scene, `preview-${name}`, style.color, style.alpha);
+    if (pattern !== 'none' && !material.pluginManager?.getPlugin('TilePattern')) new TilePatternPlugin(material, pattern);
+    mesh.material = material;
     mesh.isPickable = false;
     // Instances are spread over the map: skip culling by the unit quad's own bounds.
     mesh.alwaysSelectAsActiveMesh = true;
@@ -171,7 +187,7 @@ export class ToolPreviews {
     this.#warn = new QuadLayer(scene, 'warn', COLORS.warn);
     this.#demolish = new QuadLayer(scene, 'demolish', COLORS.demolish, ON_TOP);
     this.#demolishFrame = new QuadLayer(scene, 'demolish-frame', { color: COLORS.demolish.color, alpha: 0.95 }, ON_TOP);
-    this.#bad = new QuadLayer(scene, 'bad', COLORS.bad);
+    this.#bad = new QuadLayer(scene, 'bad', COLORS.bad, ON_TOP, REFUSED_PATTERN);
     this.#outline = new QuadLayer(scene, 'outline', COLORS.outline);
     this.#area = new QuadLayer(scene, 'area', COLORS.area);
     this.#harm = COLORS.harm.map((style, band) => new QuadLayer(scene, `harm-${band}`, style, ON_TOP));

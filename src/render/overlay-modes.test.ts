@@ -5,8 +5,35 @@ import { BALANCE } from '../core/config/balance.ts';
 import { MAP_KINDS, MapCell, type MapData, type MapKind, type MapView } from '../core/sim/maps.ts';
 import { createWorld, idx } from '../core/world/world.ts';
 import {
+  MIN_RAMP_DISTANCE,
+  paletteFailures,
+  rgbOf,
+  samePatternPairs,
+  VISIONS,
+  visionDistance,
+  type PaletteState,
+} from './color-vision.ts';
+import {
   CATEGORY_COLORS,
+  CATEGORY_PATTERNS,
+  cssColor,
   COVERAGE_KEYS,
+  DESIRABILITY_RAMP,
+  EDUCATION_RAMP,
+  HEALTH_RAMP,
+  LANDFILL_ALPHA,
+  MAP_CELL_ALPHA,
+  MAP_CELL_PATTERNS,
+  PARKS_RAMP,
+  patternCode,
+  patternCss,
+  SCENE_DIM,
+  TILE_PATTERNS,
+  WASTE_RAMP,
+  DENSITY_LEVELS,
+  type LegendItem,
+  type MapLegendKey,
+  type RampStop,
   hasViews,
   isDataMode,
   LANDFILL_RAMP,
@@ -51,9 +78,9 @@ describe('overlay modes', () => {
         {
           kind: 'categories',
           items: [
-            { key: 'good', color: '#3ccf6e' },
-            { key: 'partial', color: '#ffb02e' },
-            { key: 'bad', color: '#f0483e' },
+            { key: 'good', color: '#2fbfa8', pattern: 'none' },
+            { key: 'partial', color: '#ffbf2e', pattern: 'none' },
+            { key: 'bad', color: '#e04a2a', pattern: 'stripes' },
           ],
         },
       ],
@@ -117,7 +144,7 @@ describe('tile colours', () => {
     rampColor(POLLUTION_RAMP, 0, out, 0);
     expect(out[3]).toBe(0);
     rampColor(POLLUTION_RAMP, 100, out, 0);
-    expect([...out.slice(0, 3)]).toEqual(rgb(0x7d1d63).map((c) => Math.fround(c)));
+    expect([...out.slice(0, 3)]).toEqual(rgb(POLLUTION_RAMP.at(-1)!.color).map((c) => Math.fround(c)));
     const ramp = [
       { at: 0, color: 0x000000, alpha: 0 },
       { at: 100, color: 0xff8000, alpha: 1 },
@@ -217,5 +244,167 @@ describe('P2-11 maps', () => {
     expect(out[3]).toBe(0);
     overlayTileColor('police', world, 0, 0, out, 0, null);
     expect(out[3]).toBe(0);
+  });
+});
+
+describe('colour vision (P2-D59)', () => {
+  const VIEWS: readonly MapView[] = ['coverage', 'result'];
+  const KEY_OF_CELL: Partial<Record<number, MapLegendKey>> = {
+    [MapCell.served]: 'served',
+    [MapCell.over_capacity]: 'over_capacity',
+    [MapCell.out_of_range]: 'out_of_range',
+    [MapCell.not_working]: 'not_working',
+    [MapCell.no_road]: 'no_road',
+    [MapCell.reached]: 'reached',
+    [MapCell.facility]: 'facility',
+    [MapCell.facility_down]: 'facility_down',
+    [MapCell.clean]: 'clean',
+  };
+  const isCategory = (key: LegendItem['key']): key is 'good' | 'partial' | 'bad' => key === 'good' || key === 'partial' || key === 'bad';
+  const hexColor = (css: string): number => Number.parseInt(css.slice(1), 16);
+  /** The opacity a legend item's state is drawn with on a tile of the city. */
+  const alphaOf = (key: LegendItem['key']): number => (isCategory(key) ? CITY_ALPHA : MAP_CELL_ALPHA[key as MapLegendKey]);
+
+  /** Every map and view with the categorical states its legend lists (the density map has its own test). */
+  function categoricalMaps(): { name: string; states: PaletteState[] }[] {
+    const maps: { name: string; states: PaletteState[] }[] = [];
+    for (const mode of OVERLAY_KINDS) {
+      if (mode === 'density') continue;
+      for (const view of hasViews(mode) ? VIEWS : (['coverage'] as const)) {
+        const states = overlayLegend(mode, view)
+          .sections.flatMap((section) => (section.kind === 'categories' ? section.items : []))
+          .map((item) => ({ key: item.key, color: rgbOf(hexColor(item.color)), alpha: alphaOf(item.key), pattern: item.pattern }));
+        if (states.length > 1) maps.push({ name: `${mode}/${view}`, states });
+      }
+    }
+    return maps;
+  }
+
+  it('every map: states with the same pattern stay apart in normal vision and under protanopia, deuteranopia, tritanopia', () => {
+    const maps = categoricalMaps();
+    expect(maps.map((m) => m.name)).toEqual(expect.arrayContaining(['access/coverage', 'power/coverage', 'water/coverage', 'police/coverage', 'waste/coverage']));
+    for (const { name, states } of maps) expect(paletteFailures(samePatternPairs(states, SCENE_DIM)), name).toEqual([]);
+  });
+
+  it('the states where nothing serves a tile carry stripes; served, partial and working stations do not', () => {
+    expect(CATEGORY_PATTERNS).toEqual({ good: 'none', partial: 'none', bad: 'stripes' });
+    const striped = Object.entries(MAP_CELL_PATTERNS).filter(([, p]) => p === 'stripes').map(([k]) => k);
+    expect(striped.sort()).toEqual(['facility_down', 'no_road', 'not_working', 'out_of_range']);
+  });
+
+  it('the old red / green palette misses the bar it now clears', () => {
+    const old = (key: string, color: number, pattern = 'none'): PaletteState => ({ key, color: rgbOf(color), alpha: CITY_ALPHA, pattern });
+    const failures = paletteFailures(samePatternPairs([old('good', 0x3ccf6e), old('partial', 0xffb02e), old('bad', 0xf0483e)], SCENE_DIM));
+    expect(failures.some((f) => f.includes('protanopia'))).toBe(true);
+    expect(failures.some((f) => f.includes('deuteranopia'))).toBe(true);
+    expect(failures.some((f) => f.includes('normal'))).toBe(false);
+  });
+
+  it('legend swatches show the colour and the pattern the map draws for the same state', () => {
+    // Map cells: every key a legend lists, through the function that colours the tiles.
+    const world = createWorld(4, 4);
+    const out = new Float32Array(4);
+    const byKey = new Map<string, LegendItem>();
+    for (const mode of OVERLAY_KINDS) {
+      for (const view of VIEWS) for (const s of overlayLegend(mode, view).sections) if (s.kind === 'categories') for (const item of s.items) byKey.set(`${mode}:${item.key}`, item);
+    }
+    for (const [cellText, key] of Object.entries(KEY_OF_CELL)) {
+      const cell = Number(cellText);
+      const cells = Array(16).fill(0);
+      cells[0] = cell;
+      const data: MapData = { kind: 'police', view: 'coverage', cells: Uint8Array.from(cells), values: new Float32Array(16) };
+      const code = overlayTileColor('police', world, 0, 0, out, 0, data);
+      const item = byKey.get(`police:${key}`) ?? byKey.get(`waste:${key}`);
+      expect(item, key).toBeDefined();
+      expect(cssColor((Math.round(out[0]! * 255) << 16) | (Math.round(out[1]! * 255) << 8) | Math.round(out[2]! * 255)), key).toBe(item!.color);
+      expect(code, key).toBe(patternCode(item!.pattern));
+      expect(out[3], key).toBeCloseTo(MAP_CELL_ALPHA[key!], 6);
+    }
+    // Categories: a served lot, a lot out of reach (a striped city tile) and bare land out of reach (untinted, no stripes).
+    const state = blankGame();
+    zoneRect(state, 'R', 3, 6);
+    zoneRect(state, 'R', 5, 25);
+    const legend = overlayLegend('power').sections[0]!;
+    if (legend.kind !== 'categories') throw new Error('categories expected');
+    place(state, 'power_plant', 24, 5);
+    const good = overlayTileColor('power', state.world, 3, 6, out, 0);
+    expect(cssColor(CATEGORY_COLORS.good)).toBe(legend.items.find((i) => i.key === 'good')!.color);
+    expect(good).toBe(patternCode('none'));
+    const bad = overlayTileColor('power', state.world, 5, 25, out, 0);
+    expect(bad).toBe(patternCode(legend.items.find((i) => i.key === 'bad')!.pattern));
+    expect(bad).toBe(patternCode('stripes'));
+    expect(overlayTileColor('power', state.world, 8, 25, out, 0)).toBe(patternCode('none'));
+    expect(out[3]).toBe(0);
+    // Ramps and the density map have no patterns.
+    state.world.pollution[idx(state.world, 4, 9)] = 80;
+    expect(overlayTileColor('pollution', state.world, 4, 9, out, 0)).toBe(0);
+    expect(overlayTileColor('density', state.world, 3, 6, out, 0)).toBe(0);
+  });
+
+  it('pattern codes and the CSS of the legend swatches', () => {
+    expect(TILE_PATTERNS.map(patternCode)).toEqual([0, 1, 2]);
+    expect(patternCss('none')).toBeNull();
+    expect(patternCss('stripes')).toMatch(/^repeating-linear-gradient\(135deg, rgb\(0 0 0 \/ 0\.55\) 0 2px, transparent 2px 5px\)$/);
+    expect(patternCss('cross')!.match(/repeating-linear-gradient/g)).toHaveLength(2);
+  });
+
+  /** Colour of a ramp at `value` (as `rampColor` draws it). */
+  function rampRgb(ramp: readonly RampStop[], value: number): [number, number, number] {
+    const out = new Float32Array(4);
+    rampColor(ramp, value, out, 0);
+    return [out[0]!, out[1]!, out[2]!];
+  }
+
+  it('every ramp: its five legend ticks stay apart pairwise under every colour vision (the ends never fold together)', () => {
+    const ramps: Record<string, readonly RampStop[]> = {
+      pollution: POLLUTION_RAMP,
+      desirability: DESIRABILITY_RAMP,
+      risk: RISK_RAMP,
+      education: EDUCATION_RAMP,
+      health: HEALTH_RAMP,
+      parks: PARKS_RAMP,
+      waste: WASTE_RAMP,
+      landfill: LANDFILL_RAMP,
+    };
+    for (const [name, ramp] of Object.entries(ramps)) {
+      // From the first visible stop: pollution 0 and parks 0 are untinted on purpose.
+      const first = ramp[0]!.alpha === 0 ? ramp[1]! : ramp[0]!;
+      const last = ramp.at(-1)!;
+      const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => rampRgb(ramp, first.at + (last.at - first.at) * t));
+      for (const vision of VISIONS) {
+        for (let i = 0; i < ticks.length; i++) {
+          for (let j = i + 1; j < ticks.length; j++) {
+            expect(visionDistance(ticks[i]!, ticks[j]!, vision), `${name} ${vision} ticks ${i}/${j}`).toBeGreaterThanOrEqual(MIN_RAMP_DISTANCE);
+          }
+        }
+      }
+    }
+    // The old desirability ramp (red → yellow → green) folded: its red and green ends met for deuteranopes.
+    const old: RampStop[] = [
+      { at: 0, color: 0xd42f3a, alpha: 0.66 },
+      { at: 50, color: 0xf3d548, alpha: 0.62 },
+      { at: 100, color: 0x16a37a, alpha: 0.68 },
+    ];
+    expect(visionDistance(rampRgb(old, 0), rampRgb(old, 100), 'deuteranopia')).toBeLessThan(20);
+    expect(visionDistance(rampRgb(DESIRABILITY_RAMP, 0), rampRgb(DESIRABILITY_RAMP, 100), 'deuteranopia')).toBeGreaterThan(40);
+  });
+
+  it('density map: zones apart at every level, levels apart within a zone, landfill apart from all', () => {
+    const level = (zone: 'R' | 'C' | 'I', k: number): PaletteState => ({
+      key: `${zone}${DENSITY_LEVELS[k]}`,
+      color: rgbOf(DENSITY_COLORS[zone][k]!),
+      alpha: DENSITY_ALPHA[k]!,
+      pattern: 'none',
+    });
+    const landfill: PaletteState = { key: 'landfill', color: rgbOf(LANDFILL_COLOR), alpha: LANDFILL_ALPHA, pattern: 'none' };
+    for (let k = 0; k < 3; k++) {
+      expect(paletteFailures(samePatternPairs([level('R', k), level('C', k), level('I', k)], SCENE_DIM)), `level ${k}`).toEqual([]);
+    }
+    for (const zone of ['R', 'C', 'I'] as const) {
+      const levels = [0, 1, 2].map((k) => level(zone, k));
+      // Levels are steps of one ramp: their colours apart, like ramp ticks.
+      expect(paletteFailures(samePatternPairs(levels, SCENE_DIM), MIN_RAMP_DISTANCE, 0), zone).toEqual([]);
+      for (const l of levels) expect(paletteFailures(samePatternPairs([landfill, l], SCENE_DIM)), `landfill/${l.key}`).toEqual([]);
+    }
   });
 });

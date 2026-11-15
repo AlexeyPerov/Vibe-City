@@ -80,6 +80,14 @@ test('overlay buttons and the O key switch modes with a legend, without new mesh
   const legend = page.getByTestId('overlay-legend');
   await expect(legend).toHaveAttribute('data-mode', 'access');
   await expect(legend.getByTestId('legend-item')).toHaveCount(3);
+  // Colour vision (P2-D59): "no road in reach" is striped on the map and on its swatch, the others plain.
+  expect(await legend.getByTestId('legend-item').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-key')}:${e.getAttribute('data-pattern')}`))).toEqual([
+    'good:none',
+    'partial:none',
+    'bad:stripes',
+  ]);
+  await expect(legend.locator('[data-key="bad"] .swatch')).toHaveCSS('background-image', /repeating-linear-gradient/);
+  await expect(legend.locator('[data-key="good"] .swatch')).toHaveCSS('background-image', 'none');
   expect((await view(page)).overlay).toMatchObject({ mode: 'access', meshes: 4 });
   expect((await page.evaluate(() => window.__city!.getSnapshot())).overlay).toBe('access');
   await page.screenshot({ path: 'test-results/shots/overlay-access.png' });
@@ -101,6 +109,13 @@ test('overlay buttons and the O key switch modes with a legend, without new mesh
     expect(v.overlay.lastMs).toBeLessThan((maps as readonly string[]).includes(mode) ? 40 : 16);
     expect((await perf(page)).meshes).toBe(meshes);
     if (mode === 'desirability') await expect(legend.getByTestId('legend-scale')).toBeVisible();
+    // No police station in the town: every building is out of reach — striped, as its swatch; ramps draw no stripes.
+    if (mode === 'police') {
+      expect(v.overlay.patterned).toBeGreaterThan(0);
+      await expect(legend.locator('[data-key="out_of_range"]')).toHaveAttribute('data-pattern', 'stripes');
+      await expect(legend.locator('[data-key="served"]')).toHaveAttribute('data-pattern', 'none');
+    }
+    if (mode === 'pollution' || mode === 'desirability') expect(v.overlay.patterned).toBe(0);
     // Density: low, medium, high and landfill.
     if (mode === 'density') await expect(legend.getByTestId('legend-item')).toHaveCount(4);
     await page.screenshot({ path: `test-results/shots/overlay-${mode}.png` });

@@ -3,7 +3,9 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
 import { afterEach, describe, expect, it } from 'vitest';
 import { placeableSpec } from '../core/config/civic.ts';
-import { effectArea, ToolPreviews } from './previews.ts';
+import { paletteFailures, samePatternPairs, type PaletteState } from './color-vision.ts';
+import { effectArea, PREVIEW_COLORS, REFUSED_PATTERN, ToolPreviews } from './previews.ts';
+import type { TilePatternPlugin } from './tile-pattern-plugin.ts';
 
 describe('effectArea (P2-08 for P2-09)', () => {
   it('grows the footprint by the catalog radius, clipped to the map; none for utilities', () => {
@@ -61,6 +63,8 @@ describe('ToolPreviews demolition (P2-D53)', () => {
     expect(scene.getMeshByName('preview-demolish')!.renderingGroupId).toBe(1);
     expect(scene.getMeshByName('preview-demolish-frame')!.renderingGroupId).toBe(1);
     expect(scene.getMeshByName('preview-ok')!.renderingGroupId).toBe(0);
+    // Refused tiles too (P2-D59): a refusal is mostly a building in the way.
+    expect(scene.getMeshByName('preview-bad')!.renderingGroupId).toBe(1);
     previews.show({ width: 64, height: 64, ok: [1], bad: [], outline: null });
     expect(previews.counts).toMatchObject({ demolish: 0, demolishFrame: 0 });
     expect(scene.getMeshByName('preview-demolish')!.isEnabled()).toBe(false);
@@ -131,6 +135,41 @@ describe('ToolPreviews pollution footprint (P2-D55)', () => {
     previews.show({ width: 64, height: 64, ok: [1], bad: [], outline: null });
     expect(previews.counts.harm).toEqual([0, 0, 0]);
     for (const band of [0, 1, 2]) expect(layer(band).isEnabled()).toBe(false);
+    previews.dispose();
+  });
+});
+
+describe('ToolPreviews colour vision (P2-D59)', () => {
+  let engine: NullEngine | null = null;
+  afterEach(() => {
+    engine?.dispose();
+    engine = null;
+  });
+
+  it('green, amber, magenta and the smog stay apart under every colour vision; refused tiles are cross-hatched', () => {
+    const state = (key: string, style: { color: { r: number; g: number; b: number }; alpha: number }, pattern = 'none'): PaletteState => ({
+      key,
+      color: [style.color.r, style.color.g, style.color.b],
+      alpha: style.alpha,
+      pattern,
+    });
+    const states = [
+      state('ok', PREVIEW_COLORS.ok),
+      state('warn', PREVIEW_COLORS.warn),
+      state('demolish', PREVIEW_COLORS.demolish),
+      state('harm', PREVIEW_COLORS.harm[2]),
+      state('bad', PREVIEW_COLORS.bad, REFUSED_PATTERN),
+    ];
+    // Previews blend over the scene as it is (no dimming).
+    expect(paletteFailures(samePatternPairs(states, 1))).toEqual([]);
+    expect(REFUSED_PATTERN).toBe('cross');
+
+    engine = new NullEngine();
+    const scene = new Scene(engine);
+    const previews = new ToolPreviews(scene);
+    const material = (name: string) => scene.getMeshByName(`preview-${name}`)!.material!;
+    expect(material('bad').pluginManager?.getPlugin<TilePatternPlugin>('TilePattern')).toBeTruthy();
+    expect(material('ok').pluginManager?.getPlugin('TilePattern') ?? null).toBeNull();
     previews.dispose();
   });
 });

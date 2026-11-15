@@ -13,6 +13,10 @@
 // service allocation, risks, the park field, backlogs) that changes without dirty tiles — a month
 // close, funding. They recompute it and recolour every block at most every `MAP_DATA_INTERVAL_MS`
 // while the city changes, at once on a mode or view switch, a month close, a funding change or a load.
+//
+// Patterns (P2-D59): next to its colour each tile gets a pattern code (stripes where nothing serves it)
+// in a second per-vertex buffer, `tilePattern`, which the material's `TilePatternPlugin` turns into
+// stripes. A block whose tiles had and have no pattern skips that upload.
 
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
 import { Constants } from '@babylonjs/core/Engines/constants';
@@ -34,6 +38,7 @@ import type { World } from '../core/world/world.ts';
 import type { Unsubscribe } from '../game/session.ts';
 import type { ChunkSource } from './chunks/chunk-manager.ts';
 import { dimmedOver, isDataMode, nextOverlayMode, overlayTileColor, SCENE_DIM, type OverlayKind, type OverlayMode } from './overlay-modes.ts';
+import { TILE_PATTERN_KIND, TilePatternPlugin } from './tile-pattern-plugin.ts';
 
 /** Height of the overlay quads: above every ground detail (highway divider 0.014, helpers ≤ 0.024). */
 export const OVERLAY_Y = 0.03;
@@ -86,6 +91,8 @@ export interface OverlayStats {
   /** The last recolouring (a mode switch or the changes of a frame) and the slowest one, ms. */
   lastMs: number;
   maxMs: number;
+  /** Tiles drawn with a pattern now (stripes where nothing serves them, P2-D59). */
+  patterned: number;
 }
 
 export interface OverlayOptions {
@@ -115,6 +122,9 @@ interface Slot {
   /** Tile rect of the block and its colour buffer (4 vertices × RGBA per tile, row by row). */
   rect: TileRect;
   colors: Float32Array;
+  /** Pattern code per vertex (4 per tile, `patternCode`) and how many tiles have one. */
+  patterns: Float32Array;
+  patterned: number;
 }
 
 function overlayMaterial(scene: Scene, name: string): StandardMaterial {
@@ -128,6 +138,7 @@ function overlayMaterial(scene: Scene, name: string): StandardMaterial {
   m.alphaMode = Constants.ALPHA_PREMULTIPLIED; // ONE, ONE_MINUS_SRC_ALPHA; the shader multiplies rgb by alpha
   m.disableDepthWrite = true;
   m.depthFunction = Constants.ALWAYS;
+  new TilePatternPlugin(m, 'attribute'); // registers itself with the material
   return m;
 }
 
@@ -226,7 +237,9 @@ export class OverlayLayer {
   }
 
   get stats(): OverlayStats {
-    return { mode: this.#mode, view: this.#view, meshes: this.#slots.length, ...this.#stats };
+    let patterned = 0;
+    if (this.#mode !== 'none') for (const slot of this.#slots) patterned += slot.patterned;
+    return { mode: this.#mode, view: this.#view, meshes: this.#slots.length, patterned, ...this.#stats };
   }
 
   /** Shows a mode (`none` hides the overlay); the colours are ready in the same frame. */
@@ -364,18 +377,25 @@ export class OverlayLayer {
 
   #recolor(slot: Slot, mode: OverlayKind): void {
     const { world } = this.#session.state;
-    const { rect, colors } = slot;
+    const { rect, colors, patterns } = slot;
+    const had = slot.patterned;
+    let patterned = 0;
     let o = 0;
+    let p = 0;
     for (let y = rect.y; y < rect.y + rect.h; y++) {
-      for (let x = rect.x; x < rect.x + rect.w; x++, o += 16) {
-        overlayTileColor(mode, world, x, y, colors, o, this.#data);
+      for (let x = rect.x; x < rect.x + rect.w; x++, o += 16, p += 4) {
+        const pattern = overlayTileColor(mode, world, x, y, colors, o, this.#data);
         if (this.#alphaScale !== 1) colors[o + 3] = (colors[o + 3] ?? 0) * this.#alphaScale;
         dimmedOver(colors, o, this.#dim);
         colors.copyWithin(o + 4, o, o + 4);
         colors.copyWithin(o + 8, o, o + 8);
+        if (pattern !== 0) patterned++;
+        if (pattern !== 0 || had > 0) patterns.fill(pattern, p, p + 4);
       }
     }
+    slot.patterned = patterned;
     slot.mesh.updateVerticesData(VertexBuffer.ColorKind, colors, false, false);
+    if (patterned > 0 || had > 0) slot.mesh.updateVerticesData(TILE_PATTERN_KIND, patterns, false, false);
   }
 
   /** One mesh per block of the current map; a map of another size gets new ones. */
@@ -393,13 +413,15 @@ export class OverlayLayer {
       const mesh = new Mesh(`${this.#name}-${id}`, this.#scene);
       const vd = blockGeometry(rect);
       vd.applyToMesh(mesh, true);
+      const patterns = new Float32Array(rect.w * rect.h * 4);
+      mesh.setVerticesData(TILE_PATTERN_KIND, patterns, true, 1);
       mesh.material = material;
       mesh.hasVertexAlpha = true;
       mesh.alphaIndex = 0; // first among the transparent meshes: helpers draw over it
       mesh.isPickable = false;
       mesh.freezeWorldMatrix();
       mesh.setEnabled(this.#mode !== 'none');
-      this.#slots.push({ mesh, rect, colors: vd.colors as Float32Array });
+      this.#slots.push({ mesh, rect, colors: vd.colors as Float32Array, patterns, patterned: 0 });
     }
   }
 

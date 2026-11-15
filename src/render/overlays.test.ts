@@ -10,7 +10,8 @@ import { isServiceMap, MAP_KINDS, mapData, type MapKind, type MapView } from '..
 import { createNewGame, type GameState } from '../core/state.ts';
 import { chunkIdOf, markTileDirty } from '../core/world/chunks.ts';
 import { idx } from '../core/world/world.ts';
-import { dimmedOver, OVERLAY_KINDS, overlayTileColor, SCENE_DIM, type OverlayMode } from './overlay-modes.ts';
+import { dimmedOver, OVERLAY_KINDS, overlayTileColor, patternCode, SCENE_DIM, type OverlayMode } from './overlay-modes.ts';
+import { TILE_PATTERN_KIND } from './tile-pattern-plugin.ts';
 import { blockOfChunk, blockRect, MAP_DATA_INTERVAL_MS, OVERLAY_Y, OverlayLayer } from './overlays.ts';
 
 let engine: NullEngine | null = null;
@@ -151,6 +152,34 @@ describe('OverlayLayer', () => {
     expect(overlays.update()).toBe(1);
     expect(meshes()).toHaveLength(1);
     expect(drawnColor(meshes(), session.state, 31, 31)).toEqual(expected('water', session.state, 31, 31));
+  });
+
+  it('patterns (P2-D59): a striped code per vertex where nothing serves a tile, the plugin on the material, counted in stats', () => {
+    const { overlays, meshes, session } = setup(32);
+    const state = session.state;
+    // A lot of the city far from any road: out of reach on the access map — striped.
+    const i = idx(state.world, 5, 5);
+    state.world.zone[i] = 1;
+    overlays.setMode('access');
+    const mesh = meshes()[0]!;
+    expect(mesh.material!.pluginManager?.getPlugin('TilePattern')).toBeTruthy();
+    const patterns = (): number[] => [...mesh.getVerticesData(TILE_PATTERN_KIND)!];
+    const at = (x: number, y: number): number[] => patterns().slice((y * 32 + x) * 4, (y * 32 + x) * 4 + 4);
+    const raw = new Float32Array(4);
+    const code = overlayTileColor('access', state.world, 5, 5, raw, 0);
+    expect(code).toBe(patternCode('stripes'));
+    expect(at(5, 5)).toEqual([code, code, code, code]);
+    // Bare land out of reach is untinted, so it is not striped either.
+    expect(at(6, 5)).toEqual([0, 0, 0, 0]);
+    expect(overlays.stats.patterned).toBe(patterns().filter((v, k) => k % 4 === 0 && v !== 0).length);
+    expect(overlays.stats.patterned).toBeGreaterThanOrEqual(1);
+    // A ramp map draws no pattern: the codes go back to zero; hidden, nothing counts.
+    overlays.setMode('pollution');
+    expect(patterns().every((v) => v === 0)).toBe(true);
+    expect(overlays.stats.patterned).toBe(0);
+    overlays.setMode('access');
+    overlays.setMode('none');
+    expect(overlays.stats.patterned).toBe(0);
   });
 
   it('cycle and subscribe follow the O key order', () => {
