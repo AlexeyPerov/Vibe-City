@@ -12,6 +12,7 @@
   import FirstSteps from './components/FirstSteps.svelte';
   import HudTooltip from './components/HudTooltip.svelte';
   import InfoPanel from './components/InfoPanel.svelte';
+  import IssueFixBar from './components/IssueFixBar.svelte';
   import NewCityDialog from './components/NewCityDialog.svelte';
   import Notifications from './components/Notifications.svelte';
   import OverlayLegend from './components/OverlayLegend.svelte';
@@ -25,6 +26,7 @@
   import { ContextMapFollower } from './context-map.ts';
   import { createFirstSteps } from './first-steps.svelte.ts';
   import { DOCK_STACK_QUERY, dockShares } from './hud-layout.ts';
+  import { forCity, issuesStep, ISSUES_CLOSED, type IssuesEvent, type IssuesView } from './issue-fix.ts';
   import { measureHeight } from './measure.ts';
   import { setHud, type HudContext } from './session-context.ts';
   import { togglePanel, type SidePanelId } from './side-panel.ts';
@@ -47,15 +49,15 @@
   const firstSteps = createFirstSteps(bridge);
   onDestroy(() => firstSteps.dispose());
 
-  // Picking a tool opens the map of what it builds; leaving it closes that map (the player's own stays).
-  const contextMaps = new ContextMapFollower();
-  onDestroy(tools.subscribe((s) => contextMaps.onTool(s.tool, bridge.overlay, (map) => showMap({ bridge }, map))));
-
   /** The Budget or Services panel docked at the right edge (P2-D54); one at a time. */
   let panel: SidePanelId | null = $state(null);
   /** The budget's tab: the top bar opens Overview, the fixes Funding or Forecast; then the player picks. */
   let budgetTab: BudgetTab = $state('overview');
-  let issuesOpen = $state(false);
+  /**
+   * City issues: the list open, and the cause of the build fix picked in it — followed by the fix bar while
+   * the list is folded for the tool, marked in the list when it comes back (UX review Low 1).
+   */
+  let issues: IssuesView = $state.raw(ISSUES_CLOSED);
   /**
    * The zone the demand panel explains (UX review Medium 5), `null` while it is closed. It and the side
    * panel take turns: on a narrow window the right column beside the side panel reaches the middle where
@@ -80,7 +82,22 @@
    */
   const narrowDock = new MediaQuery(DOCK_STACK_QUERY);
 
+  // Picking a tool opens the map of what it builds; leaving it closes that map (the player's own stays).
+  // Back in Inspect after a fix, City issues comes back where the player left it (UX review Low 1).
+  const contextMaps = new ContextMapFollower();
+  onDestroy(
+    tools.subscribe((s) => {
+      contextMaps.onTool(s.tool, bridge.overlay, (map) => showMap({ bridge }, map));
+      stepIssues({ type: 'tool', tool: s.tool });
+    }),
+  );
+
   const notifications = $derived(snapshot.current.notifications);
+  /** City issues of the city in play (a new city or a load ends a fix). */
+  const issuesNow = $derived(forCity(issues, snapshot.current.cityKey));
+  const issuesOpen = $derived(issuesNow.open);
+  /** The cause of the last build fix: in the bar while the list is folded, marked in the list when it is back. */
+  const fix = $derived(issuesNow.fix);
   const unread = $derived(logOpen ? 0 : notifications.filter((n) => n.id > lastRead).length);
   /** The info panel belongs to the inspect tool (build tools drop the selection). */
   const selected = $derived(snapshot.current.tool === 'inspect' ? snapshot.current.selected : null);
@@ -88,10 +105,10 @@
   /** A tool palette or the density picker stands above the toolbar: the side panel ends above it too. */
   const raised = $derived(usesZoneDensity($tools.tool) || familyOf($tools.tool) !== null);
   /**
-   * City issues and the log take the column's top while open, and a side panel pushes the column toward
-   * the middle of the map: the checklist steps aside until they close.
+   * City issues (or its fix bar) and the log take the column's top while open, and a side panel pushes the
+   * column toward the middle of the map: the checklist steps aside until they close.
    */
-  const stepsShown = $derived(firstSteps.shown && !issuesOpen && !logOpen && panel === null);
+  const stepsShown = $derived(firstSteps.shown && !issuesOpen && fix === null && !logOpen && panel === null);
   const stacked = $derived(panel !== null && narrowDock.current);
   /** What shares the side panel's column while it is stacked; toasts keep left of the panel. */
   const columnIn = $derived(stacked && (issuesOpen || logOpen));
@@ -100,20 +117,23 @@
 
   function setLog(open: boolean) {
     logOpen = open;
-    if (open) issuesOpen = false;
+    if (open) issues = ISSUES_CLOSED;
     lastRead = Math.max(lastRead, notifications.at(-1)?.id ?? 0);
   }
 
-  /** The city summary takes the place of the toasts and the log under the top bar. */
-  function setIssues(open: boolean) {
-    issuesOpen = open;
-    if (open) setLog(false);
+  /** The city summary takes the place of the toasts and the log under the top bar; the fix bar heads the toasts. */
+  function stepIssues(event: IssuesEvent) {
+    const was = forCity(issues, snapshot.current.cityKey);
+    const next = issuesStep(was, event);
+    if (next === issues) return;
+    issues = next;
+    if (next.open && !was.open) setLog(false);
   }
 
   /** The Controls window's "Show first steps": the checklist comes back at the top of the column. */
   function showFirstSteps() {
     controlsOpen = false;
-    issuesOpen = false;
+    stepIssues({ type: 'close' });
     panel = null;
     if (logOpen) setLog(false);
     firstSteps.reopen();
@@ -190,7 +210,7 @@
       onSaveLoad={bridge.saves ? () => (saveLoadOpen = true) : null}
       onNewCity={() => (newCityOpen = true)}
       onLog={() => setLog(!logOpen)}
-      onIssues={() => setIssues(!issuesOpen)}
+      onIssues={() => stepIssues({ type: 'toggle' })}
       onControls={() => (controlsOpen = true)}
     />
   </div>
@@ -199,8 +219,14 @@
       <div class="steps" bind:offsetHeight={stepsHeight}><FirstSteps steps={firstSteps} compact={selected !== null} /></div>
     {/if}
     {#if issuesOpen}
-      <CityIssuesPanel onclose={() => setIssues(false)} onBudget={openBudget} />
+      <CityIssuesPanel
+        {fix}
+        onclose={() => stepIssues({ type: 'close' })}
+        onfix={(picked) => stepIssues({ type: 'fix', fix: picked })}
+        onBudget={openBudget}
+      />
     {:else}
+      {#if fix}<IssueFixBar {fix} onback={() => stepIssues({ type: 'back' })} ondismiss={() => stepIssues({ type: 'close' })} />{/if}
       <Notifications {logOpen} onCloseLog={() => setLog(false)} onBudget={openBudget} />
     {/if}
   </div>

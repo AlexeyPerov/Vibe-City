@@ -256,11 +256,14 @@ test('a low-density house without power: the checklist names power and density, 
   expect(await snapshot(page)).toMatchObject({ tool: 'place-power', overlay: 'power' });
 
   // A plant by the highway: power is there, and now the density is what the summary and the inspector name.
+  // The fix bar says so at once; leaving the tool brings the list back by itself (UX review Low 1).
   const site = at(10, 2);
   await clickAt(page, site);
   expect((await tileInfo(page, site)).buildingInfo).toMatchObject({ kind: 'power_plant', state: 'active' });
+  await expect(page.getByTestId('issue-fix')).toHaveAttribute('data-state', 'resolved');
   await page.keyboard.press('Escape');
-  await page.getByTestId('open-issues').click();
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId('issue-resolved')).toContainText('Growth waits for power');
   await expect(panel.locator('[data-testid="issue"][data-code="power_shortage"]')).toHaveCount(0);
   const density = panel.locator('[data-testid="issue"][data-code="density_limit"]');
   await expect(density).toContainText('Density holds growth back');

@@ -58,7 +58,7 @@ A new city opens with a **First steps** checklist at the top right: build a road
 homes, zone jobs, build a power plant and a water pump, start the clock. Each step ticks itself off when
 the city has it, in any order; the next one says why, and every open one has a button that picks its
 tool (with the map that goes with it) or starts the clock. While you inspect a tile only the next step
-shows, and City issues or the notification log take its place while they are open. It never blocks the
+shows, and City issues (or its *Fixing* bar) or the notification log take its place while they are open. It never blocks the
 game: **Skip tutorial** in its header hides it at any moment with one click (no confirmation). When all
 six are done it says so with two tips and goes away by itself (its button then reads **Close**). Either
 way this browser remembers it (in its local storage, not in your saves) and it does not come back for
@@ -259,7 +259,12 @@ first steps** at the top of the Controls window (`?`) brings it back.
    Service gaps of a town that does not pay for them yet (below 1,000 residents, or early in the v1
    transition) are folded into *Not needed yet* at the end. *Show* flies the camera to the worst place
    and inspects it; the action button picks the right tool (with the matching map) or opens the budget
-   on Funding.
+   on Funding. While you build a fix, the list folds into a small *Fixing* bar at the top right that
+   follows that cause: after each building it shows the new count of residents and jobs (and what it
+   was), or *Resolved* once the cause is gone; *Show* there flies the camera to the worst place left
+   without dropping the tool. Leave the tool (`Esc` or a right click) or press *Back to City issues*
+   and the list comes back scrolled where you left it, the cause marked *Your last fix* — or
+   *Resolved* where it stood, with the next cause right below. Closing the list ends the fix.
 11. **Bulldoze** (`X`) removes roads, trees and buildings (the zone stays; the highway cannot be
    demolished). **Dezone** (`4`) clears zoning from empty lots and empty landfill.
 
@@ -314,7 +319,7 @@ about $0.56–0.70 a month each.
 | `W` `A` `S` `D` / arrow keys | Pan the camera |
 | `Space` | Pause / resume (at the last speed) |
 | `[` / `]` | Slower / faster |
-| `Esc` | Close the demand panel, the Budget or Services panel, City issues or the notification log (in that order) if one is open; otherwise cancel the drag, then back to Inspect |
+| `Esc` | Close the demand panel, the Budget or Services panel, City issues or the notification log (in that order) if one is open; otherwise cancel the drag, then back to Inspect (after a City issues fix the list comes back) |
 | `Q` | Inspect |
 | `R` | Road |
 | `1` / `2` / `3` | Residential / commercial / industrial zone |

@@ -473,6 +473,21 @@ export function isServiceNote(p: Pick<CityProblem, 'code' | 'severity'>): boolea
   return p.severity === 'info' && SERVICE_GAP_CODES.includes(p.code);
 }
 
+/** The street waste causes: one at a time, by what keeps the waste on the streets now. */
+const STREET_WASTE_CODES: readonly CityProblemCode[] = ['waste_unfunded', 'waste_no_handling', 'waste_landfill_full', 'waste_capacity'];
+
+/**
+ * Which cause an entry is, across rankings of a changing city (City issues follows a fix, UX review
+ * Low 1): its code, service and reason, except that the codes of one cause's phases share a key —
+ * `service_missing` turns into `service_out_of_range` once the city has a facility of the service (built
+ * or being built), and the street waste codes replace each other as funding, landfills and plants
+ * change. A ranking has at most one entry per key.
+ */
+export function causeKey(p: Pick<CityProblem, 'code' | 'service' | 'reason'>): string {
+  const code = p.code === 'service_missing' ? 'service_out_of_range' : STREET_WASTE_CODES.includes(p.code) ? 'street_waste' : p.code;
+  return `${code}:${p.service ?? '-'}:${p.reason ?? '-'}`;
+}
+
 /** Urgency tier of a district cause: critical, warning, other notes (they hold growth back), service notes. */
 function tierOf(p: CityProblem): number {
   if (p.severity === 'critical') return 0;

@@ -13,7 +13,7 @@ import { civic, troubleTown } from './diagnostics-fixtures.ts';
 import { capacityOf } from './economy.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { lot, pinDemand, roadColumn, setDesirability } from './growth-fixtures.ts';
-import { cityProblems, isServiceNote } from './problems.ts';
+import { causeKey, cityProblems, isServiceNote } from './problems.ts';
 import { allocateServices } from './services.ts';
 import { consumptionOf, recomputeUtilities } from './utilities.ts';
 
@@ -394,6 +394,51 @@ describe('cityProblems (P2-11)', () => {
     expect(find(list, 'service_over_capacity', { service: 'police' }).severity).toBe('info');
     // A stopped facility is still a warning: it costs upkeep for nothing.
     expect(find(list, 'facility_not_working', { reason: 'unfunded' }).severity).toBe('warning');
+  });
+
+  it('a cause keeps its key across rankings: one entry per key, a first facility and a new landfill do not make it another cause', () => {
+    const keys = (list: readonly CityProblem[]) => list.map(causeKey);
+    const unique = (list: readonly CityProblem[]) => expect(new Set(keys(list)).size).toBe(list.length);
+    const town = troubleTown();
+    const { state } = town;
+    const missing = find(problems(state), 'service_missing', { service: 'fire' });
+    unique(problems(state));
+    // Code, service and reason tell causes apart.
+    expect(causeKey(find(problems(state), 'service_over_capacity', { service: 'police' }))).not.toBe(
+      causeKey(find(problems(state), 'service_out_of_range', { service: 'police' })),
+    );
+    expect(causeKey({ code: 'facility_not_working', service: null, reason: 'no_road' })).not.toBe(
+      causeKey({ code: 'facility_not_working', service: null, reason: 'unfunded' }),
+    );
+    expect(causeKey({ code: 'facility_not_working', service: null, reason: 'no_power' })).not.toBe(
+      causeKey({ code: 'utility_not_working', service: null, reason: 'no_power' }),
+    );
+    expect(causeKey({ code: 'service_missing', service: 'fire', reason: null })).not.toBe(causeKey({ code: 'service_missing', service: 'police', reason: null }));
+
+    // The first fire station, still being built among the southern houses: the houses it will reach drop
+    // out of the cause, the rest are now out of its reach — the same cause, fewer people.
+    civic(state, 'fire_station', 13, 26).state = 'construction';
+    let list = problems(state);
+    unique(list);
+    const range = find(list, 'service_out_of_range', { service: 'fire' });
+    expect(list.some((p) => p.code === 'service_missing')).toBe(false);
+    expect(causeKey(range)).toBe(causeKey(missing));
+    expect(range.affected).toBeGreaterThan(0);
+    expect(range.affected).toBeLessThan(missing.affected);
+
+    // Street waste: full landfills, then a new landfill tile turns it into short collection — one cause.
+    const full = find(list, 'waste_landfill_full');
+    setZone(state.world, 22 * state.world.width + 9, ZoneType.Landfill);
+    list = problems(state);
+    unique(list);
+    const short = find(list, 'waste_capacity');
+    expect(causeKey(short)).toBe(causeKey(full));
+    state.economy.funding.waste = 0;
+    expect(causeKey(find(problems(state), 'waste_unfunded'))).toBe(causeKey(full));
+    // Below the penalty ramp, and with money trouble on top: still one entry per key.
+    state.stats.population = 900;
+    state.economy.funds = -1;
+    unique(problems(state));
   });
 
   it('an empty city has no problem, and a service nobody needs is not a problem either', () => {

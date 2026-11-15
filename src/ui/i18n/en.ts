@@ -314,7 +314,7 @@ export const en = {
       keys: ['W A S D / arrows', 'Pan the camera'],
       space: ['Space', 'Pause / resume'],
       speed: ['[ / ]', 'Slower / faster'],
-      escape: ['Esc', 'Close the demand panel, the Budget or Services panel, City issues or the log; else cancel the drag, then back to Inspect, then clear the selection'],
+      escape: ['Esc', 'Close the demand panel, the Budget or Services panel, City issues or the log; else cancel the drag, then back to Inspect (after a City issues fix: back to the list), then clear the selection'],
       grid: ['G', 'Grid on / off (always on while building)'],
       maps: ['O', 'Cycle the maps'],
       perf: ['F3', 'Performance overlay'],

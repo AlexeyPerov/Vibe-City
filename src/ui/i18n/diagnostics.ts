@@ -13,6 +13,7 @@ import type { BuildingKind, Department, ServiceKind } from '../../core/types.ts'
 import { ALERT_RULES, type AlertKey } from '../../game/city-alerts.ts';
 import type { MapLegendKey, ScaleKey } from '../../render/overlay-modes.ts';
 import { formatCount, formatMoney, formatShare, formatSigned } from '../format.ts';
+import type { FixMetric } from '../issue-fix.ts';
 import type { NotificationText } from './notifications.ts';
 
 const plural = (n: number, one: string, many: string): string => `${formatCount(n)} ${n === 1 ? one : many}`;
@@ -512,6 +513,21 @@ export const problemTexts = {
   actionLabel,
   severities: { critical: 'Critical', warning: 'Warning', info: 'Note' } as Record<CityProblem['severity'], string>,
   close: 'Close city issues',
+  // While the player acts on a build fix the list folds into a bar that follows the cause (UX review Low 1).
+  fixing: 'Fixing',
+  /** The list back from a fix: the cause it was for. */
+  lastFix: 'Your last fix',
+  fixingLabel: (p: CityProblem): string => `Fixing: ${problemTitle(p)}`,
+  resolved: 'Resolved',
+  /** The cause's numbers when the fix was picked: people (the ranking key), else what the cause counts. */
+  was: (before: CityProblem, metric: FixMetric): string =>
+    metric === 'affected'
+      ? `was ${formatCount(before.affected)} residents and jobs`
+      : `was ${before.code === 'landfill_filling' ? plural(before.count, 'landfill tile', 'landfill tiles') : plural(before.count, 'building', 'buildings')}`,
+  fixShowHint: 'Go to the worst place left; the tool stays',
+  back: 'Back to City issues',
+  backHint: 'The list where you left it. It also comes back when you leave the tool (Esc or right click).',
+  stopFix: 'Stop following this issue',
 };
 
 // ---------------------------------------------------------------- alerts
