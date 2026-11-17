@@ -1,7 +1,3 @@
-# The first-prototype archive stays local; proto-2 is a versioned agent handoff.
-/specs/*
-!/specs/proto-2/
-
 # Dev saves written by the Vite middleware (D-03); fixtures live in fixtures/saves/.
 /saves/
 
