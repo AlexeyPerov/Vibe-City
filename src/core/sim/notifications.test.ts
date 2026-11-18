@@ -175,9 +175,12 @@ describe('monthly economy checks', () => {
 
 describe('notifications in the running simulation', () => {
   it(`warnings repeat no more often than every ${N.cooldownMonths} months while the problem lasts`, () => {
-    const upkeep = 3 * BALANCE.economy.roadUpkeep;
-    const state = blankGame({ funds: 3 * BALANCE.costs.road + 10 * upkeep });
-    expect(run(state, { type: 'buildRoad', path: [5, 6, 7].map((y) => ({ x: 5, y })) }).result.ok).toBe(true);
+    // Ten road tiles cost 10 × 0.10 = 1 a month (the line rounds once, P3-D04).
+    const tiles = 10;
+    const upkeep = Math.round(tiles * BALANCE.money.road.upkeep);
+    expect(upkeep).toBe(1);
+    const state = blankGame({ funds: tiles * BALANCE.money.road.cost + 10 * upkeep });
+    expect(run(state, { type: 'buildRoad', path: Array.from({ length: tiles }, (_, k) => ({ x: 5, y: 5 + k })) }).result.ok).toBe(true);
     // Ten months of road upkeep left, no income: low funds from the start, negative from month 10.
     const byKey = new Map<NotificationKey, number[]>();
     for (let month = 0; month < 36; month++) {

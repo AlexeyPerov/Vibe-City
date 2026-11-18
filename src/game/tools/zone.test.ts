@@ -13,7 +13,7 @@ import type { ToolGesture, ToolId } from './types.ts';
 const W = 32;
 const at = (x: number, y: number): number => y * W + x;
 const R = BALANCE.roads.accessRadius;
-const LOW = BALANCE.density.zoneCost.low;
+const LOW = BALANCE.money.zoneCost.low;
 
 const drag = (sx: number, sy: number, ex: number, ey: number): ToolGesture => ({
   start: { x: sx, y: sy },

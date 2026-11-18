@@ -15,8 +15,9 @@ import { formatCount, formatMoney, formatSigned } from '../format.ts';
 import { kindTitle } from './kinds.ts';
 
 const RADIUS = BALANCE.roads.accessRadius;
-const { landfill } = BALANCE.waste;
-const { zoneCost, maxStage } = BALANCE.density;
+const landfill = { ...BALANCE.waste.landfill, ...BALANCE.money.landfill };
+const { zoneCost } = BALANCE.money;
+const { maxStage } = BALANCE.density;
 const plural = (n: number, one: string, many: string): string => `${formatCount(n)} ${n === 1 ? one : many}`;
 const tiles = (n: number): string => plural(n, 'tile', 'tiles');
 

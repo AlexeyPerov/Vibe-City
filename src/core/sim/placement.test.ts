@@ -141,7 +141,7 @@ describe('reachRect', () => {
 
 describe('landfillOutlook', () => {
   it('upkeep is the exact change of the waste line; storage, intake and tiles without a road', () => {
-    const L = BALANCE.waste.landfill;
+    const L = { ...BALANCE.waste.landfill, ...BALANCE.money.landfill };
     for (const level of [0, 35, 100]) {
       const state = blankGame({ funds: 100_000 });
       state.economy.funding.waste = level;
@@ -166,7 +166,7 @@ describe('landfillOutlook', () => {
   it('landfillTerms: one tile at the waste funding', () => {
     const state = blankGame();
     state.economy.funding.waste = 50;
-    const L = BALANCE.waste.landfill;
+    const L = { ...BALANCE.waste.landfill, ...BALANCE.money.landfill };
     expect(landfillTerms(state.economy.funding)).toEqual({
       cost: L.zoneCost,
       upkeep: upkeepAtFunding(L.upkeepPerTile, 50),

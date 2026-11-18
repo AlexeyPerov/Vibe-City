@@ -7,7 +7,7 @@ import { HIGHWAY_NET, RoadMask } from './roads.ts';
 import { blankGame, changedTiles, HIGHWAY_ROW, run, snapshotBase, stampBuilding } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
 
-const ROAD = BALANCE.costs.road;
+const ROAD = BALANCE.money.road.cost;
 
 /** Vertical path at column `x` from row `y0` to `y1` inclusive. */
 function column(x: number, y0: number, y1: number): Command {

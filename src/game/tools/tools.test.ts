@@ -187,7 +187,7 @@ describe('tool commands', () => {
     const result = validateCommand(s, target.cmd!);
     const preview = describePreview(s.world, 'bulldoze', 'drag', { ...target, cmd: target.cmd! }, result);
     expect(preview.okTiles).toEqual([10 * 32 + 10, 10 * 32 + 11, 11 * 32 + 10, 11 * 32 + 11]);
-    expect(preview.result.cost).toBe(BALANCE.costs.bulldozeBuildingPerLevelTile * 3 * 4);
+    expect(preview.result.cost).toBe(BALANCE.money.demolish.buildingPerLevelTile * 3 * 4);
     // A drag over several tiles does not outline (the green tiles show it).
     expect(TOOLS.bulldoze.target(s, drag(9, 9, 11, 11)).outline).toBeNull();
   });

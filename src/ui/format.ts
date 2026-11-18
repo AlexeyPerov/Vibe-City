@@ -12,6 +12,15 @@ export function formatMoney(value: number): string {
   return `${sign}$${whole.format(Math.abs(rounded))}`;
 }
 
+const cents = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** `$0.10`, `$10`: a rate that may be fractional (road upkeep a tile, P3-D04); whole rates as `formatMoney`. */
+export function formatMoneyRate(value: number): string {
+  if (Number.isInteger(value)) return formatMoney(value);
+  const sign = value < 0 ? '-' : '';
+  return `${sign}$${cents.format(Math.abs(value))}`;
+}
+
 /** `+$120`, `-$45`, `$0`: a change of money. */
 export function formatMoneyDelta(value: number): string {
   const rounded = Math.round(value);

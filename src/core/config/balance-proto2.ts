@@ -9,11 +9,6 @@
 export const PROTO2_BALANCE = {
   /** Zone density (GAME_DESIGN §1). Owner: P2-01. */
   density: {
-    /**
-     * Price per tile that actually changes zone or density, by the target density (no refunds, a
-     * repeat is free): `zone` and `setZoneDensity`, preview and apply alike (`zoneChangeCost`).
-     */
-    zoneCost: { low: 5, medium: 10, high: 20 },
     /** Highest stage a building may reach on its density. A 2×2 merge needs `high` on all four tiles. */
     maxStage: { low: 1, medium: 2, high: 3 },
     /** Density of new R/C/I zoning when the command names none. */
@@ -125,9 +120,7 @@ export const PROTO2_BALANCE = {
     /** Street backlog of a building up to `freePerBuilding` units is harmless; every unit above costs. */
     street: { freePerBuilding: 4, desirabilityPer: -1, desirabilityMax: -15, healthPer: -1, healthMax: -20, fireRiskPer: 1, fireRiskMax: 20 },
     landfill: {
-      /** Zoning a tile as landfill (paid like zoning) and its full monthly upkeep (waste department). */
-      zoneCost: 40,
-      upkeepPerTile: 4,
+      // Zoning price and upkeep per tile: `money.landfill` (balance-proto3.ts, P3-01).
       /** Units one tile holds and accepts a month (× waste funding). */
       capacityPerTile: 2500,
       intakePerTile: 50,

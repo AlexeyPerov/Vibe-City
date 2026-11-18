@@ -7,8 +7,8 @@ import type { Command } from './commands.ts';
 import { blankGame, changedTiles, HIGHWAY_ROW, run, snapshotBase, stampBuilding } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
 
-const { dezone: DEZONE } = BALANCE.costs;
-const PRICE = BALANCE.density.zoneCost;
+const DEZONE = BALANCE.money.dezone;
+const PRICE = BALANCE.money.zoneCost;
 /** Zoning without a density: the default `low`. */
 const ZONE = PRICE.low;
 
@@ -105,7 +105,7 @@ describe('zone with a density (P2-01, GAME_DESIGN proto-2 §1)', () => {
       expect(spent).toBe(6 * PRICE[density]);
       expect(result.affected.map((i) => [world.zone[i], densityAt(world, i)])).toEqual(Array(6).fill([ZoneType.C, density]));
     }
-    expect([PRICE.low, PRICE.medium, PRICE.high]).toEqual([5, 10, 20]);
+    expect([PRICE.low, PRICE.medium, PRICE.high]).toEqual([10, 20, 50]); // SC4, GAME_DESIGN proto-3 §1
   });
 
   it('changes the density of empty tiles of the same zone; a repeat is free; without a density they keep theirs', () => {

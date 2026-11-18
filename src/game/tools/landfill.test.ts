@@ -13,7 +13,7 @@ import { TOOL_IDS, type ToolGesture, type ToolId } from './types.ts';
 const W = 32;
 const at = (x: number, y: number): number => y * W + x;
 const Y = HIGHWAY_ROW + 2;
-const L = BALANCE.waste.landfill;
+const L = { ...BALANCE.waste.landfill, ...BALANCE.money.landfill };
 
 const drag = (sx: number, sy: number, ex: number, ey: number): ToolGesture => ({
   start: { x: sx, y: sy },

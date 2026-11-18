@@ -23,7 +23,7 @@
   const snap = $derived(snapshot.current);
   const t = en.budget;
   const { min, max, step } = BALANCE.funding;
-  const FIXED = ['roads', 'power', 'water', 'loanInterest'] as const;
+  const FIXED = ['roads', 'power', 'water', 'ordinances', 'loanInterest'] as const;
   const ICONS: Record<Department, IconName> = {
     police: 'police',
     fire: 'fire',

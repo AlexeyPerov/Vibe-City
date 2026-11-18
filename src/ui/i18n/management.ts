@@ -36,6 +36,7 @@ const expenseLines: Record<ExpenseLine, string> = {
   health: 'Health',
   parks: 'Parks',
   waste: 'Waste',
+  ordinances: 'Ordinances',
   loanInterest: 'Loan interest',
 };
 

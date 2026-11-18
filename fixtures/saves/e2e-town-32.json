@@ -6,7 +6,7 @@
   "summary": {
     "tick": 400,
     "population": 548,
-    "funds": 78865,
+    "funds": 76342,
     "mapWidth": 32,
     "mapHeight": 32,
     "buildings": 119
@@ -27,7 +27,7 @@
     ],
     "nextBuildingId": 120,
     "economy": {
-      "funds": 78865,
+      "funds": 76342,
       "funding": {
         "police": 100,
         "fire": 100,
@@ -53,14 +53,14 @@
       },
       "lastMonth": {
         "monthStartTick": 360,
-        "funds": 78865,
+        "funds": 76342,
         "income": {
           "R": 307,
           "C": 46,
           "I": 79
         },
         "expenses": {
-          "roads": 136,
+          "roads": 7,
           "power": 250,
           "water": 350,
           "police": 0,
@@ -69,6 +69,7 @@
           "health": 0,
           "parks": 0,
           "waste": 0,
+          "ordinances": 0,
           "loanInterest": 0
         },
         "population": 548,
@@ -79,15 +80,15 @@
         },
         "populationForTaxes": 548,
         "populationEnd": 548,
-        "operatingNet": -304,
+        "operatingNet": -175,
         "cashflow": {
-          "openingFunds": 79169,
+          "openingFunds": 76517,
           "taxes": 432,
           "loanDraws": 0,
           "capitalOutflows": 0,
-          "operatingExpenses": 736,
+          "operatingExpenses": 607,
           "principalPaid": 0,
-          "closingFunds": 78865
+          "closingFunds": 76342
         }
       },
       "history": {
@@ -99,7 +100,7 @@
           },
           "funds": {
             "type": "Uint32Array",
-            "base64": "oEkBAPhGAQCKRAEASEIBACxAAQBDPgEAbDwBANE6AQBWOQEA5DcBAIk2AQBBNQEAETQBAA=="
+            "base64": "uTkBAJI3AQClNQEA5DMBAEkyAQDhMAEAiy8BAHEuAQB3LQEAhiwBAKwrAQDlKgEANioBAA=="
           },
           "income.R": {
             "type": "Uint16Array",
@@ -115,7 +116,7 @@
           },
           "expenses.roads": {
             "type": "Uint8Array",
-            "base64": "iIiIiIiIiIiIiIiIiA=="
+            "base64": "BwcHBwcHBwcHBwcHBw=="
           },
           "expenses.power": {
             "type": "Uint8Array",
@@ -149,6 +150,10 @@
             "type": "Uint8Array",
             "base64": "AAAAAAAAAAAAAAAAAA=="
           },
+          "expenses.ordinances": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAAAAAAAAA=="
+          },
           "expenses.loanInterest": {
             "type": "Uint8Array",
             "base64": "AAAAAAAAAAAAAAAAAA=="
@@ -179,11 +184,11 @@
           },
           "operatingNet": {
             "type": "Int16Array",
-            "base64": "IP1Y/ZL9vv3k/Rf+Kf5l/oX+jv6l/rj+0P4="
+            "base64": "of3Z/RP+P/5l/pj+qv7m/gb/D/8m/zn/Uf8="
           },
           "cashflow.openingFunds": {
             "type": "Uint32Array",
-            "base64": "oIYBAKBJAQD4RgEAikQBAEhCAQAsQAEAQz4BAGw8AQDROgEAVjkBAOQ3AQCJNgEAQTUBAA=="
+            "base64": "oIYBALk5AQCSNwEApTUBAOQzAQBJMgEA4TABAIsvAQBxLgEAdy0BAIYsAQCsKwEA5SoBAA=="
           },
           "cashflow.taxes": {
             "type": "Uint16Array",
@@ -195,11 +200,11 @@
           },
           "cashflow.capitalOutflows": {
             "type": "Uint16Array",
-            "base64": "IDoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+            "base64": "iEoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
           },
           "cashflow.operatingExpenses": {
             "type": "Uint16Array",
-            "base64": "4ALgAuAC4ALgAuAC4ALgAuAC4ALgAuAC4AI="
+            "base64": "XwJfAl8CXwJfAl8CXwJfAl8CXwJfAl8CXwI="
           },
           "cashflow.principalPaid": {
             "type": "Uint8Array",
@@ -207,14 +212,14 @@
           },
           "cashflow.closingFunds": {
             "type": "Uint32Array",
-            "base64": "oEkBAPhGAQCKRAEASEIBACxAAQBDPgEAbDwBANE6AQBWOQEA5DcBAIk2AQBBNQEAETQBAA=="
+            "base64": "uTkBAJI3AQClNQEA5DMBAEkyAQDhMAEAiy8BAHEuAQB3LQEAhiwBAKwrAQDlKgEANioBAA=="
           }
         }
       },
       "deficitStreak": 13,
       "loans": [],
       "ledger": {
-        "openingFunds": 78865,
+        "openingFunds": 76342,
         "taxes": {
           "R": 0,
           "C": 0,
@@ -232,6 +237,7 @@
           "health": 0,
           "parks": 0,
           "waste": 0,
+          "ordinances": 0,
           "loanInterest": 0
         },
         "principalPaid": 0

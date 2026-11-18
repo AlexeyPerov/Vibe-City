@@ -415,16 +415,16 @@ test('a 2×2 under a lowered density: the brush takes its footprint, the buildin
   expect(errors).toEqual([]);
 });
 
-test('a local fire (e2e-fire): fires on, one month on the log reports the loss, its button finds the burnt factory', async ({ page }) => {
+test('a local fire (e2e-fire): fires on, one month on the log reports the loss, its button finds the burnt house', async ({ page }) => {
   const errors = await boot(page, 'e2e-fire');
   // The fixture is a city of these rules with fires on (the New City default, P2-09), past the start
   // of the population ramp that fires follow with the service penalties (P2-D56): ~1 300 residents.
   const sim = await page.evaluate(() => window.__city!.getSim());
   expect(sim).toMatchObject({ options: { localFires: true }, firesAllowed: true });
   expect(sim.shortageFactor).toBeGreaterThan(0);
-  const factory: Tile = { x: 11, y: 8 }; // pinned by tools/fixtures.test.ts
-  expect((await tileInfo(page, factory)).buildingInfo).toMatchObject({ id: 134, kind: 'I', state: 'active' });
-  await inspect(page, factory);
+  const house: Tile = { x: 27, y: 24 }; // pinned by tools/fixtures.test.ts
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 130, kind: 'R', state: 'active' });
+  await inspect(page, house);
   await expect(page.getByTestId('info-building')).toContainText('Active');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('info-panel')).toHaveCount(0);
@@ -433,23 +433,23 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   await advance(page, 30);
   const fire = await notificationsOf(page, 'fire_damaged');
   expect(fire).toHaveLength(1);
-  expect(fire[0]!.tile).toEqual(factory);
-  expect((await tileInfo(page, factory)).buildingInfo).toMatchObject({ id: 134, state: 'abandoned', abandonCause: 'fire' });
+  expect(fire[0]!.tile).toEqual(house);
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 130, state: 'abandoned', abandonCause: 'fire' });
 
-  // The log keeps it (a toast would be gone after 6 s): its button takes the camera to the factory.
+  // The log keeps it (a toast would be gone after 6 s): its button takes the camera to the house.
   await aimAt(page, { x: 4, y: 4 }, 30);
   await page.getByTestId('open-log').click();
   const entry = page.getByTestId('notification-entry').filter({ hasText: 'Fire: a building is lost' });
   await expect(entry).toHaveCount(1);
   await expect(entry).toContainText('Fire stations lower the risk and the damage');
   await entry.getByRole('button', { name: 'Show on the map' }).click();
-  await expect.poll(async () => (await view(page)).target).toEqual({ x: factory.x + 0.5, y: factory.y + 0.5 });
+  await expect.poll(async () => (await view(page)).target).toEqual({ x: house.x + 0.5, y: house.y + 0.5 });
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('notification-log')).toHaveCount(0);
 
-  // The inspector of the factory: burnt out, abandoned, nobody works there.
-  await clickTile(page, factory);
-  await expect(page.getByTestId('info-coords')).toHaveText(`Tile ${factory.x}, ${factory.y}`);
+  // The inspector of the house: burnt out, abandoned, nobody lives there.
+  await clickTile(page, house);
+  await expect(page.getByTestId('info-coords')).toHaveText(`Tile ${house.x}, ${house.y}`);
   const info = page.getByTestId('info-building');
   await expect(info).toContainText('Burnt out in a local fire');
   await expect(info).toContainText('Abandoned');

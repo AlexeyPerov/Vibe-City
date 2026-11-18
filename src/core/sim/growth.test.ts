@@ -207,7 +207,7 @@ describe('density (P2-01, GAME_DESIGN proto-2 §1)', () => {
     const records = structuredClone([big, tall]);
 
     const { result } = run(state, { type: 'setZoneDensity', rect: { x: 2, y: 5, w: 3, h: 2 }, density: 'low' });
-    expect(result).toMatchObject({ ok: true, cost: 6 * BALANCE.density.zoneCost.low });
+    expect(result).toMatchObject({ ok: true, cost: 6 * BALANCE.money.zoneCost.low });
     runMonths(state, 36);
     // Same ids, stage, footprint, residents and waste; no merge of the square that now has a low lot.
     expect([state.buildingIndex.get(big.id), state.buildingIndex.get(tall.id)]).toEqual(records);

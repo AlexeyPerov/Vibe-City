@@ -209,7 +209,7 @@ describe('ToolController', () => {
     t.tools.select('zone-r');
     t.dragTo(2, 2, 4, 3); // 6 grass tiles
     t.frame();
-    expect(t.tools.state.preview?.result.cost).toBe(6 * BALANCE.density.zoneCost.low);
+    expect(t.tools.state.preview?.result.cost).toBe(6 * BALANCE.money.zoneCost.low);
 
     t.tools.setZoneDensity('high');
     expect(t.tools.tool).toBe('zone-r');
@@ -217,7 +217,7 @@ describe('ToolController', () => {
     expect(t.states.at(-1)?.zoneDensity).toBe('high');
     const preview = t.tools.state.preview!;
     expect(preview.cmd).toMatchObject({ type: 'zone', zone: 'R', density: 'high' });
-    expect(preview.result.cost).toBe(6 * BALANCE.density.zoneCost.high);
+    expect(preview.result.cost).toBe(6 * BALANCE.money.zoneCost.high);
 
     const before = t.session.state.economy.funds;
     t.emit('tileUp', pointer(4, 3));
@@ -235,7 +235,7 @@ describe('ToolController', () => {
 
     // Another density over the empty lots of the same zone changes them and is paid by the target price.
     t.tools.setZoneDensity('medium');
-    expect(t.tools.state.preview?.result.cost).toBe(6 * BALANCE.density.zoneCost.medium);
+    expect(t.tools.state.preview?.result.cost).toBe(6 * BALANCE.money.zoneCost.medium);
     t.emit('tileUp', pointer(4, 3));
     expect(t.session.state.world.density[at(2, 2)]).toBe(DensityCode.medium);
 
@@ -312,7 +312,7 @@ describe('ToolController', () => {
     t.frame();
     const p = t.tools.state.preview!;
     expect(p.issue).toBe('insufficient_funds');
-    expect(p.result.cost).toBe(60);
+    expect(p.result.cost).toBe(12 * BALANCE.money.zoneCost.low);
     expect(p.badTiles).toHaveLength(12);
     t.emit('tileUp', pointer(3, 12));
     expect(t.session.state.economy.funds).toBe(30);
@@ -498,7 +498,7 @@ describe('ToolController', () => {
     t.tools.selectFamily('waste');
     t.dragTo(10, 12, 12, 14);
     t.frame();
-    expect(t.tools.state.preview?.result.cost).toBe(9 * BALANCE.waste.landfill.zoneCost);
+    expect(t.tools.state.preview?.result.cost).toBe(9 * BALANCE.money.landfill.zoneCost);
     t.press('Escape');
     t.emit('tileUp', pointer(12, 14));
     expect(t.session.state.world.zone[at(11, 13)]).toBe(ZoneType.None);

@@ -17,10 +17,11 @@ import type { CommandHandler } from './registry.ts';
 
 /**
  * Price of tiles that really change zone or density (`zone`, `setZoneDensity`): the target density's
- * price per tile, nothing for a repeat, no refunds (GAME_DESIGN proto-2 §1).
+ * price per tile (10 / 20 / 50, GAME_DESIGN proto-3 §1), nothing for a repeat, no refunds. Preview and
+ * charge are this one function: both are the command's validation (apply.ts).
  */
 export function zoneChangeCost(density: ZoneDensity, tiles: number): number {
-  return BALANCE.density.zoneCost[density] * tiles;
+  return BALANCE.money.zoneCost[density] * tiles;
 }
 
 /** `invalid_value` text when `value` is not a density a zone can have. */

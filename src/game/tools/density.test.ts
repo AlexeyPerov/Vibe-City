@@ -45,7 +45,7 @@ describe('density brush (P2-09)', () => {
     const p = brush(state, gesture(2, Y, 4, Y + 2), 'low'); // 9 tiles, two houses, no 2×2
     expect(p.cmd).toEqual({ type: 'setZoneDensity', rect: { x: 2, y: Y, w: 3, h: 3 }, density: 'low' });
     expect(p.okTiles).toHaveLength(9);
-    expect(p.result.cost).toBe(9 * BALANCE.density.zoneCost.low);
+    expect(p.result.cost).toBe(9 * BALANCE.money.zoneCost.low);
     expect(p.info).toMatchObject({ type: 'density', change: { density: 'low', maxStage: 1, lowered: 9, raised: 0, aboveLimit: 1, partial: [] } });
     const { spent } = run(state, p.cmd);
     expect(spent).toBe(p.result.cost);
@@ -65,7 +65,7 @@ describe('density brush (P2-09)', () => {
     expect(previewTiles(state.world, p).outlines).toEqual(p.outlines);
     expect(p.okTiles.sort()).toEqual([at(4, Y), at(4, Y + 1), at(4, Y + 2), at(5, Y + 2)].sort());
     const { spent } = run(state, p.cmd);
-    expect(spent).toBe(4 * BALANCE.density.zoneCost.medium);
+    expect(spent).toBe(4 * BALANCE.money.zoneCost.medium);
     expect(state.world.density[at(5, Y)]).toBe(DensityCode.high); // the tower's tiles stayed
   });
 

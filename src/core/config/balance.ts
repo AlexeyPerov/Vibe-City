@@ -42,17 +42,7 @@ export const BALANCE = {
     accessRadius: 3,
   },
 
-  costs: {
-    road: 10,
-    /** Zoning is priced by the target density per changed tile: `density.zoneCost` (proto-2 §1). */
-    dezone: 1,
-    bulldozeRoad: 5,
-    bulldozeTree: 5,
-    /** Zone building demolition: this × level × tiles (2×2 level 3 = 120). */
-    bulldozeBuildingPerLevelTile: 10,
-    bulldozeAbandonedPerTile: 5,
-    // Utilities and civic buildings: `demolishCost` of the proto-3 catalog (balance-proto3.ts).
-  },
+  // Prices of zoning, roads, landfill and demolition: `money` (balance-proto3.ts, P3-01).
 
   buildings: {
     /** Residents (R) or jobs (C, I) per building. */
@@ -196,7 +186,7 @@ export const BALANCE = {
     tax: { min: 0, max: 20, default: 7, catchUp: 0.35 },
     /** Monthly income per resident / filled job at 100% tax. */
     incomePerUnit: { R: 8, C: 10, I: 8 },
-    roadUpkeep: 2,
+    // Road upkeep moved to `money.road` (balance-proto3.ts, P3-01).
     // History length moved to `finance.historyMonths` (proto-2, P2-03).
   },
 

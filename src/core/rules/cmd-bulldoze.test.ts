@@ -10,7 +10,7 @@ import { HIGHWAY_NET } from './roads.ts';
 import { blankGame, changedTiles, HIGHWAY_ROW, run, snapshotBase, stampBuilding, stampPlaceable } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
 
-const { costs } = BALANCE;
+const costs = BALANCE.money.demolish;
 
 describe('bulldoze', () => {
   it('removes roads and trees at their prices, protects the highway, skips grass', () => {
@@ -27,7 +27,7 @@ describe('bulldoze', () => {
     expect(result.ok).toBe(true);
     expect(result.affected).toEqual([idx(world, 5, HIGHWAY_ROW + 1), idx(world, 6, HIGHWAY_ROW + 1)]);
     expect(result.affected).toEqual(changedTiles(before, state));
-    expect(result.cost).toBe(costs.bulldozeRoad + costs.bulldozeTree);
+    expect(result.cost).toBe(costs.road + costs.tree);
     expect(spent).toBe(result.cost);
     expect(result.issues).toEqual([
       { code: 'highway_protected', tiles: [4, 5, 6, 7].map((x) => idx(world, x, HIGHWAY_ROW)) },
@@ -69,7 +69,7 @@ describe('bulldoze', () => {
   it('prices buildings by kind, stage, size and state', () => {
     expect(demolitionCost({ kind: 'C', level: 2, state: 'active', w: 1, h: 1 })).toBe(20);
     expect(demolitionCost({ kind: 'I', level: 1, state: 'construction', w: 1, h: 1 })).toBe(10);
-    expect(demolitionCost({ kind: 'R', level: 3, state: 'abandoned', w: 2, h: 2 })).toBe(4 * costs.bulldozeAbandonedPerTile);
+    expect(demolitionCost({ kind: 'R', level: 3, state: 'abandoned', w: 2, h: 2 })).toBe(4 * costs.abandonedPerTile);
     // Placed kinds: the catalog's demolition price (SC4 Bulldoze Cost), whatever the size or state.
     const coal = placeableSpec('coal_plant');
     expect(demolitionCost({ kind: 'coal_plant', level: 1, state: 'active', w: coal.w, h: coal.h })).toBe(coal.demolishCost);
@@ -82,7 +82,7 @@ describe('bulldoze', () => {
     const ruin = stampBuilding(state, { kind: 'R', x: 6, y: 20, state: 'abandoned' });
     const before = snapshotBase(state);
     const { result, spent, ctx } = run(state, { type: 'bulldoze', rect: { x: 3, y: 20, w: 4, h: 1 } });
-    expect(result.cost).toBe(coal.demolishCost + 20 + costs.bulldozeAbandonedPerTile);
+    expect(result.cost).toBe(coal.demolishCost + 20 + costs.abandonedPerTile);
     expect(spent).toBe(result.cost);
     expect(result.affected).toHaveLength(coal.w * coal.h + 2);
     expect(result.affected).toEqual(changedTiles(before, state));
@@ -101,7 +101,7 @@ describe('bulldoze', () => {
     expect(world.access[zoned]).toBe(1);
 
     const { result, ctx } = run(state, { type: 'bulldoze', rect: { x: 5, y: HIGHWAY_ROW + 1, w: 1, h: 1 } });
-    expect(result.cost).toBe(costs.bulldozeRoad);
+    expect(result.cost).toBe(costs.road);
     expect(world.access[zoned]).toBe(0);
     expect(world.accessNet[zoned]).toBe(0);
     expect(world.roadNet[idx(world, 5, HIGHWAY_ROW + 2)]).toBeGreaterThan(HIGHWAY_NET);

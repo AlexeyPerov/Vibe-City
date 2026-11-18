@@ -72,7 +72,7 @@ export const dezone: CommandHandler<CommandOf<'dezone'>> = {
       else if (world.building[i] !== 0) issues.tile('occupied', i);
       else affected.push(i);
     });
-    return mapResult(affected, affected.length * BALANCE.costs.dezone, issues);
+    return mapResult(affected, affected.length * BALANCE.money.dezone, issues);
   },
 
   apply(state, _cmd, validation, ctx) {

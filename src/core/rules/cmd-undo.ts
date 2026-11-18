@@ -116,13 +116,13 @@ export function undoRefund(record: UndoRecord): number {
   const n = record.tiles.length;
   switch (cmd.type) {
     case 'buildRoad':
-      return n * BALANCE.costs.road;
+      return n * BALANCE.money.road.cost;
     case 'zone':
       return zoneChangeCost(cmd.density ?? DEFAULT_ZONE_DENSITY, n);
     case 'setZoneDensity':
       return zoneChangeCost(cmd.density, n);
     case 'zoneLandfill':
-      return n * BALANCE.waste.landfill.zoneCost;
+      return n * BALANCE.money.landfill.zoneCost;
     case 'placeBuilding':
       return placeableSpec(cmd.kind).cost;
   }

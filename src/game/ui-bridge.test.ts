@@ -16,6 +16,8 @@ import { DETAILS_INTERVAL_MS, NOTIFICATION_LOG_SIZE, randomSeed, RANDOM_SEED_MAX
 
 /** Funds of a new city (`createNewGame`). */
 const START = BALANCE.economy.startingFunds;
+/** Zoning 2×2 tiles at the default (low) density. */
+const ZONED = 4 * BALANCE.money.zoneCost.low;
 
 function setup(speed: Speed = 1) {
   const session = new GameSession(createNewGame({ seed: 5, name: 'Testville' }), { speed });
@@ -159,7 +161,7 @@ describe('UiBridge updates', () => {
     const { bridge, published } = setup(0);
     expect(bridge.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' }).ok).toBe(true);
     expect(published).toHaveLength(1);
-    expect(published[0]!.funds).toBe(START - 20);
+    expect(published[0]!.funds).toBe(START - ZONED);
     expect(bridge.setCityName('').ok).toBe(false); // rejected: still one snapshot
     expect(published).toHaveLength(2);
   });
@@ -167,9 +169,9 @@ describe('UiBridge updates', () => {
   it('Undo (P2-D52): the snapshot shows what it reverses; a press publishes at once with the money back', () => {
     const paused = setup(0);
     paused.session.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' });
-    expect(paused.published.at(-1)).toMatchObject({ funds: START - 20, undo: { action: { type: 'zone', tiles: 4 }, refund: 20 } });
+    expect(paused.published.at(-1)).toMatchObject({ funds: START - ZONED, undo: { action: { type: 'zone', tiles: 4 }, refund: ZONED } });
     paused.published.length = 0;
-    expect(paused.bridge.undo().result).toMatchObject({ ok: true, refund: 20 });
+    expect(paused.bridge.undo().result).toMatchObject({ ok: true, refund: ZONED });
     expect(paused.published).toHaveLength(1);
     expect(paused.published[0]).toMatchObject({ funds: START, undo: null });
 
@@ -177,7 +179,7 @@ describe('UiBridge updates', () => {
     running.session.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' });
     running.session.step(1);
     running.bridge.undo();
-    expect(running.bridge.snapshot).toMatchObject({ pendingCommands: 1, funds: START - 20, undo: null });
+    expect(running.bridge.snapshot).toMatchObject({ pendingCommands: 1, funds: START - ZONED, undo: null });
     running.session.step(1);
     running.bridge.update(0);
     expect(running.bridge.snapshot).toMatchObject({ pendingCommands: 0, funds: START, undo: null });
@@ -187,7 +189,7 @@ describe('UiBridge updates', () => {
     const { session, published } = setup(0);
     session.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' });
     expect(published).toHaveLength(1);
-    expect(published[0]!.funds).toBe(START - 20);
+    expect(published[0]!.funds).toBe(START - ZONED);
   });
 
   it('pauses and resumes at the last running speed', () => {

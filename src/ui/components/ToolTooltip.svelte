@@ -83,7 +83,7 @@
   function addedUpkeep(p: ToolPreview): number {
     if (p.result.affected.length === 0) return 0;
     if (p.info?.type === 'placement' || p.info?.type === 'landfill') return p.info.outlook.upkeep;
-    if (p.tool === 'road') return p.result.affected.length * BALANCE.economy.roadUpkeep;
+    if (p.tool === 'road') return p.result.affected.length * BALANCE.money.road.upkeep;
     return 0;
   }
 

@@ -32,7 +32,7 @@ import { avgDesirability } from './fields.ts';
 import { place, setDesirability, zoneRect } from './growth-fixtures.ts';
 import { stepTick, SYSTEMS } from './tick.ts';
 
-const { incomePerUnit, roadUpkeep } = BALANCE.economy;
+const { incomePerUnit } = BALANCE.economy;
 const { historyMonths } = BALANCE.finance;
 
 /**
@@ -544,7 +544,7 @@ describe('monthly budget', () => {
     });
     expect(report?.expenses).toEqual({
       ...emptyExpenses(),
-      roads: 6 * roadUpkeep,
+      roads: 1, // 6 tiles × 0.10 = 0.6, the line rounds once (P3-D04)
       power: placeableSpec('coal_plant').upkeep,
       water: 2 * placeableSpec('water_pump').upkeep,
     });
@@ -577,7 +577,7 @@ describe('monthly budget', () => {
 
   it('deficitStreak counts months in deficit and resets after a month that is not', () => {
     const state = blankGame();
-    connectedRoad(state); // 4 upkeep a month, no income
+    connectedRoad(state, 5, 5); // 5 tiles × 0.10 = 0.5 → 1 upkeep a month (P3-D04), no income
     const streak: number[] = [];
     for (let m = 0; m < 3; m++) {
       closeMonth(state);
@@ -592,14 +592,14 @@ describe('monthly budget', () => {
 
   it('while funds are negative every paid command is insufficient_funds, free ones still work', () => {
     const state = blankGame({ funds: 50 });
-    connectedRoad(state); // 40 → 10 left, then 4 upkeep a month
+    connectedRoad(state, 5, 5); // 50 → 0 left, then 1 upkeep a month
     closeMonths(state, 3);
     expect(state.economy.funds).toBeLessThan(0);
     const { world } = state;
     world.zone[idx(world, 10, 10)] = ZoneType.R;
     world.tree[idx(world, 12, 12)] = 1;
     const paid: Command[] = [
-      { type: 'buildRoad', path: [{ x: 5, y: 9 }] },
+      { type: 'buildRoad', path: [{ x: 6, y: 9 }] },
       { type: 'zone', rect: { x: 7, y: 7, w: 1, h: 1 }, zone: 'C' },
       { type: 'dezone', rect: { x: 10, y: 10, w: 1, h: 1 } },
       { type: 'bulldoze', rect: { x: 12, y: 12, w: 1, h: 1 } },

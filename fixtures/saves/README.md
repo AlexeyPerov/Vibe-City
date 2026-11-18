@@ -16,11 +16,11 @@ Each city has one hash: `hashState` of the loaded state (what `__city.hash()` an
 
 | File | What | Used by |
 |---|---|---|
-| `demo-64.json` | "Demo City": 64×64, seed 4, eleven years of the `demo` autoplayer — `high` downtown and `medium` suburbs, twelve plazas, five police and five fire stations, four primary schools and three clinics, a recycling center, six coal plants and four pumps, 120 months of budget history, 16 landfill tiles holding ~24 000 units (Jan 1, 2011; ~11 900 residents, 1 066 buildings of every stage, 13 merged 2×2) | visual review, screenshots (T18), e2e |
-| `stress-64.json` | "Stress Town": 64×64, seed 4, twelve years of the `stress` autoplayer: every block zoned `high`, 2 769 buildings, ~14 900 residents, 15 service buildings, five plazas, a recycling center, 29 landfill tiles (~61 600 units) (~219 KB) — PLAN §7's "built-up 64×64" | performance (T19, P2-13) |
-| `stress-128.json` | "Stress City": 128×128, seed 3, twelve years of the `stress` autoplayer: every block zoned `high`, ~9 700 buildings (69 merged 2×2), ~107 600 residents, 93 service buildings, 13 plazas, a recycling center and a waste-to-energy plant, 176 landfill tiles (~307 000 units) (~0.77 MB) | performance (T19, P2-13) |
+| `demo-64.json` | "Demo City": 64×64, seed 4, eleven years of the `demo` autoplayer — `high` downtown and `medium` suburbs, eight plazas, five police and four fire stations, four primary schools and three clinics, a recycling center and a waste-to-energy plant, six coal plants and four pumps, one loan, 120 months of budget history, 8 landfill tiles holding ~12 700 units (Jan 1, 2011; ~11 700 residents, 925 buildings of every stage, 12 merged 2×2) | visual review, screenshots (T18), e2e |
+| `stress-64.json` | "Stress Town": 64×64, seed 4, twelve years of the `stress` autoplayer: every block zoned `high`, 2 084 buildings, ~21 700 residents, 31 service buildings, six plazas, a recycling center, 37 landfill tiles (~81 900 units) (~196 KB) — PLAN §7's "built-up 64×64" | performance (T19, P2-13) |
+| `stress-128.json` | "Stress City": 128×128, seed 3, twelve years of the `stress` autoplayer: every block zoned `high`, ~5 000 buildings (70 merged 2×2), ~59 700 residents, 74 service buildings, 17 plazas, a recycling center and a waste-to-energy plant, 89 landfill tiles (~128 400 units) (~0.59 MB). Since P3-01 (SC4 zoning at 50 a `high` tile) the player grows it about half as dense as before; P3-15/P3-16 decide the recipe of the perf city | performance (T19, P2-13) |
 | `e2e-start.json` | "Starter Town": 32×32, seed 2026, eight months of the `starter` autoplayer: street grid by the highway, R/C/I blocks zoned `high`, a coal plant, a water pump and one landfill row, 97 buildings (320 residents), no loan | e2e (T17, the loan flow of `management.spec.ts`) |
-| `e2e-fire.json` | "Fire Town": 32×32, seed 2032, 22 months of the `starter` autoplayer: local fires on (the New City default) and past the start of the population ramp that fires follow (1 293 residents; none below 1 000), no fire station; on a month boundary (Nov 1, 2001; 208 buildings). **The month after it loads a local fire burns out factory 134 at (11, 8)** — `tools/fixtures.test.ts` pins it | e2e (P2-14, the local fire of `systems.spec.ts`) |
+| `e2e-fire.json` | "Fire Town": 32×32, seed 2032, 22 months of the `starter` autoplayer: local fires on (the New City default) and past the start of the population ramp that fires follow (1 264 residents; none below 1 000), no fire station; on a month boundary (Nov 1, 2001; 207 buildings). **The month after it loads a local fire burns out house 130 at (27, 24)** — `tools/fixtures.test.ts` pins it | e2e (P2-14, the local fire of `systems.spec.ts`) |
 | `e2e-town-32.json` | "Fixture Falls": 32×32, seed 2026, a street grid west of the highway, R/C/I zones, a coal plant and a water pump, 400 days of growth (Feb 11, 2001; 119 buildings, ~550 residents) | `tests/e2e/saves.spec.ts` |
 
 ## Recreating the autoplayer cities
@@ -37,9 +37,9 @@ npm run sim -- --strategy starter --seed 2026 --size 32 --years 0 --months 8 --n
 npm run sim -- --strategy starter --seed 2032 --size 32 --years 0 --months 22 --name "Fire Town" --save fixtures/saves/e2e-fire.json
 ```
 
-State hashes (P3-00): `demo-64` `5ba1955c6e23142b`, `stress-64` `0c1d2766ea71248a`, `stress-128` `89dd53b8f8239450`,
-`e2e-start` `5dc5914d5da9cba6`, `e2e-fire` `8957df782a03c0d3`, `e2e-town-32` `3d466a2e877a52e2`. Hashes of the
-proto-2 (v2) files are in the git history of this file.
+State hashes (P3-01): `demo-64` `52cca900e111593e`, `stress-64` `5c5957cfeb84b8f8`, `stress-128` `cbc493bbf52e315e`,
+`e2e-start` `1837877ae486372d`, `e2e-fire` `51e6f98a98e22adc`, `e2e-town-32` `1a1556ab97561607`. Hashes of earlier
+files are in the git history of this file.
 
 History of the recipes. P2-12 gave the planner the proto-2 player; `demo-64` is grown by the `demo` strategy so
 that the demo shows every system; `stress` never lets services hold zoning back. **P3-00** replaced the
@@ -48,11 +48,14 @@ proto-3 P3-D09) and the 100 000 start: every city was regrown and re-saved as v3
 loan and builds no waste-to-energy plant (SC4's costs 25 000 and 1 000 a month): P3-15 regrows it with every
 proto-3 system. `e2e-fire` was picked again by searching `starter` towns on 32×32 for a damaging fire on the
 first month close after the load: of seeds 2026–2070 only factories burnt (seed 2032 at 22 months, 2064 at 25)
-— the first is kept, and the e2e looks for a burnt factory. A balance change (`src/core/config/balance*.ts`)
+— the first is kept. A balance change (`src/core/config/balance*.ts`)
 grows different cities: rerun the commands, check the numbers in the table above and update the hashes in
 `tools/fixtures.test.ts` (which also checks what the demo and stress cities contain and that `e2e-fire` still
-burns factory 134 in its first month — if a regrown town burns another building, pick the recipe again and
-update the e2e test that looks for it).
+burns house 130 in its first month — if a regrown town burns another building, pick the recipe again and
+update the e2e test that looks for it). **P3-01** (SC4 zoning 10 / 20 / 50, roads 0.10 a tile a month, landfill
+50 + 10, a new `ordinances` column of the history) regrew every city by the same recipes; `e2e-fire` now burns house
+130 at (27, 24) on the same recipe (the e2e looks for that house), and the demo city took a loan and built a
+waste-to-energy plant again.
 
 ## Recreating `e2e-town-32.json`
 

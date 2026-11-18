@@ -106,7 +106,7 @@ describe('undo (P2-D52): each build action is reversed exactly and refunded', ()
     world.tree[idx(world, 5, ROW + 1)] = 3;
     const path = [5, 6, 7, 8].map((x) => ({ x, y: ROW + 1 }));
     const { record, charged } = roundTrip(state, { type: 'buildRoad', path: [{ x: 5, y: ROW }, ...path] });
-    expect(charged).toBe(5 * BALANCE.costs.road);
+    expect(charged).toBe(5 * BALANCE.money.road.cost);
     expect(record.tiles).toHaveLength(5);
     expect(world.zone[idx(world, 6, ROW + 1)]).toBe(ZoneType.R);
     expect(world.density[idx(world, 6, ROW + 1)]).toBe(DensityCode.medium);
@@ -120,11 +120,11 @@ describe('undo (P2-D52): each build action is reversed exactly and refunded', ()
     world.tree[idx(world, 3, ROW + 2)] = 1;
     act(state, { type: 'zone', rect: { x: 2, y: ROW + 1, w: 2, h: 1 }, zone: 'C' });
     const zoned = roundTrip(state, { type: 'zone', rect: { x: 2, y: ROW + 1, w: 3, h: 2 }, zone: 'R', density: 'high' });
-    expect(zoned.charged).toBe(6 * BALANCE.density.zoneCost.high);
+    expect(zoned.charged).toBe(6 * BALANCE.money.zoneCost.high);
     expect(world.zone[idx(world, 2, ROW + 1)]).toBe(ZoneType.C);
     expect(world.tree[idx(world, 3, ROW + 2)]).toBe(1); // zoning keeps trees, undo too
     const fill = roundTrip(state, { type: 'zoneLandfill', rect: { x: 2, y: ROW + 1, w: 3, h: 2 } });
-    expect(fill.charged).toBe(6 * BALANCE.waste.landfill.zoneCost);
+    expect(fill.charged).toBe(6 * BALANCE.money.landfill.zoneCost);
     expect(world.tree[idx(world, 3, ROW + 2)]).toBe(1); // landfill cleared it, undo brings it back
   });
 
@@ -136,7 +136,7 @@ describe('undo (P2-D52): each build action is reversed exactly and refunded', ()
     const house = stampBuilding(state, { x: 3, y: ROW + 1 });
     const { record, charged } = roundTrip(state, { type: 'setZoneDensity', rect: { x: 2, y: ROW + 1, w: 4, h: 1 }, density: 'medium' });
     expect(record.tiles).toHaveLength(4); // the high tile goes down to medium too
-    expect(charged).toBe(4 * BALANCE.density.zoneCost.medium);
+    expect(charged).toBe(4 * BALANCE.money.zoneCost.medium);
     expect(record.buildings).toEqual([0, house.id, 0, 0]);
     expect(record.levels).toEqual([0, 1, 0, 0]);
     expect(world.density[idx(world, 4, ROW + 1)]).toBe(DensityCode.high);

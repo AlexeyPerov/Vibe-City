@@ -102,10 +102,10 @@ test('services, parks and waste plants: palettes and keys, the preview at the cu
   await expect(page.getByTestId('zone-density-medium')).toHaveAttribute('aria-pressed', 'true');
   await startDrag(page, at(30, 1), at(31, 2));
   await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(4);
-  expect((await preview(page))!.result.cost).toBe(4 * 10);
+  expect((await preview(page))!.result.cost).toBe(4 * 20); // medium: $20 a tile (SC4, P3-01)
   const beforeZone = await funds(page);
   await page.mouse.up();
-  expect(beforeZone - (await funds(page))).toBe(40);
+  expect(beforeZone - (await funds(page))).toBe(80);
   expect(await tileInfo(page, at(30, 1))).toMatchObject({ zone: 1, density: 2 });
   await page.keyboard.press('-');
   await expect(page.getByTestId('zone-density-low')).toHaveAttribute('aria-pressed', 'true');
@@ -171,17 +171,17 @@ test('landfill zoning: price, upkeep and room before the release; too big for th
   await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(6);
   const p = (await preview(page))!;
   expect(p.cmd).toMatchObject({ type: 'zoneLandfill' });
-  expect(p.result.cost).toBe(6 * 40);
+  expect(p.result.cost).toBe(6 * 50); // $50 a tile (SC4, P3-01)
   const tooltip = page.getByTestId('tool-tooltip');
-  await expect(tooltip).toContainText('+$24/month upkeep at 100% waste funding');
+  await expect(tooltip).toContainText('+$60/month upkeep at 100% waste funding');
   await expect(tooltip).toContainText('Holds 15,000 units, takes 300 a month');
   const before = await funds(page);
   await page.mouse.up();
-  expect(before - (await funds(page))).toBe(240);
+  expect(before - (await funds(page))).toBe(300);
   expect((await tileInfo(page, at(41, 2))).zone).toBe(4);
 
   // Choosing the tool is free with any funds; a rectangle costing more than the funds is refused whole:
-  // the whole map, corner to corner (~4,000 tiles at $40 is more than the $100,000 start). Few steps: every
+  // the whole map, corner to corner (~4,000 tiles at $50 is more than the $100,000 start). Few steps: every
   // one re-validates thousands of tiles.
   const rich = await funds(page);
   // The waste map the tool opened covers the map's west corner: close its legend, as a player would.
@@ -289,7 +289,7 @@ test('density brush: a click takes a whole 2×2, part of one is explained and sk
   const beforeClick = await funds(page);
   await clickTile(page, corner);
   expect(beforeClick - (await funds(page))).toBe(whole.result.cost);
-  expect(whole.result.cost).toBe(4 * 5);
+  expect(whole.result.cost).toBe(4 * 10); // low: $10 a tile
   for (const t of [big, corner]) expect((await tileInfo(page, t)).density).toBe(1);
   // The building is the same: id, stage and size kept above the new limit.
   expect((await tileInfo(page, corner)).buildingInfo).toMatchObject({ id: big.id, level: big.level, w: 2, state: 'active' });

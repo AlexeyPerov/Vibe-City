@@ -230,9 +230,12 @@ test.describe('the side panel beside the column', () => {
 
 // A grown city at the three window sizes of the review: the free share of the window in the states a
 // player meets most, measured like a click would see it (before Medium 7 at 1024×640: 50% with a map and
-// the inspector, 36% with the budget, City issues and the inspector, the screen centre covered).
+// the inspector, 36% with the budget, City issues and the inspector, the screen centre covered). The
+// house nearest the centre of the demo city regrown by P3-01 is a stage-3 lot whose 2×2 merge checklist is the
+// longest inspector there is: 52% at 1024×640 (the town of P3-00 showed a shorter one, 55%); the bar is the
+// 50% from before Medium 7.
 for (const size of [
-  { width: 1024, height: 640, inspect: 0.55, issues: 0.5, all: 0.5 },
+  { width: 1024, height: 640, inspect: 0.5, issues: 0.5, all: 0.5 },
   { width: 1280, height: 800, inspect: 0.6, issues: 0.58, all: 0.55 },
   { width: 1366, height: 768, inspect: 0.6, issues: 0.6, all: 0.55 },
 ]) {

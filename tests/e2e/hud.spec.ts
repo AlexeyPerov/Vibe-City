@@ -36,7 +36,7 @@ test('top bar, toolbar and speed buttons show and drive the real game', async ({
 
   // A command from a tool shows in the top bar right away.
   await page.evaluate(() => window.__city!.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' }));
-  await expect(page.getByTestId('hud-funds')).toHaveText('$99,980');
+  await expect(page.getByTestId('hud-funds')).toHaveText('$99,960');
 
   // Speed buttons.
   await page.getByTestId('speed-3').click();

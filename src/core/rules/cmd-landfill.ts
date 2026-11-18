@@ -28,7 +28,7 @@ export function heldLandfillIssue(state: GameState, i: TileIndex): IssueCode | n
 }
 
 /**
- * Zones empty land as landfill at `waste.landfill.zoneCost` a tile: grass, trees (cleared for free:
+ * Zones empty land as landfill at `money.landfill.zoneCost` a tile: grass, trees (cleared for free:
  * nothing grows there) and R/C/I zoning without a building (rezoned, like `zone`). Skipped: roads and
  * the highway (`on_road`), buildings (`occupied`), tiles already landfill (`same_zone`, free).
  */
@@ -45,7 +45,7 @@ export const zoneLandfill: CommandHandler<CommandOf<'zoneLandfill'>> = {
       else if (world.building[i] !== 0) issues.tile('occupied', i);
       else affected.push(i);
     });
-    return mapResult(affected, affected.length * BALANCE.waste.landfill.zoneCost, issues);
+    return mapResult(affected, affected.length * BALANCE.money.landfill.zoneCost, issues);
   },
 
   apply(state, _cmd, validation, ctx) {

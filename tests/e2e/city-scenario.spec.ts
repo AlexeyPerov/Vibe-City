@@ -37,7 +37,7 @@ import {
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-const ZONE_COST = { low: 5, medium: 10, high: 20 } as const; // BALANCE.density.zoneCost, per tile
+const ZONE_COST = { low: 10, medium: 20, high: 50 } as const; // BALANCE.money.zoneCost, per tile
 const DENSITY_CODE = { low: 1, medium: 2, high: 3 } as const;
 const ZONE_CODE = { 'zone-r': 1, 'zone-c': 2, 'zone-i': 3 } as const;
 const LOAN = 10_000; // BALANCE.finance.loan.principal

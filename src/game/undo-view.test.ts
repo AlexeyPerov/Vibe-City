@@ -30,7 +30,7 @@ describe('undoView: what the Undo button shows (P2-D52)', () => {
     s.dispatch({ type: 'zone', rect: { x: 5, y: ROW, w: 2, h: 3 }, zone: 'C' });
     const view = undoView(s)!;
     expect(view.action).toMatchObject({ type: 'zone', zone: 'C', density: BALANCE.density.zoneDefault, tiles: 6, at: { x: 5, y: ROW } });
-    expect(view).toMatchObject({ refund: 6 * BALANCE.density.zoneCost.low, blocked: null, more: 1 });
+    expect(view).toMatchObject({ refund: 6 * BALANCE.money.zoneCost.low, blocked: null, more: 1 });
     stampBuilding(s.state, { kind: 'C', x: 6, y: ROW + 1 });
     expect(undoView(s)).toMatchObject({ blocked: 'undo_built', more: 0 });
   });

@@ -168,7 +168,7 @@ describe('merging', () => {
     const tower = lot(state, 4, 5, { level: 3, w: 2, h: 2 });
     const { result, ctx } = run(state, { type: 'bulldoze', rect: { x: 5, y: 6, w: 1, h: 1 } });
     expect(result.ok).toBe(true);
-    expect(result.cost).toBe(BALANCE.costs.bulldozeBuildingPerLevelTile * 3 * 4);
+    expect(result.cost).toBe(BALANCE.money.demolish.buildingPerLevelTile * 3 * 4);
     expect(ctx.changes.buildingsRemoved).toEqual([tower.id]);
     expect(state.buildings).toEqual([]);
     for (const [x, y] of [[4, 5], [5, 5], [4, 6], [5, 6]] as const) {

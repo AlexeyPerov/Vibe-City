@@ -28,10 +28,11 @@ import {
 import { BALANCE } from './balance.ts';
 
 /**
- * Lines of the monthly expenses (GAME_DESIGN proto-2 §4.2): roads, power and water, the six departments,
- * and loan interest. Loan principal is not an expense (it is a cash outflow of its own, P2-03).
+ * Lines of the monthly expenses (GAME_DESIGN proto-3 §3): roads, power and water, the six departments
+ * (waste also pays the collection fee, P3-09), ordinances (P3-04) and loan interest. Loan principal is not
+ * an expense (it is a cash outflow of its own, P2-03). Each line is rounded once a month (P3-D04).
  */
-export type ExpenseLine = 'roads' | 'power' | 'water' | Department | 'loanInterest';
+export type ExpenseLine = 'roads' | 'power' | 'water' | Department | 'ordinances' | 'loanInterest';
 export const EXPENSE_LINES: readonly ExpenseLine[] = [
   'roads',
   'power',
@@ -42,6 +43,7 @@ export const EXPENSE_LINES: readonly ExpenseLine[] = [
   'health',
   'parks',
   'waste',
+  'ordinances',
   'loanInterest',
 ];
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Command } from '../../core/rules/commands.ts';
+import { BALANCE } from '../../core/config/balance.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../../core/rules/test-helpers.ts';
 import { validateCommand } from '../../core/rules/validate.ts';
 import type { GameState } from '../../core/state.ts';
@@ -29,7 +30,7 @@ describe('describePreview', () => {
     expect(p.okTiles).toHaveLength(4);
     expect(p.issue).toBe('on_road');
     expect(p.severity).toBe('partial');
-    expect(p.result.cost).toBe(20);
+    expect(p.result.cost).toBe(4 * BALANCE.money.zoneCost.low);
   });
 
   it('red tiles are exactly the tiles of the error issues', () => {
@@ -66,7 +67,7 @@ describe('describePreview', () => {
     const s = blankGame({ funds: 15 });
     const p = previewRect(s, { type: 'zone', zone: 'R', rect: { x: 5, y: HIGHWAY_ROW - 1, w: 2, h: 3 } });
     expect(p.result.ok).toBe(false);
-    expect(p.result.cost).toBe(20);
+    expect(p.result.cost).toBe(4 * BALANCE.money.zoneCost.low);
     expect(p.issue).toBe('insufficient_funds');
     expect(p.severity).toBe('blocked');
     expect(p.okTiles).toEqual([]);

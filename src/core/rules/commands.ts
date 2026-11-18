@@ -47,7 +47,7 @@ export type Command =
   | { type: 'setZoneDensity'; rect: TileRect; density: ZoneDensity }
   /**
    * Empty land becomes landfill (special zone, not R/C/I; `cmd-landfill.ts`, P2-05) at
-   * `waste.landfill.zoneCost` a tile. Removing it is `dezone`, allowed once the tile holds no waste.
+   * `money.landfill.zoneCost` a tile. Removing it is `dezone`, allowed once the tile holds no waste.
    */
   | { type: 'zoneLandfill'; rect: TileRect }
   /**

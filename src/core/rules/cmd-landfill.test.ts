@@ -11,7 +11,7 @@ import type { Command, IssueCode } from './commands.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
 
-const L = BALANCE.waste.landfill;
+const L = { ...BALANCE.waste.landfill, ...BALANCE.money.landfill };
 const ROW = HIGHWAY_ROW + 2;
 
 function codes(state: GameState, cmd: Command): IssueCode[] {

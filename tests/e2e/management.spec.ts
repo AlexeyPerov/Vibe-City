@@ -55,19 +55,17 @@ test('budget: funding sliders preview and apply, the loan being repaid, forecast
   await expect(page.getByTestId('budget-tab-loan')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('budget-tab-loan')).toBeFocused();
 
-  // The demo city has no loan (P3-00): it takes one with the button and repays it from the month after.
-  // A month on, what is left and the next payment; a second one is refused with the reason. The schedule
-  // lists the months left.
-  await expect(page.getByTestId('loan-offer')).toBeVisible();
-  const offer = (await snapshot(page)).budget!.loan.offer;
-  await page.getByTestId('take-loan').click();
+  // The demo city repays the loan its autoplayer took (regrown by P3-01): what is left and the next payment;
+  // a second one is refused with the reason. The schedule lists the months left; a month on, one less.
   await expect(page.getByTestId('loan-active')).toBeVisible();
+  const was = (await snapshot(page)).budget!.loan.active!;
+  expect(was.monthsLeft).toBeGreaterThan(2);
+  await expect(page.getByTestId('loan-schedule').locator('tbody tr')).toHaveCount(was.monthsLeft);
   await page.evaluate(() => window.__city!.step(30));
   const repaying = await snapshot(page);
   const active = repaying.budget!.loan.active!;
-  expect(active.outstanding).toBeGreaterThan(0);
-  expect(active.outstanding).toBeLessThan(offer.principal);
-  expect(active.monthsLeft).toBeLessThan(offer.termMonths);
+  expect(active.outstanding).toBe(was.outstanding - was.next.principal);
+  expect(active.monthsLeft).toBe(was.monthsLeft - 1);
   await expect(page.getByTestId('loan-active')).toBeVisible();
   await expect(page.getByTestId('loan-offer')).toHaveCount(0);
   await expect(page.getByTestId('take-loan')).toBeDisabled();

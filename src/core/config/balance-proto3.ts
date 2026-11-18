@@ -175,6 +175,42 @@ export const PROTO3_BALANCE = {
     waste: Record<string, StationNumbers>;
   },
 
+  // ------------------------------------------------------------------ P3-01: money (GAME_DESIGN §1)
+
+  /**
+   * Prices of zoning, roads and landfill and the demolition of what SC4 prices by tile, not by kind.
+   * Whole dollars are charged; a fractional monthly rate (the road's 0.10 a tile) joins its budget line
+   * unrounded and the line is rounded once at the month close (DECISIONS P3-D04, `finance.ts`). The start
+   * of 100 000 is `economy.startingFunds` (balance.ts); catalog kinds carry their own price, upkeep and
+   * demolition (`catalog` above).
+   */
+  money: {
+    /**
+     * Zoning R, C or I: price per tile that really changes zone or density, by the target density; a repeat
+     * is free, nothing is refunded (`zoneChangeCost`) — BALANCE §10 P (10 / 20 / 50 § a flat tile; C high
+     * 50 like R and I: X70).
+     */
+    zoneCost: { low: 10, medium: 20, high: 50 },
+    /** Removing a zone, per tile — BALANCE §10 P. */
+    dezone: 1,
+    /**
+     * Road: price per tile and upkeep per tile a month — BALANCE §4 P, §25 P. The highway is generated with
+     * the map and costs no upkeep (GAME_DESIGN §1).
+     */
+    road: { cost: 10, upkeep: 0.1 },
+    /**
+     * Landfill: zoning price per tile and its upkeep per tile a month whatever it holds — BALANCE §16 P,
+     * X37 (10 a tile, always). The rest of the landfill rules: P3-09.
+     */
+    landfill: { zoneCost: 50, upkeepPerTile: 10 },
+    /**
+     * Demolition SC4 does not price (roads, trees, R/C/I lots): the proto-2 prices — AP-14. Road and tree
+     * per tile; a zone building `buildingPerLevelTile × stage × tiles` (a 2×2 stage 3: 120), an abandoned
+     * one `abandonedPerTile × tiles`. Catalog kinds: their SC4 `demolish`.
+     */
+    demolish: { road: 5, tree: 5, buildingPerLevelTile: 10, abandonedPerTile: 5 },
+  },
+
   // ------------------------------------------------------------------ P3-00: bounds of the v3 state
 
   /** Funding of one building (`Building.funding`, `fleetFunding`): 0–120 % in steps of 5 — BALANCE §5 P. */

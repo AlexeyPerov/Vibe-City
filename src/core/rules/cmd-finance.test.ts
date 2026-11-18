@@ -215,7 +215,7 @@ describe('the ledger of the open month (P2-03)', () => {
     expect(state.economy.history).toHaveLength(keep);
     expect(state.economy.history[0]!.monthStartTick).toBe(3 * BALANCE.time.daysPerMonth);
     run(state, { type: 'buildRoad', path: [{ x: 10, y: HIGHWAY_ROW + 1 }] });
-    expect(state.economy.ledger.capitalOutflows).toBe(BALANCE.costs.road);
+    expect(state.economy.ledger.capitalOutflows).toBe(BALANCE.money.road.cost);
     expect(state.economy.history.every((r) => r.cashflow!.capitalOutflows === 0)).toBe(true);
     expect(financeIssue(state)).toBeNull();
   });

@@ -21,22 +21,22 @@ import { isHeldLandfill } from './cmd-landfill.ts';
 import type { ApplyContext, CommandHandler } from './registry.ts';
 
 /**
- * Demolition price of a building (GAME_DESIGN §9.5): placed kinds (utilities, civic) from the catalog,
- * R/C/I by stage and footprint.
+ * Demolition price of a building (GAME_DESIGN proto-3 §1): placed kinds (utilities, civic) — the SC4
+ * `demolish` of their catalog record; R/C/I by stage and footprint, as in proto-2 (AP-14).
  */
 export function demolitionCost(b: Pick<Building, 'kind' | 'level' | 'state' | 'w' | 'h'>): number {
-  const { costs } = BALANCE;
+  const { demolish } = BALANCE.money;
   const tiles = b.w * b.h;
   const placed = catalogSpec(b.kind);
   if (placed) return placed.demolishCost;
-  if (b.state === 'abandoned') return costs.bulldozeAbandonedPerTile * tiles;
-  return costs.bulldozeBuildingPerLevelTile * b.level * tiles;
+  if (b.state === 'abandoned') return demolish.abandonedPerTile * tiles;
+  return demolish.buildingPerLevelTile * b.level * tiles;
 }
 
 export const bulldoze: CommandHandler<CommandOf<'bulldoze'>> = {
   validate(state, cmd) {
     const { world } = state;
-    const { costs } = BALANCE;
+    const { demolish } = BALANCE.money;
     const issues = new IssueList();
     const area = checkRect(world, cmd.rect, issues);
     if (!area.ok) return area.result;
@@ -56,10 +56,10 @@ export const bulldoze: CommandHandler<CommandOf<'bulldoze'>> = {
         issues.tile('highway_protected', i);
       } else if (world.road[i] === RoadType.Road) {
         affected.push(i);
-        cost += costs.bulldozeRoad;
+        cost += demolish.road;
       } else if (world.tree[i] !== 0) {
         affected.push(i);
-        cost += costs.bulldozeTree;
+        cost += demolish.tree;
       } else if (isHeldLandfill(state, i)) {
         issues.tile('landfill_not_empty', i);
       }

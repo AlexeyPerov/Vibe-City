@@ -82,7 +82,7 @@ test('zone next to and over a road: road tiles are red, the rest is zoned for th
   expect(p.okTiles).toHaveLength(16);
   const tooltip = page.getByTestId('tool-tooltip');
   await expect(tooltip).toHaveAttribute('data-tone', 'partial');
-  await expect(tooltip).toContainText('$80');
+  await expect(tooltip).toContainText('$160'); // 16 tiles at $10 (low, SC4)
   await expect(tooltip).toContainText('Zones cannot go on roads');
   await page.screenshot({ path: 'test-results/shots/tools-zone-red.png' });
 
@@ -115,7 +115,7 @@ test('zone beyond road reach: amber lots and a counted warning, still zoned and 
   const tooltip = page.getByTestId('tool-tooltip');
   const warnings = page.getByTestId('tool-warning');
 
-  // Two rows within 3 tiles of the highway, two beyond: 4 green, 4 amber, all 8 zoned for $40.
+  // Two rows within 3 tiles of the highway, two beyond: 4 green, 4 amber, all 8 zoned for $80.
   await page.keyboard.press('1');
   await startDrag(page, at(20, 2), at(21, 5));
   await expect.poll(async () => (await preview(page))?.warnTiles.length).toBe(4);
@@ -125,9 +125,9 @@ test('zone beyond road reach: amber lots and a counted warning, still zoned and 
   expect(p.okTiles).toHaveLength(4);
   expect(p.okTiles.some((i) => far.includes(i))).toBe(false);
   expect(p).toMatchObject({ severity: 'ok', issue: null, badTiles: [] });
-  expect(p.result.cost).toBe(40);
+  expect(p.result.cost).toBe(80);
   await expect(tooltip).toHaveAttribute('data-tone', 'partial');
-  await expect(tooltip).toContainText('$40');
+  await expect(tooltip).toContainText('$80');
   await expect(tooltip).toContainText('8 tiles');
   await expect(warnings).toHaveText(['4 tiles have no road to the highway within 3 tiles: they will not develop until one is built']);
   await page.screenshot({ path: 'test-results/shots/tools-zone-no-road.png' });
@@ -160,7 +160,7 @@ test('zone beyond road reach: amber lots and a counted warning, still zoned and 
   await expect(warnings).toHaveCount(0);
   const beforeNear = await funds(page);
   await page.mouse.up();
-  expect(beforeNear - (await funds(page))).toBe(20);
+  expect(beforeNear - (await funds(page))).toBe(4 * 10); // four low lots at $10
   expect((await tileAt(page, at(41, 2))).zone).toBe(2);
   expect(errors).toEqual([]);
 });

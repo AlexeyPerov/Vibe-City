@@ -46,7 +46,7 @@ test.use({ viewport: { width: 1280, height: 800 } });
 const ROAD_LENGTH = 10;
 const GROWTH_TICKS = 2 * 360; // two game years
 const TAX_TICKS = 3 * 30; // three months
-const HIGH_ZONE_COST = 20; // BALANCE.density.zoneCost.high, per tile
+const HIGH_ZONE_COST = 50; // BALANCE.money.zoneCost.high, per tile
 
 /** Tiles of a rectangle between two corners. */
 function tilesOf(a: Tile, b: Tile): Tile[] {

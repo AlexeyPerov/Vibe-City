@@ -1,7 +1,8 @@
 // What a building or a landfill would have at a spot if it stood there now (P2-09 tool preview,
 // ARCHITECTURE proto-2 §3): monthly upkeep at the department's current funding, capacity at that
 // funding, reach, and what it would lack to work. Nothing here is a formula of its own: upkeep is
-// `upkeepAtFunding` (one item per building, one landfill item, as `UPKEEP_SOURCES` books them),
+// `upkeepAtFunding` of one building, and for landfill the change of the waste line (`lineUpkeepChange`,
+// the line is rounded once a month as the close rounds it, P3-D04),
 // capacity `effectiveCapacity`, and the needs are those of `facilityStatus` (road access, power and
 // water as the catalog record needs them, funding > 0) and of `landfillIntakes` (road access), and
 // new zone lots beyond road reach are those `canSpawn` refuses (`access` layer). Missing needs warn,
@@ -18,7 +19,7 @@ import type { FundingLevels, GameState } from '../state.ts';
 import { RoadType, type PlaceableKind, type TileIndex, type TileRect } from '../types.ts';
 import { footprintTiles, type Building } from '../world/buildings.ts';
 import type { World } from '../world/world.ts';
-import { countLandfillTiles, effectiveCapacity, upkeepAtFunding } from './finance.ts';
+import { effectiveCapacity, exactUpkeepAtFunding, lineUpkeepChange, upkeepAtFunding } from './finance.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { inNetwork, spareCapacity, type Resource } from './utilities.ts';
 
@@ -131,7 +132,7 @@ export function placementOutlook(state: GameState, kind: PlaceableKind, x: numbe
 export interface LandfillTerms {
   /** Zoning price per tile. */
   cost: number;
-  /** Upkeep of one tile at the funding (the zone is one item: a whole zone rounds once). */
+  /** Upkeep of one tile at the funding, whole dollars (the waste line sums tiles exactly and rounds once). */
   upkeep: number;
   funding: number;
   /** Units one tile holds, and takes a month at the funding (with road access). */
@@ -140,7 +141,8 @@ export interface LandfillTerms {
 }
 
 export function landfillTerms(funding: Readonly<FundingLevels>): LandfillTerms {
-  const { zoneCost, upkeepPerTile, capacityPerTile, intakePerTile } = BALANCE.waste.landfill;
+  const { capacityPerTile, intakePerTile } = BALANCE.waste.landfill;
+  const { zoneCost, upkeepPerTile } = BALANCE.money.landfill;
   return {
     cost: zoneCost,
     upkeep: upkeepAtFunding(upkeepPerTile, funding.waste),
@@ -154,8 +156,8 @@ export function landfillTerms(funding: Readonly<FundingLevels>): LandfillTerms {
 export interface LandfillOutlook {
   tiles: number;
   /**
-   * Monthly upkeep they add to the waste line at the current funding: the exact change of the one
-   * landfill item (`landfillUpkeep` rounds the whole zone once).
+   * Monthly upkeep they add to the waste line at the current funding: the exact change of the line, which
+   * the close rounds once (`lineUpkeepChange`, P3-D04).
    */
   upkeep: number;
   /** Waste funding percent. */
@@ -170,14 +172,14 @@ export interface LandfillOutlook {
 
 /** What zoning `tiles` (that are not landfill yet) as landfill would add. */
 export function landfillOutlook(state: GameState, tiles: readonly TileIndex[]): LandfillOutlook {
-  const { capacityPerTile, intakePerTile, upkeepPerTile } = BALANCE.waste.landfill;
+  const { capacityPerTile, intakePerTile } = BALANCE.waste.landfill;
+  const { upkeepPerTile } = BALANCE.money.landfill;
   const funding = state.economy.funding.waste;
-  const before = countLandfillTiles(state);
   const n = tiles.length;
   const offNetwork = offNetworkTiles(state.world, tiles);
   return {
     tiles: n,
-    upkeep: n === 0 ? 0 : upkeepAtFunding((before + n) * upkeepPerTile, funding) - upkeepAtFunding(before * upkeepPerTile, funding),
+    upkeep: n === 0 ? 0 : lineUpkeepChange(state, 'waste', exactUpkeepAtFunding(n * upkeepPerTile, funding)),
     funding,
     storage: n * capacityPerTile,
     intake: (n - offNetwork.length) * Math.min(capacityPerTile, effectiveCapacity(intakePerTile, funding)),

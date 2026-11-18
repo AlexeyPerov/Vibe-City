@@ -10,7 +10,7 @@ import { zoneChangeCost } from './cmd-density.ts';
 import { blankGame, changedTiles, run, snapshotBase, stampBuilding } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
 
-const PRICE = BALANCE.density.zoneCost;
+const PRICE = BALANCE.money.zoneCost;
 
 /** Zones the rectangle directly (no command, no cost). */
 function zoneAt(world: World, zone: ZoneType, density: ZoneDensity, x: number, y: number, w = 1, h = 1): void {

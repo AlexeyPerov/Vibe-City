@@ -45,7 +45,7 @@ export const buildRoad: CommandHandler<CommandOf<'buildRoad'>> = {
       else affected.push(i);
     }
     if (outside > 0) issues.note('out_of_bounds', `${outside} path tile(s) outside the map`);
-    return mapResult(affected, affected.length * BALANCE.costs.road, issues);
+    return mapResult(affected, affected.length * BALANCE.money.road.cost, issues);
   },
 
   apply(state, _cmd, validation, ctx) {

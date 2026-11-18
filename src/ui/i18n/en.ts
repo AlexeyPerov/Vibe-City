@@ -8,7 +8,7 @@ import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, placeableSpec } from '../../cor
 import { PLACED_KIND } from '../../game/tools/place.ts';
 import type { ToolId } from '../../game/tools/types.ts';
 import type { SaveErrorCode } from '../../persistence/errors.ts';
-import { formatCount, formatMoney } from '../format.ts';
+import { formatCount, formatMoney, formatMoneyRate } from '../format.ts';
 import { firstStepsTexts } from './first-steps.ts';
 import { growthTexts, overlayTexts } from './growth.ts';
 import { budgetTexts, servicesTexts } from './management.ts';
@@ -35,10 +35,11 @@ const toolNames: Record<ToolId, string> = {
   ...newToolNames,
 };
 
-const { costs } = BALANCE;
+const { money } = BALANCE;
 const power = placeableSpec(PLACED_KIND['place-power'] ?? DEFAULT_POWER_KIND);
 const water = placeableSpec(PLACED_KIND['place-water'] ?? DEFAULT_WATER_KIND);
-const { zoneCost, maxStage } = BALANCE.density;
+const { zoneCost } = money;
+const { maxStage } = BALANCE.density;
 const perTile = (n: number): string => `${formatMoney(n)} per tile`;
 /** The zone tools are priced by the density chosen in the HUD (P2-09). */
 const zoneToolCost = `Low ${formatMoney(zoneCost.low)}, medium ${formatMoney(zoneCost.medium)}, high ${formatMoney(zoneCost.high)} per tile`;
@@ -48,12 +49,12 @@ const utilityCost = (u: { cost: number; upkeep: number }): string =>
 /** Price line of each tool in its toolbar tooltip. */
 const toolCosts: Record<ToolId, string> = {
   inspect: 'Free',
-  road: perTile(costs.road),
-  bulldoze: `Road ${formatMoney(costs.bulldozeRoad)}, tree ${formatMoney(costs.bulldozeTree)}, building ${formatMoney(costs.bulldozeBuildingPerLevelTile)} × stage per tile`,
+  road: `${perTile(money.road.cost)} + ${formatMoneyRate(money.road.upkeep)}/month`,
+  bulldoze: `Road ${formatMoney(money.demolish.road)}, tree ${formatMoney(money.demolish.tree)}, building ${formatMoney(money.demolish.buildingPerLevelTile)} × stage per tile`,
   'zone-r': zoneToolCost,
   'zone-c': zoneToolCost,
   'zone-i': zoneToolCost,
-  dezone: perTile(costs.dezone),
+  dezone: perTile(money.dezone),
   'place-power': utilityCost(power),
   'place-water': utilityCost(water),
   ...newToolCosts,
