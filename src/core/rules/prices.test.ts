@@ -17,6 +17,7 @@ import { demolitionCost } from './cmd-bulldoze.ts';
 import type { Command } from './commands.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
+import { applyDepartmentFunding } from './cmd-finance.ts';
 
 const M = BALANCE.money;
 const CATALOG_TABLES = Object.values(BALANCE.catalog) as Readonly<Record<string, { cost: number; upkeep: number; demolish: number }>>[];
@@ -161,15 +162,15 @@ describe('the month close rounds each line once and the ledger adds up (P3-D04)'
     const state = blankGame();
     paveTiles(state, 13);
     charged(state, { type: 'zoneLandfill', rect: { x: 20, y: 10, w: 3, h: 3 } });
-    state.economy.funding.waste = 35;
+    applyDepartmentFunding(state, 'waste', 35);
     const exact = exactExpenses(state);
     const rounded = operatingExpenses(state);
     for (const line of EXPENSE_LINES) {
       expect(Number.isInteger(rounded[line])).toBe(true);
       expect(Math.abs(rounded[line] - exact[line])).toBeLessThanOrEqual(0.5);
     }
-    expect(exact.waste).toBeCloseTo(9 * 10 * (0.2 + 0.8 * 0.35), 9); // 9 tiles × 10 at 35 % (proto-2 funding until P3-02)
-    expect(rounded.waste).toBe(43); // 43.2
+    expect(exact.waste).toBeCloseTo(9 * 10 * 0.35, 9); // 9 tiles × 10 at 35 % (P3-02: proportional)
+    expect(rounded.waste).toBe(32); // 31.5: a half goes up
     expect(rounded.roads).toBe(1); // 1.3
   });
 

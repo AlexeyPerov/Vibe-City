@@ -1,7 +1,7 @@
 <script lang="ts">
   import { BALANCE } from '../../core/config/balance.ts';
   import { totalExpenses } from '../../core/sim/economy.ts';
-  import type { MonthReport } from '../../core/state.ts';
+  import { fundingMax, type MonthReport } from '../../core/state.ts';
   import type { Department } from '../../core/types.ts';
   import type { DepartmentEffect, DepartmentView, OpenMonthView } from '../../game/ui-bridge.ts';
   import { formatCount, formatMoney } from '../format.ts';
@@ -22,7 +22,7 @@
   const { bridge, snapshot } = getHud();
   const snap = $derived(snapshot.current);
   const t = en.budget;
-  const { min, max, step } = BALANCE.funding;
+  const { min, step } = BALANCE.funding;
   const FIXED = ['roads', 'power', 'water', 'ordinances', 'loanInterest'] as const;
   const ICONS: Record<Department, IconName> = {
     police: 'police',
@@ -80,7 +80,7 @@
         id={`funding-${d.department}`}
         type="range"
         {min}
-        {max}
+        max={fundingMax(d.department)}
         {step}
         value={level}
         aria-label={t.fundingSlider(name)}

@@ -38,9 +38,10 @@ export interface MonthReport extends MonthReportProto2 {
 }
 
 /**
- * Funding of each department, integer percent `funding.min..max` in steps of `funding.step`
- * (GAME_DESIGN proto-2 §4.1), 100 by default. Read by parks (P2-02), services (P2-04) and waste
- * (P2-05); set by `setFunding` (P2-03). With no civic building it changes nothing.
+ * Funding of each department, integer percent `funding.min..fundingMax(d)` in steps of `funding.step`
+ * (GAME_DESIGN proto-3 §3), 100 by default: the level `setFunding` last gave the department and all its
+ * buildings. Parks, recycling and landfills follow it; a building with funding of its own
+ * (`Building.funding`, P3-02) keeps its own until the next `setFunding`, and a new one starts at this level.
  */
 export type FundingLevels = Record<Department, number>;
 
@@ -48,15 +49,25 @@ export function defaultFunding(): FundingLevels {
   return Object.fromEntries(DEPARTMENTS.map((d) => [d, BALANCE.funding.default])) as FundingLevels;
 }
 
-/** A level `setFunding` accepts and a save may hold: a whole percent in range, a multiple of the step. */
-export function isFundingLevel(value: unknown): value is number {
-  const { min, max, step } = BALANCE.funding;
-  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max && value % step === 0;
+/** Highest funding of `department` (GAME_DESIGN proto-3 §3): 120 %, parks 100 % (BALANCE §5). */
+export function fundingMax(department?: Department): number {
+  const { max, maxOf } = BALANCE.funding;
+  return department === 'parks' ? maxOf.parks : max;
 }
 
 /**
- * A strike of a department (GAME_DESIGN proto-3 §3): it lasts until `untilTick` at most (P3-02 ends it
- * earlier when funding or the places grade recover). `null` while the department works normally.
+ * A level `setFunding` accepts and a save may hold: a whole percent in `funding.min..fundingMax(department)`,
+ * a multiple of the step (without a department: the widest range, 0–120).
+ */
+export function isFundingLevel(value: unknown, department?: Department): value is number {
+  const { min, step } = BALANCE.funding;
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= fundingMax(department) && value % step === 0;
+}
+
+/**
+ * A strike of a department (GAME_DESIGN proto-3 §3, `sim/strikes.ts`): it lasts until `untilTick` at most
+ * (the month close that reaches it ends it) and earlier when funding or the places grade recover. `null`
+ * while the department works normally.
  */
 export interface StrikeState {
   untilTick: number;

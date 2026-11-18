@@ -1,13 +1,20 @@
-// What a department costs and can do at a funding level (GAME_DESIGN proto-2 §4.1, P2-10): the budget
-// window shows it next to each funding slider before `setFunding` is sent. Nothing is estimated here:
-// the city is read through a view with that one level changed, by the very functions the month close
-// (`operatingExpenses`), the service allocation (`serviceFacilities`) and the waste step
-// (`wastePlants`, `wasteCapacities`) use, so the preview is what the city has after the command. Pure
-// and read-only: the state, its objects and the RNG stay exactly as they were.
+// What a department or one building costs and can do at a funding level (GAME_DESIGN proto-2 §4.1, P2-10;
+// proto-3 §3, P3-02): the budget window shows it next to each funding slider before `setFunding` is sent,
+// the building window (P3-13) before `setBuildingFunding`. Nothing is estimated here: the city is read
+// through a view with that level changed — the department's and all its buildings', as the command does —
+// by the very functions the month close (`operatingExpenses`), the service allocation
+// (`serviceFacilities`) and the waste step (`wastePlants`, `wasteCapacities`) use, so the preview is what
+// the city has after the command. Pure and read-only: the state, its objects and the RNG stay exactly as
+// they were.
 
-import { isFundingLevel, type GameState } from '../state.ts';
-import { SERVICE_KINDS, type Department, type ServiceKind } from '../types.ts';
-import { operatingExpenses } from './finance.ts';
+import { catalogSpec } from '../config/civic.ts';
+import { buildingFundingIssue, departmentBuildingsAt } from '../rules/cmd-finance.ts';
+import type { CommandOf, ValidationResult } from '../rules/commands.ts';
+import { isFundingLevel, type GameState, type StrikeState } from '../state.ts';
+import { SERVICE_KINDS, type Department, type PlaceableKind, type ServiceKind } from '../types.ts';
+import type { Building } from '../world/buildings.ts';
+import { buildingUpkeepOf, operatingExpenses, roundMoney } from './finance.ts';
+import { departmentLevel, fundingEffect, hasFleet, strikeFactor } from './funding.ts';
 import { isParkBuilding, workingParks } from './parks.ts';
 import { serviceFacilities } from './services.ts';
 import { wasteCapacities, wastePlants } from './waste.ts';
@@ -15,7 +22,10 @@ import { wasteCapacities, wastePlants } from './waste.ts';
 /** One department at one funding level. */
 export interface DepartmentEffect {
   department: Department;
-  /** Funding percent the figures are for. */
+  /**
+   * Funding percent the figures are for: the level asked for, or — without one — the level the budget
+   * shows now (`departmentLevel`: the mean of the department's buildings, not always a step).
+   */
   level: number;
   /** Monthly upkeep of everything the department pays for: its line of `operatingExpenses`. */
   upkeep: number;
@@ -33,6 +43,8 @@ export interface DepartmentEffect {
    * itself scales with `level`.
    */
   capacity: number | null;
+  /** The department's strike now (police, fire, schools, health), `null` without one; the preview keeps it. */
+  strike: StrikeState | null;
 }
 
 function isServiceDepartment(d: Department): d is ServiceKind {
@@ -40,19 +52,35 @@ function isServiceDepartment(d: Department): d is ServiceKind {
 }
 
 /**
- * A read-only view of `state` with `department` funded at `level`: shallow copies of the state, the
- * economy and the funding table; every other object is shared, so callers must not write through it.
+ * A read-only view of `state` after `setFunding(department, level)`: the department at `level` and each
+ * of its buildings with funding of their own at `level` (staff and fleet). Shallow copies of the state,
+ * the economy, the funding table, the building list and index and the changed records; every other
+ * object is shared, so callers must not write through it. The state itself when nothing would change.
  */
 export function withFunding(state: GameState, department: Department, level: number): GameState {
-  if (state.economy.funding[department] === level) return state;
+  const changed = new Map<number, Building>();
+  departmentBuildingsAt(state.buildings, department, level, (b) => {
+    changed.set(b.id, { ...b, funding: level, fleetFunding: hasFleet(b.kind) ? level : b.fleetFunding });
+  });
+  if (state.economy.funding[department] === level && changed.size === 0) return state;
   const funding = { ...state.economy.funding, [department]: level };
-  return { ...state, economy: { ...state.economy, funding } };
+  const view: GameState = { ...state, economy: { ...state.economy, funding } };
+  if (changed.size > 0) {
+    view.buildings = state.buildings.map((b) => changed.get(b.id) ?? b);
+    view.buildingIndex = new Map(view.buildings.map((b) => [b.id, b]));
+  }
+  return view;
 }
 
-/** Upkeep, buildings and capacity of `department` at `level` (default: its current funding). */
-export function departmentEffect(state: GameState, department: Department, level: number = state.economy.funding[department]): DepartmentEffect {
-  if (!isFundingLevel(level)) throw new RangeError(`departmentEffect: ${level} is not a funding level`);
-  const view = withFunding(state, department, level);
+/**
+ * Upkeep, buildings and capacity of `department` at `level` — the city after `setFunding(department,
+ * level)` — or, without a level, as it is now (each building at its own funding).
+ */
+export function departmentEffect(state: GameState, department: Department, level?: number): DepartmentEffect {
+  if (level !== undefined && !isFundingLevel(level, department)) throw new RangeError(`departmentEffect: ${level} is not a funding level of ${department}`);
+  const view = level === undefined ? state : withFunding(state, department, level);
+  const shown = level ?? departmentLevel(state, department);
+  const strike = isServiceDepartment(department) ? state.economy.strikes[department] : null;
   const upkeep = operatingExpenses(view)[department];
   if (isServiceDepartment(department)) {
     const facilities = serviceFacilities(view, department);
@@ -62,14 +90,55 @@ export function departmentEffect(state: GameState, department: Department, level
       if (f.status === 'working') working += 1;
       capacity += f.effective;
     }
-    return { department, level, upkeep, buildings: facilities.length, working, capacity };
+    return { department, level: shown, upkeep, buildings: facilities.length, working, capacity, strike };
   }
   if (department === 'waste') {
     const plants = wastePlants(view);
     const caps = wasteCapacities(view);
     const working = plants.filter((p) => p.working).length;
-    return { department, level, upkeep, buildings: plants.length, working, capacity: caps.recycling + caps.incineration + caps.intake };
+    return { department, level: shown, upkeep, buildings: plants.length, working, capacity: caps.recycling + caps.incineration + caps.intake, strike };
   }
   const parks = view.buildings.filter(isParkBuilding).length;
-  return { department, level, upkeep, buildings: parks, working: workingParks(view).length, capacity: null };
+  return { department, level: shown, upkeep, buildings: parks, working: workingParks(view).length, capacity: null, strike };
+}
+
+/** One building with funding of its own at a staff and fleet funding (the building window, P3-13). */
+export interface BuildingFundingEffect {
+  id: number;
+  funding: number;
+  /** Fleet funding of a school or health building; the neutral value otherwise. */
+  fleetFunding: number;
+  /** Its monthly upkeep alone, rounded (`buildingUpkeepOf`; the budget line rounds the sum once). */
+  upkeep: number;
+  /**
+   * Factors of its 100 % values (`fundingEffect`, AP-17): `staff` — strength and radius of police and fire,
+   * places of schools and health, output of a power plant; `fleet` — the radius of buses or ambulances
+   * (`null` without them). The strike is apart: `strike` multiplies both while the department strikes.
+   */
+  staff: number;
+  fleet: number | null;
+  strike: number;
+}
+
+/**
+ * What one building would cost and give after `setBuildingFunding` with `cmd` (fields left out keep
+ * their value): the same validation as the command — a rejection is returned as is — and the same upkeep
+ * and curves the month close and the systems use.
+ */
+export function buildingFundingEffect(state: GameState, cmd: CommandOf<'setBuildingFunding'>): BuildingFundingEffect | ValidationResult {
+  const issue = buildingFundingIssue(state, cmd);
+  if (issue) return issue;
+  const b = state.buildingIndex.get(cmd.id)!;
+  const kind = b.kind as PlaceableKind;
+  const after = { kind: b.kind, funding: cmd.funding ?? b.funding, fleetFunding: cmd.fleetFunding ?? b.fleetFunding };
+  const service = catalogSpec(kind)?.service ?? null;
+  return {
+    id: b.id,
+    funding: after.funding,
+    fleetFunding: after.fleetFunding,
+    upkeep: roundMoney(buildingUpkeepOf(state, after)),
+    staff: fundingEffect(kind, after.funding),
+    fleet: hasFleet(kind) ? fundingEffect(kind, after.fleetFunding, 'fleet') : null,
+    strike: service ? strikeFactor(state, service) : 1,
+  };
 }

@@ -8,7 +8,11 @@ import { stepTick } from '../sim/tick.ts';
 import { financeIssue } from '../state-check.ts';
 import type { GameState, MonthReport } from '../state.ts';
 import { DEPARTMENTS } from '../types.ts';
-import type { Command } from './commands.ts';
+import type { Building } from '../world/buildings.ts';
+import { buildingFundingEffect, departmentEffect } from '../sim/departments.ts';
+import { operatingExpenses } from '../sim/finance.ts';
+import { fundingEffect } from '../sim/funding.ts';
+import type { Command, CommandOf } from './commands.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
 
@@ -39,7 +43,7 @@ function taxedTown(): GameState {
 describe('setFunding (P2-03)', () => {
   it('sets a department to a whole percent in steps of 5; anything else is invalid_value, nothing changes', () => {
     const state = blankGame();
-    for (const level of [0, 5, 50, 95, 100]) {
+    for (const level of [0, 5, 50, 95, 100, 105, 120]) {
       const { result, spent } = run(state, { type: 'setFunding', department: 'police', level });
       expect(result).toEqual({ ok: true, cost: 0, affected: [], issues: [] });
       expect(spent).toBe(0);
@@ -47,7 +51,8 @@ describe('setFunding (P2-03)', () => {
     }
     const bad = [
       { type: 'setFunding', department: 'police', level: 7 },
-      { type: 'setFunding', department: 'police', level: 105 },
+      { type: 'setFunding', department: 'police', level: 125 },
+      { type: 'setFunding', department: 'parks', level: 105 },
       { type: 'setFunding', department: 'police', level: -5 },
       { type: 'setFunding', department: 'police', level: 2.5 },
       { type: 'setFunding', department: 'police', level: '50' },
@@ -81,7 +86,7 @@ describe('setFunding (P2-03)', () => {
     run(state, { type: 'setFunding', department: 'education', level: 0 });
     run(state, { type: 'setFunding', department: 'education', level: 50 }); // the level at the close counts
     const second = closeMonth(state);
-    expect(second.expenses.education).toBe(Math.round(full * 0.6));
+    expect(second.expenses.education).toBe(Math.round(full * 0.5));
     expect(state.economy.history[0]).toBe(first);
     expect(first.expenses.education).toBe(full);
   });
@@ -99,6 +104,101 @@ describe('setFunding (P2-03)', () => {
     const layer = state.world.desirability.slice();
     expect(run(state, { type: 'setFunding', department: 'police', level: 0 }).ctx.changes.dirty.tiles.overlays.size).toBe(0);
     expect(state.world.desirability).toEqual(layer);
+  });
+});
+
+describe('funding of buildings (P3-02)', () => {
+  /** Two police stations, a school, a park and a coal plant. */
+  function town(): { state: GameState; a: Building; b: Building; school: Building; park: Building; coal: Building } {
+    const state = blankGame();
+    const a = stampPlaceable(state, 'police_station', 2, 10);
+    const b = stampPlaceable(state, 'police_station', 6, 10);
+    const school = stampPlaceable(state, 'primary_school', 10, 10);
+    const park = stampPlaceable(state, 'park', 14, 10);
+    const coal = stampPlaceable(state, 'coal_plant', 20, 10);
+    return { state, a, b, school, park, coal };
+  }
+
+  it('expense at 0 / 50 / 100 / 120 % follows one formula: round(upkeep · f / 100), fleet at its own funding', () => {
+    const { state } = town();
+    const police = placeableSpec('police_station').upkeep;
+    const school = placeableSpec('primary_school');
+    const fleet = school.upkeep * school.fleetShare;
+    for (const f of [0, 50, 100, 120]) {
+      run(state, { type: 'setFunding', department: 'police', level: f });
+      run(state, { type: 'setFunding', department: 'education', level: f });
+      const e = operatingExpenses(state);
+      expect(e.police, `police ${f}`).toBe(Math.round((2 * police * f) / 100));
+      expect(e.education, `education ${f}`).toBe(Math.round((school.upkeep * f) / 100));
+    }
+    // Staff at 100 %, buses at 50 %: only the fleet part halves.
+    const id = state.buildings.find((b) => b.kind === 'primary_school')!.id;
+    run(state, { type: 'setFunding', department: 'education', level: 100 });
+    expect(run(state, { type: 'setBuildingFunding', id, fleetFunding: 50 }).result.ok).toBe(true);
+    expect(operatingExpenses(state).education).toBe(Math.round(school.upkeep - fleet / 2));
+  });
+
+  it('setFunding sets the department and every one of its buildings; parks stop at 100 %', () => {
+    const { state, a, b, school, park, coal } = town();
+    a.funding = 40;
+    expect(run(state, { type: 'setFunding', department: 'police', level: 120 }).result.ok).toBe(true);
+    expect([a.funding, b.funding, state.economy.funding.police]).toEqual([120, 120, 120]);
+    expect(run(state, { type: 'setFunding', department: 'education', level: 85 }).result.ok).toBe(true);
+    expect([school.funding, school.fleetFunding]).toEqual([85, 85]);
+    expect(run(state, { type: 'setFunding', department: 'parks', level: 105 }).result).toMatchObject({ ok: false, issues: [{ code: 'invalid_value' }] });
+    expect(run(state, { type: 'setFunding', department: 'parks', level: 100 }).result.ok).toBe(true);
+    expect([park.funding, coal.funding]).toEqual([100, 100]); // no funding of their own
+    // The same level again still resets a building's own funding.
+    run(state, { type: 'setBuildingFunding', id: b.id, funding: 60 });
+    run(state, { type: 'setFunding', department: 'police', level: 120 });
+    expect(b.funding).toBe(120);
+  });
+
+  it('setBuildingFunding: 0–120 in steps of 5, only kinds with their own funding, a fleet only at schools and health', () => {
+    const { state, a, school, park, coal } = town();
+    const reject = (cmd: Command, code: string): void => {
+      const before = structuredClone(state.buildings);
+      expect(run(state, cmd).result, JSON.stringify(cmd)).toMatchObject({ ok: false, cost: 0, issues: [{ code }] });
+      expect(state.buildings).toEqual(before);
+    };
+    reject({ type: 'setBuildingFunding', id: 999, funding: 50 }, 'unknown_building');
+    reject({ type: 'setBuildingFunding', id: a.id }, 'invalid_value');
+    reject({ type: 'setBuildingFunding', id: a.id, funding: 125 }, 'invalid_value');
+    reject({ type: 'setBuildingFunding', id: a.id, funding: 52 }, 'invalid_value');
+    reject({ type: 'setBuildingFunding', id: a.id, fleetFunding: 50 }, 'no_own_funding');
+    reject({ type: 'setBuildingFunding', id: park.id, funding: 50 }, 'no_own_funding');
+    reject({ type: 'setBuildingFunding', id: school.id, funding: 50, fleetFunding: 130 }, 'invalid_value');
+    expect(run(state, { type: 'setBuildingFunding', id: school.id, funding: 110, fleetFunding: 0 }).result).toEqual({ ok: true, cost: 0, affected: [], issues: [] });
+    expect([school.funding, school.fleetFunding]).toEqual([110, 0]);
+    expect(run(state, { type: 'setBuildingFunding', id: coal.id, funding: 60 }).result.ok).toBe(true);
+    expect(coal.funding).toBe(60);
+    // Free: allowed in debt, like setFunding.
+    state.economy.funds = -500;
+    state.economy.ledger = openLedger(-500);
+    expect(run(state, { type: 'setBuildingFunding', id: a.id, funding: 0 }).result.ok).toBe(true);
+    expect(state.economy.funds).toBe(-500);
+  });
+
+  it('a building\'s own funding overrides the department until the next setFunding', () => {
+    const { state, a, b } = town();
+    run(state, { type: 'setFunding', department: 'police', level: 50 });
+    run(state, { type: 'setBuildingFunding', id: a.id, funding: 110 });
+    expect([a.funding, b.funding, state.economy.funding.police]).toEqual([110, 50, 50]);
+    expect(departmentEffect(state, 'police').level).toBe(80); // the budget shows the mean
+    run(state, { type: 'setFunding', department: 'police', level: 75 });
+    expect([a.funding, b.funding]).toEqual([75, 75]);
+  });
+
+  it('the preview of one building is what the command gives: upkeep and curves', () => {
+    const { state, school } = town();
+    const cmd: Command = { type: 'setBuildingFunding', id: school.id, funding: 120, fleetFunding: 60 };
+    const preview = buildingFundingEffect(state, cmd as CommandOf<'setBuildingFunding'>);
+    expect(preview).toMatchObject({ id: school.id, funding: 120, fleetFunding: 60, staff: fundingEffect('primary_school', 120), fleet: 0.6, strike: 1 });
+    const before = operatingExpenses(state).education;
+    run(state, cmd);
+    expect('upkeep' in preview && preview.upkeep).toBe(operatingExpenses(state).education);
+    expect(before).toBe(placeableSpec('primary_school').upkeep);
+    expect(buildingFundingEffect(state, { type: 'setBuildingFunding', id: 999, funding: 5 })).toMatchObject({ ok: false, issues: [{ code: 'unknown_building' }] });
   });
 });
 

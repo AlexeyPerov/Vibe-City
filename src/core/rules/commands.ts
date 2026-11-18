@@ -51,11 +51,20 @@ export type Command =
    */
   | { type: 'zoneLandfill'; rect: TileRect }
   /**
-   * Funding of a department (`cmd-finance.ts`, P2-03): integer percent in `funding.min..max`, a multiple
-   * of `funding.step` (anything else is `invalid_value`, not clamped). Free, allowed with negative
-   * funds; changes capacity and previews at once, the month's expense at its close.
+   * Funding of a department (`cmd-finance.ts`, P2-03, proto-3 P3-02): integer percent 0–120 (parks
+   * 0–100), a multiple of `funding.step` (anything else is `invalid_value`, not clamped). Sets the
+   * department's level and the funding of every one of its buildings (staff and fleet), so it undoes their
+   * own levels. Free, allowed with negative funds; changes capacity and previews at once, the month's
+   * expense at its close.
    */
   | { type: 'setFunding'; department: Department; level: number }
+  /**
+   * Funding of one building (`cmd-finance.ts`, P3-02): `funding` (staff) and/or `fleetFunding` (buses or
+   * ambulances of a school or health building), 0–120 in steps of 5. Only kinds with funding of their own
+   * (police, fire, schools, health, power plants, the waste-to-energy plant); it holds until the next
+   * `setFunding` of the department. Free, like `setFunding`.
+   */
+  | { type: 'setBuildingFunding'; id: number; funding?: number; fleetFunding?: number }
   /** The one loan of `BALANCE.loan` (P2-03): paid out at once as a loan draw; `loan_outstanding` while one runs. */
   | { type: 'takeLoan' }
   /**
@@ -95,6 +104,7 @@ const COMMAND_TYPES: Record<CommandType, true> = {
   setZoneDensity: true,
   zoneLandfill: true,
   setFunding: true,
+  setBuildingFunding: true,
   takeLoan: true,
   undo: true,
   debugSpawnBuilding: true,
@@ -170,6 +180,10 @@ export type IssueCode =
   | 'buildings_in_way'
   /** P2-05: a landfill tile still holds waste: it cannot be dezoned, bulldozed or built over. */
   | 'landfill_not_empty'
+  /** P3-02: no building with that id (bulldozed, or never there). */
+  | 'unknown_building'
+  /** P3-02: the building has no funding of its own (`funding`) or no buses or ambulances (`fleetFunding`). */
+  | 'no_own_funding'
   /** P2-03: a loan is outstanding; a second one is refused. */
   | 'loan_outstanding'
   /** P2-D52: the month the action was applied in has closed (its upkeep and effects are booked). */

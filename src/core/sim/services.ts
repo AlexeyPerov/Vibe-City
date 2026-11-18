@@ -1,7 +1,8 @@
 // City services (GAME_DESIGN proto-2 §3.1–§3.2, P2-04): police, fire, education and health. A built
-// facility serves only while it works — finished, with road access, power and water, its department
-// funded — and only up to `effectiveCapacity(nominal, funding)`; upkeep is due in every status
-// (finance.ts). This module turns the GameState into the plain lists of service-allocation.ts:
+// facility serves only while it works — finished, with road access, power and water, funded above 0 % —
+// and only up to `serviceCapacity`: its bridge capacity times its funding curve (proto-3 P3-02:
+// `fundingEffect` of its own funding) times the strike factor of its department; upkeep is due in every
+// status (finance.ts). This module turns the GameState into the plain lists of service-allocation.ts:
 // facilities with their status and capacity, active R/C/I with their demand and road access.
 //
 // Everything here is derived (ARCHITECTURE proto-2 §2): a pure function of buildings, layers and
@@ -12,9 +13,9 @@ import { BALANCE } from '../config/balance.ts';
 import { placeableSpec, serviceOfKind } from '../config/civic.ts';
 import type { FacilityStatus, ServiceAllocation } from '../contracts.ts';
 import type { GameState } from '../state.ts';
-import { isCivicKind, isZoneKey, SERVICE_KINDS, ZONE_KEYS, type ServiceKind, type StageKey, type ZoneKey } from '../types.ts';
+import { isCivicKind, isZoneKey, SERVICE_KINDS, ZONE_KEYS, type PlaceableKind, type ServiceKind, type StageKey, type ZoneKey } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
-import { effectiveCapacity } from './finance.ts';
+import { fundingEffect, fundingOf, strikeFactor, wholeUnits } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { allocate, type AllocationConsumer, type AllocationFacility } from './service-allocation.ts';
 import { hasResource } from './utilities.ts';
@@ -24,7 +25,8 @@ const DEMAND = BALANCE.services.demand;
 /**
  * Whether a civic building works now and, if not, the first reason (GAME_DESIGN §3.1): still being
  * built, no road connected to the highway within reach of its footprint, no power, no water (only what
- * its catalog record needs), or its department funded at 0%. For parks it says what `parkStatus` says.
+ * its catalog record needs), or funded at 0 % (`fundingOf`: its own funding or its department's). For
+ * parks it says what `parkStatus` says.
  */
 export function facilityStatus(state: GameState, b: Building): FacilityStatus {
   if (!isCivicKind(b.kind)) throw new TypeError(`facilityStatus: ${b.kind} is not a civic building`);
@@ -33,8 +35,17 @@ export function facilityStatus(state: GameState, b: Building): FacilityStatus {
   if (spec.needs.road && !hasRoadAccess(state, b)) return 'no_road';
   if (spec.needs.power && !hasResource(state.world, b, 'power')) return 'no_power';
   if (spec.needs.water && !hasResource(state.world, b, 'water')) return 'no_water';
-  if (spec.department && state.economy.funding[spec.department] <= 0) return 'unfunded';
+  if (spec.department && fundingOf(state, b) <= 0) return 'unfunded';
   return 'working';
+}
+
+/**
+ * Capacity of a service kind in the proto-2 allocation (bridge until P3-05–P3-07) at staff funding
+ * `funding` and strike factor `strike`: `floor(capacity · fundingEffect · strike)` — +10 % at most above
+ * 100 %, 20 % of it on strike (GAME_DESIGN §3).
+ */
+export function serviceCapacity(kind: PlaceableKind, funding: number, strike = 1): number {
+  return wholeUnits(placeableSpec(kind).capacity, fundingEffect(kind, funding) * strike);
 }
 
 type DemandTable = Record<ServiceKind, Record<ZoneKey, Record<StageKey, number>>>;
@@ -65,12 +76,15 @@ export function serviceDemandOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' |
   return DEMAND_TABLE[service][b.kind][stageKeyOf(b)];
 }
 
-/** Facility side of one service building: status, catalog capacity and radius, capacity at the current funding. */
+/**
+ * Facility side of one service building: status, catalog capacity and radius, capacity at its funding and
+ * its department's strike (`serviceCapacity`).
+ */
 export function allocationFacility(state: GameState, b: Building): AllocationFacility {
   if (!isCivicKind(b.kind)) throw new TypeError(`allocationFacility: ${b.kind} is not a civic building`);
   const spec = placeableSpec(b.kind);
   const status = facilityStatus(state, b);
-  const funding = spec.department ? state.economy.funding[spec.department] : 100;
+  const service = spec.service;
   return {
     id: b.id,
     x: b.x,
@@ -79,7 +93,7 @@ export function allocationFacility(state: GameState, b: Building): AllocationFac
     h: b.h,
     status,
     nominal: spec.capacity,
-    effective: status === 'working' ? effectiveCapacity(spec.capacity, funding) : 0,
+    effective: status === 'working' && service ? serviceCapacity(b.kind, fundingOf(state, b), strikeFactor(state, service)) : 0,
     radius: spec.reach,
   };
 }

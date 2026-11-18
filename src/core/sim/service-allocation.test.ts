@@ -225,7 +225,8 @@ describe('allocate (GAME_DESIGN §3.2)', () => {
   });
 
   it('rejects bad input instead of allocating it', () => {
-    expect(() => allocate('police', [{ ...facility(1, 0, 0, 10), effective: 200 }], [])).toThrow(/facility 1/);
+    expect(() => allocate('police', [{ ...facility(1, 0, 0, 10), effective: -1 }], [])).toThrow(/facility 1/);
+    expect(() => allocate('police', [{ ...facility(1, 0, 0, 10), effective: 2.5 }], [])).toThrow(/facility 1/);
     expect(() => allocate('police', [{ ...facility(1, 0, 0, 10), radius: -1 }], [])).toThrow(/facility 1/);
     expect(() => allocate('police', [], [consumer(1, 0, 0, 1.5)])).toThrow(/consumer 1/);
     expect(() => allocate('police', [], [{ ...consumer(1, 0, 0, 1), w: 3 as 2 }])).toThrow(/consumer 1/);

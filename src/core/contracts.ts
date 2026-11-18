@@ -201,7 +201,10 @@ export interface FacilityLoad {
   status: FacilityStatus;
   /** Catalog capacity at 100% funding. */
   nominal: number;
-  /** floor(nominal · funding / 100) while working, else 0. */
+  /**
+   * Capacity at its funding and strike while working (`serviceCapacity`, P3-02: up to +10 % above 100 %
+   * funding, so it may exceed `nominal`), else 0.
+   */
   effective: number;
   served: number;
 }
@@ -269,7 +272,7 @@ export function allocationIssue(a: ServiceAllocation): string | null {
   }
   let given = 0;
   for (const f of a.facilities) {
-    if (!isWhole(f.nominal) || !isWhole(f.effective, 0, f.nominal) || !isWhole(f.served, 0, f.effective)) return `facility ${f.id}: served outside 0..effective`;
+    if (!isWhole(f.nominal) || !isWhole(f.effective) || !isWhole(f.served, 0, f.effective)) return `facility ${f.id}: served outside 0..effective`;
     if (f.status !== 'working' && f.effective !== 0) return `facility ${f.id}: ${f.status} but has capacity`;
     given += f.served;
   }

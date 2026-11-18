@@ -24,11 +24,12 @@ import {
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { landfillCellAt } from '../world/waste-store.ts';
 import { capacityOf } from './economy.ts';
-import { effectiveCapacity, upkeepAtFunding } from './finance.ts';
+import { buildingUpkeepOf, effectiveCapacity, roundMoney } from './finance.ts';
+import { fundingOf } from './funding.ts';
 import { densityAllows, hasRoadAccess, MERGE_DENSITY } from './growth-rules.ts';
 import { isParkBuilding, parkBonusAt, parkBonusOf, parkField, parkShare, footprintDistance } from './parks.ts';
 import { footprintsDistance } from './service-allocation.ts';
-import { allocateServices, facilityStatus, type CityServices } from './services.ts';
+import { allocateServices, allocationFacility, facilityStatus, type CityServices } from './services.ts';
 import { cityRisks, educationTarget, healthTarget, wasteHealthExtra, type BuildingRisk } from './social.ts';
 import { penaltyRamp } from './social-field.ts';
 import { streetWastePressure } from './waste-effects.ts';
@@ -270,7 +271,7 @@ export function facilityDiagnostics(
   if (!isCivicKind(b.kind)) throw new TypeError(`facilityDiagnostics: ${b.kind} is not a civic building`);
   const spec = placeableSpec(b.kind);
   const department = spec.department;
-  const funding = department ? state.economy.funding[department] : 100;
+  const funding = fundingOf(state, b);
   const status = facilityStatus(state, b);
   const service = serviceOf(b.kind);
   let served: number | null = null;
@@ -297,10 +298,10 @@ export function facilityDiagnostics(
     status,
     department,
     funding,
-    upkeep: department ? upkeepAtFunding(spec.upkeep, funding) : spec.upkeep,
+    upkeep: roundMoney(buildingUpkeepOf(state, b)),
     upkeepFull: spec.upkeep,
     nominal: spec.capacity,
-    effective: status === 'working' ? effectiveCapacity(spec.capacity, funding) : 0,
+    effective: service ? allocationFacility(state, b).effective : status === 'working' ? effectiveCapacity(spec.capacity, funding) : 0,
     radius: spec.reach,
     service,
     served,

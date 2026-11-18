@@ -14,6 +14,7 @@ import { idx } from '../world/world.ts';
 import type { Command } from './commands.ts';
 import { blankGame, changedTiles, HIGHWAY_ROW, newContext, run, snapshotBase, stampBuilding } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
+import { applyDepartmentFunding } from './cmd-finance.ts';
 
 const PARK = placeableSpec('park');
 const PLAZA = placeableSpec('plaza');
@@ -281,14 +282,14 @@ describe('park construction and effect (P2-02)', () => {
     const b = finishedPark(state, 'park', 10, y);
     if (!isParkBuilding(b)) throw new Error('park');
     const withPark = desirability(state, 11, y);
-    state.economy.funding.parks = 0;
+    applyDepartmentFunding(state, 'parks', 0);
     refreshParkEffect(state, newContext());
     expect(parkStatus(state, b)).toBe('unfunded');
     expect(desirability(state, 11, y)).toBe(withPark - 8);
-    state.economy.funding.parks = 50;
+    applyDepartmentFunding(state, 'parks', 50);
     refreshParkEffect(state, newContext());
     expect(desirability(state, 11, y)).toBe(withPark - 4);
-    state.economy.funding.parks = 100;
+    applyDepartmentFunding(state, 'parks', 100);
     refreshParkEffect(state, newContext());
     expect(desirability(state, 11, y)).toBe(withPark);
   });

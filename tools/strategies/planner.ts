@@ -536,7 +536,8 @@ export class PlannerStrategy implements Strategy {
       // A facility still being built counts as coming coverage: wait for it.
       if (state.buildings.some((b) => serviceOfKind(b.kind) === s && b.state === 'construction')) continue;
       // Below target funding first: raising it costs no construction.
-      if (state.economy.funding[s] < BALANCE.funding.max) continue;
+      // The autoplayer never funds above 100 % (the extra 20 % buys at most +10 %, P3-02).
+      if (state.economy.funding[s] < BALANCE.funding.default) continue;
       const spec = placeableSpec(kind);
       // The budget must carry the upkeep: the worst of the last three operating results covers it.
       if (this.#recentNet(ctx) < spec.upkeep) return true;
@@ -638,7 +639,7 @@ export class PlannerStrategy implements Strategy {
     const { state } = ctx;
     if (!f?.trimFunding) return;
     const { funding } = state.economy;
-    const { step, max } = BALANCE.funding;
+    const { step, default: max } = BALANCE.funding;
     const target = this.#target;
     let services: CityServices | null = null;
     for (const s of SERVICE_KINDS) {

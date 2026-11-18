@@ -103,8 +103,16 @@ test('the inspector of a fire station and of a landfill tile: status, load, upke
     `${f.served!.toLocaleString('en-US')} of ${f.demandInReach!.toLocaleString('en-US')} risk points needed in reach`,
   );
   await expect(info.getByTestId('info-upkeep')).toHaveText(`$${details.upkeep}/month`);
-  // The station gives all it has while houses in its reach go short: the overload marker's rule.
-  expect(f.overloaded).toBe(true);
+  // Since P3-02 the demo city's fire stations keep up with their reach: no overload line.
+  expect(f.overloaded).toBe(false);
+  await expect(info.getByTestId('info-overloaded')).toHaveCount(0);
+  // The police station at (11, 40) gives all it has while houses in its reach go short: the overload
+  // marker's rule (demo-64 as regrown by P3-02).
+  await clickTile(page, { x: 11, y: 40 });
+  await expect(info.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
+  const police = (await snapshot(page)).selected!.building!;
+  expect(police.kind).toBe('police_station');
+  expect(police.facility!.overloaded).toBe(true);
   await expect(info.getByTestId('info-overloaded')).toBeVisible();
 
   const landfill = await find(page, 'landfill');

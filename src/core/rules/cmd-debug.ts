@@ -8,6 +8,7 @@
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
 import { nextInt, nextU32 } from '../rng.ts';
+import { initialFunding } from '../sim/funding.ts';
 import {
   isCivicKind,
   isUtilityKind,
@@ -128,6 +129,7 @@ export const debugSpawnBuilding: CommandHandler<CommandOf<'debugSpawnBuilding'>>
       readyAt: spec.state === 'construction' ? state.tick + days : state.tick,
       bornAt: state.tick,
       troubleMonths: 0,
+      ...initialFunding(state.economy.funding, spec.kind),
     });
     ctx.changes.buildingsAdded.push(building.id);
     afterMapEdit(state, ctx, { tiles, roads: false, buildings: true });

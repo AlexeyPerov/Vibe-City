@@ -16,6 +16,7 @@ import { getCommandHandler, type ApplyContext } from '../core/rules/registry.ts'
 import { validateCommand } from '../core/rules/validate.ts';
 import { monthIndexOf } from '../core/sim/clock.ts';
 import { diagnosticsContext, type DiagnosticsContext } from '../core/sim/diagnostics.ts';
+import { fundingKey } from '../core/sim/funding.ts';
 import { stepTick } from '../core/sim/tick.ts';
 import type { GameState } from '../core/state.ts';
 import type { TileCoord, TileIndex } from '../core/types.ts';
@@ -179,8 +180,7 @@ export class GameSession {
    * funding change (the funding is in the key, for code that sets it on the state directly).
    */
   diagnostics(): DiagnosticsContext {
-    const f = this.#state.economy.funding;
-    const funding = `${f.police},${f.fire},${f.education},${f.health},${f.parks},${f.waste}`;
+    const funding = fundingKey(this.#state);
     const known = this.#diagnostics;
     if (known && known.revision === this.#revision && known.funding === funding) return known.ctx;
     const ctx = diagnosticsContext(this.#state);

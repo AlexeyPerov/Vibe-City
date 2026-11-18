@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { placeableSpec } from '../config/civic.ts';
 import { hashState } from '../hash.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlant } from '../rules/test-helpers.ts';
-import type { GameState } from '../state.ts';
+import { fundingMax, type GameState } from '../state.ts';
 import { DEPARTMENTS, SERVICE_KINDS, type CivicKind, type Department } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { departmentEffect, withFunding } from './departments.ts';
@@ -60,7 +60,7 @@ function actual(state: GameState, d: Department): { upkeep: number; working: num
 describe('departmentEffect (P2-10 funding preview)', () => {
   it('at 0/50/100% shows exactly the upkeep and capacity the city has after setFunding', () => {
     for (const d of DEPARTMENTS) {
-      for (const level of [0, 50, 100, 35]) {
+      for (const level of [0, 50, 100, 35, ...(d === 'parks' ? [] : [110, 120])]) {
         const state = city();
         const preview = departmentEffect(state, d, level);
         expect(run(state, { type: 'setFunding', department: d, level }).result.ok).toBe(true);
@@ -93,13 +93,14 @@ describe('departmentEffect (P2-10 funding preview)', () => {
     const state = city();
     const before = hashState(state);
     const funding = state.economy.funding;
-    for (const d of DEPARTMENTS) for (let level = 0; level <= 100; level += 5) departmentEffect(state, d, level);
+    for (const d of DEPARTMENTS) for (let level = 0; level <= fundingMax(d); level += 5) departmentEffect(state, d, level);
     expect(hashState(state)).toBe(before);
     expect(state.economy.funding).toBe(funding);
     expect(funding).toEqual({ police: 100, fire: 100, education: 100, health: 100, parks: 100, waste: 100 });
     expect(withFunding(state, 'police', 100)).toBe(state);
     expect(withFunding(state, 'police', 40).economy.funding.police).toBe(40);
     expect(() => departmentEffect(state, 'police', 42)).toThrow(RangeError);
-    expect(() => departmentEffect(state, 'police', 105)).toThrow(RangeError);
+    expect(() => departmentEffect(state, 'police', 125)).toThrow(RangeError);
+    expect(() => departmentEffect(state, 'parks', 105)).toThrow(RangeError);
   });
 });

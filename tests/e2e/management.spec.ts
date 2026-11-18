@@ -55,8 +55,11 @@ test('budget: funding sliders preview and apply, the loan being repaid, forecast
   await expect(page.getByTestId('budget-tab-loan')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('budget-tab-loan')).toBeFocused();
 
-  // The demo city repays the loan its autoplayer took (regrown by P3-01): what is left and the next payment;
-  // a second one is refused with the reason. The schedule lists the months left; a month on, one less.
+  // The demo city has no loan since P3-02 (its autoplayer no longer needs one): take one here, then it is
+  // repaid — what is left and the next payment; a second one is refused with the reason. The schedule lists
+  // the months left; a month on, one less. (Taking one in a town is tested below on e2e-start.)
+  await expect(page.getByTestId('loan-offer')).toBeVisible();
+  await page.getByTestId('take-loan').click();
   await expect(page.getByTestId('loan-active')).toBeVisible();
   const was = (await snapshot(page)).budget!.loan.active!;
   expect(was.monthsLeft).toBeGreaterThan(2);

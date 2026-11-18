@@ -1,26 +1,27 @@
-// Finance (GAME_DESIGN proto-2 §4, P2-03; proto-3 §1, P3-01): what funding does to upkeep and capacity, the
-// monthly upkeep of everything the city pays for (exact per item, each line rounded once a month, P3-D04), taxes, the one loan and the ledger of the open month. Pure functions;
+// Finance (GAME_DESIGN proto-2 §4, P2-03; proto-3 §1, §3, P3-01, P3-02): what funding does to upkeep, the
+// monthly upkeep of everything the city pays for (exact per item, each line rounded once a month, P3-D04),
+// taxes, the loans and the ledger of the open month. Pure functions;
 // the writers are the month close (economy.ts) and the commands (apply.ts, rules/cmd-finance.ts). The
 // forecast (forecast.ts) runs the same functions forward, so it cannot disagree with a real close.
 
 import { BALANCE } from '../config/balance.ts';
 import { catalogSpec, EXPENSE_LINES, type ExpenseLine } from '../config/civic.ts';
 import { emptyExpenses, ledgerClosing, loanInterest, loanPrincipalPart, type CashLedger, type LoanState, type MonthCashflow } from '../contracts.ts';
-import type { CityStats, EconomyState, FundingLevels, GameState, PerZone } from '../state.ts';
-import { RoadType, ZoneType, type Department } from '../types.ts';
-
-const F = BALANCE.funding;
+import type { CityStats, EconomyState, GameState, PerZone } from '../state.ts';
+import { RoadType, ZoneType, type BuildingKind } from '../types.ts';
+import type { Building } from '../world/buildings.ts';
+import { fundingOf } from './funding.ts';
 
 // ---------------------------------------------------------------- funding
 
 /**
- * Monthly expense of something with full upkeep `full` at `funding` percent (GAME_DESIGN proto-2 §4.1),
- * exact: `full · (baseShare + (1 − baseShare) · funding / 100)`. A base share is due even at 0%, so a
- * building that stands costs money whether it works or not. The budget line sums exact amounts and rounds
- * once (`operatingExpenses`, P3-D04).
+ * Monthly expense of something with full upkeep `full` at `funding` percent (GAME_DESIGN proto-3 §3),
+ * exact: `full · funding / 100` — proportional, nothing at 0 % (BALANCE §5; the proto-2 base share is
+ * gone, P3-02). A building under construction or idle pays the same. The budget line sums exact amounts
+ * and rounds once (`operatingExpenses`, P3-D04).
  */
 export function exactUpkeepAtFunding(full: number, funding: number): number {
-  return full * (F.baseShare + ((1 - F.baseShare) * funding) / 100);
+  return (full * funding) / 100;
 }
 
 /** `exactUpkeepAtFunding` in whole dollars: what one building alone costs a month (inspector, tool preview). */
@@ -28,7 +29,30 @@ export function upkeepAtFunding(full: number, funding: number): number {
   return roundMoney(exactUpkeepAtFunding(full, funding));
 }
 
-/** Working capacity of a facility with `nominal` capacity at `funding` percent: whole units, rounded down. */
+/**
+ * Exact monthly upkeep of a catalog kind at staff funding `staff` and fleet funding `fleet` (GAME_DESIGN
+ * §3): schools and health split their upkeep into staff and buses or ambulances (`fleetShare`, AP-21), each
+ * part at its own funding; every other kind pays `upkeep · staff / 100`. R/C/I cost nothing.
+ */
+export function kindUpkeepAt(kind: BuildingKind, staff: number, fleet: number = staff): number {
+  const spec = catalogSpec(kind);
+  if (!spec) return 0;
+  const fleetPart = spec.upkeep * spec.fleetShare;
+  return exactUpkeepAtFunding(spec.upkeep - fleetPart, staff) + exactUpkeepAtFunding(fleetPart, fleet);
+}
+
+/**
+ * Exact monthly upkeep of a placed building at the funding it has (`fundingOf`: its own, its
+ * department's, or 100 % for a water building), its fleet at `fleetFunding`.
+ */
+export function buildingUpkeepOf(state: GameState, b: Pick<Building, 'kind' | 'funding' | 'fleetFunding'>): number {
+  return kindUpkeepAt(b.kind, fundingOf(state, b), b.fleetFunding);
+}
+
+/**
+ * Working capacity of something with `nominal` capacity at `funding` percent, linear: whole units, rounded
+ * down. Waste plants and landfills (until P3-09); services follow their curves (`serviceCapacity`).
+ */
 export function effectiveCapacity(nominal: number, funding: number): number {
   return Math.floor((nominal * funding) / 100);
 }
@@ -50,12 +74,10 @@ export function roundMoney(exact: number): number {
 export interface UpkeepItem {
   line: ExpenseLine;
   /**
-   * Monthly upkeep: fixed when `department` is `null`, at 100% funding otherwise. May be fractional (a rate
-   * per tile × tiles): items join their line exactly, the line is rounded once (P3-D04).
+   * What it costs this month at the funding in effect, exact. May be fractional (a rate per tile × tiles,
+   * a share of upkeep): items join their line exactly, the line is rounded once (P3-D04).
    */
-  full: number;
-  /** Department whose funding scales the variable part (`exactUpkeepAtFunding`); `null` for a fixed cost. */
-  department: Department | null;
+  amount: number;
 }
 
 /** Lists what one part of the city costs, item by item. */
@@ -71,18 +93,19 @@ export function countRoadTiles(state: GameState): number {
 
 /** Roads: `money.road.upkeep` (0.10) per ordinary tile, one item for the network (GAME_DESIGN proto-3 §1). */
 export const roadUpkeep: UpkeepSource = (state, add) => {
-  add({ line: 'roads', full: countRoadTiles(state) * BALANCE.money.road.upkeep, department: null });
+  add({ line: 'roads', amount: countRoadTiles(state) * BALANCE.money.road.upkeep });
 };
 
 /**
  * Every placed building by its catalog record, in any state — under construction, without a road or
- * resources, unfunded — while it stands (GAME_DESIGN §4.1). Utilities are fixed, civic kinds scale with
- * their department's funding. R/C/I have no upkeep.
+ * resources, unfunded — while it stands (GAME_DESIGN §4.1): `buildingUpkeepOf`, at its own funding (police,
+ * fire, schools and health with their fleet, power plants, the waste-to-energy plant) or its department's
+ * (parks, recycling); water buildings at 100 %. R/C/I have no upkeep.
  */
 export const buildingUpkeep: UpkeepSource = (state, add) => {
   for (const b of state.buildings) {
     const spec = catalogSpec(b.kind);
-    if (spec) add({ line: spec.expenseLine, full: spec.upkeep, department: spec.department });
+    if (spec) add({ line: spec.expenseLine, amount: buildingUpkeepOf(state, b) });
   }
 };
 
@@ -100,7 +123,7 @@ export function countLandfillTiles(state: GameState): number {
  */
 export const landfillUpkeep: UpkeepSource = (state, add) => {
   const tiles = countLandfillTiles(state);
-  if (tiles > 0) add({ line: 'waste', full: tiles * BALANCE.money.landfill.upkeepPerTile, department: 'waste' });
+  if (tiles > 0) add({ line: 'waste', amount: exactUpkeepAtFunding(tiles * BALANCE.money.landfill.upkeepPerTile, state.economy.funding.waste) });
 };
 
 /**
@@ -110,20 +133,14 @@ export const landfillUpkeep: UpkeepSource = (state, add) => {
  */
 export const UPKEEP_SOURCES: readonly UpkeepSource[] = [roadUpkeep, buildingUpkeep, landfillUpkeep];
 
-/** What one item costs this month at the city's current funding, exact (not rounded). */
-export function upkeepOf(item: UpkeepItem, funding: FundingLevels): number {
-  return item.department === null ? item.full : exactUpkeepAtFunding(item.full, funding[item.department]);
-}
-
 /**
  * The month's upkeep by line before rounding: every item of every source at the current funding, summed
  * exactly. `operatingExpenses` rounds each line once; a preview takes the change of a rounded line.
  */
 export function exactExpenses(state: GameState): Record<ExpenseLine, number> {
   const out = emptyExpenses();
-  const { funding } = state.economy;
   const add = (item: UpkeepItem): void => {
-    out[item.line] += upkeepOf(item, funding);
+    out[item.line] += item.amount;
   };
   for (const source of UPKEEP_SOURCES) source(state, add);
   return out;

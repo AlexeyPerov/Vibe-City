@@ -102,6 +102,8 @@ const issues: Record<IssueCode, string> = {
   special_zone: 'Landfill: free it and remove the zone first',
   buildings_in_way: 'Buildings in the way: hold Shift to replace them',
   landfill_not_empty: 'The landfill still holds waste: it can be cleared only once the waste has decomposed',
+  unknown_building: 'That building is no longer there',
+  no_own_funding: 'This building has no funding of its own: its department sets it',
   loan_outstanding: 'A loan is still being repaid',
   undo_expired: 'Too late: the month it was built in has ended',
   undo_changed: 'It has changed since: bulldozed, rezoned or built over',

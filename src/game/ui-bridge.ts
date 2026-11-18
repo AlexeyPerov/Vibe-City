@@ -8,6 +8,7 @@ import type { SimEvent } from '../core/events.ts';
 import type { Command, ValidationResult } from '../core/rules/commands.ts';
 import { departmentEffect, type DepartmentEffect } from '../core/sim/departments.ts';
 import type { DiagnosticsContext } from '../core/sim/diagnostics.ts';
+import { fundingKey } from '../core/sim/funding.ts';
 import type { MapView } from '../core/sim/maps.ts';
 import { cityProblems } from '../core/sim/problems.ts';
 import { createNewGame } from '../core/state.ts';
@@ -459,9 +460,8 @@ export class UiBridge {
     const { selectedTile, state } = this.#session;
     const w = this.#watching;
     const sel = selectedTile ? `${selectedTile.x},${selectedTile.y}` : '-';
-    const f = state.economy.funding;
     const t = state.economy.taxRates;
-    return `${sel}|${w.budget},${w.services},${w.issues}|${this.#tool}|${overlayView}|${f.police},${f.fire},${f.education},${f.health},${f.parks},${f.waste}|${t.R},${t.C},${t.I}|${state.economy.loans.map((l) => l.outstanding).join(',')}`;
+    return `${sel}|${w.budget},${w.services},${w.issues}|${this.#tool}|${overlayView}|${fundingKey(state)}|${t.R},${t.C},${t.I}|${state.economy.loans.map((l) => l.outstanding).join(',')}`;
   }
 
   /** A cheap fingerprint of what the HUD shows and can change without a world change or an event. */
@@ -469,9 +469,8 @@ export class UiBridge {
     const { state, speed, selectedTile, pendingCommands } = this.#session;
     const { economy, meta, tick } = state;
     const t = economy.taxRates;
-    const f = economy.funding;
     const sel = selectedTile ? `${selectedTile.x},${selectedTile.y}` : '-';
-    const money = `${economy.funds}|${t.R},${t.C},${t.I}|${f.police},${f.fire},${f.education},${f.health},${f.parks},${f.waste}|${economy.loans.map((l) => l.outstanding).join(',')}`;
+    const money = `${economy.funds}|${t.R},${t.C},${t.I}|${fundingKey(state)}|${economy.loans.map((l) => l.outstanding).join(',')}`;
     return `${tick}|${speed}|${money}|${meta.name}|${sel}|${pendingCommands.length}`;
   }
 

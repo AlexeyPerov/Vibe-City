@@ -13,6 +13,7 @@
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
 import { nextInt } from '../rng.ts';
+import { initialFunding } from '../sim/funding.ts';
 import type { GameState } from '../state.ts';
 import type { CivicKind } from '../types.ts';
 import { addBuilding, type Building } from '../world/buildings.ts';
@@ -38,6 +39,7 @@ export function placeCivic(state: GameState, ctx: ApplyContext, kind: CivicKind,
     readyAt: state.tick + buildDays,
     bornAt: state.tick,
     troubleMonths: 0,
+    ...initialFunding(state.economy.funding, kind),
   });
   ctx.changes.buildingsAdded.push(building.id);
   return building;

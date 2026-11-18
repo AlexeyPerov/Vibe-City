@@ -14,6 +14,7 @@ import { parkStatus, type ParkBuilding } from './parks.ts';
 import { allocateService, allocateServices, cityCoverage, facilityStatus, serviceDemandOf } from './services.ts';
 import { stepTick, type SimSystem } from './tick.ts';
 import { consumptionOf, recomputeUtilities } from './utilities.ts';
+import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 
 const ROW = HIGHWAY_ROW + 1;
 const CONSTRUCTION: SimSystem[] = [{ name: 'construction', daily: completeConstructions }];
@@ -119,7 +120,7 @@ describe('the four service buildings (GAME_DESIGN §3.1)', () => {
       stampBuilding(state, { kind: 'plaza', x: 6, y: 20, w: 2, h: 2 }),
     ] as ParkBuilding[];
     for (const funding of [100, 0]) {
-      state.economy.funding.parks = funding;
+      applyDepartmentFunding(state, 'parks', funding);
       expect(parks.map((b) => facilityStatus(state, b))).toEqual(parks.map((b) => parkStatus(state, b)));
     }
   });
@@ -172,8 +173,8 @@ describe('allocation in the city', () => {
       [50, nominal / 2, nominal / 2, upkeepAtFunding(full, 50)],
       [0, 0, 0, upkeepAtFunding(full, 0)],
     ]);
-    // 400 at 100% (SC4 Elementary School); the base share 0.2 stays at 0% (P2-12 rule).
-    expect(rows.map((r) => r.upkeep)).toEqual([400, 240, 80]);
+    // 400 at 100% (SC4 Elementary School), proportional to funding: nothing at 0% (P3-02).
+    expect(rows.map((r) => r.upkeep)).toEqual([400, 200, 0]);
     // 100%: everyone in reach is served; the far house is out of range whatever the funding.
     expect(rows[0]!.gaps).toEqual([...Array(7).fill('none'), 'out_of_range']);
     // 50%: the six nearest are served, the seventh gets the 10 places left.
@@ -190,8 +191,8 @@ describe('allocation in the city', () => {
 
   it('two schools share one quarter without anyone going over 100%', () => {
     const { state } = schoolQuarter();
-    run(state, setFunding('education', 25)); // 125 places each
     service(state, 'primary_school', 22, ROW); // reaches the far house and part of the quarter
+    run(state, setFunding('education', 25)); // 125 places each
     const a = allocateService(state, 'education');
     expect(allocationIssue(a)).toBeNull();
     expect(a.facilities.map((f) => [f.effective, f.served])).toEqual([

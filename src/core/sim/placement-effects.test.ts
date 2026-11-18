@@ -25,6 +25,7 @@ import {
 } from './placement-effects.ts';
 import { allocateService } from './services.ts';
 import { BURNER_POLLUTION } from './waste-effects.ts';
+import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 
 const W = 32;
 const at = (x: number, y: number): TileIndex => y * W + x;
@@ -241,7 +242,7 @@ describe('service gain of a placement (P2-D55)', () => {
 
   it('a short-funded station at its limit: the new one relieves it, and the gain still matches the allocation', () => {
     const state = blankGame({ funds: 100_000 });
-    state.economy.funding.health = 20;
+    applyDepartmentFunding(state, 'health', 20);
     zone(state, 0, NEAR, W, 2, 'R');
     for (let x = 0; x < W; x += 2) {
       stampBuilding(state, { x, y: NEAR, level: 3 });
@@ -342,7 +343,7 @@ describe('park lift of a placement (P2-D55)', () => {
     // The proto-2 reach of the rules (bridge until P3-08), not the SC4 radius.
     const r = placeableSpec('park').reach;
     for (const parks of [100, 50]) {
-      state.economy.funding.parks = parks;
+      applyDepartmentFunding(state, 'parks', parks);
       const lift = parkLift(state, 'park', px, py);
       const fieldBefore = parkField(state);
       const park = stampBuilding(state, { kind: 'park', x: px, y: py });
@@ -370,7 +371,7 @@ describe('park lift of a placement (P2-D55)', () => {
       expect(lift.lifted).toBeGreaterThan(0);
       expect(lift.capped).toBeGreaterThan(0);
     }
-    state.economy.funding.parks = 0;
+    applyDepartmentFunding(state, 'parks', 0);
     expect(parkLift(state, 'park', px, py)).toMatchObject({ lifted: 0, capped: 0, most: 0 });
     expect(placementEffect(state, 'plaza', 10, NEAR)).toMatchObject({ type: 'park', lift: { radius: placeableSpec('plaza').reach } });
   });

@@ -7,7 +7,7 @@ import { BALANCE } from './config/balance.ts';
 import { catalogSpec, placeableSpec } from './config/civic.ts';
 import { ledgerIssue, loanIssue, monthReportIssue } from './contracts.ts';
 import type { GameState } from './state.ts';
-import { isFundingLevel } from './state.ts';
+import { fundingMax, isFundingLevel } from './state.ts';
 import { DEPARTMENTS, isOrdinanceId, isZoneKey, SERVICE_KINDS, ZONE_KEYS } from './types.ts';
 import { buildingFieldsIssue, type Building } from './world/buildings.ts';
 import { zoneLayersIssue } from './world/density.ts';
@@ -62,7 +62,7 @@ export function fundingIssue(funding: unknown): string | null {
   const extra = keys.find((k) => !(DEPARTMENTS as readonly string[]).includes(k));
   if (extra !== undefined) return `${extra}: not a department`;
   for (const d of DEPARTMENTS) {
-    if (!isFundingLevel((funding as Record<string, unknown>)[d])) return `${d}: expected 0..100 in steps of 5`;
+    if (!isFundingLevel((funding as Record<string, unknown>)[d], d)) return `${d}: expected 0..${fundingMax(d)} in steps of ${BALANCE.funding.step}`;
   }
   return null;
 }

@@ -11,6 +11,7 @@ import { PLACED_KIND } from './place.ts';
 import { describePreview, previewTiles } from './preview-model.ts';
 import { TOOLS } from './registry.ts';
 import type { ToolGesture, ToolId } from './types.ts';
+import { applyDepartmentFunding } from '../../core/rules/cmd-finance.ts';
 
 const at = (x: number, y: number, shift = false): ToolGesture => ({ start: { x, y }, end: { x, y }, shift, dragging: false });
 const NEAR = HIGHWAY_ROW + 1;
@@ -51,7 +52,7 @@ describe('civic placement tools (P2-09)', () => {
     expect(previewOf(state, 'place-hospital', 10, NEAR)).toMatchObject({ severity: 'ok', warnings: ['no_power', 'no_water'] });
     expect(previewOf(state, 'place-school', 10, 20)).toMatchObject({ severity: 'ok', warnings: ['no_road', 'no_power', 'no_water'] });
     expect(previewOf(state, 'place-park', 10, NEAR)).toMatchObject({ severity: 'ok', warnings: [] });
-    state.economy.funding.parks = 0;
+    applyDepartmentFunding(state, 'parks', 0);
     expect(previewOf(state, 'place-plaza', 10, NEAR)).toMatchObject({ severity: 'ok', warnings: ['unfunded'] });
   });
 

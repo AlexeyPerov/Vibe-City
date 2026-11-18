@@ -211,10 +211,42 @@ export const PROTO3_BALANCE = {
     demolish: { road: 5, tree: 5, buildingPerLevelTile: 10, abandonedPerTile: 5 },
   },
 
-  // ------------------------------------------------------------------ P3-00: bounds of the v3 state
+  // ------------------------------------------------------------------ P3-02: funding and strikes (GAME_DESIGN §3)
 
+  /**
+   * Department funding (`economy.funding`, `setFunding`): whole percent 0–120 in steps of 5, parks only to
+   * 100 — BALANCE §5 P (the step: proto-2's 5, SC4 gives none). 100 by default. Expense is
+   * `upkeep · f / 100` with no base share (BALANCE §5 D; the proto-2 `baseShare` is gone, GAME_DESIGN §3).
+   */
+  funding: { min: 0, max: 120, step: 5, default: 100, maxOf: { parks: 100 } },
   /** Funding of one building (`Building.funding`, `fleetFunding`): 0–120 % in steps of 5 — BALANCE §5 P. */
   buildingFunding: { min: 0, max: 120, step: 5, default: 100 },
+  /**
+   * What funding does (`fundingEffect`, AP-17): below 100 % the factor is `f / 100`; above it
+   * `1 + bonus · (1 − (1 − t)^power)` with `t = (f − 100) / 20`, so it rises fast after 100 and flattens
+   * towards `1 + bonus` at 120. Police and fire strength and radius +10 % at 120 (BALANCE §5 P), +7.5 % at
+   * 110; places of schools and health the same +10 % reached almost at once (+9.4 % at 110, "above 110 %
+   * hardly anything", BALANCE §5 P); the radius of buses and ambulances like police; stations give no more
+   * than their output (SC4 funds wear above 100 %, not output — BALANCE §5 P; wear is proto-4).
+   */
+  fundingCurves: {
+    coverage: { bonus: 0.1, power: 2 },
+    places: { bonus: 0.1, power: 4 },
+    fleet: { bonus: 0.1, power: 2 },
+    output: { bonus: 0, power: 1 },
+  },
+  /**
+   * Strikes of police, fire, schools and health (`core/sim/strikes.ts`, GAME_DESIGN §3). A striking
+   * department works at `efficiency` (20 %, X15/X49/X57 — the guide) for at most `months` (18, X15); it ends
+   * when the mean funding of its buildings is back to `endFunding` (90 %, X15 "≥ 90 % of the needed") or,
+   * for schools and health, the places grade to `endGrade` of 5 (BALANCE §5 P). Chance a month (AP-04):
+   * `chance · shortfall^power`, the shortfall `(100 − mean funding) / 100` below 100 % (police, fire) or
+   * `(5 − grade) / 5` below 5 of 5 (schools, health): 10 % a month at 50 % funding, 1.6 % at 80 %, 0.1 % at 95 %.
+   */
+  strikes: { efficiency: 0.2, months: 18, endFunding: 90, endGrade: 4, chance: 0.4, power: 2 },
+
+  // ------------------------------------------------------------------ P3-00: bounds of the v3 state
+
   /** Loans outstanding at once (`economy.loans`) — BALANCE §6 P. The rest of the loan rules: P3-03. */
   loans: { maxCount: 10 },
 

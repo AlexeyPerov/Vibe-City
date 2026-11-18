@@ -19,6 +19,7 @@ import {
   type ParkBuilding,
   type ParkKind,
 } from './parks.ts';
+import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 
 const PK = BALANCE.parks;
 
@@ -87,7 +88,7 @@ describe('park effect: one park', () => {
     expect(parkStatus(state, remote)).toBe('no_road');
     expect(parkStatus(state, working)).toBe('working');
     expect(workingParkIds(state)).toEqual([working.id]);
-    state.economy.funding.parks = 0;
+    applyDepartmentFunding(state, 'parks', 0);
     expect(parkStatus(state, working)).toBe('unfunded');
     expect(parkStatus(state, remote)).toBe('no_road'); // the first reason wins
     expect(workingParkIds(state)).toEqual([]);
@@ -168,11 +169,11 @@ describe('park effect: several parks, funding', () => {
     const y = HIGHWAY_ROW + 2;
     park(state, 10, y);
     park(state, 12, y);
-    state.economy.funding.parks = 50;
+    applyDepartmentFunding(state, 'parks', 50);
     expect(fieldAt(state, 11, y)).toBe(PK.cap / 2);
     expect(fieldAt(state, 9, y)).toBe(6); // one park at d = 1 (8), the other at d = 3 (4): 12 / 2
     expect(parkEffectAt(state, 9, y).value).toBe(fieldAt(state, 9, y));
-    state.economy.funding.parks = 0;
+    applyDepartmentFunding(state, 'parks', 0);
     expect(parkField(state)).toBeNull();
     expect(parkEffectAt(state, 11, y)).toEqual({ contributions: [], sum: 0, value: 0 });
   });

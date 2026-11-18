@@ -19,8 +19,10 @@ import type { FundingLevels, GameState } from '../state.ts';
 import { RoadType, type PlaceableKind, type TileIndex, type TileRect } from '../types.ts';
 import { footprintTiles, type Building } from '../world/buildings.ts';
 import type { World } from '../world/world.ts';
-import { effectiveCapacity, exactUpkeepAtFunding, lineUpkeepChange, upkeepAtFunding } from './finance.ts';
+import { effectiveCapacity, exactUpkeepAtFunding, kindUpkeepAt, lineUpkeepChange, roundMoney, upkeepAtFunding } from './finance.ts';
+import { initialFunding } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
+import { serviceCapacity } from './services.ts';
 import { inNetwork, spareCapacity, type Resource } from './utilities.ts';
 
 /** Why a building at a spot would not work once finished: the `facilityStatus` reasons it can know now. */
@@ -45,16 +47,23 @@ export interface PlaceableTerms {
   buildDays: number;
 }
 
-/** A placeable kind at the city's funding levels: price, upkeep and capacity as the month close counts them. */
+/**
+ * A placeable kind at the city's funding levels: price, upkeep and capacity as the month close counts
+ * them. A new building starts at its department's level (`initialFunding`, P3-02), staff and fleet; a
+ * service's capacity follows its funding curve (`serviceCapacity`), a waste plant's is linear.
+ */
 export function placeableTerms(kind: PlaceableKind, funding: Readonly<FundingLevels>): PlaceableTerms {
   const spec = placeableSpec(kind);
   const level = spec.department === null ? null : funding[spec.department];
+  // Its staff funding: its own starts at the department's level (`initialFunding`), the rest follow it.
+  const start = initialFunding(funding, kind);
+  const staff = spec.buildingFunding ? start.funding : (level ?? 100);
   return {
     kind,
     cost: spec.cost,
-    upkeep: level === null ? spec.upkeep : upkeepAtFunding(spec.upkeep, level),
+    upkeep: level === null ? spec.upkeep : roundMoney(kindUpkeepAt(kind, staff, start.fleetFunding)),
     funding: level,
-    capacity: level === null ? spec.capacity : effectiveCapacity(spec.capacity, level),
+    capacity: level === null ? spec.capacity : spec.service ? serviceCapacity(kind, staff) : effectiveCapacity(spec.capacity, staff),
     nominal: spec.capacity,
     radius: spec.reach,
     buildDays: spec.buildDays,

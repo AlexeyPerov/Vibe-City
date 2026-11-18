@@ -138,7 +138,7 @@ export const budgetTexts = {
   // Funding.
   fundingTitle: 'Department funding',
   fundingSlider: (department: string): string => `${department} funding`,
-  fundingHint: `Funding is free to change, also in debt. Below 100% buildings serve fewer people; at 0% they stop but still cost ${Math.round(funding.baseShare * 100)}% of their upkeep.`,
+  fundingHint: `Funding is free to change, also in debt, and upkeep follows it: at 0% buildings stop and cost nothing. Below 100% they serve fewer people; up to ${funding.max}% (parks ${funding.maxOf.parks}%) adds a little for the full price. Underfunded police and fire, and overcrowded schools and clinics, may go on strike.`,
   perMonth: (money: string): string => `${money}/mo`,
   capacityUnits,
   capacityHints,

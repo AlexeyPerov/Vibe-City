@@ -15,16 +15,7 @@ export const PROTO2_BALANCE = {
     zoneDefault: 'low',
   },
 
-  /** Department funding (GAME_DESIGN §4.1). Owner: P2-03. */
-  funding: {
-    /** Integer percent, multiples of `step`. */
-    min: 0,
-    max: 100,
-    step: 5,
-    default: 100,
-    /** expense = round(fullUpkeep · (baseShare + (1 − baseShare) · funding / 100)). */
-    baseShare: 0.2,
-  },
+  // Department funding: `funding` in balance-proto3.ts (P3-02: 0–120 %, expense ∝ funding).
 
   /**
    * The one simple loan (GAME_DESIGN §4.3). Owner: P2-03; stored in the proto-3 shape (`economy.loans`,

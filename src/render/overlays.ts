@@ -31,7 +31,7 @@ import type { SimEvent, WorldChange } from '../core/events.ts';
 import { diagnosticsContext, type DiagnosticsContext } from '../core/sim/diagnostics.ts';
 import { isServiceMap, mapData, type MapData, type MapKind, type MapView } from '../core/sim/maps.ts';
 import type { GameState } from '../core/state.ts';
-import { DEPARTMENTS } from '../core/types.ts';
+import { fundingKey } from '../core/sim/funding.ts';
 import { CHUNK_SIZE, chunkColumns, chunksInRect, type ChunkId } from '../core/world/chunks.ts';
 import type { TileRect } from '../core/types.ts';
 import type { World } from '../core/world/world.ts';
@@ -113,8 +113,9 @@ export type OverlaySource = ChunkSource & {
   diagnostics?: () => DiagnosticsContext;
 };
 
+/** Every funding level of the city (departments and buildings' own, P3-02). */
 function fundingSignature(state: GameState): string {
-  return DEPARTMENTS.map((d) => state.economy.funding[d]).join(',');
+  return fundingKey(state);
 }
 
 interface Slot {

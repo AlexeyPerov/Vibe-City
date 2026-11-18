@@ -14,6 +14,7 @@ import { incidentsSystem } from './incidents.ts';
 import { notificationsSystem } from './notifications.ts';
 import type { CityServices } from './services.ts';
 import { servicesSystem, socialSystem, type BuildingRisk } from './social.ts';
+import { strikesSystem } from './strikes.ts';
 import { utilitiesSystem } from './utilities.ts';
 import { wasteSystem } from './waste.ts';
 
@@ -61,7 +62,8 @@ export interface SimSystem {
  * Fixed order of systems; a new system is one line here. Monthly, ARCHITECTURE proto-2 §4:
  * 1. growth — the month's summary (the snapshot is taken by `stepTick` before it);
  * 2. utilities — power and water with civic consumption;
- * 3. services — allocation, education;
+ * 3. services — allocation, education; then strikes start and end by this month's funding and load
+ *    (proto-3 P3-02), acting from the next allocation;
  * 4. waste — decomposition, generation, recycling, burning, landfills, the mass report;
  * 5. social — health with this month's waste, crime and fire risk;
  * 6. incidents — at most one local fire;
@@ -74,6 +76,7 @@ export const SYSTEMS: readonly SimSystem[] = [
   growthSystem,
   utilitiesSystem,
   servicesSystem,
+  strikesSystem,
   wasteSystem,
   socialSystem,
   incidentsSystem,

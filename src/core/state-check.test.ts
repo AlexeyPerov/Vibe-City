@@ -105,9 +105,14 @@ describe('neutral defaults of a new city (P2-00, P3-00)', () => {
 });
 
 describe('state checks (P2-00, P3-00)', () => {
-  it('funding: six departments, whole percent 0..100 in steps of 5', () => {
-    for (const ok of [0, 5, 50, 95, 100]) expect(isFundingLevel(ok)).toBe(true);
-    for (const bad of [-5, 3, 101, 105, 50.5, Number.NaN, '50', null]) expect(isFundingLevel(bad), String(bad)).toBe(false);
+  it('funding: six departments, whole percent 0..120 (parks 0..100) in steps of 5', () => {
+    for (const ok of [0, 5, 50, 95, 100, 105, 120]) expect(isFundingLevel(ok)).toBe(true);
+    for (const bad of [-5, 3, 101, 125, 50.5, Number.NaN, '50', null]) expect(isFundingLevel(bad), String(bad)).toBe(false);
+    expect(isFundingLevel(120, 'police')).toBe(true);
+    expect(isFundingLevel(100, 'parks')).toBe(true);
+    expect(isFundingLevel(105, 'parks')).toBe(false);
+    expect(fundingIssue({ ...defaultFunding(), parks: 105 })).toMatch(/parks: expected 0\.\.100/);
+    expect(fundingIssue({ ...defaultFunding(), fire: 120 })).toBeNull();
     expect(fundingIssue(defaultFunding())).toBeNull();
     expect(fundingIssue({ ...defaultFunding(), roads: 100 })).toMatch(/roads: not a department/);
     const { waste: _w, ...missing } = defaultFunding();

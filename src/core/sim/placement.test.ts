@@ -24,6 +24,7 @@ import {
   zoneOutlook,
 } from './placement.ts';
 import { recomputeUtilities } from './utilities.ts';
+import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 
 const NEAR = HIGHWAY_ROW + 1; // a footprint right below the highway has road access
 
@@ -42,7 +43,7 @@ describe('placeableTerms', () => {
   it('upkeep and capacity at the department funding by the shared finance functions; utilities fixed', () => {
     const state = blankGame();
     for (const level of [0, 35, 50, 100]) {
-      for (const d of DEPARTMENTS) state.economy.funding[d] = level;
+      for (const d of DEPARTMENTS) applyDepartmentFunding(state, d, level);
       for (const kind of CIVIC_KINDS) {
         const spec = placeableSpec(kind);
         expect(placeableTerms(kind, state.economy.funding)).toMatchObject({
@@ -67,7 +68,7 @@ describe('placeableTerms', () => {
     for (const level of [0, 35, 100]) {
       for (const kind of PLACEABLE_KINDS) {
         const state = blankGame({ funds: 1_000_000 });
-        for (const d of DEPARTMENTS) state.economy.funding[d] = level;
+        for (const d of DEPARTMENTS) applyDepartmentFunding(state, d, level);
         const line = placeableSpec(kind).expenseLine;
         const before = operatingExpenses(state)[line];
         const shown = placementOutlook(state, kind, 10, NEAR).upkeep;
@@ -92,7 +93,7 @@ describe('placementGaps', () => {
   it('nothing missing next to a powered road; 0% funding is a gap of its own', () => {
     const state = poweredCity();
     for (const kind of CIVIC_KINDS) expect(placementGaps(state, kind, 10, NEAR), kind).toEqual([]);
-    state.economy.funding.health = 0;
+    applyDepartmentFunding(state, 'health', 0);
     expect(placementGaps(state, 'clinic', 10, NEAR)).toEqual(['unfunded']);
     expect(placementGaps(state, 'primary_school', 10, NEAR)).toEqual([]);
   });
@@ -144,7 +145,7 @@ describe('landfillOutlook', () => {
     const L = { ...BALANCE.waste.landfill, ...BALANCE.money.landfill };
     for (const level of [0, 35, 100]) {
       const state = blankGame({ funds: 100_000 });
-      state.economy.funding.waste = level;
+      applyDepartmentFunding(state, 'waste', level);
       // One tile already zoned, so the rounding of the whole zone matters.
       expect(run(state, { type: 'zoneLandfill', rect: { x: 0, y: NEAR, w: 1, h: 1 } }).result.ok).toBe(true);
       // Three tiles by the highway, two out of road reach.
@@ -165,7 +166,7 @@ describe('landfillOutlook', () => {
 
   it('landfillTerms: one tile at the waste funding', () => {
     const state = blankGame();
-    state.economy.funding.waste = 50;
+    applyDepartmentFunding(state, 'waste', 50);
     const L = { ...BALANCE.waste.landfill, ...BALANCE.money.landfill };
     expect(landfillTerms(state.economy.funding)).toEqual({
       cost: L.zoneCost,

@@ -24,6 +24,7 @@ import { footprintTiles, stageKeyOf, type Building } from '../world/buildings.ts
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import { addMass, addStreetWaste, totalStoredMass, type LandfillCell, type StreetWaste } from '../world/waste-store.ts';
 import { effectiveCapacity } from './finance.ts';
+import { fundingOf } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { facilityStatus } from './services.ts';
 import type { SimSystem } from './tick.ts';
@@ -151,14 +152,16 @@ export interface WasteCapacities {
   landfillNoRoadIntake: number;
 }
 
-/** Recycling centers and incinerators with their status and effective capacity, in id order. */
+/**
+ * Recycling centers and incinerators with their status and effective capacity, in id order: capacity ×
+ * funding, linear — the department's for recycling, its own for the waste-to-energy plant (P3-02).
+ */
 export function wastePlants(state: GameState): { b: Building; working: boolean; effective: number }[] {
-  const funding = state.economy.funding.waste;
   const out: { b: Building; working: boolean; effective: number }[] = [];
   for (const b of state.buildings) {
     if (!isCivicKind(b.kind) || !WASTE_PLANTS.includes(b.kind)) continue;
     const working = facilityStatus(state, b) === 'working';
-    out.push({ b, working, effective: working ? effectiveCapacity(placeableSpec(b.kind).capacity, funding) : 0 });
+    out.push({ b, working, effective: working ? effectiveCapacity(placeableSpec(b.kind).capacity, fundingOf(state, b)) : 0 });
   }
   return out;
 }

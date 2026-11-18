@@ -342,7 +342,7 @@ function closeMonth(state: GameState): ReturnType<typeof stepTick> {
 describe('fields system', () => {
   it('runs monthly after the fire of the close and before economy (ARCHITECTURE proto-2 §4)', () => {
     expect(SYSTEMS.map((s) => s.name)).toEqual([
-      'growth', 'utilities', 'services', 'waste', 'social', 'incidents', 'fields', 'economy', 'notifications',
+      'growth', 'utilities', 'services', 'strikes', 'waste', 'social', 'incidents', 'fields', 'economy', 'notifications',
     ]);
   });
 

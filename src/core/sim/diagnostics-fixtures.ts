@@ -19,6 +19,7 @@ import { setZone } from '../world/density.ts';
 import { computeStats } from './economy.ts';
 import { lot, roadColumn } from './growth-fixtures.ts';
 import { recomputeUtilities } from './utilities.ts';
+import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 
 export interface TroubleTown {
   state: GameState;
@@ -59,8 +60,8 @@ export function troubleTown(): TroubleTown {
     .slice()
     .sort((a, b) => a - b)
     .map((tile) => ({ tile, stored: BALANCE.waste.landfill.capacityPerTile, remainder: 0 }));
-  state.economy.funding.police = 10;
-  state.economy.funding.health = 0;
+  applyDepartmentFunding(state, 'police', 10);
+  applyDepartmentFunding(state, 'health', 0);
   recomputeUtilities(state);
   state.stats = { ...state.stats, ...computeStats(state) };
   return { state, police, school, hospital, near, far, landfillTiles };

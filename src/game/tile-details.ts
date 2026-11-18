@@ -37,7 +37,7 @@ import {
 } from '../core/sim/diagnostics.ts';
 import { capacityOf } from '../core/sim/economy.ts';
 import { desirabilityTermsAt, type DesirabilityTerms } from '../core/sim/fields.ts';
-import { upkeepAtFunding } from '../core/sim/finance.ts';
+import { buildingUpkeepOf, roundMoney } from '../core/sim/finance.ts';
 import { isParkBuilding } from '../core/sim/parks.ts';
 import { facilityStatus } from '../core/sim/services.ts';
 import { consumptionOf } from '../core/sim/utilities.ts';
@@ -84,7 +84,7 @@ export interface BuildingDetails {
   capacityUnit: 'residents' | 'jobs' | null;
   /** Power plant and water pump: what they produce. */
   output: UtilityOutput | null;
-  /** Monthly upkeep now: civic buildings at their department's funding (P2-03), utilities fixed. */
+  /** Monthly upkeep now: at the building's funding — its own or its department's (P3-02); water buildings fixed. */
   upkeep: number;
   /** Monthly upkeep at 100% funding (the catalog). */
   upkeepFull: number;
@@ -207,7 +207,7 @@ function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsC
   } else {
     const spec = placeableSpec(b.kind);
     upkeepFull = spec.upkeep;
-    upkeep = spec.department ? upkeepAtFunding(spec.upkeep, state.economy.funding[spec.department]) : spec.upkeep;
+    upkeep = roundMoney(buildingUpkeepOf(state, b));
     if (spec.class === 'utility') {
       const resource = spec.output?.resource ?? 'power';
       const i = idx(world, b.x, b.y);

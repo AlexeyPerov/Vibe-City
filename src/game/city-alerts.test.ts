@@ -8,6 +8,7 @@ import { newLoan } from '../core/sim/finance.ts';
 import { recomputeUtilities } from '../core/sim/utilities.ts';
 import type { GameState } from '../core/state.ts';
 import { ALERT_RULES, alertConditions, CityAlerts, type Alert } from './city-alerts.ts';
+import { applyDepartmentFunding } from '../core/rules/cmd-finance.ts';
 
 const DAYS = BALANCE.time.daysPerMonth;
 const COOLDOWN = ALERT_RULES.cooldownMonths;
@@ -53,13 +54,13 @@ describe('CityAlerts (P2-11)', () => {
     const state = calmTown();
     const alerts = started(state);
     expect(close(alerts, state)).toEqual([]);
-    state.economy.funding.police = 0; // ten houses lose the police at once
+    applyDepartmentFunding(state, 'police', 0); // ten houses lose the police at once
     const first = close(alerts, state);
     expect(keys(first)).toEqual(['facilities_stopped']);
     expect(first[0]).toMatchObject({ severity: 'warning', params: { reason: 'unfunded', count: 1, people: 450 } });
     expect(first[0]!.tile).not.toBeNull();
     for (let m = 0; m < 3; m++) expect(close(alerts, state)).toEqual([]);
-    state.economy.funding.police = 100;
+    applyDepartmentFunding(state, 'police', 100);
     expect(close(alerts, state)).toEqual([{ key: 'recovered', severity: 'info', params: { items: 'stopped:unfunded' }, tile: null }]);
     expect(close(alerts, state)).toEqual([]);
   });
@@ -67,16 +68,16 @@ describe('CityAlerts (P2-11)', () => {
   it('a cause that comes back within the cooldown is quiet; after it, it toasts again', () => {
     const state = calmTown();
     const alerts = started(state);
-    state.economy.funding.police = 0;
+    applyDepartmentFunding(state, 'police', 0);
     expect(keys(close(alerts, state))).toEqual(['facilities_stopped']);
-    state.economy.funding.police = 100;
+    applyDepartmentFunding(state, 'police', 100);
     expect(keys(close(alerts, state))).toEqual(['recovered']);
-    state.economy.funding.police = 0;
+    applyDepartmentFunding(state, 'police', 0);
     expect(close(alerts, state)).toEqual([]); // back within the cooldown: quiet
-    state.economy.funding.police = 100;
+    applyDepartmentFunding(state, 'police', 100);
     expect(close(alerts, state)).toEqual([]); // and so is its end (it was not announced)
     for (let m = 0; m < COOLDOWN; m++) close(alerts, state);
-    state.economy.funding.police = 0;
+    applyDepartmentFunding(state, 'police', 0);
     expect(keys(close(alerts, state))).toEqual(['facilities_stopped']);
   });
 
@@ -85,7 +86,7 @@ describe('CityAlerts (P2-11)', () => {
     const alerts = started(state);
     const station = state.buildings.find((b) => b.kind === 'police_station')!;
     station.state = 'active';
-    state.economy.funding.health = 0;
+    applyDepartmentFunding(state, 'health', 0);
     civic(state, 'clinic', 6, 6);
     recomputeUtilities(state);
     expect(close(alerts, state).map((a) => a.params.count)).toEqual([1]);
@@ -104,7 +105,7 @@ describe('CityAlerts (P2-11)', () => {
     const overload = alertConditions(state, ctx).find((c) => c.slot === 'overload:police')!;
     // 650 residents unserved of 1 170 needed: well above 25 and 5%.
     expect(overload).toMatchObject({ raise: true, measure: 650 });
-    state.economy.funding.police = 60; // 1 500 places for 900 next to it: none left short
+    applyDepartmentFunding(state, 'police', 60); // 1 500 places for 900 next to it: none left short
     expect(alertConditions(state, diagnosticsContext(state)).some((c) => c.slot === 'overload:police')).toBe(false);
   });
 

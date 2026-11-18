@@ -23,6 +23,7 @@ import { decomposeLandfills } from './waste.ts';
 import { desirabilityTermsAt } from './fields.ts';
 import { effectiveCapacity } from './finance.ts';
 import { recomputeUtilities } from './utilities.ts';
+import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 
 const W = BALANCE.waste;
 
@@ -136,7 +137,7 @@ describe('parkDiagnostics (P2-11)', () => {
     expect(d.termMean).toBeCloseTo(term / 9, 9);
     expect(d.ownMean).toBeCloseTo(term / 9, 9);
     expect(d.ownMax).toBeCloseTo(most, 9);
-    state.economy.funding.parks = 0;
+    applyDepartmentFunding(state, 'parks', 0);
     expect(parkDiagnostics(state, park)).toMatchObject({ lots: 9, ownMax: 0, termMean: 0 });
   });
 });
@@ -166,7 +167,7 @@ describe('landfillDiagnostics (P2-11)', () => {
       tiles: 2,
     });
     expect(landfillDiagnostics(state, far)).toMatchObject({ stored: 0, access: false, intakeLimit: 0, intakeStop: 'no_road', canDezone: true, monthsToEmpty: 0 });
-    state.economy.funding.waste = 0;
+    applyDepartmentFunding(state, 'waste', 0);
     expect(landfillDiagnostics(state, i)).toMatchObject({ intakeStop: 'unfunded', intakeLimit: 0 });
     expect(landfillDiagnostics(state, 0)).toBeNull();
 

@@ -1,33 +1,95 @@
-// Department funding and the loan (GAME_DESIGN proto-2 §4.1, §4.3). Both are free commands, so they work
-// with negative funds too (only a cost is refused then, D-20). Funding changes what facilities can do
-// and the variable part of their upkeep from now on; the month's expense is taken at its close, the
-// history is never rewritten. The loan is paid out at once and repaid at every month close.
+// Funding and the loan (GAME_DESIGN proto-2 §4.1, §4.3; proto-3 §3, P3-02). All are free commands, so
+// they work with negative funds too (only a cost is refused then, D-20). Funding changes what facilities
+// can do and their upkeep from now on; the month's expense is taken at its close, the history is never
+// rewritten. `setFunding` sets a department and every one of its buildings; `setBuildingFunding` one
+// building of a kind with funding of its own, until the next `setFunding`. The loan is paid out at once
+// and repaid at every month close.
 
 import { BALANCE } from '../config/balance.ts';
 import { refreshParkEffect } from '../sim/fields.ts';
 import { newLoan, receiveLoan } from '../sim/finance.ts';
+import { hasFleet, hasOwnFunding, inDepartment } from '../sim/funding.ts';
 import { fundingMovesParks } from '../sim/parks.ts';
-import { isFundingLevel } from '../state.ts';
-import { isDepartment } from '../types.ts';
-import { accepted, rejected, type CommandOf } from './commands.ts';
+import { fundingMax, isFundingLevel, type GameState } from '../state.ts';
+import { isDepartment, type Department } from '../types.ts';
+import { getBuilding, isBuildingFundingLevel, type Building } from '../world/buildings.ts';
+import { accepted, rejected, type CommandOf, type ValidationResult } from './commands.ts';
 import type { CommandHandler } from './registry.ts';
 
 const F = BALANCE.funding;
+const BF = BALANCE.buildingFunding;
+
+/**
+ * Calls `onChange` for each building of `department` with funding of its own whose staff or fleet funding
+ * is not `level` yet. Shared by the command and the read-only preview view (departments.ts writes a copy).
+ */
+export function departmentBuildingsAt(buildings: readonly Building[], department: Department, level: number, onChange: (b: Building) => void): void {
+  for (const b of buildings) {
+    if (!inDepartment(b, department) || !hasOwnFunding(b.kind)) continue;
+    const fleet = hasFleet(b.kind);
+    if (b.funding === level && (!fleet || b.fleetFunding === level)) continue;
+    onChange(b);
+  }
+}
+
+/**
+ * What `setFunding` does to the state (also for tests and tools that set funding without a tick): the
+ * department's level and the staff and fleet funding of each of its buildings with funding of their own.
+ * Returns the ids of the buildings it changed. The level is not validated here.
+ */
+export function applyDepartmentFunding(state: GameState, department: Department, level: number): number[] {
+  state.economy.funding[department] = level;
+  const changed: number[] = [];
+  departmentBuildingsAt(state.buildings, department, level, (b) => {
+    b.funding = level;
+    if (hasFleet(b.kind)) b.fleetFunding = level;
+    changed.push(b.id);
+  });
+  return changed;
+}
 
 export const setFunding: CommandHandler<CommandOf<'setFunding'>> = {
   validate(_state, cmd) {
     if (!isDepartment(cmd.department)) return rejected('invalid_value', 'department must be one of DEPARTMENTS');
-    if (!isFundingLevel(cmd.level)) {
-      return rejected('invalid_value', `level must be a whole percent ${F.min}..${F.max} in steps of ${F.step}`);
+    if (!isFundingLevel(cmd.level, cmd.department)) {
+      return rejected('invalid_value', `level must be a whole percent ${F.min}..${fundingMax(cmd.department)} in steps of ${F.step}`);
     }
     return accepted();
   },
   apply(state, cmd, _validation, ctx) {
-    const { funding } = state.economy;
-    if (funding[cmd.department] === cmd.level) return;
-    funding[cmd.department] = cmd.level;
+    const moved = state.economy.funding[cmd.department] !== cmd.level;
+    // No world change: a funding level changes no tile or model (P2-08); readers key on `fundingKey`.
+    applyDepartmentFunding(state, cmd.department, cmd.level);
     // The park effect follows funding at once (P2-02 keeps it in desirability, which growth reads).
-    if (cmd.department === 'parks' && fundingMovesParks(state)) refreshParkEffect(state, ctx);
+    if (moved && cmd.department === 'parks' && fundingMovesParks(state)) refreshParkEffect(state, ctx);
+  },
+};
+
+/** What `setBuildingFunding` may not do, or `null` (shared by the command and previews). */
+export function buildingFundingIssue(state: GameState, cmd: CommandOf<'setBuildingFunding'>): ValidationResult | null {
+  const b = typeof cmd.id === 'number' ? getBuilding(state, cmd.id) : undefined;
+  if (!b) return rejected('unknown_building', `no building ${String(cmd.id)}`);
+  if (cmd.funding === undefined && cmd.fleetFunding === undefined) return rejected('invalid_value', 'give funding, fleetFunding or both');
+  const range = `a whole percent ${BF.min}..${BF.max} in steps of ${BF.step}`;
+  if (cmd.funding !== undefined) {
+    if (!hasOwnFunding(b.kind)) return rejected('no_own_funding', `a ${b.kind} follows its department's funding`);
+    if (!isBuildingFundingLevel(cmd.funding)) return rejected('invalid_value', `funding must be ${range}`);
+  }
+  if (cmd.fleetFunding !== undefined) {
+    if (!hasFleet(b.kind)) return rejected('no_own_funding', `a ${b.kind} has no buses or ambulances`);
+    if (!isBuildingFundingLevel(cmd.fleetFunding)) return rejected('invalid_value', `fleetFunding must be ${range}`);
+  }
+  return null;
+}
+
+export const setBuildingFunding: CommandHandler<CommandOf<'setBuildingFunding'>> = {
+  validate(state, cmd) {
+    return buildingFundingIssue(state, cmd) ?? accepted();
+  },
+  apply(state, cmd) {
+    const b = getBuilding(state, cmd.id)!;
+    if (cmd.funding !== undefined) b.funding = cmd.funding;
+    if (cmd.fleetFunding !== undefined) b.fleetFunding = cmd.fleetFunding;
   },
 };
 

@@ -4,6 +4,7 @@
 import { placeableSpec } from '../config/civic.ts';
 import { createWorldChange } from '../events.ts';
 import { recomputeFields } from '../sim/fields.ts';
+import { initialFunding } from '../sim/funding.ts';
 import { createNewGame, type GameState } from '../state.ts';
 import { RoadType, type PlaceableKind, type TileIndex } from '../types.ts';
 import { addBuilding, type Building, type NewBuilding } from '../world/buildings.ts';
@@ -50,7 +51,10 @@ export function run(state: GameState, cmd: Command): RunResult {
   return { result, ctx, spent: before - state.economy.funds };
 }
 
-/** Stamps a building (an active stage-1 R house unless `spec` says otherwise). */
+/**
+ * Stamps a building (an active stage-1 R house unless `spec` says otherwise). Like `placeBuilding`, a kind
+ * with funding of its own starts at its department's level (`initialFunding`, P3-02).
+ */
 export function stampBuilding(state: GameState, spec: Partial<NewBuilding> & Pick<NewBuilding, 'x' | 'y'>): Building {
   return addBuilding(state, {
     kind: 'R',
@@ -62,6 +66,7 @@ export function stampBuilding(state: GameState, spec: Partial<NewBuilding> & Pic
     readyAt: 0,
     bornAt: 0,
     troubleMonths: 0,
+    ...initialFunding(state.economy.funding, spec.kind ?? 'R'),
     ...spec,
   });
 }

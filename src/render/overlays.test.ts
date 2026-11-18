@@ -13,6 +13,7 @@ import { idx } from '../core/world/world.ts';
 import { dimmedOver, OVERLAY_KINDS, overlayTileColor, patternCode, SCENE_DIM, type OverlayMode } from './overlay-modes.ts';
 import { TILE_PATTERN_KIND } from './tile-pattern-plugin.ts';
 import { blockOfChunk, blockRect, MAP_DATA_INTERVAL_MS, OVERLAY_Y, OverlayLayer } from './overlays.ts';
+import { applyDepartmentFunding } from '../core/rules/cmd-finance.ts';
 
 let engine: NullEngine | null = null;
 
@@ -300,7 +301,7 @@ describe('P2-11 maps', () => {
     expect(builds()).toBe(start + 1);
     session.events([{ kind: 'monthStarted', tick: 30 }]);
     expect(overlays.update()).toBe(1);
-    session.state.economy.funding.police = 100;
+    applyDepartmentFunding(session.state, 'police', 100);
     expect(overlays.update()).toBe(1);
     expect(builds()).toBe(start + 3);
     // Another mode does not keep the map's data around.

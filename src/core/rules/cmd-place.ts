@@ -17,6 +17,7 @@
 import { placeableSpec } from '../config/civic.ts';
 import { nextU32 } from '../rng.ts';
 import { capacityOf } from '../sim/economy.ts';
+import { initialFunding } from '../sim/funding.ts';
 import { isParkBuilding, parkStatus } from '../sim/parks.ts';
 import type { GameState } from '../state.ts';
 import { isCivicKind, isUtilityKind, isZoneKey, RoadType, ZoneType, type PlaceableKind, type TileIndex } from '../types.ts';
@@ -211,6 +212,7 @@ function placeUtility(state: GameState, ctx: ApplyContext, cmd: CommandOf<'place
     readyAt: state.tick,
     bornAt: state.tick,
     troubleMonths: 0,
+    ...initialFunding(state.economy.funding, cmd.kind),
   });
   ctx.changes.buildingsAdded.push(building.id);
   return building;

@@ -17,6 +17,7 @@ import { lot, pinDemand, roadColumn, setDesirability } from './growth-fixtures.t
 import { causeKey, cityProblems, isServiceNote } from './problems.ts';
 import { allocateServices } from './services.ts';
 import { consumptionOf, recomputeUtilities } from './utilities.ts';
+import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 
 const FREE = BALANCE.waste.street.freePerBuilding;
 
@@ -178,15 +179,15 @@ describe('cityProblems (P2-11)', () => {
     expect(p.detail).toMatchObject({ noRoad, noRoadIntake: noRoad * BALANCE.waste.landfill.intakePerTile, tiles: 7 });
     expect(p.actions[0]).toEqual({ kind: 'build', target: 'road' });
     // What the tiles would take follows the waste funding, as their month limit does.
-    state.economy.funding.waste = 50;
+    applyDepartmentFunding(state, 'waste', 50);
     expect(find(problems(state), 'waste_capacity').detail.noRoadIntake).toBe(noRoad * 25);
   });
 
   it('waste causes: no funding, nowhere to take it, short capacity; landfills filling up', () => {
     const { state } = troubleTown();
-    state.economy.funding.waste = 0;
+    applyDepartmentFunding(state, 'waste', 0);
     expect(find(problems(state), 'waste_unfunded').actions).toEqual([{ kind: 'funding', department: 'waste' }]);
-    state.economy.funding.waste = 100;
+    applyDepartmentFunding(state, 'waste', 100);
     state.waste.landfill = [];
     // Empty landfills with room: the intake (4 tiles) is short of what 26 houses make? Not here: the
     // backlog shrinks, still a capacity problem until it is gone.
@@ -438,7 +439,7 @@ describe('cityProblems (P2-11)', () => {
     unique(list);
     const short = find(list, 'waste_capacity');
     expect(causeKey(short)).toBe(causeKey(full));
-    state.economy.funding.waste = 0;
+    applyDepartmentFunding(state, 'waste', 0);
     expect(causeKey(find(problems(state), 'waste_unfunded'))).toBe(causeKey(full));
     // Below the penalty ramp, and with money trouble on top: still one entry per key.
     state.stats.population = 900;

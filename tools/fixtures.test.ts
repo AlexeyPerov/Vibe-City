@@ -25,7 +25,7 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * prices, P3-D13); P3-15 regrows them for the proto-3 systems.
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: '52cca900e111593e' },
+  'demo-64': { hash: '44da83ca352e6c85' },
   'stress-64': { hash: '5c5957cfeb84b8f8' },
   'stress-128': { hash: 'cbc493bbf52e315e' },
   'e2e-start': { hash: '1837877ae486372d' },

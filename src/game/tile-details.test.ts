@@ -10,6 +10,7 @@ import { upkeepAtFunding } from '../core/sim/finance.ts';
 import { allocateServices } from '../core/sim/services.ts';
 import { recomputeUtilities } from '../core/sim/utilities.ts';
 import { describeTile } from './tile-details.ts';
+import { applyDepartmentFunding } from '../core/rules/cmd-finance.ts';
 
 describe('describeTile', () => {
   it('is null off the map', () => {
@@ -146,7 +147,7 @@ describe('describeTile', () => {
     expect(describeTile(state, 12, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'working', upkeep, class: 'civic' });
     expect(describeTile(state, 13, 21)?.building).toMatchObject({ status: 'no_road', upkeep: placeableSpec('plaza').upkeep });
     expect(describeTile(state, 13, 21)?.growth).toBeNull();
-    state.economy.funding.parks = 0;
+    applyDepartmentFunding(state, 'parks', 0);
     expect(describeTile(state, 12, HIGHWAY_ROW + 2)?.building?.status).toBe('unfunded');
     stampBuilding(state, { x: 20, y: HIGHWAY_ROW + 1, kind: 'water_pump' });
     expect(describeTile(state, 20, HIGHWAY_ROW + 1)?.building).toMatchObject({ class: 'utility', status: null });
@@ -164,7 +165,7 @@ describe('describeTile', () => {
     stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
     recomputeUtilities(state);
     expect(describeTile(state, 3, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'working', upkeep: placeableSpec('police_station').upkeep });
-    state.economy.funding.police = 0;
+    applyDepartmentFunding(state, 'police', 0);
     expect(status()).toBe('unfunded');
   });
 });

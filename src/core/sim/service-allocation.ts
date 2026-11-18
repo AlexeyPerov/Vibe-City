@@ -31,7 +31,7 @@ export interface AllocationFacility extends Footprint {
   status: FacilityStatus;
   /** Catalog capacity at 100% funding. */
   nominal: number;
-  /** Capacity this month: `effectiveCapacity(nominal, funding)` while working; ignored (0) otherwise. */
+  /** Capacity this month: `serviceCapacity` (funding curve and strike, may exceed `nominal`) while working; ignored (0) otherwise. */
   effective: number;
   /** Chebyshev reach from the nearest footprint tile. */
   radius: number;
@@ -129,7 +129,7 @@ function checkInput(facilities: readonly AllocationFacility[], consumers: readon
   for (const f of facilities) {
     const ok =
       Number.isInteger(f.nominal) && f.nominal >= 0 && Number.isInteger(f.radius) && f.radius >= 0 &&
-      (f.status !== 'working' || (Number.isInteger(f.effective) && f.effective >= 0 && f.effective <= f.nominal));
+      (f.status !== 'working' || (Number.isInteger(f.effective) && f.effective >= 0));
     if (!ok) throw new RangeError(`allocate: facility ${f.id} has a bad capacity or radius`);
   }
   for (const c of consumers) {

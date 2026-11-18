@@ -3,10 +3,13 @@ import { BALANCE } from '../config/balance.ts';
 import { EXPENSE_LINES, placeableSpec } from '../config/civic.ts';
 import { loanIssue, type LoanState } from '../contracts.ts';
 import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
-import type { GameState } from '../state.ts';
+import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
+import { fundingMax, type GameState } from '../state.ts';
 import type { CivicKind } from '../types.ts';
 import {
+  buildingUpkeepOf,
   effectiveCapacity,
+  kindUpkeepAt,
   loanAfterPayment,
   loanPaymentDue,
   loanSchedule,
@@ -17,23 +20,34 @@ import {
   UPKEEP_SOURCES,
 } from './finance.ts';
 
-const { baseShare } = BALANCE.funding;
-
 function civic(state: GameState, kind: CivicKind, x: number, y: number, buildState: 'active' | 'construction' = 'active'): void {
   const { w, h } = placeableSpec(kind);
   stampBuilding(state, { kind, x, y, w, h, state: buildState, readyAt: 50 });
 }
 
-describe('funding formulas (GAME_DESIGN §4.1)', () => {
-  it('upkeep = round(full · (baseShare + (1 − baseShare) · funding / 100)): 20% stays due at 0%', () => {
-    expect(baseShare).toBe(0.2);
-    expect([0, 5, 50, 95, 100].map((f) => upkeepAtFunding(220, f))).toEqual([44, 53, 132, 211, 220]);
-    expect([0, 50, 100].map((f) => upkeepAtFunding(15, f))).toEqual([3, 9, 15]);
-    expect([0, 50, 100].map((f) => upkeepAtFunding(60, f))).toEqual([12, 36, 60]);
-    for (let f = 0; f <= 100; f += 5) {
-      expect(upkeepAtFunding(300, f)).toBe(Math.round(300 * (baseShare + ((1 - baseShare) * f) / 100)));
+describe('funding formulas (GAME_DESIGN proto-3 §3, P3-02)', () => {
+  it('upkeep = round(full · funding / 100): proportional, nothing at 0 %, +20 % at 120 %', () => {
+    expect('baseShare' in BALANCE.funding).toBe(false);
+    expect([0, 5, 50, 95, 100, 120].map((f) => upkeepAtFunding(220, f))).toEqual([0, 11, 110, 209, 220, 264]);
+    expect([0, 50, 100, 120].map((f) => upkeepAtFunding(15, f))).toEqual([0, 8, 15, 18]); // 7.5 → 8
+    for (let f = 0; f <= 120; f += 5) {
+      expect(upkeepAtFunding(300, f)).toBe(Math.round((300 * f) / 100));
       expect(Number.isInteger(upkeepAtFunding(37, f))).toBe(true);
     }
+  });
+
+  it('schools and health split upkeep into staff and buses or ambulances, each at its own funding (AP-21)', () => {
+    const school = placeableSpec('primary_school');
+    const fleet = school.upkeep * school.fleetShare;
+    expect(fleet).toBeCloseTo(100, 9); // SC4 template: §100 of the school's upkeep pays the buses
+    expect(kindUpkeepAt('primary_school', 100, 100)).toBeCloseTo(school.upkeep, 9);
+    expect(kindUpkeepAt('primary_school', 50, 100)).toBeCloseTo((school.upkeep - fleet) / 2 + fleet, 9);
+    expect(kindUpkeepAt('primary_school', 100, 0)).toBeCloseTo(school.upkeep - fleet, 9);
+    expect(kindUpkeepAt('primary_school', 120, 120)).toBeCloseTo(school.upkeep * 1.2, 9);
+    expect(kindUpkeepAt('medical_center', 0, 0)).toBe(0);
+    // Kinds without a fleet: one part at the staff funding.
+    expect(kindUpkeepAt('police_station', 50)).toBeCloseTo(placeableSpec('police_station').upkeep / 2, 9);
+    expect(kindUpkeepAt('R', 100)).toBe(0);
   });
 
   it('effective capacity is nominal · funding / 100 in whole units, rounded down; 0% serves nobody', () => {
@@ -52,23 +66,37 @@ describe('operating expenses', () => {
     civic(state, 'police_station', 12, 20, 'construction');
     civic(state, 'waste_to_energy', 16, 20);
     stampPlaceable(state, 'coal_plant', 22, 20);
-    for (const level of [0, 50, 100]) {
-      for (const d of ['parks', 'education', 'police', 'waste'] as const) state.economy.funding[d] = level;
+    for (const level of [0, 50, 100, 120]) {
+      for (const d of ['parks', 'education', 'police', 'waste'] as const) applyDepartmentFunding(state, d, Math.min(level, fundingMax(d)));
       const expenses = operatingExpenses(state);
-      const at = (kind: CivicKind): number => upkeepAtFunding(placeableSpec(kind).upkeep, level);
-      expect(expenses.parks, `parks ${level}`).toBe(at('park') + at('plaza'));
+      const at = (kind: CivicKind, f = level): number => upkeepAtFunding(placeableSpec(kind).upkeep, f);
+      expect(expenses.parks, `parks ${level}`).toBe(Math.round((placeableSpec('park').upkeep + placeableSpec('plaza').upkeep) * Math.min(level, 100) / 100));
       expect(expenses.education).toBe(at('primary_school'));
       expect(expenses.police).toBe(at('police_station')); // under construction: upkeep all the same
       expect(expenses.waste).toBe(at('waste_to_energy'));
-      expect(expenses.power).toBe(placeableSpec('coal_plant').upkeep); // utilities: fixed
+      expect(expenses.power).toBe(placeableSpec('coal_plant').upkeep); // a power plant at its own 100 %
       expect(expenses.fire + expenses.health + expenses.water + expenses.loanInterest + expenses.roads).toBe(0);
     }
-    // 0% is cheaper than 100% but never free.
-    state.economy.funding.parks = 0;
-    const low = operatingExpenses(state).parks;
-    state.economy.funding.parks = 100;
-    expect(low).toBeGreaterThan(0);
-    expect(low).toBeLessThan(operatingExpenses(state).parks);
+    // 0 % costs nothing (no base share since P3-02).
+    applyDepartmentFunding(state, 'parks', 0);
+    expect(operatingExpenses(state).parks).toBe(0);
+  });
+
+  it('a building\'s own funding overrides its department until the next setFunding; a power plant pays at its own', () => {
+    const state = blankGame();
+    civic(state, 'police_station', 2, 20);
+    civic(state, 'police_station', 6, 20);
+    const coal = stampPlaceable(state, 'coal_plant', 22, 20);
+    const full = placeableSpec('police_station').upkeep;
+    const [a] = state.buildings;
+    a!.funding = 50;
+    expect(operatingExpenses(state).police).toBe(Math.round(full * 1.5));
+    coal.funding = 50;
+    expect(operatingExpenses(state).power).toBe(upkeepAtFunding(placeableSpec('coal_plant').upkeep, 50));
+    applyDepartmentFunding(state, 'police', 120);
+    expect(state.buildings.filter((b) => b.kind === 'police_station').map((b) => b.funding)).toEqual([120, 120]);
+    expect(operatingExpenses(state).police).toBe(Math.round(full * 2.4));
+    expect(buildingUpkeepOf(state, a!)).toBeCloseTo(full * 1.2, 9);
   });
 
   it('a building without road access or resources costs the same as a working one', () => {

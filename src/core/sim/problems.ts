@@ -13,6 +13,7 @@ import { isCivicKind, isZoneKey, SERVICE_KINDS, type CivicKind, type Department,
 import type { Building } from '../world/buildings.ts';
 import { peopleOf, type DiagnosticsContext } from './diagnostics.ts';
 import { forecast } from './forecast.ts';
+import { departmentLevel } from './funding.ts';
 import {
   canUpgrade,
   checkRequirements,
@@ -156,7 +157,7 @@ function serviceProblems(state: GameState, ctx: DiagnosticsContext, stopped: rea
     // The fix builds the kind the services palette places (P3-13 offers every kind of the service).
     const kind = defaultKindOf(service);
     if (over.count > 0) {
-      const fund: ProblemAction[] = state.economy.funding[service] < 100 ? [{ kind: 'funding', department: service }] : [];
+      const fund: ProblemAction[] = departmentLevel(state, service) < 100 ? [{ kind: 'funding', department: service }] : [];
       out.push(problem({ code: 'service_over_capacity', severity, service, tally: over, actions: [...fund, { kind: 'build', target: kind }] }));
     }
     if (range.count > 0) {

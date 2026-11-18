@@ -22,7 +22,7 @@ import type { WasteMassReport } from '../core/contracts.ts';
 import type { SimEvent, WorldChange } from '../core/events.ts';
 import { allocateServices, type CityServices } from '../core/sim/services.ts';
 import type { GameState } from '../core/state.ts';
-import { DEPARTMENTS } from '../core/types.ts';
+import { fundingKey } from '../core/sim/funding.ts';
 import type { Building } from '../core/world/buildings.ts';
 import { serviceOfKind } from '../core/config/civic.ts';
 import type { GameSession, Unsubscribe } from '../game/session.ts';
@@ -67,8 +67,9 @@ interface Host {
   count: number;
 }
 
+/** Every funding level of the city (departments and buildings' own, P3-02). */
 function fundingSignature(state: GameState): string {
-  return DEPARTMENTS.map((d) => state.economy.funding[d]).join(',');
+  return fundingKey(state);
 }
 
 export class FacilityMarkers {
