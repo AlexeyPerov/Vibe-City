@@ -411,6 +411,27 @@ describe('save format v3: the proto-3 storage round-trips (P3-00)', () => {
     expect(loaded.buildings.find((b) => b.kind === 'coal_plant')!.funding).toBe(85);
   });
 
+  it('ordinances enacted by command and the gambling income of closed months survive save → load (P3-04)', () => {
+    const state = createNewGame({ seed: 4, size: 32 });
+    for (let k = 0; k < 30; k++) stepTick(state);
+    for (const id of ['gambling', 'curfew', 'smoke_detectors'] as const) stepTick(state, [{ type: 'enactOrdinance', id }]);
+    for (let k = 0; k < 60; k++) stepTick(state);
+    expect(state.economy.ordinances).toEqual(['curfew', 'gambling', 'smoke_detectors']);
+    expect(state.economy.lastMonth!.gambling).toBe(100);
+    const loaded = deserialize(viaText(serialize(state, SAVED_AT)));
+    expect(loaded.economy.ordinances).toEqual(state.economy.ordinances);
+    expect(loaded.economy.history).toEqual(state.economy.history);
+    expect(loaded.economy.ledger).toEqual(state.economy.ledger);
+    expect(hashState(loaded)).toBe(hashState(state));
+    // The loaded city goes on exactly like the original: same charges, same income.
+    for (let k = 0; k < 30; k++) {
+      stepTick(state);
+      stepTick(loaded);
+    }
+    expect(loaded.economy.lastMonth).toEqual(state.economy.lastMonth);
+    expect(hashState(loaded)).toBe(hashState(state));
+  });
+
   it('every ordinance and all ten loans fit; their order is kept', () => {
     const state = townV3();
     state.economy.ordinances = [...ORDINANCE_IDS];

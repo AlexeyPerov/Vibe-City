@@ -6,6 +6,7 @@ import type {
   BuildingState,
   CivicKind,
   Department,
+  OrdinanceId,
   PlaceableKind,
   TileCoord,
   TileIndex,
@@ -72,6 +73,14 @@ export type Command =
    */
   | { type: 'takeLoan'; amount: number }
   /**
+   * Enacts an ordinance (`cmd-ordinances.ts`, P3-04, GAME_DESIGN proto-3 §6) at its one-off `enact` price (a
+   * capital outflow): not in the city's first month, not one already in force, and only with the buildings
+   * it requires. Its monthly price and effects start with the next month close.
+   */
+  | { type: 'enactOrdinance'; id: OrdinanceId }
+  /** Repeals an ordinance in force at its one-off `repeal` price; the next close no longer charges or applies it. */
+  | { type: 'repealOrdinance'; id: OrdinanceId }
+  /**
    * Reverses one earlier build action (`cmd-undo.ts`, DECISIONS P2-D52) and refunds what it charged, while
    * the month it was applied in is still open and the world still shows what it did. `action` is the
    * record `applyCommandRecorded` returned for it; the session keeps those records (not saved).
@@ -110,6 +119,8 @@ const COMMAND_TYPES: Record<CommandType, true> = {
   setFunding: true,
   setBuildingFunding: true,
   takeLoan: true,
+  enactOrdinance: true,
+  repealOrdinance: true,
   undo: true,
   debugSpawnBuilding: true,
 };
@@ -194,6 +205,14 @@ export type IssueCode =
   | 'loan_limit'
   /** P3-03: with this loan the city would owe more than 2 000 000. */
   | 'debt_limit'
+  /** P3-04: no ordinance can be enacted in the city's first month. */
+  | 'ordinance_too_early'
+  /** P3-04: the ordinance needs a building the city does not have (police, a park, a landfill and a gas plant, a recycling centre). */
+  | 'ordinance_requires'
+  /** P3-04: the ordinance is already in force. */
+  | 'ordinance_in_force'
+  /** P3-04: the ordinance is not in force, so there is nothing to repeal. */
+  | 'ordinance_not_in_force'
   /** P2-D52: the month the action was applied in has closed (its upkeep and effects are booked). */
   | 'undo_expired'
   /** P2-D52: the tiles no longer show what the action did (bulldozed, rezoned, paved over…). */

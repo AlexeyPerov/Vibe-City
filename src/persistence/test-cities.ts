@@ -115,8 +115,9 @@ export function denseCity(target = 3000): GameState {
       demand: { R: 12.5 - m / 10, C: -3.25, I: 8 },
       populationForTaxes: 31_000 + m * 120,
       populationEnd: 31_000 + m * 120,
+      gambling: 0,
       operatingNet: taxes - operating,
-      cashflow: { openingFunds, taxes, loanDraws: 0, capitalOutflows: capital, operatingExpenses: operating, principalPaid: 0, closingFunds: funds },
+      cashflow: { openingFunds, taxes, gambling: 0, loanDraws: 0, capitalOutflows: capital, operatingExpenses: operating, principalPaid: 0, closingFunds: funds },
     };
     state.economy.history.push(report);
     state.economy.lastMonth = report;

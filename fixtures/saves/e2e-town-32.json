@@ -67,6 +67,7 @@
           "ordinances": 0,
           "loanInterest": 0
         },
+        "gambling": 0,
         "population": 548,
         "demand": {
           "R": 49.16006147379625,
@@ -79,6 +80,7 @@
         "cashflow": {
           "openingFunds": 76843,
           "taxes": 477,
+          "gambling": 0,
           "loanDraws": 0,
           "capitalOutflows": 0,
           "operatingExpenses": 607,
@@ -177,6 +179,10 @@
             "type": "Uint16Array",
             "base64": "AABIAJAAyAD4ADgBUAGcAcQB0AHsAQQCJAI="
           },
+          "gambling": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAAAAAAAAA=="
+          },
           "operatingNet": {
             "type": "Int16Array",
             "base64": "of3f/SL+Uv58/rb+yv4L/y//OP9P/2L/fv8="
@@ -188,6 +194,10 @@
           "cashflow.taxes": {
             "type": "Uint16Array",
             "base64": "AAA+AIEAsQDbABUBKQFqAY4BlwGuAcEB3QE="
+          },
+          "cashflow.gambling": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAAAAAAAAA=="
           },
           "cashflow.loanDraws": {
             "type": "Uint8Array",
@@ -220,6 +230,7 @@
           "C": 0,
           "I": 0
         },
+        "gambling": 0,
         "loanDraws": 0,
         "capitalOutflows": 0,
         "operating": {

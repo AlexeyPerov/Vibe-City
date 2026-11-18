@@ -43,18 +43,20 @@ describe('proto-2 and proto-3 contracts (P2-00, P3-00)', () => {
     expect(loanInterest({ outstanding: 333, annualRateBp: 600 })).toBe(2);
   });
 
-  it('ledger: closing = opening + taxes + draws − capital − operating − principal', () => {
+  it('ledger: closing = opening + taxes + gambling + draws − capital − operating − principal', () => {
     const ledger: CashLedger = {
       openingFunds: -500,
       taxes: { R: 900, C: 300, I: 200 },
+      gambling: 100,
       loanDraws: 10_000,
       capitalOutflows: 4_500,
       operating: { ...zeroLines(), roads: 120, police: 176, loanInterest: 50 },
       principalPaid: 166,
     };
-    expect(ledgerClosing(ledger)).toBe(-500 + 1400 + 10_000 - 4_500 - 346 - 166);
-    expect(ledgerIssue(ledger, 5_888)).toBeNull();
-    expect(ledgerIssue(ledger, 5_889)).toMatch(/closes at 5888/);
+    expect(ledgerClosing(ledger)).toBe(-500 + 1400 + 100 + 10_000 - 4_500 - 346 - 166);
+    expect(ledgerIssue(ledger, 5_988)).toBeNull();
+    expect(ledgerIssue(ledger, 5_989)).toMatch(/closes at 5988/);
+    expect(ledgerIssue({ ...ledger, gambling: -100 }, 0)).toMatch(/gambling/);
     expect(ledgerIssue({ ...ledger, loanDraws: -1 }, 0)).toMatch(/loanDraws/);
     expect(ledgerIssue({ ...ledger, operating: { ...ledger.operating, waste: 0.5 } }, 0)).toMatch(/operating\.waste/);
   });

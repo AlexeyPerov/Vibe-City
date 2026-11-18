@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
   "version": 3,
-  "savedAt": "2026-11-18T06:52:11.934Z",
+  "savedAt": "2026-11-18T07:28:28.297Z",
   "name": "Stress City",
   "summary": {
     "tick": 4320,
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Stress City",
       "seed": 3,
-      "createdAt": "2026-11-18T06:52:08.471Z"
+      "createdAt": "2026-11-18T07:28:24.908Z"
     },
     "tick": 4320,
     "rng": [
@@ -67,6 +67,7 @@
           "ordinances": 0,
           "loanInterest": 0
         },
+        "gambling": 0,
         "population": 69996,
         "demand": {
           "R": 18.74215350316377,
@@ -79,6 +80,7 @@
         "cashflow": {
           "openingFunds": 10901,
           "taxes": 52282,
+          "gambling": 0,
           "loanDraws": 0,
           "capitalOutflows": 4970,
           "operatingExpenses": 41510,
@@ -177,6 +179,10 @@
             "type": "Uint32Array",
             "base64": "4SAAABQiAACoIwAA0SQAACImAACFJwAAqygAALopAAD6KQAAcCsAAN0sAACFLgAAJTAAAMMxAABhMwAAGDUAAKg2AAD2NwAAHTkAAKw6AADmOwAA5TwAAIw9AADBPgAAD0AAALBBAAAxQwAA7EMAAGRFAAB/RwAALUkAAH5KAAABTAAAl0wAAB1OAABEUAAAw1EAAANTAAA4VAAAFlYAAFJXAAAVWQAASFoAAPdbAACVXQAA6F4AAN9gAAAMYwAAYmUAAL5mAACiaAAArWkAAItrAAA+bAAArG0AAMdvAAB9cQAATHQAALNzAAASdgAAynoAAJl7AAA0fAAA4X4AAFOCAAAfhAAAh4UAAHqHAAB4iQAAV4sAAHGNAABBjgAAB5AAAB2SAACHlQAAxpcAALWYAACamwAAM54AAJ2fAADMoQAAoKQAAPymAADwpQAAjKcAAC6sAAAOrwAAELIAAG6zAACwtQAAu7kAAOK7AACNvQAAe8EAAK3EAABpxgAA8ccAAM3JAAC2zQAAkdEAAFnTAADz1QAA2dkAAFPbAAAI3wAA6OMAAOHkAAAl5gAAEusAAKHwAACI8wAAAvUAABj3AACc+gAAqvwAAKMBAQDZBgEAgAkBAF8OAQBsEQEA"
           },
+          "gambling": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
           "operatingNet": {
             "type": "Uint16Array",
             "base64": "+AjpCUUJnQgUCC0JFQrsCiQLzApPCrUJ+Qo9DHUNug6pDqoPjQ+yEGIRwBA6ESERFBI+E1QUchDmEGwSrRPIETQRnhG0ElYR1hC8EaIShhJ3ED0RKxJsE9kS4hDPEWkTHBVME8sS4xFBE0USNxEcErERvxNdEnwTnxM8FCoTQBMhFYMUrxUNFogUCRWiFk0WcBRbFNsWbBV/FREX8hjkFuQWKBfhGFAV+hVrF2sZnxfWF/UY5RtZGgUbTBy6HtYccxzZHRceyB6UHvodth5dH+YgxiOGI1oiWyRSJrolUyX8JMkkvyTMJ1knMSZLKBQq"
@@ -188,6 +194,10 @@
           "cashflow.taxes": {
             "type": "Uint16Array",
             "base64": "4RvSHA8e+B4DIBshAyLZIhEjNCRLJZQm2iceKVYqmivBLMEtny7DL68wazHkMcYyuDPiNPc1fjaNNxI5UzpIO2E8yjzgPVw/b0BUQTpCmkN8RMFFr0bvRxZJDkp7SxRNx07CTx1R31E9U7tTylRIVodXlVkuWeZaNl7TXjxfLmGoY/FkHWZ1Z/hoNmrOa3VsxG1Bb8FxZnMRdD12HXgmebh6y3yEfsl98X4xgjCEUIZDh+KI0YtdjaKOe5HokxuVS5awl3uaRp2lnpmgbqOVpFanz6qKq5KsJbATtEa2cLf3uI27Fr2jwFnEX8byyTrM"
+          },
+          "cashflow.gambling": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
           },
           "cashflow.loanDraws": {
             "type": "Uint8Array",
@@ -220,6 +230,7 @@
           "C": 0,
           "I": 0
         },
+        "gambling": 0,
         "loanDraws": 0,
         "capitalOutflows": 0,
         "operating": {

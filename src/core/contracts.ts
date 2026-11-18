@@ -97,6 +97,8 @@ export interface CashLedger {
   /** Funds when the month opened. */
   openingFunds: number;
   taxes: PerZone<number>;
+  /** Income of the gambling ordinance (P3-04), the one income line besides taxes. */
+  gambling: number;
   loanDraws: number;
   /** One-off construction, zoning, demolition costs of the month. */
   capitalOutflows: number;
@@ -111,13 +113,13 @@ export function emptyExpenses(): Record<ExpenseLine, number> {
 
 /** The ledger of a month that opens with `openingFunds` and has no movement yet. */
 export function openLedger(openingFunds: number): CashLedger {
-  return { openingFunds, taxes: { R: 0, C: 0, I: 0 }, loanDraws: 0, capitalOutflows: 0, operating: emptyExpenses(), principalPaid: 0 };
+  return { openingFunds, taxes: { R: 0, C: 0, I: 0 }, gambling: 0, loanDraws: 0, capitalOutflows: 0, operating: emptyExpenses(), principalPaid: 0 };
 }
 
 export function ledgerClosing(l: CashLedger): number {
   let operating = 0;
   for (const value of Object.values(l.operating)) operating += value;
-  return l.openingFunds + l.taxes.R + l.taxes.C + l.taxes.I + l.loanDraws - l.capitalOutflows - operating - l.principalPaid;
+  return l.openingFunds + l.taxes.R + l.taxes.C + l.taxes.I + l.gambling + l.loanDraws - l.capitalOutflows - operating - l.principalPaid;
 }
 
 /** What is wrong with a ledger against the funds it must explain, or `null`. */
@@ -131,6 +133,7 @@ export function ledgerIssue(l: CashLedger, funds: number): string | null {
     ['taxes.R', l.taxes.R],
     ['taxes.C', l.taxes.C],
     ['taxes.I', l.taxes.I],
+    ['gambling', l.gambling],
     ['loanDraws', l.loanDraws],
     ['capitalOutflows', l.capitalOutflows],
     ['principalPaid', l.principalPaid],
@@ -146,6 +149,8 @@ export function ledgerIssue(l: CashLedger, funds: number): string | null {
 export interface MonthCashflow {
   openingFunds: number;
   taxes: number;
+  /** Gambling ordinance income (P3-04). */
+  gambling: number;
   loanDraws: number;
   capitalOutflows: number;
   operatingExpenses: number;
@@ -157,7 +162,9 @@ export interface MonthReportProto2 {
   /** Taxed population (snapshot of step 1 of the close, ARCHITECTURE §4) and the population after the close. */
   populationForTaxes: number;
   populationEnd: number;
-  /** Operating result: taxes − operating expenses (interest included, principal and one-offs not). */
+  /** Income of the gambling ordinance (P3-04): an income line of its own, not a tax. */
+  gambling: number;
+  /** Operating result: taxes + gambling − operating expenses (interest included, principal and one-offs not). */
   operatingNet: number;
   cashflow: MonthCashflow;
 }
@@ -181,18 +188,20 @@ export function monthReportIssue(r: MonthReport): string | null {
   for (const line of EXPENSE_LINES) if (!isWhole(r.expenses[line])) return `expenses.${line}: expected a whole number ≥ 0`;
   for (const z of ['R', 'C', 'I'] as const) if (!isWhole(r.income[z])) return `income.${z}: expected a whole number ≥ 0`;
   if (!Number.isSafeInteger(r.funds)) return 'funds: expected a whole number';
+  if (!isWhole(r.gambling)) return 'gambling: expected a whole number ≥ 0';
   if (!isWhole(r.populationForTaxes) || !isWhole(r.populationEnd)) return 'population: expected whole numbers ≥ 0';
   const taxes = r.income.R + r.income.C + r.income.I;
   const operating = sumValues(r.expenses);
-  if (r.operatingNet !== taxes - operating) return `operatingNet: ${r.operatingNet}, taxes − expenses is ${taxes - operating}`;
+  const net = taxes + r.gambling - operating;
+  if (r.operatingNet !== net) return `operatingNet: ${r.operatingNet}, taxes + gambling − expenses is ${net}`;
   const c = r.cashflow;
   if (typeof c !== 'object' || c === null) return 'cashflow: expected an object';
   if (!Number.isSafeInteger(c.openingFunds) || !Number.isSafeInteger(c.closingFunds)) return 'cashflow: expected whole funds';
-  for (const key of ['taxes', 'loanDraws', 'capitalOutflows', 'operatingExpenses', 'principalPaid'] as const) {
+  for (const key of ['taxes', 'gambling', 'loanDraws', 'capitalOutflows', 'operatingExpenses', 'principalPaid'] as const) {
     if (!isWhole(c[key])) return `cashflow.${key}: expected a whole number ≥ 0`;
   }
-  if (c.taxes !== taxes || c.operatingExpenses !== operating) return 'cashflow: taxes or expenses differ from the report';
-  const closing = c.openingFunds + c.taxes + c.loanDraws - c.capitalOutflows - c.operatingExpenses - c.principalPaid;
+  if (c.taxes !== taxes || c.gambling !== r.gambling || c.operatingExpenses !== operating) return 'cashflow: taxes, gambling or expenses differ from the report';
+  const closing = c.openingFunds + c.taxes + c.gambling + c.loanDraws - c.capitalOutflows - c.operatingExpenses - c.principalPaid;
   if (c.closingFunds !== closing) return `cashflow: closes at ${c.closingFunds}, the flows say ${closing}`;
   return c.closingFunds === r.funds ? null : `cashflow: closes at ${c.closingFunds}, funds are ${r.funds}`;
 }
@@ -201,6 +210,8 @@ export function monthReportIssue(r: MonthReport): string | null {
 export interface ForecastMonth {
   monthStartTick: number;
   taxes: number;
+  /** Gambling ordinance income (P3-04). */
+  gambling: number;
   operatingExpenses: number;
   interest: number;
   principal: number;

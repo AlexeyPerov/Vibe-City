@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
   "version": 3,
-  "savedAt": "2026-11-18T06:52:12.455Z",
+  "savedAt": "2026-11-18T07:28:28.809Z",
   "name": "Fire Town",
   "summary": {
     "tick": 660,
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Fire Town",
       "seed": 2032,
-      "createdAt": "2026-11-18T06:52:12.393Z"
+      "createdAt": "2026-11-18T07:28:28.747Z"
     },
     "tick": 660,
     "rng": [
@@ -67,6 +67,7 @@
           "ordinances": 0,
           "loanInterest": 0
         },
+        "gambling": 0,
         "population": 1260,
         "demand": {
           "R": 33.22308815276735,
@@ -79,6 +80,7 @@
         "cashflow": {
           "openingFunds": 70225,
           "taxes": 1055,
+          "gambling": 0,
           "loanDraws": 0,
           "capitalOutflows": 0,
           "operatingExpenses": 802,
@@ -177,6 +179,10 @@
             "type": "Uint16Array",
             "base64": "AAAwAGAAiADAADABYAGcAdgB8AE8AoAC5AI0A3UDuQP2Aw4EDgQ2BHoE7AQ="
           },
+          "gambling": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+          },
           "operatingNet": {
             "type": "Int16Array",
             "base64": "nv3F/fH9GP5K/q3+mv7K/v3+Ev9R/4f/2v8eAFAAiAC2AMkATABuAKIA/QA="
@@ -188,6 +194,10 @@
           "cashflow.taxes": {
             "type": "Uint16Array",
             "base64": "AAAnAFMAegCsABABOgFqAZ0BsgHxASoCfQLBAvMCKwNZA24DbgOQA8QDHwQ="
+          },
+          "cashflow.gambling": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
           },
           "cashflow.loanDraws": {
             "type": "Uint8Array",
@@ -220,6 +230,7 @@
           "C": 0,
           "I": 0
         },
+        "gambling": 0,
         "loanDraws": 0,
         "capitalOutflows": 0,
         "operating": {

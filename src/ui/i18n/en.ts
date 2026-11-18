@@ -19,6 +19,7 @@ import type { NotificationParams } from '../../core/sim/notifications.ts';
 import type { UiNotificationKey } from '../../game/ui-snapshot.ts';
 import { keepTexts, quickSaveTexts } from './saves.ts';
 import { newCityFireTexts, newToolCosts, newToolHints, newToolNames, toolTexts } from './tools.ts';
+import { ordinanceTexts } from './ordinances.ts';
 import { undoTexts } from './undo.ts';
 import { byKind, kindTitle } from './kinds.ts';
 
@@ -107,6 +108,10 @@ const issues: Record<IssueCode, string> = {
   loan_amount: `A loan is ${formatMoney(BALANCE.loans.min)}–${formatMoney(BALANCE.loans.max)} in steps of ${formatMoney(BALANCE.loans.step)}`,
   loan_limit: `${BALANCE.loans.maxCount} loans are already being repaid`,
   debt_limit: `The city may owe at most ${formatMoney(BALANCE.loans.maxDebt)}`,
+  ordinance_too_early: 'Ordinances open after the first month',
+  ordinance_requires: 'This ordinance needs a building the city does not have yet',
+  ordinance_in_force: 'This ordinance is already in force',
+  ordinance_not_in_force: 'This ordinance is not in force',
   undo_expired: 'Too late: the month it was built in has ended',
   undo_changed: 'It has changed since: bulldozed, rezoned or built over',
   undo_built: 'A building has appeared there since',
@@ -305,6 +310,7 @@ export const en = {
   /** The first steps checklist of a new city (P2-D49). */
   firstSteps: firstStepsTexts,
   undo: undoTexts,
+  ordinances: ordinanceTexts,
   /** The controls window (`?` or F1, the keyboard button of the top bar). */
   controls: {
     title: 'Controls',

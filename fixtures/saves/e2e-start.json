@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
   "version": 3,
-  "savedAt": "2026-11-18T06:52:12.207Z",
+  "savedAt": "2026-11-18T07:28:28.562Z",
   "name": "Starter Town",
   "summary": {
     "tick": 240,
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Starter Town",
       "seed": 2026,
-      "createdAt": "2026-11-18T06:52:12.172Z"
+      "createdAt": "2026-11-18T07:28:28.531Z"
     },
     "tick": 240,
     "rng": [
@@ -67,6 +67,7 @@
           "ordinances": 0,
           "loanInterest": 0
         },
+        "gambling": 0,
         "population": 320,
         "demand": {
           "R": 79.05187914299242,
@@ -79,6 +80,7 @@
         "cashflow": {
           "openingFunds": 76575,
           "taxes": 284,
+          "gambling": 0,
           "loanDraws": 0,
           "capitalOutflows": 1370,
           "operatingExpenses": 672,
@@ -177,6 +179,10 @@
             "type": "Uint16Array",
             "base64": "AAAYAFAAiACwAOgACAFAAQ=="
           },
+          "gambling": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAA="
+          },
           "operatingNet": {
             "type": "Int16Array",
             "base64": "of23/ef9Gv49/m3+TP58/g=="
@@ -188,6 +194,10 @@
           "cashflow.taxes": {
             "type": "Uint16Array",
             "base64": "AAAWAEcAegCdAM4A6gAcAQ=="
+          },
+          "cashflow.gambling": {
+            "type": "Uint8Array",
+            "base64": "AAAAAAAAAAA="
           },
           "cashflow.loanDraws": {
             "type": "Uint8Array",
@@ -220,6 +230,7 @@
           "C": 0,
           "I": 0
         },
+        "gambling": 0,
         "loanDraws": 0,
         "capitalOutflows": 0,
         "operating": {

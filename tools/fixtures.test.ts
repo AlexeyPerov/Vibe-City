@@ -25,12 +25,12 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * prices, P3-D13); P3-15 regrows them for the proto-3 systems.
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: 'f8dfa98819c580d6' },
-  'stress-64': { hash: '63312eedee9dec74' },
-  'stress-128': { hash: '2b7db8e0176ad040' },
-  'e2e-start': { hash: 'c8c3dd0400b0640f' },
-  'e2e-fire': { hash: '4125ed6b06b6cd5a' },
-  'e2e-town-32': { hash: '2ba1a5547fac1b8a' },
+  'demo-64': { hash: 'ea0fbf2da7139a76' },
+  'stress-64': { hash: '18830fed9e3204c5' },
+  'stress-128': { hash: '1a4db1550b89b5d8' },
+  'e2e-start': { hash: '3abf64e56c06894f' },
+  'e2e-fire': { hash: '2aecd82ff0abdeda' },
+  'e2e-town-32': { hash: 'b215b981f3cfb675' },
 };
 
 /** The README recipes that take a second or two (stress-128 takes ~5 s and is left to the CLI). */

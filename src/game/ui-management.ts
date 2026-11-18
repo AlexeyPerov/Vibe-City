@@ -60,9 +60,11 @@ export interface OpenMonthView {
   capitalOutflows: number;
   taxes: PerZone<number>;
   taxesTotal: number;
+  /** Income of the gambling ordinance (P3-04). */
+  gambling: number;
   expenses: Record<ExpenseLine, number>;
   expensesTotal: number;
-  /** taxes − operating expenses. */
+  /** taxes + gambling − operating expenses. */
   operatingNet: number;
   principal: number;
   closingFunds: number;
@@ -176,11 +178,11 @@ export function loanView(state: GameState): LoanView {
 export function openMonthView(state: GameState): OpenMonthView {
   const { economy } = state;
   const { ledger } = economy;
-  const { income, expenses } = computeBudget(state, computeStats(state));
+  const { income, gambling, expenses } = computeBudget(state, computeStats(state));
   const taxesTotal = income.R + income.C + income.I;
   const expensesTotal = sumExpenses(expenses);
   const principal = loansPaymentDue(economy.loans).principal;
-  const closingFunds = economy.funds + taxesTotal - expensesTotal - principal;
+  const closingFunds = economy.funds + taxesTotal + gambling - expensesTotal - principal;
   return {
     monthStartTick: monthIndexOf(state.tick) * DAYS,
     openingFunds: ledger.openingFunds,
@@ -188,9 +190,10 @@ export function openMonthView(state: GameState): OpenMonthView {
     capitalOutflows: ledger.capitalOutflows,
     taxes: income,
     taxesTotal,
+    gambling,
     expenses,
     expensesTotal,
-    operatingNet: taxesTotal - expensesTotal,
+    operatingNet: taxesTotal + gambling - expensesTotal,
     principal,
     closingFunds,
     fundsChange: closingFunds - ledger.openingFunds,

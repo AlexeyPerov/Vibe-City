@@ -15,6 +15,7 @@ import type { ApplyContext } from '../rules/registry.ts';
 import { monthIndexOf } from './clock.ts';
 import { avgDesirability } from './fields.ts';
 import { cashflowOf, loansAfterPayment, loansPaymentDue, operatingExpenses, sumExpenses, taxIncome } from './finance.ts';
+import { ordinanceIncome } from './ordinances.ts';
 import { demandTaxRates, taxDemandFactor, taxMemoryUntil } from './taxes.ts';
 import type { MonthClose, SimSystem } from './tick.ts';
 
@@ -347,7 +348,10 @@ export function explainDemand(state: GameState, stats: CityStats = computeStats(
 }
 
 export interface MonthBudget {
+  /** Taxes by zone. */
   income: PerZone<number>;
+  /** Gambling ordinance income (P3-04). */
+  gambling: number;
   expenses: Record<ExpenseItem, number>;
 }
 
@@ -360,9 +364,10 @@ export interface MonthBudget {
 export function computeBudget(state: GameState, taxStats: CityStats): MonthBudget {
   const income = taxIncome(taxStats, state.economy.taxRates);
   const expenses = operatingExpenses(state, loansPaymentDue(state.economy.loans).interest);
-  return { income, expenses };
+  return { income, gambling: ordinanceIncome(state), expenses };
 }
 
+/** Taxes of a month, every zone. */
 export function totalIncome(report: Pick<MonthReport, 'income'>): number {
   return report.income.R + report.income.C + report.income.I;
 }
@@ -373,12 +378,12 @@ export function totalExpenses(report: Pick<MonthReport, 'expenses'>): number {
 }
 
 /**
- * The operating result of a month: tax income minus operating expenses (GAME_DESIGN proto-2 §4.2).
- * Loan draws, principal and one-off construction are not in it; the full change of funds is the
- * report's cash flow.
+ * The operating result of a month: tax income plus gambling income minus operating expenses (GAME_DESIGN
+ * proto-2 §4.2, proto-3 §3). Loan draws, principal and one-off construction are not in it; the full change of
+ * funds is the report's cash flow.
  */
-export function monthNet(report: Pick<MonthReport, 'income' | 'expenses'>): number {
-  return totalIncome(report) - totalExpenses(report);
+export function monthNet(report: Pick<MonthReport, 'income' | 'gambling' | 'expenses'>): number {
+  return totalIncome(report) + report.gambling - totalExpenses(report);
 }
 
 function copyReport(report: MonthReport): MonthReport {
@@ -401,11 +406,12 @@ function closeBudget(state: GameState, stats: CityStats, taxStats: CityStats, ct
   const { economy } = state;
   const { ledger } = economy;
   const payment = loansPaymentDue(economy.loans);
-  const { income, expenses } = computeBudget(state, taxStats);
+  const { income, gambling, expenses } = computeBudget(state, taxStats);
   for (const z of ZONE_KEYS) ledger.taxes[z] += income[z];
+  ledger.gambling += gambling;
   for (const line of Object.keys(expenses) as ExpenseItem[]) ledger.operating[line] += expenses[line];
   ledger.principalPaid += payment.principal;
-  const operatingNet = monthNet({ income, expenses });
+  const operatingNet = monthNet({ income, gambling, expenses });
   economy.funds += operatingNet - payment.principal;
   economy.loans = loansAfterPayment(economy.loans);
   economy.deficitStreak = operatingNet < 0 ? economy.deficitStreak + 1 : 0;
@@ -415,6 +421,7 @@ function closeBudget(state: GameState, stats: CityStats, taxStats: CityStats, ct
     funds: economy.funds,
     income,
     expenses,
+    gambling,
     population: stats.population,
     demand: { ...economy.demand },
     // A local fire at the end of the month (P2-06) lowers the end figure, not the taxed one.

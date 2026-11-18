@@ -18,6 +18,7 @@ const ZONES = ['R', 'C', 'I'] as const;
 const CASHFLOW_FIELDS = Object.keys({
   openingFunds: true,
   taxes: true,
+  gambling: true,
   loanDraws: true,
   capitalOutflows: true,
   operatingExpenses: true,
@@ -38,6 +39,7 @@ const REPORT_SCHEMA = {
   demand: ZONES,
   populationForTaxes: null,
   populationEnd: null,
+  gambling: null,
   operatingNet: null,
   cashflow: CASHFLOW_FIELDS,
 } as const satisfies Record<keyof MonthReport, readonly string[] | null>;

@@ -11,6 +11,7 @@ import type { CityStats, EconomyState, GameState, PerZone } from '../state.ts';
 import { RoadType, STAGE_KEYS, ZONE_KEYS, ZoneType, type BuildingKind, type StageKey, type ZoneKey } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { fundingOf } from './funding.ts';
+import { ordinanceUpkeep } from './ordinances.ts';
 
 // ---------------------------------------------------------------- funding
 
@@ -128,10 +129,10 @@ export const landfillUpkeep: UpkeepSource = (state, add) => {
 
 /**
  * Everything the monthly expenses consist of. A system with standing costs of its own adds one source
- * here (P3-04 ordinances, P3-09 the collection fee); the close, the inspector and the forecast all read
- * this list.
+ * here (P3-04 the ordinances in force, `ordinanceUpkeep`; P3-09 the collection fee); the close, the
+ * inspector and the forecast all read this list.
  */
-export const UPKEEP_SOURCES: readonly UpkeepSource[] = [roadUpkeep, buildingUpkeep, landfillUpkeep];
+export const UPKEEP_SOURCES: readonly UpkeepSource[] = [roadUpkeep, buildingUpkeep, landfillUpkeep, ordinanceUpkeep];
 
 /**
  * The month's upkeep by line before rounding: every item of every source at the current funding, summed
@@ -381,6 +382,7 @@ export function cashflowOf(l: CashLedger): MonthCashflow {
   return {
     openingFunds: l.openingFunds,
     taxes: l.taxes.R + l.taxes.C + l.taxes.I,
+    gambling: l.gambling,
     loanDraws: l.loanDraws,
     capitalOutflows: l.capitalOutflows,
     operatingExpenses: sumExpenses(l.operating),

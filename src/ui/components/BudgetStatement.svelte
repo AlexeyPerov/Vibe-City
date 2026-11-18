@@ -59,6 +59,13 @@
           {@render money(open.taxesTotal, 'in', true)}
           {@render money(lastTaxes, 'in', false)}
         </tr>
+        {#if open.gambling > 0 || (last?.gambling ?? 0) > 0}
+          <tr data-testid="statement-gambling">
+            <th scope="row" data-tip={t.gamblingHint}>{t.gamblingLine}</th>
+            {@render money(open.gambling, 'in', true)}
+            {@render money(last?.gambling, 'in', false)}
+          </tr>
+        {/if}
         <tr data-testid="statement-expenses">
           <th scope="row">{t.operatingExpenses}</th>
           {@render money(open.expensesTotal, 'out', true)}

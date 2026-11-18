@@ -37,8 +37,8 @@ npm run sim -- --strategy starter --seed 2026 --size 32 --years 0 --months 8 --n
 npm run sim -- --strategy starter --seed 2032 --size 32 --years 0 --months 22 --name "Fire Town" --save fixtures/saves/e2e-fire.json
 ```
 
-State hashes (P3-03): `demo-64` `f8dfa98819c580d6`, `stress-64` `63312eedee9dec74`, `stress-128` `2b7db8e0176ad040`,
-`e2e-start` `c8c3dd0400b0640f`, `e2e-fire` `4125ed6b06b6cd5a`, `e2e-town-32` `2ba1a5547fac1b8a`. Hashes of earlier
+State hashes (P3-04): `demo-64` `ea0fbf2da7139a76`, `stress-64` `18830fed9e3204c5`, `stress-128` `1a4db1550b89b5d8`,
+`e2e-start` `3abf64e56c06894f`, `e2e-fire` `2aecd82ff0abdeda`, `e2e-town-32` `b215b981f3cfb675`. Hashes of earlier
 files are in the git history of this file.
 
 History of the recipes. P2-12 gave the planner the proto-2 player; `demo-64` is grown by the `demo` strategy so
@@ -58,7 +58,7 @@ update the e2e test that looks for it). **P3-01** (SC4 zoning 10 / 20 / 50, road
 waste-to-energy plant again. **P3-02** (expense proportional to funding, no base share at 0 %) changed only the
 demo city — its autoplayer trims funding in deficit months, which now saves more: it grew larger and needed
 neither a loan nor the waste-to-energy plant (the budget e2e takes a loan in it first); the other cities keep
-their hashes (they never fund below 100 %). No autoplayer city strikes. **P3-03** (SC4 loans and taxes: 9 % by default and neutral, the tax term as a share of the balance, income by stage, the autoplayer at 9 %) regrew every city by the same recipes, `e2e-town-32` by its commands through `GameSession` in Node; `e2e-fire` now burns house 129 at (27, 26) (the e2e looks for it), and the demo city takes a 10 000 loan in its last months.
+their hashes (they never fund below 100 %). No autoplayer city strikes. **P3-03** (SC4 loans and taxes: 9 % by default and neutral, the tax term as a share of the balance, income by stage, the autoplayer at 9 %) regrew every city by the same recipes, `e2e-town-32` by its commands through `GameSession` in Node; `e2e-fire` now burns house 129 at (27, 26) (the e2e looks for it), and the demo city takes a 10 000 loan in its last months. **P3-04** (ordinances; the `gambling` income line in the ledger, the reports and the history table) regrew every city by the same recipes: no autoplayer enacts an ordinance, so the cities are the same and only the hashes changed (the new zero fields are hashed); `e2e-town-32` again by its commands through `GameSession` in Node.
 
 ## Recreating `e2e-town-32.json`
 

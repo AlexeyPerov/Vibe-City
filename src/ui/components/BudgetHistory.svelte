@@ -51,7 +51,7 @@
           {#each newestFirst as m (m.monthStartTick)}
             <tr>
               <th scope="row">{month(m.monthStartTick)}</th>
-              <td class="num">{formatMoney(totalIncome(m))}</td>
+              <td class="num">{formatMoney(totalIncome(m) + m.gambling)}</td>
               <td class="num">{formatMoney(-totalExpenses(m))}</td>
               <td class={['num', { good: m.operatingNet > 0, bad: m.operatingNet < 0 }]}>{formatMoneyDelta(m.operatingNet)}</td>
               <td class="num">{formatMoney(-m.cashflow.capitalOutflows)}</td>

@@ -44,7 +44,7 @@
         {#each forecast.months as m, k (m.monthStartTick)}
           <tr class={{ first: k === forecast.firstNegative, below: m.closingFunds < 0 }}>
             <th scope="row">{month(m.monthStartTick)}</th>
-            <td class="num">{formatMoney(m.taxes)}</td>
+            <td class="num">{formatMoney(m.taxes + m.gambling)}</td>
             <td class="num">{formatMoney(-m.operatingExpenses)}</td>
             <td class="num muted">{formatMoney(m.interest)}</td>
             <td class="num">{formatMoney(-m.principal)}</td>
