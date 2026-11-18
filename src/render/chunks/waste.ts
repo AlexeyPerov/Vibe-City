@@ -155,7 +155,8 @@ export function wasteItems(state: GameState, rect: TileRect): WasteItem[] {
     const level = backlogLevel(b.waste);
     if (level === 0) continue;
     const v = variantOf(3, b.id);
-    const size = b.w;
+    // Only R/C/I carry street waste: square, 1×1 or a merged 2×2.
+    const size: 1 | 2 = b.w === 2 ? 2 : 1;
     items.push({ key: `litter:${level}:${v}:${size}`, make: () => litterMesh(level, v, size), x: b.x, z: b.y, size, turns: buildingFacing(world, b) });
   }
   return items;
@@ -267,7 +268,7 @@ export class WasteLayer implements ChunkLayer {
       this.#drawn.delete(chunk);
       return null;
     }
-    const parts: PlacedBuilding[] = items.map((it) => ({ mesh: this.#mesh(it), x: it.x, z: it.z, size: it.size, turns: it.turns }));
+    const parts: PlacedBuilding[] = items.map((it) => ({ mesh: this.#mesh(it), x: it.x, z: it.z, w: it.size, h: it.size, turns: it.turns }));
     const data = assembleBuildings(parts);
     this.#drawn.set(chunk, { signature: wasteSignature(items), items: items.length, triangles: data.indices.length / 3 });
     return data;

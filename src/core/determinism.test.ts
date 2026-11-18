@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { GameSession } from '../game/session.ts';
+import { placeableSpec } from './config/civic.ts';
 import { hashState } from './hash.ts';
 import type { Command } from './rules/commands.ts';
 import { stepTick } from './sim/tick.ts';
@@ -25,7 +26,7 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   [0, road(10, 20, 50, 20)], // crosses a vertical highway
   [1, { type: 'zone', rect: { x: 11, y: 10, w: 4, h: 9 }, zone: 'R', density: 'high' }],
   [1, { type: 'zone', rect: { x: 11, y: 21, w: 12, h: 2 }, zone: 'C', density: 'medium' }],
-  [1, { type: 'placeBuilding', kind: 'power_plant', x: 6, y: 12 }], // reaches road x = 10
+  [1, { type: 'placeBuilding', kind: 'coal_plant', x: 6, y: 11 }], // 4×4 on x 6..9: touches road x = 10
   [1, { type: 'placeBuilding', kind: 'water_pump', x: 8, y: 15 }],
   [2, { type: 'placeBuilding', kind: 'park', x: 9, y: 9 }], // P2-02: next to road x = 10, by the R zone
   [15, { type: 'setTaxRate', zone: 'R', rate: 9 }],
@@ -44,7 +45,7 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   [650, { type: 'setFunding', department: 'police', level: 0 }],
   [1200, { type: 'setFunding', department: 'fire', level: 50 }],
   [700, { type: 'setTaxRate', zone: 'R', rate: 6 }],
-  // Water again: stage 3 (P2-01: high zoning costs more, the town can afford it by 700, not by 1000).
+  // Water again: stage 3 (P2-01: high zoning costs more; proto-3 prices, paid from the SC4 starting funds).
   [700, { type: 'placeBuilding', kind: 'water_pump', x: 8, y: 15 }],
   [710, { type: 'placeBuilding', kind: 'fire_station', x: 6, y: 24 }], // P2-04/P2-06: lowers the fire risk nearby
   [1500, { type: 'setTaxRate', zone: 'C', rate: 20 }], // C demand collapses: abandonment
@@ -118,13 +119,15 @@ describe('determinism', () => {
     session.setSpeed(2);
     session.dispatch({ type: 'bulldoze', rect: { x: 29, y: 10, w: 3, h: 2 } });
     session.step(100);
-    // P2-D53: a fire station put over the grown R district with Shift replaces the houses in the way.
+    // P2-D53: a fire station (1×2) put over the grown R district with Shift replaces the houses in the way.
     const { world } = session.state;
-    const inTheWay = [31, 32].flatMap((x) => [6, 7].map((y) => world.building[y * world.width + x] ?? 0)).filter((id) => id !== 0);
+    const { w, h } = placeableSpec('fire_station');
+    const footprint = Array.from({ length: w * h }, (_, k) => (6 + Math.floor(k / w)) * world.width + 32 + (k % w));
+    const inTheWay = [...new Set(footprint.map((i) => world.building[i] ?? 0))].filter((id) => id !== 0);
     expect(inTheWay.length).toBeGreaterThan(0);
-    session.dispatch({ type: 'placeBuilding', kind: 'fire_station', x: 31, y: 6, replace: true });
+    session.dispatch({ type: 'placeBuilding', kind: 'fire_station', x: 32, y: 6, replace: true });
     session.step(30);
-    expect(session.state.buildings.some((b) => b.kind === 'fire_station' && b.x === 31 && b.y === 6)).toBe(true);
+    expect(session.state.buildings.some((b) => b.kind === 'fire_station' && b.x === 32 && b.y === 6)).toBe(true);
     for (const id of inTheWay) expect(session.state.buildingIndex.has(id)).toBe(false);
     expect(session.commandLog.map((e) => e.cmd.type)).toEqual([
       'setTaxRate',

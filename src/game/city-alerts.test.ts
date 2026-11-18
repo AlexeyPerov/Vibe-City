@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../core/config/balance.ts';
-import { blankGame, HIGHWAY_ROW, stampBuilding } from '../core/rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, stampPlaceable, stampPlant } from '../core/rules/test-helpers.ts';
 import { diagnosticsContext } from '../core/sim/diagnostics.ts';
 import { civic, troubleTown } from '../core/sim/diagnostics-fixtures.ts';
 import { lot, roadColumn } from '../core/sim/growth-fixtures.ts';
@@ -25,8 +25,8 @@ function keys(list: readonly Alert[]): string[] {
 /** A quiet town: plant, pump, a street, a police station and ten houses it serves in full. */
 function calmTown(): GameState {
   const state = blankGame();
-  stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
-  stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+  stampPlant(state);
+  stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
   roadColumn(state, 10, HIGHWAY_ROW + 1, 31);
   civic(state, 'police_station', 11, 6);
   for (let y = 9; y <= 13; y++) for (const x of [8, 12]) lot(state, x, y, { level: 3 });
@@ -86,14 +86,14 @@ describe('CityAlerts (P2-11)', () => {
     const station = state.buildings.find((b) => b.kind === 'police_station')!;
     station.state = 'active';
     state.economy.funding.health = 0;
-    civic(state, 'hospital', 6, 6);
+    civic(state, 'clinic', 6, 6);
     recomputeUtilities(state);
     expect(close(alerts, state).map((a) => a.params.count)).toEqual([1]);
     expect(close(alerts, state)).toEqual([]);
-    civic(state, 'hospital', 6, 12);
+    civic(state, 'clinic', 6, 12);
     recomputeUtilities(state);
     expect(close(alerts, state).map((a) => [a.key, a.params.count])).toEqual([['facilities_stopped', 2]]);
-    civic(state, 'hospital', 6, 16);
+    civic(state, 'clinic', 6, 16);
     recomputeUtilities(state);
     expect(close(alerts, state)).toEqual([]); // 3 is not twice 2
   });
@@ -131,19 +131,20 @@ describe('CityAlerts (P2-11)', () => {
     expect(close(watch, town.state)).toEqual([]);
   });
 
-  it('cash back above zero, the loan repaid, the end of the v1 transition', () => {
+  it('cash back above zero and a loan repaid', () => {
     const state = calmTown();
     state.economy.funds = -100;
-    state.economy.loan = newLoan(0);
-    state.adaptation = { startTick: 0, endTick: state.tick + 2 * DAYS };
+    state.economy.loans = [newLoan(0)];
     const alerts = started(state);
     state.economy.funds = 20_000;
-    state.economy.loan = null;
-    const list = close(alerts, state);
-    expect(keys(list)).toEqual(['funds_recovered', 'loan_repaid', 'adaptation_ending']);
-    expect(list[2]!.params.percent).toBeGreaterThan(0);
-    expect(keys(close(alerts, state))).toEqual(['adaptation_ended']);
+    state.economy.loans = [];
+    expect(keys(close(alerts, state))).toEqual(['funds_recovered', 'loan_repaid']);
     expect(close(alerts, state)).toEqual([]);
+    // Of several loans (P3-03 allows up to `loans.maxCount`), each one that leaves the list is news.
+    state.economy.loans = [newLoan(0), newLoan(DAYS)];
+    expect(close(alerts, state)).toEqual([]); // a new loan is not
+    state.economy.loans = [newLoan(DAYS)];
+    expect(keys(close(alerts, state))).toEqual(['loan_repaid']);
   });
 
   it('a local fire is one alert with the building and its tile', () => {

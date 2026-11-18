@@ -6,10 +6,9 @@
 // (`npm run sim -- --targets`), the scenario tests assert it (tools/balance-proto2.scenario.test.ts).
 
 import { BALANCE } from '../src/core/config/balance.ts';
-import { placeableSpec, serviceBuildingKind } from '../src/core/config/civic.ts';
+import { defaultKindOf, placeableSpec, serviceOfKind } from '../src/core/config/civic.ts';
 import { massReportIssue, monthReportIssue } from '../src/core/contracts.ts';
 import { hashState } from '../src/core/hash.ts';
-import { adaptationMonthsLeft, adaptationScale } from '../src/core/sim/adaptation.ts';
 import { departmentEffect, withFunding } from '../src/core/sim/departments.ts';
 import { diagnosticsContext } from '../src/core/sim/diagnostics.ts';
 import { forecast } from '../src/core/sim/forecast.ts';
@@ -360,8 +359,8 @@ function freeSlots(state: GameState, limit: number): TileCoord[] {
   return out;
 }
 
-/** Facilities the overspending player adds, in turn (the costly ones first). */
-const EXTRA_KINDS: readonly CivicKind[] = ['hospital', 'school', 'police_station', 'fire_station'];
+/** Facilities the overspending player adds, in turn (the costly ones first): the default kind of each service. */
+const EXTRA_KINDS: readonly CivicKind[] = (['health', 'education', 'police', 'fire'] as const).map(defaultKindOf);
 
 export interface OverspendFix {
   name: string;
@@ -415,7 +414,7 @@ export function overspendScenario(seed: number): OverspendResult {
         overspentAt = k;
         return;
       }
-      if (!ctx.state.economy.loan) loanTaken = ctx.dispatch({ type: 'takeLoan' }).ok || loanTaken;
+      if (ctx.state.economy.loans.length === 0) loanTaken = ctx.dispatch({ type: 'takeLoan' }).ok || loanTaken;
       const kind = EXTRA_KINDS[extras.length % EXTRA_KINDS.length]!;
       const slot = freeSlots(ctx.state, 1)[0];
       if (!slot || ctx.state.economy.funds < placeableSpec(kind).cost) return;
@@ -514,7 +513,7 @@ const MAX_OVERSPEND_MONTHS = 36;
 const OVERSPEND_SHARE = 0.03;
 
 function serviceOf(kind: CivicKind): ServiceKind {
-  const s = SERVICE_KINDS.find((k) => serviceBuildingKind(k) === kind);
+  const s = serviceOfKind(kind);
   if (!s) throw new Error(`${kind} is not a service building`);
   return s;
 }
@@ -707,110 +706,6 @@ export function densityScenario(seed: number): DensityResult {
   };
 }
 
-// ---------------------------------------------------------------- v1 transition
-
-export interface V1Checkpoint {
-  /** Months since the load. */
-  month: number;
-  population: number;
-  /** Active R/C/I buildings, and all buildings. */
-  active: number;
-  buildings: number;
-  funds: number;
-  /** Adaptation multiplier (0 → 1) and months left. */
-  scale: number;
-  monthsLeft: number;
-  /** End of the adaptation as the state holds it (must never move). */
-  endTick: number | null;
-  street: number;
-}
-
-export interface V1Result {
-  name: string;
-  checkpoints: V1Checkpoint[];
-  /** Months (since the load) of the `adaptation_ending` and `adaptation_ended` alerts. */
-  warnings: number[];
-  ended: number[];
-  /** Local fires during the 24 months and after. */
-  firesDuring: number;
-  firesAfter: number;
-  ok: boolean;
-}
-
-/**
- * A first-prototype save loaded and left alone for 36 months, saved and loaded again at months 12 and
- * 24 (the session's alerts start from a silent baseline after each load, as in the game). The grace
- * must run from the load to month 24 without restarting, warn once before it ends, keep fires off,
- * and punish nothing at once.
- */
-export function v1Transition(name: string, text: string): V1Result {
-  let state = deserialize(parseSaveText(text));
-  const endTick = state.adaptation?.endTick ?? null;
-  const checkpoints: V1Checkpoint[] = [];
-  const warnings: number[] = [];
-  const ended: number[] = [];
-  let firesDuring = 0;
-  let firesAfter = 0;
-  const checkpoint = (month: number, s: GameState): void => {
-    let active = 0;
-    for (const b of s.buildings) if (b.state === 'active' && (b.kind === 'R' || b.kind === 'C' || b.kind === 'I')) active += 1;
-    let street = 0;
-    for (const b of s.buildings) street += b.waste;
-    for (const pile of s.waste.street) street += pile.amount;
-    checkpoints.push({
-      month,
-      population: s.stats.population,
-      active,
-      buildings: s.buildings.length,
-      funds: s.economy.funds,
-      scale: round(adaptationScale(s), 3),
-      monthsLeft: adaptationMonthsLeft(s),
-      endTick: s.adaptation?.endTick ?? null,
-      street,
-    });
-  };
-  checkpoint(0, state);
-  let month = 0;
-  for (const segment of [12, 12, 12]) {
-    // A load: a fresh session with its alert memory at the silent baseline.
-    const p = new Autoplayer({ seed: state.meta.seed, state, strategy: new ScriptStrategy() });
-    const alerts = new CityAlerts();
-    alerts.reset(p.state, diagnosticsContext(p.state));
-    for (let k = 0; k < segment; k++) {
-      p.runMonths(1);
-      month += 1;
-      for (const a of alerts.monthClosed(p.state, diagnosticsContext(p.state))) {
-        if (a.key === 'adaptation_ending') warnings.push(month);
-        if (a.key === 'adaptation_ended') ended.push(month);
-      }
-      const fires = p.months.at(-1)!.fires;
-      if (month <= BALANCE.adaptation.months) firesDuring += fires;
-      else firesAfter += fires;
-    }
-    checkpoint(month, p.state);
-    state = copyCity(p.state);
-  }
-  const [c0, c12, c24] = checkpoints as [V1Checkpoint, V1Checkpoint, V1Checkpoint, V1Checkpoint];
-  return {
-    name,
-    checkpoints,
-    warnings,
-    ended,
-    firesDuring,
-    firesAfter,
-    ok: allOf([
-      endTick !== null,
-      checkpoints.every((c) => c.endTick === endTick),
-      // From the start of the month of the migration: a mid-month load is a few days in.
-      c0.scale < 0.05 && c12.scale > 0.4 && c12.scale < 0.6 && c24.scale === 1,
-      warnings.length === 1 && warnings[0]! < BALANCE.adaptation.months && ended.length === 1,
-      firesDuring === 0,
-      // Nothing taken at once: buildings and residents through the grace stay (growth by the new rules may differ).
-      c12.active >= 0.95 * c0.active && c24.active >= 0.9 * c0.active && c12.population >= 0.95 * c0.population,
-    ]),
-  };
-}
-
 // ---------------------------------------------------------------- alerts and the books
 
 export interface AlertsResult {
@@ -911,7 +806,7 @@ const pct = (x: number): string => `${Math.round(x * 1000) / 10}%`;
 const years = (m: number | null): string => (m === null ? 'never' : `${(m / 12).toFixed(1)} y`);
 
 /** The PLAN §6 report: one row per target, one column per seed, measured values next to PASS/FAIL (Markdown). */
-export function formatReport(reports: readonly SeedReport[], v1: readonly V1Result[]): string {
+export function formatReport(reports: readonly SeedReport[]): string {
   const lines: string[] = [];
   const row = (cells: string[]): void => {
     lines.push(`| ${cells.join(' | ')} |`);
@@ -963,14 +858,5 @@ export function formatReport(reports: readonly SeedReport[], v1: readonly V1Resu
     r.books.ok,
     `${r.books.moneyIssues}/${r.books.massIssues}; ${r.books.continuation ? 'same' : 'differs'}`,
   ]);
-  lines.push('');
-  lines.push('| v1 transition | P at 0/12/24/36 mo | active R/C/I | adaptation scale | warned (month) | fires during/after | |');
-  lines.push('| --- | --- | --- | --- | --- | --- | --- |');
-  for (const v of v1) {
-    lines.push(
-      `| ${v.name} | ${v.checkpoints.map((c) => c.population).join('/')} | ${v.checkpoints.map((c) => c.active).join('/')} | ` +
-        `${v.checkpoints.map((c) => c.scale).join('/')} | ${v.warnings.join(',')} | ${v.firesDuring}/${v.firesAfter} | ${yes(v.ok)} |`,
-    );
-  }
   return lines.join('\n');
 }

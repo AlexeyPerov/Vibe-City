@@ -14,6 +14,9 @@ import type { ToolId, ToolUiState } from './tools/index.ts';
 import type { MapView, OverlayMode } from '../render/overlay-modes.ts';
 import { DETAILS_INTERVAL_MS, NOTIFICATION_LOG_SIZE, randomSeed, RANDOM_SEED_MAX, UiBridge, type UiSnapshot } from './ui-bridge.ts';
 
+/** Funds of a new city (`createNewGame`). */
+const START = BALANCE.economy.startingFunds;
+
 function setup(speed: Speed = 1) {
   const session = new GameSession(createNewGame({ seed: 5, name: 'Testville' }), { speed });
   const bridge = new UiBridge(session);
@@ -51,7 +54,7 @@ describe('UiBridge snapshot', () => {
       tick: 0,
       date: { day: 1, month: 1, year: 2000 },
       speed: 1,
-      funds: 20_000,
+      funds: START,
       monthNet: null,
       population: 0,
       taxRates: { R: 7, C: 7, I: 7 },
@@ -100,7 +103,7 @@ describe('UiBridge snapshot', () => {
     const s = bridge.snapshot;
     expect(s.lastMonth).not.toBeNull();
     expect(s.history).toHaveLength(1);
-    expect(s.monthNet).toBe(s.funds - 20_000);
+    expect(s.monthNet).toBe(s.funds - START);
     expect(s.date).toMatchObject({ day: 1, month: 2 });
   });
 
@@ -156,7 +159,7 @@ describe('UiBridge updates', () => {
     const { bridge, published } = setup(0);
     expect(bridge.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' }).ok).toBe(true);
     expect(published).toHaveLength(1);
-    expect(published[0]!.funds).toBe(20_000 - 20);
+    expect(published[0]!.funds).toBe(START - 20);
     expect(bridge.setCityName('').ok).toBe(false); // rejected: still one snapshot
     expect(published).toHaveLength(2);
   });
@@ -164,27 +167,27 @@ describe('UiBridge updates', () => {
   it('Undo (P2-D52): the snapshot shows what it reverses; a press publishes at once with the money back', () => {
     const paused = setup(0);
     paused.session.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' });
-    expect(paused.published.at(-1)).toMatchObject({ funds: 20_000 - 20, undo: { action: { type: 'zone', tiles: 4 }, refund: 20 } });
+    expect(paused.published.at(-1)).toMatchObject({ funds: START - 20, undo: { action: { type: 'zone', tiles: 4 }, refund: 20 } });
     paused.published.length = 0;
     expect(paused.bridge.undo().result).toMatchObject({ ok: true, refund: 20 });
     expect(paused.published).toHaveLength(1);
-    expect(paused.published[0]).toMatchObject({ funds: 20_000, undo: null });
+    expect(paused.published[0]).toMatchObject({ funds: START, undo: null });
 
     const running = setup(1);
     running.session.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' });
     running.session.step(1);
     running.bridge.undo();
-    expect(running.bridge.snapshot).toMatchObject({ pendingCommands: 1, funds: 20_000 - 20, undo: null });
+    expect(running.bridge.snapshot).toMatchObject({ pendingCommands: 1, funds: START - 20, undo: null });
     running.session.step(1);
     running.bridge.update(0);
-    expect(running.bridge.snapshot).toMatchObject({ pendingCommands: 0, funds: 20_000, undo: null });
+    expect(running.bridge.snapshot).toMatchObject({ pendingCommands: 0, funds: START, undo: null });
   });
 
   it('shows tool commands on a paused map without waiting for the throttle', () => {
     const { session, published } = setup(0);
     session.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' });
     expect(published).toHaveLength(1);
-    expect(published[0]!.funds).toBe(20_000 - 20);
+    expect(published[0]!.funds).toBe(START - 20);
   });
 
   it('pauses and resumes at the last running speed', () => {
@@ -288,7 +291,7 @@ describe('UiBridge notifications and new city', () => {
     expect(log.every((n) => n.key === 'funds_low')).toBe(true);
 
     bridge.newCity({ name: 'Second', seed: 77, size: 32 });
-    expect(bridge.snapshot).toMatchObject({ name: 'Second', seed: 77, mapSize: 32, notifications: [], funds: 20_000 });
+    expect(bridge.snapshot).toMatchObject({ name: 'Second', seed: 77, mapSize: 32, notifications: [], funds: START });
   });
 
   it('a load (any replaced state) publishes at once even while running, without the old log', () => {

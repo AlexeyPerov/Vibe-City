@@ -77,7 +77,7 @@ export interface SaveResult {
 /**
  * The proto-2 parts of the save on their own (P2-13): the density layer, the five new building columns,
  * the 120-month history table and the small JSON parts (waste store, funding, ledger, loan, options,
- * incidents, adaptation) — bytes and their encode / decode time with the save's codecs.
+ * incidents, loans, strikes, tax memory, ordinances) — bytes and their encode / decode time with the save's codecs.
  */
 export interface SavePartsResult {
   bytes: number;

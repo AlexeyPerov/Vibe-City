@@ -74,8 +74,8 @@ export interface BuildingDetails {
   /** R/C/I (`zone`), power plant or water pump (`utility`), park, service or waste plant (`civic`). */
   class: BuildingClass;
   level: BuildingLevel;
-  w: 1 | 2;
-  h: 1 | 2;
+  w: number;
+  h: number;
   /** Stage of an R/C/I building, `big` for a merged 2×2; `null` for every other kind. */
   stage: StageKey | null;
   state: BuildingState;
@@ -209,7 +209,7 @@ function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsC
     upkeepFull = spec.upkeep;
     upkeep = spec.department ? upkeepAtFunding(spec.upkeep, state.economy.funding[spec.department]) : spec.upkeep;
     if (spec.class === 'utility') {
-      const resource = b.kind === 'power_plant' ? 'power' : 'water';
+      const resource = spec.output?.resource ?? 'power';
       const i = idx(world, b.x, b.y);
       output = { resource, capacity: spec.capacity, working: active && world[resource][i] === 1 };
     } else if (isParkBuilding(b)) {

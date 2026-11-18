@@ -5,7 +5,7 @@
 // summary never use a formula of their own. Pure and read-only: derived data, never saved, no RNG.
 
 import { BALANCE } from '../config/balance.ts';
-import { placeableSpec } from '../config/civic.ts';
+import { catalogSpec, placeableSpec } from '../config/civic.ts';
 import type { CoverageGap, FacilityStatus, ServiceAllocation, WasteMassReport } from '../contracts.ts';
 import type { GameState } from '../state.ts';
 import {
@@ -23,11 +23,10 @@ import {
 } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { landfillCellAt } from '../world/waste-store.ts';
-import { adaptationScale } from './adaptation.ts';
 import { capacityOf } from './economy.ts';
 import { effectiveCapacity, upkeepAtFunding } from './finance.ts';
 import { densityAllows, hasRoadAccess, MERGE_DENSITY } from './growth-rules.ts';
-import { isParkBuilding, parkBonusAt, parkField, parkShare, footprintDistance } from './parks.ts';
+import { isParkBuilding, parkBonusAt, parkBonusOf, parkField, parkShare, footprintDistance } from './parks.ts';
 import { footprintsDistance } from './service-allocation.ts';
 import { allocateServices, facilityStatus, type CityServices } from './services.ts';
 import { cityRisks, educationTarget, healthTarget, wasteHealthExtra, type BuildingRisk } from './social.ts';
@@ -59,19 +58,16 @@ export function peopleOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state
   return b.kind === 'R' || b.kind === 'C' || b.kind === 'I' ? capacityOf(b.kind, stageKeyOf(b)) : 0;
 }
 
-/** Share of the service shortage penalties now (social-field.ts): the population ramp times the v1 transition. */
+/** Share of the service shortage penalties now (social-field.ts): the population ramp. */
 export interface ShortageView {
   factor: number;
   /** 0 up to 1 000 residents, 1 from 5 000. */
   ramp: number;
-  /** The v1 transition (GAME_DESIGN §6): 1 for cities started under the new rules or after it. */
-  adaptation: number;
 }
 
-export function shortageView(state: Pick<GameState, 'stats' | 'adaptation' | 'tick'>): ShortageView {
+export function shortageView(state: Pick<GameState, 'stats'>): ShortageView {
   const ramp = penaltyRamp(state.stats.population);
-  const adaptation = adaptationScale(state);
-  return { factor: ramp * adaptation, ramp, adaptation };
+  return { factor: ramp, ramp };
 }
 
 // ---------------------------------------------------------------- homes and workplaces
@@ -235,7 +231,7 @@ export function overloadedServices(state: GameState, services: CityServices): Se
       if (f.status !== 'working' || f.effective <= 0 || f.served < f.effective) continue;
       const b = state.buildingIndex.get(f.id);
       if (!b || !isCivicKind(b.kind)) continue;
-      const radius = placeableSpec(b.kind).radius;
+      const radius = placeableSpec(b.kind).reach;
       if (short.some((c) => footprintsDistance(b, c) <= radius)) out.add(f.id);
     }
   }
@@ -252,7 +248,9 @@ export function overloadedWastePlants(state: GameState, report: WasteMassReport 
   const recyclingFull = report.recyclingCapacity > 0 && report.recycled >= report.recyclingCapacity;
   const burningFull = report.incinerationCapacity > 0 && report.burned >= report.incinerationCapacity;
   for (const b of state.buildings) {
-    if ((b.kind === 'recycling_center' && recyclingFull) || (b.kind === 'incinerator' && burningFull)) out.add(b.id);
+    const spec = catalogSpec(b.kind);
+    if (spec?.role !== 'waste') continue;
+    if (spec.pollution === null ? recyclingFull : burningFull) out.add(b.id);
   }
   return out;
 }
@@ -286,12 +284,12 @@ export function facilityDiagnostics(
     unservedInReach = 0;
     for (const c of a.consumers) {
       const consumer = state.buildingIndex.get(c.id);
-      if (!consumer || c.gap === 'no_road' || footprintsDistance(b, consumer) > spec.radius) continue;
+      if (!consumer || c.gap === 'no_road' || footprintsDistance(b, consumer) > spec.reach) continue;
       demandInReach += c.demand;
       unservedInReach += c.demand - c.served;
     }
     overloaded = overloadedServices(state, ctx.services).has(b.id);
-  } else if (b.kind === 'recycling_center' || b.kind === 'incinerator') {
+  } else if (spec.role === 'waste') {
     overloaded = overloadedWastePlants(state, wasteReport).has(b.id);
   }
   return {
@@ -303,7 +301,7 @@ export function facilityDiagnostics(
     upkeepFull: spec.upkeep,
     nominal: spec.capacity,
     effective: status === 'working' ? effectiveCapacity(spec.capacity, funding) : 0,
-    radius: spec.radius,
+    radius: spec.reach,
     service,
     served,
     demandInReach,
@@ -338,7 +336,7 @@ export function parkDiagnostics(state: GameState, b: Building): ParkDiagnostics 
   const funding = state.economy.funding.parks;
   const working = facilityStatus(state, b) === 'working';
   const field = parkField(state);
-  const r = spec.radius;
+  const r = spec.reach;
   let lots = 0;
   let own = 0;
   let ownMax = 0;
@@ -360,7 +358,7 @@ export function parkDiagnostics(state: GameState, b: Building): ParkDiagnostics 
   }
   return {
     radius: r,
-    bonus: BALANCE.parks.bonus[b.kind],
+    bonus: parkBonusOf(b.kind),
     funding,
     lots,
     ownMean: lots > 0 ? own / lots : 0,

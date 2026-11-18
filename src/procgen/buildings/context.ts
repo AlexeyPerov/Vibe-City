@@ -10,8 +10,9 @@ export interface Ctx {
   readonly rng: RngState;
   /** Per-face colour jitter, a separate stream so colours never shift geometry. */
   readonly paint: RngState;
-  /** Footprint side in tiles (footprints are square). */
-  readonly size: number;
+  /** Footprint in tiles along X (`w`) and Z (`h`): R/C/I are square, placed kinds follow the catalog (up to 4×4). */
+  readonly w: number;
+  readonly h: number;
   readonly level: 1 | 2 | 3;
   readonly scheme: Scheme;
   readonly abandoned: boolean;
@@ -91,7 +92,7 @@ export interface Archetype {
 
 export type ArchetypeTable = Readonly<Record<ZoneTier, readonly Archetype[]>>;
 
-/** Keeps a coordinate inside the lot with some clearance. */
-export function inLot(ctx: Ctx, v: number, clearance = 0.03): number {
-  return Math.min(ctx.size - MARGIN - clearance, Math.max(MARGIN + clearance, v));
+/** Keeps a coordinate inside the lot with some clearance: `extent` is the lot side along its axis (X by default). */
+export function inLot(ctx: Ctx, v: number, clearance = 0.03, extent = ctx.w): number {
+  return Math.min(extent - MARGIN - clearance, Math.max(MARGIN + clearance, v));
 }

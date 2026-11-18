@@ -461,7 +461,7 @@ export class UiBridge {
     const sel = selectedTile ? `${selectedTile.x},${selectedTile.y}` : '-';
     const f = state.economy.funding;
     const t = state.economy.taxRates;
-    return `${sel}|${w.budget},${w.services},${w.issues}|${this.#tool}|${overlayView}|${f.police},${f.fire},${f.education},${f.health},${f.parks},${f.waste}|${t.R},${t.C},${t.I}|${state.economy.loan?.outstanding ?? '-'}`;
+    return `${sel}|${w.budget},${w.services},${w.issues}|${this.#tool}|${overlayView}|${f.police},${f.fire},${f.education},${f.health},${f.parks},${f.waste}|${t.R},${t.C},${t.I}|${state.economy.loans.map((l) => l.outstanding).join(',')}`;
   }
 
   /** A cheap fingerprint of what the HUD shows and can change without a world change or an event. */
@@ -471,7 +471,7 @@ export class UiBridge {
     const t = economy.taxRates;
     const f = economy.funding;
     const sel = selectedTile ? `${selectedTile.x},${selectedTile.y}` : '-';
-    const money = `${economy.funds}|${t.R},${t.C},${t.I}|${f.police},${f.fire},${f.education},${f.health},${f.parks},${f.waste}|${economy.loan?.outstanding ?? '-'}`;
+    const money = `${economy.funds}|${t.R},${t.C},${t.I}|${f.police},${f.fire},${f.education},${f.health},${f.parks},${f.waste}|${economy.loans.map((l) => l.outstanding).join(',')}`;
     return `${tick}|${speed}|${money}|${meta.name}|${sel}|${pendingCommands.length}`;
   }
 

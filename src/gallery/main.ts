@@ -1,5 +1,6 @@
-// Building gallery (gallery.html): every procedural building key on one page for visual review,
-// plus the decor section (zone filter "Decor", T10) and the waste section ("Waste", P2-08).
+// Building gallery (gallery.html): every procedural building key on one page for visual review —
+// zones, utilities, civic buildings and parks at their catalog footprints (proto-3) — plus the decor
+// section (zone filter "Decor", T10) and the waste section ("Waste", P2-08, with the waste plants).
 
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { Color4 } from '@babylonjs/core/Maths/math.color';
@@ -39,23 +40,13 @@ declare global {
 
 const GRASS = hex(0x86b85f);
 const SIDEWALK = hex(0xc9c6bf);
-// Zone tints as in the game (GAME_DESIGN §13): R green, C blue, I amber; services neutral.
+// Zone tints as in the game (GAME_DESIGN §13): R green, C blue, I amber; placed buildings neutral.
 const SERVICE = hex(0xb8b6ae);
-const TINT: Record<BuildingKind, Rgb> = {
-  R: hex(0x9fd27a),
-  C: hex(0x8fc3dc),
-  I: hex(0xd9bd78),
-  power_plant: SERVICE,
-  water_pump: SERVICE,
-  park: SERVICE,
-  plaza: SERVICE,
-  police_station: SERVICE,
-  fire_station: SERVICE,
-  school: SERVICE,
-  hospital: SERVICE,
-  recycling_center: SERVICE,
-  incinerator: SERVICE,
-};
+const ZONE_TINT: Partial<Record<BuildingKind, Rgb>> = { R: hex(0x9fd27a), C: hex(0x8fc3dc), I: hex(0xd9bd78) };
+
+function tint(kind: BuildingKind): Rgb {
+  return ZONE_TINT[kind] ?? SERVICE;
+}
 
 function required<T extends Element>(selector: string): T {
   const el = document.querySelector<T>(selector);
@@ -91,7 +82,7 @@ function groundMesh(layout: GalleryLayout): Mesh {
   for (const row of layout.rows) {
     for (const { key, x, z } of row.items) {
       b.rect({ o: [x, 0.002, z], u: [key.w, 0, 0], v: [0, 0, key.h] }, SIDEWALK);
-      b.rect({ o: [x + 0.05, 0.004, z + 0.05], u: [key.w - 0.1, 0, 0], v: [0, 0, key.h - 0.1] }, TINT[key.kind]);
+      b.rect({ o: [x + 0.05, 0.004, z + 0.05], u: [key.w - 0.1, 0, 0], v: [0, 0, key.h - 0.1] }, tint(key.kind));
     }
   }
   const mesh = toMesh('ground', b.build(), scene);

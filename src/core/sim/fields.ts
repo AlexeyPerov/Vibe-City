@@ -8,6 +8,7 @@
 // "Things within radius r" are counted with summed-area tables, so the cost does not depend on radii.
 
 import { BALANCE } from '../config/balance.ts';
+import { catalogSpec, producesFor } from '../config/civic.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
 import { RoadType, zoneTypeOf, type ZoneKey } from '../types.ts';
@@ -49,10 +50,14 @@ export interface PollutionSource {
   radius: number;
 }
 
-/** What a building emits: only `active` industry (by stage) and power plants pollute (D-35). */
+/**
+ * What a building emits: only `active` industry (by stage) and power plants pollute (D-35); a plant's
+ * source is its catalog `pollution` (the SC4 air through the proto-3 bridge until P3-08). The waste plant
+ * pollutes while it works, through the waste sources (waste-effects.ts).
+ */
 export function pollutionSourceOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>): PollutionSource | null {
   if (b.state !== 'active') return null;
-  if (b.kind === 'power_plant') return P.powerPlant;
+  if (producesFor(b.kind) === 'power') return catalogSpec(b.kind)?.pollution ?? null;
   if (b.kind !== 'I') return null;
   const stage = stageKeyOf(b);
   return { strength: P.industrial.strength[stage], radius: P.industrial.radius[stage] };

@@ -1,13 +1,15 @@
-// Consistency checks of the proto-2 parts of a GameState (P2-00): explicit bounds the loader applies
-// to every save and tests apply to every state they build. Each returns what is wrong, or `null`.
-// The v1 fields keep their own checks (persistence/format.ts, buildings-check.ts).
+// Consistency checks of the parts of a GameState that proto-2 and proto-3 added (P2-00, P3-00): explicit
+// bounds the loader applies to every save and tests apply to every state they build. Each returns what is
+// wrong, or `null`. The first prototype's fields keep their own checks (persistence/format.ts,
+// buildings-check.ts).
 
-import { placeableSpec } from './config/civic.ts';
+import { BALANCE } from './config/balance.ts';
+import { catalogSpec, placeableSpec } from './config/civic.ts';
 import { ledgerIssue, loanIssue, monthReportIssue } from './contracts.ts';
 import type { GameState } from './state.ts';
 import { isFundingLevel } from './state.ts';
-import { DEPARTMENTS, isZoneKey } from './types.ts';
-import { proto2FieldsIssue, type Building } from './world/buildings.ts';
+import { DEPARTMENTS, isOrdinanceId, isZoneKey, SERVICE_KINDS, ZONE_KEYS } from './types.ts';
+import { buildingFieldsIssue, type Building } from './world/buildings.ts';
 import { zoneLayersIssue } from './world/density.ts';
 import { wasteStoreIssue } from './world/waste-store.ts';
 
@@ -15,20 +17,42 @@ function isUint32(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffff_ffff;
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Exactly `keys`, no other key: what is wrong, or `null`. */
+function keysIssue(record: Record<string, unknown>, keys: readonly string[]): string | null {
+  const extra = Object.keys(record).find((k) => !keys.includes(k));
+  if (extra !== undefined) return `${extra}: unexpected key`;
+  const missing = keys.find((k) => !Object.hasOwn(record, k));
+  return missing === undefined ? null : `${missing}: missing`;
+}
+
 /**
- * Footprint and stage by class (ARCHITECTURE proto-2 §1): R/C/I are 1×1 or a merged 2×2 of stage 3;
- * utilities and civic buildings have the catalog footprint and level 1. Plus the proto-2 field bounds.
+ * Footprint and stage by class (ARCHITECTURE §1): R/C/I are 1×1 or a merged 2×2 of stage 3; utilities
+ * and civic buildings have the catalog footprint and level 1. Then the defaulted fields: their bounds,
+ * and what the kind allows — its own funding only with `buildingFunding`, a fleet only with a
+ * `fleetShare`, an output only on a station that makes it from waste (the waste-to-energy plant).
  */
 export function buildingIssue(b: Building): string | null {
+  const spec = catalogSpec(b.kind);
   if (isZoneKey(b.kind)) {
-    if (b.w !== b.h) return 'an R/C/I footprint is 1×1 or 2×2';
+    if (b.w !== b.h || (b.w !== 1 && b.w !== 2)) return 'an R/C/I footprint is 1×1 or 2×2';
     if (b.w === 2 && b.level !== 3) return 'a 2×2 R/C/I building is stage 3';
   } else {
-    const spec = placeableSpec(b.kind);
-    if (b.w !== spec.w || b.h !== spec.h) return `a ${b.kind} is ${spec.w}×${spec.h}`;
+    const s = placeableSpec(b.kind);
+    if (b.w !== s.w || b.h !== s.h) return `a ${b.kind} is ${s.w}×${s.h}`;
     if (b.level !== 1) return `a ${b.kind} has level 1`;
   }
-  return proto2FieldsIssue(b);
+  const fields = buildingFieldsIssue(b);
+  if (fields) return fields;
+  const neutral = BALANCE.buildingFunding.default;
+  if (!spec?.buildingFunding && b.funding !== neutral) return `funding: a ${b.kind} has no funding of its own (${neutral})`;
+  if (!(spec && spec.fleetShare > 0) && b.fleetFunding !== neutral) return `fleetFunding: a ${b.kind} has no buses or ambulances (${neutral})`;
+  const most = spec?.class === 'civic' && spec.output ? spec.output.amount : 0;
+  if (b.output > most) return most === 0 ? `output: a ${b.kind} makes no output from waste` : `output: at most ${most}`;
+  return null;
 }
 
 /** Department funding: exactly the six departments, each a valid level. */
@@ -44,15 +68,23 @@ export function fundingIssue(funding: unknown): string | null {
 }
 
 /**
- * The money of P2-03: a loan whose outstanding amount its schedule explains, a ledger of the open month
- * that closes at the current funds, and closed months whose cash flow adds up.
+ * The money of P2-03 and P3-03: at most `loans.maxCount` loans whose outstanding amounts their schedules
+ * explain, a ledger of the open month that closes at the current funds, and closed months whose cash
+ * flow adds up.
  */
 export function financeIssue(state: GameState): string | null {
   const { economy } = state;
-  if (economy.loan !== null) {
-    if (typeof economy.loan !== 'object') return 'state.economy.loan: expected an object or null';
-    const loan = loanIssue(economy.loan);
-    if (loan) return `state.economy.loan.${loan}`;
+  if (!Array.isArray(economy.loans)) return 'state.economy.loans: expected a list';
+  const most = BALANCE.loans.maxCount;
+  if (economy.loans.length > most) return `state.economy.loans: at most ${most} loans`;
+  for (let k = 0; k < economy.loans.length; k++) {
+    const loan = economy.loans[k];
+    if (!isPlainRecord(loan)) return `state.economy.loans[${k}]: expected a loan`;
+    const keys = keysIssue(loan, ['principal', 'outstanding', 'termMonths', 'annualRateBp', 'payment', 'monthsPaid', 'takenTick']);
+    if (keys) return `state.economy.loans[${k}].${keys}`;
+    const issue = loanIssue(economy.loans[k]!);
+    if (issue) return `state.economy.loans[${k}].${issue}`;
+    if (k > 0 && economy.loans[k]!.takenTick < economy.loans[k - 1]!.takenTick) return 'state.economy.loans: in the order they were taken';
   }
   if (typeof economy.ledger !== 'object' || economy.ledger === null) return 'state.economy.ledger: expected an object';
   const ledger = ledgerIssue(economy.ledger, economy.funds);
@@ -66,10 +98,48 @@ export function financeIssue(state: GameState): string | null {
 }
 
 /**
- * Everything proto-2 added to a state: zone/density layers, building fields, funding, loan, ledger and
- * report rows, options, the incident RNG, the adaptation window and the waste store. `null` when it all holds.
+ * Proto-3 storage of the economy (ARCHITECTURE proto-3 §2): a strike entry for each of the four services
+ * (`null` or `{ untilTick }`), the tax memory of each zone (a rate in the tax range and a tick), and the
+ * enacted ordinances — known ids, sorted, each once.
  */
-export function proto2StateIssue(state: GameState): string | null {
+export function economyV3Issue(state: GameState): string | null {
+  const { strikes, taxPeak, ordinances } = state.economy;
+  if (!isPlainRecord(strikes)) return 'state.economy.strikes: expected an object';
+  const strikeKeys = keysIssue(strikes, SERVICE_KINDS);
+  if (strikeKeys) return `state.economy.strikes.${strikeKeys}`;
+  for (const service of SERVICE_KINDS) {
+    const strike = strikes[service];
+    if (strike === null) continue;
+    if (!isPlainRecord(strike) || keysIssue(strike, ['untilTick']) !== null || !isUint32(strike.untilTick)) {
+      return `state.economy.strikes.${service}: expected null or { untilTick }`;
+    }
+  }
+  if (!isPlainRecord(taxPeak)) return 'state.economy.taxPeak: expected an object';
+  const zoneKeys = keysIssue(taxPeak, ZONE_KEYS);
+  if (zoneKeys) return `state.economy.taxPeak.${zoneKeys}`;
+  const { min, max } = BALANCE.economy.tax;
+  for (const zone of ZONE_KEYS) {
+    const peak = taxPeak[zone];
+    if (!isPlainRecord(peak) || keysIssue(peak, ['rate', 'untilTick']) !== null) return `state.economy.taxPeak.${zone}: expected { rate, untilTick }`;
+    const rate: unknown = peak.rate;
+    if (typeof rate !== 'number' || !Number.isInteger(rate) || rate < min || rate > max) return `state.economy.taxPeak.${zone}.rate: expected ${min}..${max}`;
+    if (!isUint32(peak.untilTick)) return `state.economy.taxPeak.${zone}.untilTick: expected a whole tick`;
+  }
+  if (!Array.isArray(ordinances)) return 'state.economy.ordinances: expected a list';
+  for (let k = 0; k < ordinances.length; k++) {
+    const id: unknown = ordinances[k];
+    if (!isOrdinanceId(id)) return `state.economy.ordinances[${k}]: unknown ordinance`;
+    if (k > 0 && !(id > ordinances[k - 1]!)) return 'state.economy.ordinances: sorted, each once';
+  }
+  return null;
+}
+
+/**
+ * Everything proto-2 and proto-3 added to a state: zone/density layers, building fields, department
+ * funding, loans, ledger and report rows, strikes, tax memory, ordinances, options, the incident RNG and
+ * the waste store. `null` when it all holds.
+ */
+export function stateIssue(state: GameState): string | null {
   const world = zoneLayersIssue(state.world);
   if (world) return `state.world.layers.${world}`;
   for (const b of state.buildings) {
@@ -80,16 +150,11 @@ export function proto2StateIssue(state: GameState): string | null {
   if (funding) return `state.economy.funding: ${funding}`;
   const finance = financeIssue(state);
   if (finance) return finance;
+  const economy = economyV3Issue(state);
+  if (economy) return economy;
   if (typeof state.options?.localFires !== 'boolean') return 'state.options.localFires: expected a boolean';
   const rng: unknown = state.incidents?.rng;
   if (!Array.isArray(rng) || rng.length !== 4 || !rng.every(isUint32)) return 'state.incidents.rng: expected four uint32 words';
-  const { adaptation } = state;
-  if (adaptation !== null) {
-    if (typeof adaptation !== 'object' || Object.keys(adaptation).length !== 2) return 'state.adaptation: expected { startTick, endTick }';
-    if (!isUint32(adaptation.startTick) || !isUint32(adaptation.endTick) || adaptation.endTick <= adaptation.startTick) {
-      return 'state.adaptation: expected whole ticks with startTick < endTick';
-    }
-  }
   const waste = wasteStoreIssue(state.waste, state.world);
   return waste ? `state.waste.${waste}` : null;
 }

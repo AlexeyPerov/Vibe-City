@@ -1,11 +1,11 @@
+// HISTORICAL since proto-3 (DECISIONS proto-3 P3-D11): excluded from `npm test` (vite.config.ts), run with
+// `HISTORICAL=1 npm test -- tools/balance`; P3-15 replaces it with the proto-3 targets.
 // PLAN §6 balance targets of proto-2 (A19), seed by seed: the reasonable autoplayer on 64×64 maps with
 // taxes 7% for 15 years, and paired scenarios branched off its city (tools/balance-targets.ts). Every
 // seed must hold every target on its own: no averages across seeds. `npm run sim -- --targets` prints
 // the same numbers as a table (test-results/proto-2/targets.md).
 
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BALANCE } from '../src/core/config/balance.ts';
 import { SERVICE_KINDS } from '../src/core/types.ts';
 import {
   alertsOf,
@@ -19,7 +19,6 @@ import {
   parkScenario,
   reasonableRun,
   TARGET_SEEDS,
-  v1Transition,
   wasteScenario,
 } from './balance-targets.ts';
 
@@ -114,24 +113,3 @@ describe.each(TARGET_SEEDS)('PLAN §6 on 64×64, taxes 7%, seed %i', (seed) => {
   });
 });
 
-describe('v1 transition (GAME_DESIGN §6): two first-prototype cities left alone 36 months, reloaded at 12 and 24', () => {
-  for (const file of ['golden-v1.json', 'golden-v1-midmonth.json']) {
-    it(`${file}: 24 months of grace without a restart, one warning before the end, no fires, nothing taken at once`, SLOW, () => {
-      const text = readFileSync(new URL(`../fixtures/saves/legacy/${file}`, import.meta.url), 'utf8');
-      const v = v1Transition(file, text);
-      const [c0, c12, c24, c36] = v.checkpoints;
-      expect(v.checkpoints.map((c) => c.month)).toEqual([0, 12, 24, 36]);
-      expect(new Set(v.checkpoints.map((c) => c.endTick)).size).toBe(1);
-      expect(c0!.scale).toBeLessThan(0.05);
-      expect(c12!.scale).toBeCloseTo(0.5, 1);
-      expect([c24!.scale, c36!.scale]).toEqual([1, 1]);
-      expect(v.warnings).toEqual([BALANCE.adaptation.months - BALANCE.adaptation.warnMonthsBefore]);
-      expect(v.ended).toEqual([BALANCE.adaptation.months]);
-      expect(v.firesDuring).toBe(0);
-      expect(c12!.active).toBeGreaterThanOrEqual(0.95 * c0!.active);
-      expect(c24!.active).toBeGreaterThanOrEqual(0.9 * c0!.active);
-      expect(c12!.population).toBeGreaterThanOrEqual(0.95 * c0!.population);
-      expect(v.ok).toBe(true);
-    });
-  }
-});

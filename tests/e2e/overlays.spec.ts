@@ -26,7 +26,7 @@ async function boot(page: Page, query = '?seed=42&speed=0'): Promise<string[]> {
   return errors;
 }
 
-/** A small town south of x = 28: a street from the highway, R/C/I zones, a plant by the industry. */
+/** A small town south of x = 28: a street from the highway, R/C/I zones, a coal plant (4×4) by the industry. */
 async function town(page: Page): Promise<void> {
   const ok = await page.evaluate(() => {
     const c = window.__city!;
@@ -36,7 +36,7 @@ async function town(page: Page): Promise<void> {
       c.dispatch({ type: 'zone', rect: { x: 29, y: 30, w: 3, h: 9 }, zone: 'R' }).ok,
       c.dispatch({ type: 'zone', rect: { x: 25, y: 30, w: 3, h: 4 }, zone: 'C' }).ok,
       c.dispatch({ type: 'zone', rect: { x: 25, y: 34, w: 3, h: 5 }, zone: 'I' }).ok,
-      c.dispatch({ type: 'placeBuilding', kind: 'power_plant', x: 23, y: 36 }).ok,
+      c.dispatch({ type: 'placeBuilding', kind: 'coal_plant', x: 22, y: 35 }).ok, // x 22–25, y 35–38: by the highway
     ];
     for (let y = 30; y < 39; y++) results.push(c.debugSpawn({ kind: 'R', x: 30, y, level: 1 }).ok);
     for (let y = 34; y < 39; y++) results.push(c.debugSpawn({ kind: 'R', x: 29, y, level: 1 }).ok);
@@ -178,7 +178,7 @@ test('the inspector says why a tile does not grow: no road, cut-off road, no pow
   expect(await reasons(page, 38, 26)).toEqual(['road_not_connected']);
   await expect(info).toContainText('not connected to the highway');
   // 3. No power: a young shop next to the street, no plant on its roads after the plant goes.
-  await page.evaluate(() => window.__city!.dispatch({ type: 'bulldoze', rect: { x: 23, y: 36, w: 1, h: 1 } }));
+  await page.evaluate(() => window.__city!.dispatch({ type: 'bulldoze', rect: { x: 22, y: 35, w: 1, h: 1 } }));
   const shop = await reasons(page, 27, 31);
   expect(shop).toContain('no_power');
   await expect(info.getByTestId('growth-checklist')).toContainText('Stage 2 needs all of these');
@@ -250,7 +250,7 @@ test('a low-density house without power: the checklist names power and density, 
   const power = panel.locator('[data-testid="issue"][data-code="power_shortage"]');
   await expect(power).toContainText('Growth waits for power');
   await expect(power).toContainText('need power to grow, then denser zoning');
-  await expect(power.getByTestId('issue-action')).toHaveText(['Build a power plant']);
+  await expect(power.getByTestId('issue-action')).toHaveText(['Build a coal power plant']);
   await power.getByTestId('issue-action').click();
   await expect(panel).toHaveCount(0);
   expect(await snapshot(page)).toMatchObject({ tool: 'place-power', overlay: 'power' });
@@ -259,7 +259,7 @@ test('a low-density house without power: the checklist names power and density, 
   // The fix bar says so at once; leaving the tool brings the list back by itself (UX review Low 1).
   const site = at(10, 2);
   await clickAt(page, site);
-  expect((await tileInfo(page, site)).buildingInfo).toMatchObject({ kind: 'power_plant', state: 'active' });
+  expect((await tileInfo(page, site)).buildingInfo).toMatchObject({ kind: 'coal_plant', state: 'active' });
   await expect(page.getByTestId('issue-fix')).toHaveAttribute('data-state', 'resolved');
   await page.keyboard.press('Escape');
   await expect(panel).toBeVisible();

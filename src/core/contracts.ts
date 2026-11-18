@@ -1,9 +1,9 @@
-// Contracts of the proto-2 data that later tasks produce (P2-00): shapes, units and invariants fixed
-// before the systems exist, so the simulation, inspector, forecast, UI and saves agree. Nothing here
-// runs the systems; the few functions are the invariant checks every producer and loader must pass.
-// The saved storage that already exists (density, building fields, funding, options, incidents,
-// adaptation, waste store) is in state.ts and world/. Owner of each part: see its comment and
-// specs/proto-2/ARCHITECTURE.md §2–§3.
+// Contracts of the proto-2 and proto-3 data that the systems produce (P2-00, P3-00): shapes, units and
+// invariants fixed before the systems exist, so the simulation, inspector, forecast, UI and saves agree.
+// Nothing here runs the systems; the few functions are the invariant checks every producer and loader
+// must pass. The saved storage itself (density, building fields, funding, loans, strikes, tax memory,
+// ordinances, options, incidents, waste store) is in state.ts and world/. Owner of each part: see its
+// comment, specs/proto-2/ARCHITECTURE.md §2–§3 and specs/proto-3/ARCHITECTURE.md §2.
 
 import { EXPENSE_LINES, type ExpenseLine } from './config/civic.ts';
 import type { MonthReport, PerZone } from './state.ts';
@@ -12,25 +12,34 @@ import type { Department, PlaceableKind, ServiceKind, TileIndex } from './types.
 // ---------------------------------------------------------------- finance (P2-03)
 
 /**
- * The one loan (GAME_DESIGN §4.3), `economy.loan` (`null` when none is outstanding; the record is
- * dropped after the last payment). Whole dollars. Principal is repaid in equal whole parts rounded
- * down, the last payment takes the rest; interest is `round(outstanding · monthlyRateBp / 10 000)`,
- * charged at each month close before the principal, starting with the month it was taken.
+ * A loan of `economy.loans` (proto-3 v3 shape, GAME_DESIGN proto-3 §4; the record is dropped after the
+ * last payment). Whole dollars; the rate in basis points a year. Interest is charged at each month close
+ * before the principal, starting with the month it was taken: `round(outstanding · annualRateBp / 120 000)`.
+ * Until P3-03 brings the SC4 annuity, the proto-2 schedule runs (bridge, DECISIONS P3-D09): principal in
+ * equal whole parts of `payment = floor(principal / termMonths)`, the last payment takes the rest.
  */
 export interface LoanState {
   principal: number;
   outstanding: number;
   termMonths: number;
-  monthlyRateBp: number;
+  /** Interest a year in basis points (600 = 6 %). */
+  annualRateBp: number;
+  /** The regular monthly payment of the schedule (proto-2 schedule: its principal part). */
+  payment: number;
   /** Closed months paid so far, 0..termMonths − 1 while outstanding. */
   monthsPaid: number;
   /** Tick of the `takeLoan` command. */
   takenTick: number;
 }
 
-/** The regular principal part: equal whole parts, the last one takes the remainder. */
+/** The regular principal part of the proto-2 schedule: equal whole parts, the last one takes the remainder. */
 export function loanPrincipalPart(loan: Pick<LoanState, 'principal' | 'termMonths'>): number {
   return Math.floor(loan.principal / loan.termMonths);
+}
+
+/** Interest of a month on the outstanding amount: `round(outstanding · annualRateBp / 120 000)`. */
+export function loanInterest(loan: Pick<LoanState, 'outstanding' | 'annualRateBp'>): number {
+  return Math.round((loan.outstanding * loan.annualRateBp) / 120_000);
 }
 
 function isWhole(value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): value is number {
@@ -41,9 +50,10 @@ function isWhole(value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): value 
 export function loanIssue(loan: LoanState): string | null {
   if (!isWhole(loan.principal, 1)) return 'principal: expected a whole number ≥ 1';
   if (!isWhole(loan.termMonths, 1, 1200)) return 'termMonths: expected 1..1200';
-  if (!isWhole(loan.monthlyRateBp, 0, 10_000)) return 'monthlyRateBp: expected 0..10 000';
+  if (!isWhole(loan.annualRateBp, 0, 100_000)) return 'annualRateBp: expected 0..100 000';
   if (!isWhole(loan.monthsPaid, 0, loan.termMonths - 1)) return 'monthsPaid: expected 0..termMonths − 1 while outstanding';
   if (!isWhole(loan.takenTick)) return 'takenTick: expected a whole tick';
+  if (loan.payment !== loanPrincipalPart(loan)) return `payment: ${loan.payment}, the schedule says ${loanPrincipalPart(loan)}`;
   const expected = loan.principal - loan.monthsPaid * loanPrincipalPart(loan);
   return loan.outstanding === expected ? null : `outstanding: ${loan.outstanding}, the schedule says ${expected}`;
 }
@@ -55,7 +65,7 @@ export function loanIssue(loan: LoanState): string | null {
  * preview or a rejected command posts nothing. Invariant: `ledgerClosing(ledger) === economy.funds`.
  */
 export interface CashLedger {
-  /** Funds when the month opened (for a migrated v1 city: funds at the migration). */
+  /** Funds when the month opened. */
   openingFunds: number;
   taxes: PerZone<number>;
   loanDraws: number;
@@ -103,10 +113,7 @@ export function ledgerIssue(l: CashLedger, funds: number): string | null {
   return closing === funds ? null : `ledger closes at ${closing}, funds are ${funds}`;
 }
 
-/**
- * What a closed month adds to `MonthReport` (P2-03 extends it; legacy v1 rows get `legacy: true` and
- * no invented cash flow, P2-07). `expenses` grows to every `ExpenseLine`.
- */
+/** What a closed month adds to `MonthReport` (P2-03 extends it). `expenses` grows to every `ExpenseLine`. */
 export interface MonthCashflow {
   openingFunds: number;
   taxes: number;
@@ -123,9 +130,7 @@ export interface MonthReportProto2 {
   populationEnd: number;
   /** Operating result: taxes − operating expenses (interest included, principal and one-offs not). */
   operatingNet: number;
-  /** `null` on legacy rows. */
-  cashflow: MonthCashflow | null;
-  legacy: boolean;
+  cashflow: MonthCashflow;
 }
 
 function sumValues(record: Readonly<Record<string, number>>): number {
@@ -136,8 +141,8 @@ function sumValues(record: Readonly<Record<string, number>>): number {
 
 /**
  * What is wrong with a closed month, or `null` (loaders, tests): every expense line whole and ≥ 0, the
- * operating result equal to taxes minus expenses, and — unless the row is `legacy` (then `cashflow` is
- * `null`) — a cash flow that adds up, agrees with the taxes and expenses and closes at the report's funds.
+ * operating result equal to taxes minus expenses, and a cash flow that adds up, agrees with the taxes
+ * and expenses and closes at the report's funds.
  */
 export function monthReportIssue(r: MonthReport): string | null {
   const lines = Object.keys(r.expenses ?? {});
@@ -151,10 +156,8 @@ export function monthReportIssue(r: MonthReport): string | null {
   const taxes = r.income.R + r.income.C + r.income.I;
   const operating = sumValues(r.expenses);
   if (r.operatingNet !== taxes - operating) return `operatingNet: ${r.operatingNet}, taxes − expenses is ${taxes - operating}`;
-  if (typeof r.legacy !== 'boolean') return 'legacy: expected a boolean';
-  if (r.legacy !== (r.cashflow === null)) return 'cashflow: null exactly on legacy rows';
   const c = r.cashflow;
-  if (!c) return null;
+  if (typeof c !== 'object' || c === null) return 'cashflow: expected an object';
   if (!Number.isSafeInteger(c.openingFunds) || !Number.isSafeInteger(c.closingFunds)) return 'cashflow: expected whole funds';
   for (const key of ['taxes', 'loanDraws', 'capitalOutflows', 'operatingExpenses', 'principalPaid'] as const) {
     if (!isWhole(c[key])) return `cashflow.${key}: expected a whole number ≥ 0`;
@@ -347,7 +350,7 @@ export interface LocalFireReport {
 
 /**
  * Causes the city summary ranks (GAME_DESIGN §7, P2-D26): one entry per cause, never one per building.
- * City-wide entries (money, the v1 transition) come first; the rest are ranked by the residents and jobs
+ * City-wide entries (money) come first; the rest are ranked by the residents and jobs
  * they touch. Each cause has its own fix: a service short of places wants capacity or funding, one out
  * of reach wants a building closer, a stopped facility wants what it lacks, a full landfill more room.
  */
@@ -356,8 +359,6 @@ export type CityProblemCode =
   | 'funds_negative'
   /** The conditional forecast goes below zero (`detail.month`: 1..12, `detail.funds`). */
   | 'forecast_deficit'
-  /** A city from a v1 save phases the new rules in (`detail.monthsLeft`, `detail.scale` 0..1). */
-  | 'adaptation'
   /** Consumers in reach of a working facility of `service` that has no places left (`amount`: unserved units). */
   | 'service_over_capacity'
   /** Consumers with no facility of `service` within its radius while the city has some (`amount`: unserved units). */
@@ -405,7 +406,6 @@ export type CityProblemCode =
 export const CITY_PROBLEM_CODES: readonly CityProblemCode[] = [
   'funds_negative',
   'forecast_deficit',
-  'adaptation',
   'service_over_capacity',
   'service_out_of_range',
   'service_missing',
@@ -439,7 +439,7 @@ export type StoppedReason = Exclude<FacilityStatus, 'working' | 'construction'>;
 export interface CityProblem {
   code: CityProblemCode;
   severity: ProblemSeverity;
-  /** About the whole city (money, the transition): listed first, not ranked by people. */
+  /** About the whole city (money): listed first, not ranked by people. */
   cityWide: boolean;
   /** The service of `service_*` problems. */
   service: ServiceKind | null;

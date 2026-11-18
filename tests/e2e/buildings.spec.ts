@@ -37,8 +37,8 @@ test('every kind, stage and state is drawn; one changed building rebuilds one ch
     }
     ok.push(city.debugSpawn({ kind: 'R', x: 31, y: 32, w: 2 }).ok);
     ok.push(city.debugSpawn({ kind: 'C', x: 33, y: 32, w: 2, state: 'construction' }).ok);
-    ok.push(city.debugSpawn({ kind: 'power_plant', x: 35, y: 32 }).ok);
-    ok.push(city.debugSpawn({ kind: 'water_pump', x: 37, y: 32 }).ok);
+    ok.push(city.debugSpawn({ kind: 'coal_plant', x: 35, y: 32 }).ok); // 4×4: x 35–38
+    ok.push(city.debugSpawn({ kind: 'water_pump', x: 39, y: 32 }).ok);
     // A 2×2 over the chunk corner: anchor in chunk 6, footprint into 7, 10 and 11.
     ok.push(city.debugSpawn({ kind: 'I', x: 47, y: 31, w: 2 }).ok);
     return ok;

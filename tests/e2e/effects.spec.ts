@@ -13,7 +13,7 @@ import {
 } from './helpers.ts';
 
 // What a building will do before it is placed (UX review Medium 2, DECISIONS P2-D55), like a player in
-// demo-64: a power plant hovered next to homes draws its smoke and the tooltip counts the homes it
+// demo-64: a coal power plant hovered next to homes draws its smoke and the tooltip counts the homes it
 // pollutes (the same number the preview computed); far from homes the smoke is drawn but no line comes; a
 // police station hovered by an uncovered district says how many more residents it would protect — more
 // than none, no more than the city's police shortfall that the Services panel shows. The debug API only
@@ -22,56 +22,70 @@ import {
 test.use({ viewport: { width: 1280, height: 800 } });
 
 interface Sites {
-  /** A free 2×2 with the most homes within 4 tiles. */
+  /** A free 4×4 (the coal plant, P3-00) with the most homes within 4 tiles. */
   smoky: Tile;
-  /** A free 2×2 with no home, shop or R/C lot within 10 tiles. */
+  /** A free 4×4 with no home, shop or R/C lot within 10 tiles. */
   clean: Tile;
-  /** A free 2×2 with a road, reaching the most homes beyond the reach of every police station. */
+  /** A free 3×2 (the police station) with a road, reaching the most homes beyond the reach of every police station. */
   uncovered: Tile;
 }
 
-/** Free 2×2 spots of the map and what is around them (reading the map to aim only). */
+/** Footprints of the kinds the test places (w along x, h along y). */
+const PLANT = { w: 4, h: 4 };
+const STATION = { w: 3, h: 2 };
+
+/** Free spots of the map for those footprints and what is around them (reading the map to aim only). */
 async function sites(page: Page): Promise<Sites> {
-  return page.evaluate(() => {
-    const c = window.__city!;
-    const n = c.getSnapshot().mapSize;
-    const tiles = Array.from({ length: n * n }, (_, i) => c.getTile(i % n, Math.floor(i / n))!);
-    const at = (x: number, y: number) => (x < 0 || y < 0 || x >= n || y >= n ? null : tiles[y * n + x]!);
-    const free = (x: number, y: number): boolean =>
-      [[0, 0], [1, 0], [0, 1], [1, 1]].every(([dx, dy]) => {
-        const t = at(x + dx!, y + dy!);
-        return t !== null && t.building === 0 && t.road === 0 && t.zone !== 4;
-      });
-    const homes = tiles.filter((t) => t.buildingInfo?.kind === 'R' && t.buildingInfo.x === t.x && t.buildingInfo.y === t.y);
-    const stations = tiles.filter((t) => t.buildingInfo?.kind === 'police_station' && t.buildingInfo.x === t.x && t.buildingInfo.y === t.y);
-    // Chebyshev distance between a 2×2 at (x, y) and a 1×1 or 2×2 footprint.
-    const dist = (x: number, y: number, b: { x: number; y: number; w: number; h: number }): number =>
-      Math.max(Math.max(0, b.x - (x + 1), x - (b.x + b.w - 1)), Math.max(0, b.y - (y + 1), y - (b.y + b.h - 1)));
-    const outOfReach = homes.filter((h) => stations.every((s) => dist(s.x, s.y, h.buildingInfo!) > 12));
-    let smoky: { x: number; y: number; k: number } | null = null;
-    let clean: { x: number; y: number } | null = null;
-    let uncovered: { x: number; y: number; k: number } | null = null;
-    for (let y = 2; y < n - 3; y++) {
-      for (let x = 2; x < n - 3; x++) {
-        if (!free(x, y)) continue;
-        const near = homes.filter((h) => dist(x, y, h.buildingInfo!) <= 4).length;
-        if (!smoky || near > smoky.k) smoky = { x, y, k: near };
-        let lonely = true;
-        for (let dy = -10; dy <= 11 && lonely; dy++) {
-          for (let dx = -10; dx <= 11 && lonely; dx++) {
-            const t = at(x + dx, y + dy);
-            if (t && (t.zone === 1 || t.zone === 2)) lonely = false;
+  return page.evaluate(
+    ([plant, station]) => {
+      const c = window.__city!;
+      const n = c.getSnapshot().mapSize;
+      const tiles = Array.from({ length: n * n }, (_, i) => c.getTile(i % n, Math.floor(i / n))!);
+      const at = (x: number, y: number) => (x < 0 || y < 0 || x >= n || y >= n ? null : tiles[y * n + x]!);
+      type Size = { w: number; h: number };
+      const cells = (x: number, y: number, s: Size) => {
+        const out = [];
+        for (let dy = 0; dy < s.h; dy++) for (let dx = 0; dx < s.w; dx++) out.push(at(x + dx, y + dy));
+        return out;
+      };
+      const free = (x: number, y: number, s: Size): boolean =>
+        cells(x, y, s).every((t) => t !== null && t.building === 0 && t.road === 0 && t.zone !== 4);
+      const homes = tiles.filter((t) => t.buildingInfo?.kind === 'R' && t.buildingInfo.x === t.x && t.buildingInfo.y === t.y);
+      const stations = tiles.filter((t) => t.buildingInfo?.kind === 'police_station' && t.buildingInfo.x === t.x && t.buildingInfo.y === t.y);
+      // Chebyshev distance between a footprint of size `s` at (x, y) and a building's footprint.
+      const dist = (x: number, y: number, s: Size, b: { x: number; y: number; w: number; h: number }): number =>
+        Math.max(Math.max(0, b.x - (x + s.w - 1), x - (b.x + b.w - 1)), Math.max(0, b.y - (y + s.h - 1), y - (b.y + b.h - 1)));
+      const reachOf = 12; // police reach of the station (the proto-2 rule through the P3-D09 bridge)
+      const outOfReach = homes.filter((h) => stations.every((s) => dist(s.x, s.y, s.buildingInfo!, h.buildingInfo!) > reachOf));
+      let smoky: { x: number; y: number; k: number } | null = null;
+      let clean: { x: number; y: number } | null = null;
+      let uncovered: { x: number; y: number; k: number } | null = null;
+      for (let y = 2; y < n - 2 - plant.h; y++) {
+        for (let x = 2; x < n - 2 - plant.w; x++) {
+          if (free(x, y, plant)) {
+            const near = homes.filter((h) => dist(x, y, plant, h.buildingInfo!) <= 4).length;
+            if (!smoky || near > smoky.k) smoky = { x, y, k: near };
+            let lonely = true;
+            for (let dy = -10; dy < plant.h + 10 && lonely; dy++) {
+              for (let dx = -10; dx < plant.w + 10 && lonely; dx++) {
+                const t = at(x + dx, y + dy);
+                if (t && (t.zone === 1 || t.zone === 2)) lonely = false;
+              }
+            }
+            if (lonely && !clean) clean = { x, y };
+          }
+          if (free(x, y, station)) {
+            const road = cells(x, y, station).some((t) => t!.access === 1);
+            const reach = outOfReach.filter((h) => dist(x, y, station, h.buildingInfo!) <= reachOf).length;
+            if (road && (!uncovered || reach > uncovered.k)) uncovered = { x, y, k: reach };
           }
         }
-        if (lonely && !clean) clean = { x, y };
-        const road = [[0, 0], [1, 0], [0, 1], [1, 1]].some(([dx, dy]) => at(x + dx!, y + dy!)!.access === 1);
-        const reach = outOfReach.filter((h) => dist(x, y, h.buildingInfo!) <= 12).length;
-        if (road && (!uncovered || reach > uncovered.k)) uncovered = { x, y, k: reach };
       }
-    }
-    if (!smoky || !clean || !uncovered || smoky.k === 0 || uncovered.k === 0) throw new Error('demo-64 has the three kinds of spots');
-    return { smoky: { x: smoky.x, y: smoky.y }, clean, uncovered: { x: uncovered.x, y: uncovered.y } };
-  });
+      if (!smoky || !clean || !uncovered || smoky.k === 0 || uncovered.k === 0) throw new Error('demo-64 has the three kinds of spots');
+      return { smoky: { x: smoky.x, y: smoky.y }, clean, uncovered: { x: uncovered.x, y: uncovered.y } };
+    },
+    [PLANT, STATION] as const,
+  );
 }
 
 /** The whole number after `prefix` in a line ("Pollutes 44 homes", "Would protect 1,189 more"). */
@@ -101,7 +115,7 @@ test('a power plant: its smoke over the homes nearby, counted in the tooltip; a 
   await aimAt(page, smoky);
   await waitForCameraIdle(page);
   await hoverTile(page, smoky);
-  await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'power_plant', ...smoky });
+  await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'coal_plant', ...smoky });
   await expect(effect).toHaveText(/^Pollutes \d+ homes?.* nearby: up to -\d+ desirability$/);
   await expect(effect).toHaveAttribute('data-effect', 'harm');
   const near = await preview(page);
@@ -117,7 +131,7 @@ test('a power plant: its smoke over the homes nearby, counted in the tooltip; a 
   await aimAt(page, clean);
   await waitForCameraIdle(page);
   await hoverTile(page, clean);
-  await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'power_plant', ...clean });
+  await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'coal_plant', ...clean });
   await expect(page.getByTestId('tool-tooltip')).toBeVisible();
   await expect(effect).toHaveCount(0);
   const far = await preview(page);

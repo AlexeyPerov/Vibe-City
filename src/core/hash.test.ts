@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hashState } from './hash.ts';
 import { nextU32 } from './rng.ts';
+import { newLoan } from './sim/finance.ts';
 import { createNewGame } from './state.ts';
 import { addBuilding } from './world/buildings.ts';
 
@@ -46,11 +47,30 @@ describe('hashState', () => {
       // Proto-2 authoritative state the month close reads and writes (P2-06).
       (s) => void nextU32(s.incidents.rng),
       (s) => (s.options.localFires = false),
-      (s) => (s.adaptation = { startTick: 0, endTick: 720 }),
       (s) => (s.economy.funding.fire = 50),
       (s) => s.waste.street.push({ tile: 7, amount: 3 }),
       (s) => s.waste.landfill.push({ tile: 9, stored: 3, remainder: 1 }),
       (s) => (s.world.density[100] = 1),
+      // Proto-3 storage (P3-00): loans, strikes, tax memory, ordinances, a building's own funding.
+      (s) => s.economy.loans.push(newLoan(0)),
+      (s) => (s.economy.strikes.police = { untilTick: 90 }),
+      (s) => (s.economy.taxPeak.R = { rate: 12, untilTick: 90 }),
+      (s) => s.economy.ordinances.push('curfew'),
+      (s) =>
+        void addBuilding(s, {
+          kind: 'coal_plant',
+          x: 0,
+          y: 0,
+          w: 4,
+          h: 4,
+          level: 1,
+          variant: 1,
+          state: 'active',
+          readyAt: 0,
+          bornAt: 0,
+          troubleMonths: 0,
+          funding: 80,
+        }),
       (s) =>
         void addBuilding(s, {
           kind: 'C',

@@ -6,7 +6,7 @@
 // month close; pure, never saved. The renderer turns cells and values into colours (overlay-modes.ts).
 
 import { BALANCE } from '../config/balance.ts';
-import { serviceBuildingKind } from '../config/civic.ts';
+import { catalogSpec, serviceOfKind } from '../config/civic.ts';
 import type { GameState } from '../state.ts';
 import { isZoneKey, RoadType, ZoneType, zoneKeyOf, type ServiceKind } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
@@ -117,8 +117,7 @@ function serviceMap(state: GameState, ctx: DiagnosticsContext, service: ServiceK
       if (value !== null) stamp(state, data, b, MapCell.value, value);
     }
   }
-  const kind = serviceBuildingKind(service);
-  stampFacilities(state, data, (b) => b.kind === kind);
+  stampFacilities(state, data, (b) => serviceOfKind(b.kind) === service);
 }
 
 /** The parks term of every tile as desirability adds it: the park field times the tile zone's share. */
@@ -157,7 +156,7 @@ function wasteMap(state: GameState, data: MapData): void {
     if (data.cells[p.tile] === MapCell.value) continue; // a pile under a building's own backlog shows the larger
     stamp(state, data, { x: p.tile % width, y: Math.floor(p.tile / width), w: 1, h: 1 }, p.amount > free ? MapCell.value : MapCell.clean, Math.max(0, p.amount - free));
   }
-  stampFacilities(state, data, (b) => b.kind === 'recycling_center' || b.kind === 'incinerator');
+  stampFacilities(state, data, (b) => catalogSpec(b.kind)?.role === 'waste');
 }
 
 /**

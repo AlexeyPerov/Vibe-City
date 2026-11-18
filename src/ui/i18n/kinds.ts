@@ -1,0 +1,73 @@
+// English names of the placeable kinds (proto-3 catalog, GAME_DESIGN proto-3 §2): our own names (DECISIONS
+// proto-3 P3-D05), one table that every other text table builds on — titles, phrases with an article,
+// plurals. The SC4 prototype of a kind is named only in the balance comments, never here.
+
+import { PLACEABLE_KINDS } from '../../core/config/civic.ts';
+import type { PlaceableKind } from '../../core/types.ts';
+
+interface KindName {
+  /** Lower-case singular: "police station". */
+  one: string;
+  /** Lower-case plural: "police stations". */
+  many: string;
+  /** Indefinite article: "a" or "an". */
+  article: 'a' | 'an';
+}
+
+const NAMES: Readonly<Record<PlaceableKind, KindName>> = {
+  police_post: { one: 'police post', many: 'police posts', article: 'a' },
+  police_station: { one: 'police station', many: 'police stations', article: 'a' },
+  police_headquarters: { one: 'police headquarters', many: 'police headquarters', article: 'a' },
+  fire_station: { one: 'fire station', many: 'fire stations', article: 'a' },
+  fire_headquarters: { one: 'fire headquarters', many: 'fire headquarters', article: 'a' },
+  primary_school: { one: 'primary school', many: 'primary schools', article: 'a' },
+  secondary_school: { one: 'secondary school', many: 'secondary schools', article: 'a' },
+  clinic: { one: 'clinic', many: 'clinics', article: 'a' },
+  medical_center: { one: 'medical center', many: 'medical centers', article: 'a' },
+  lawn: { one: 'lawn', many: 'lawns', article: 'a' },
+  park: { one: 'small park', many: 'small parks', article: 'a' },
+  playground: { one: 'playground', many: 'playgrounds', article: 'a' },
+  square: { one: 'square', many: 'squares', article: 'a' },
+  green: { one: 'park green', many: 'park greens', article: 'a' },
+  plaza: { one: 'plaza', many: 'plazas', article: 'a' },
+  large_park: { one: 'large park', many: 'large parks', article: 'a' },
+  large_plaza: { one: 'large plaza', many: 'large plazas', article: 'a' },
+  wind_turbine: { one: 'wind turbine', many: 'wind turbines', article: 'a' },
+  gas_plant: { one: 'gas power plant', many: 'gas power plants', article: 'a' },
+  coal_plant: { one: 'coal power plant', many: 'coal power plants', article: 'a' },
+  oil_plant: { one: 'oil power plant', many: 'oil power plants', article: 'an' },
+  water_tower: { one: 'water tower', many: 'water towers', article: 'a' },
+  water_pump: { one: 'water pump', many: 'water pumps', article: 'a' },
+  recycling_center: { one: 'recycling center', many: 'recycling centers', article: 'a' },
+  waste_to_energy: { one: 'waste-to-energy plant', many: 'waste-to-energy plants', article: 'a' },
+};
+
+/** "police station". */
+export function kindName(kind: PlaceableKind): string {
+  return NAMES[kind].one;
+}
+
+/** "Police station". */
+export function kindTitle(kind: PlaceableKind): string {
+  const one = NAMES[kind].one;
+  return one.charAt(0).toUpperCase() + one.slice(1);
+}
+
+/** "a police station", "an oil power plant". */
+export function kindWithArticle(kind: PlaceableKind): string {
+  const n = NAMES[kind];
+  return `${n.article} ${n.one}`;
+}
+
+/** ["police station", "police stations"]. */
+export function kindPlural(kind: PlaceableKind): [string, string] {
+  return [NAMES[kind].one, NAMES[kind].many];
+}
+
+/** A table over every placeable kind built from its name. */
+export function byKind<T>(make: (kind: PlaceableKind) => T): Record<PlaceableKind, T> {
+  return Object.fromEntries(PLACEABLE_KINDS.map((k) => [k, make(k)])) as Record<PlaceableKind, T>;
+}
+
+// The catalog and this table list the same kinds (a new kind needs a name here).
+for (const kind of PLACEABLE_KINDS) if (!NAMES[kind]) throw new Error(`kinds.ts: ${kind} has no name`);

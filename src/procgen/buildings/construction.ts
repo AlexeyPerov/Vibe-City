@@ -28,33 +28,37 @@ function crane(ctx: Ctx, x: number, z: number, height: number, jib: number, cj: 
   b.box(hx - 0.04, hy - 0.04, z - 0.03, hx + 0.04, hy, z + 0.03, pick(ctx, COMMON.crates));
 }
 
-/** Site for any building kind; size and level pick the frame height and whether a crane is up. */
+/**
+ * Site for any building kind and footprint (1×1 up to 4×4, also oblong ones): size and level pick
+ * the frame (columns per tile, floors) and whether a crane is up. A square 1×1 or 2×2 site is the
+ * same as before proto-3.
+ */
 export function constructionSite(ctx: Ctx): void {
-  const s = ctx.size;
-  const large = s === 2;
+  const { w, h } = ctx;
+  const large = w >= 2 && h >= 2;
   lot(ctx, 'gravel');
   const inset = large ? 0.24 : 0.16;
   const x0 = inset;
   const z0 = inset;
-  const x1 = s - inset + (large ? 0 : 0.02);
-  const z1 = s - inset - (large ? 0.1 : 0.06);
+  const x1 = w - inset + (large ? 0 : 0.02);
+  const z1 = h - inset - (large ? 0.1 : 0.06);
   ctx.b.box(x0 - 0.03, LOT_TOP, z0 - 0.03, x1 + 0.03, SLAB_TOP, z1 + 0.03, COMMON.concrete);
-  // Low buildings (civic 2×2, P2-08) get a frame that fits their height limit and no crane; zone
+  // Low buildings (civic, P2-08) get a frame that fits their height limit and no crane; zone
   // buildings are never clamped (their limits are far above the frame).
   const crane_ = (large || ctx.level === 3) && ctx.maxHeight >= CRANE_MIN_HEIGHT;
   const [fMin, fMax, fh] = large ? [6, 8, 0.21] : ctx.level === 3 ? [4, 5, 0.2] : ctx.level === 2 ? [2, 3, 0.2] : [1, 2, 0.18];
   const floors = Math.max(1, Math.min(randInt(ctx, fMin, fMax), Math.floor((ctx.maxHeight - 0.12 - SLAB_TOP) / fh)));
   const top = SLAB_TOP + floors * fh;
-  // Concrete frame: columns on a grid, floor slabs, the top floor only half poured.
-  const nx = large ? 4 : 3;
-  const nz = large ? 3 : 2;
+  // Concrete frame: columns on a grid (more of them on a bigger site), floor slabs, the top floor only half poured.
+  const nx = large ? Math.max(4, w + 2) : w + 2;
+  const nz = large ? Math.max(3, h + 1) : h + 1;
   const col = large ? 0.025 : 0.018;
   for (let i = 0; i < nx; i++) {
     for (let j = 0; j < nz; j++) {
       const x = x0 + ((x1 - x0) * i) / (nx - 1);
       const z = z0 + ((z1 - z0) * j) / (nz - 1);
-      const h = j === nz - 1 && i % 2 === 1 ? top - fh * 0.5 : top;
-      ctx.b.box(x - col / 2, SLAB_TOP, z - col / 2, x + col / 2, h, z + col / 2, COMMON.concrete);
+      const hh = j === nz - 1 && i % 2 === 1 ? top - fh * 0.5 : top;
+      ctx.b.box(x - col / 2, SLAB_TOP, z - col / 2, x + col / 2, hh, z + col / 2, COMMON.concrete);
     }
   }
   for (let f = 1; f <= floors; f++) {
@@ -84,18 +88,18 @@ export function constructionSite(ctx: Ctx): void {
     }
   }
   // Materials along the back edge (the crane, if any, stands at the back-left).
-  const mz = s - MARGIN - 0.07;
-  crates(ctx, s - MARGIN - 0.1, mz, randInt(ctx, 2, 3));
-  for (let i = 0; i < 3; i++) pipe(ctx, [s * 0.48, mz - 0.03 + i * 0.025], [s * 0.48 + 0.2, mz - 0.03 + i * 0.025], LOT_TOP + 0.012, 0.01, COMMON.metalDark);
+  const mz = h - MARGIN - 0.07;
+  crates(ctx, w - MARGIN - 0.1, mz, randInt(ctx, 2, 3));
+  for (let i = 0; i < 3; i++) pipe(ctx, [w * 0.48, mz - 0.03 + i * 0.025], [w * 0.48 + 0.2, mz - 0.03 + i * 0.025], LOT_TOP + 0.012, 0.01, COMMON.metalDark);
   if (large) {
-    ctx.b.pyramid(1.25, 1.72, 1.5, 1.92, LOT_TOP, 0.08, COMMON.wood);
-    ctx.b.box(1.66, LOT_TOP, MARGIN + 0.02, 1.9, LOT_TOP + 0.09, MARGIN + 0.12, COMMON.white, { top: COMMON.orange });
+    ctx.b.pyramid(w - 0.75, h - 0.28, w - 0.5, h - 0.08, LOT_TOP, 0.08, COMMON.wood);
+    ctx.b.box(w - 0.34, LOT_TOP, MARGIN + 0.02, w - 0.1, LOT_TOP + 0.09, MARGIN + 0.12, COMMON.white, { top: COMMON.orange });
   }
   if (crane_) {
     const cs = large ? 0.03 : 0.018;
     const cj = large ? 0.3 : 0.15;
     const mx = MARGIN + 0.01 + cj;
     const height = Math.min(top + (large ? rand(ctx, 1.6, 2.4) : rand(ctx, 0.7, 1.0)), ctx.maxHeight - (large ? 0.3 : 0.15));
-    crane(ctx, mx, s - MARGIN - 0.01 - cs * 1.6 - 0.04, height, x1 - mx - 0.02, cj, cs);
+    crane(ctx, mx, h - MARGIN - 0.01 - cs * 1.6 - 0.04, height, x1 - mx - 0.02, cj, cs);
   }
 }

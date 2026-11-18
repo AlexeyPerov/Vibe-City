@@ -1,44 +1,100 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CIVIC_KINDS, DEPARTMENTS, SERVICE_KINDS, UTILITY_KINDS } from '../types.ts';
+import { CIVIC_KINDS, DEPARTMENTS, MAX_FOOTPRINT_SIDE, SERVICE_KINDS, UTILITY_KINDS, type PlaceableKind } from '../types.ts';
 import { BALANCE } from './balance.ts';
-import { catalogSpec, EXPENSE_LINES, kindsOfDepartment, PLACEABLE_KINDS, placeableSpec, serviceBuildingKind } from './civic.ts';
+import {
+  catalogSpec,
+  DEFAULT_POWER_KIND,
+  DEFAULT_WATER_KIND,
+  defaultKindOf,
+  EXPENSE_LINES,
+  KIND_ROLES,
+  kindsOf,
+  kindsOfDepartment,
+  kindsOfRole,
+  PLACEABLE_KINDS,
+  placeableSpec,
+  producesFor,
+  serviceOfKind,
+  utilityKindsOf,
+} from './civic.ts';
 
-describe('placeable catalog (P2-00)', () => {
+/** GAME_DESIGN proto-3 §2: id → [w, h, cost, upkeep]. The catalog must say exactly this. */
+const GAME_DESIGN_TABLE: Readonly<Record<PlaceableKind, readonly [number, number, number, number]>> = {
+  police_post: [1, 1, 80, 40],
+  police_station: [3, 2, 250, 125],
+  police_headquarters: [3, 3, 800, 250],
+  fire_station: [1, 2, 250, 125],
+  fire_headquarters: [3, 2, 800, 250],
+  primary_school: [2, 2, 300, 400],
+  secondary_school: [4, 4, 1050, 750],
+  clinic: [2, 2, 400, 400],
+  medical_center: [3, 3, 1100, 1200],
+  lawn: [1, 1, 40, 5],
+  park: [1, 1, 40, 5],
+  playground: [1, 1, 90, 10],
+  square: [1, 1, 90, 10],
+  green: [2, 2, 160, 15],
+  plaza: [2, 2, 210, 25],
+  large_park: [3, 3, 320, 25],
+  large_plaza: [3, 3, 400, 35],
+  wind_turbine: [2, 1, 500, 50],
+  gas_plant: [4, 4, 9000, 400],
+  coal_plant: [4, 4, 10000, 250],
+  oil_plant: [4, 4, 17000, 600],
+  water_tower: [1, 1, 150, 50],
+  water_pump: [1, 1, 1400, 350],
+  recycling_center: [3, 2, 5000, 350],
+  waste_to_energy: [4, 4, 25000, 1000],
+};
+
+describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
   it('has one record for every utility and civic kind, none for R/C/I', () => {
-    expect(PLACEABLE_KINDS).toEqual([...UTILITY_KINDS, ...CIVIC_KINDS]);
+    expect([...PLACEABLE_KINDS].sort()).toEqual([...UTILITY_KINDS, ...CIVIC_KINDS].sort());
+    expect(PLACEABLE_KINDS).toHaveLength(25);
     for (const kind of PLACEABLE_KINDS) expect(placeableSpec(kind).kind).toBe(kind);
-    for (const zone of ['R', 'C', 'I', 'landfill']) expect(catalogSpec(zone)).toBeNull();
+    for (const zone of ['R', 'C', 'I', 'landfill', 'power_plant', 'school', 'hospital', 'incinerator']) expect(catalogSpec(zone)).toBeNull();
   });
 
-  it('keeps the utilities of the first prototype exactly', () => {
+  it('every kind of GAME_DESIGN §2 with its SC4 size, price and upkeep', () => {
+    expect(Object.keys(GAME_DESIGN_TABLE).sort()).toEqual([...PLACEABLE_KINDS].sort());
+    for (const kind of PLACEABLE_KINDS) {
+      const [w, h, cost, upkeep] = GAME_DESIGN_TABLE[kind];
+      expect(placeableSpec(kind), kind).toMatchObject({ w, h, cost, upkeep });
+      expect(w <= MAX_FOOTPRINT_SIDE && h <= MAX_FOOTPRINT_SIDE, kind).toBe(true);
+    }
+  });
+
+  it('SC4 numbers of each role: strength and radius, places, output, park effects', () => {
+    expect(placeableSpec('police_post')).toMatchObject({ strength: 100, strengthEdge: 0, radius: 12 });
+    expect(placeableSpec('police_station')).toMatchObject({ strength: 200, strengthEdge: 0, radius: 24 });
+    expect(placeableSpec('police_headquarters')).toMatchObject({ strength: 300, strengthEdge: 0, radius: 37 });
+    for (const kind of kindsOf('fire')) expect(placeableSpec(kind)).toMatchObject({ strength: 200, strengthEdge: 50 });
+    expect(placeableSpec('fire_headquarters').radius).toBe(37);
+    expect(placeableSpec('primary_school')).toMatchObject({ places: 500, radius: 24, fleetShare: 100 / 400 });
+    expect(placeableSpec('secondary_school')).toMatchObject({ places: 750, radius: 32, fleetShare: 100 / 750 });
+    expect(placeableSpec('clinic')).toMatchObject({ places: 500, radius: 24, fleetShare: 100 / 400 });
+    expect(placeableSpec('medical_center')).toMatchObject({ places: 3000, radius: 37, fleetShare: 100 / 1200 });
+    expect(placeableSpec('coal_plant').output).toEqual({ resource: 'power', amount: 6000 });
+    expect(placeableSpec('coal_plant').air).toEqual({ strength: 200, radius: 16 });
+    expect(placeableSpec('wind_turbine').air).toBeNull();
+    expect(placeableSpec('water_pump').output).toEqual({ resource: 'water', amount: 20000 });
+    expect(placeableSpec('water_tower').consumption).toEqual({ power: 1, water: 0 });
+    expect(placeableSpec('waste_to_energy').output).toEqual({ resource: 'power', amount: 5000 });
+    expect(placeableSpec('large_park').parkEffect).toEqual({ res: { strength: 75, radius: 45 }, com: { strength: 30, radius: 15 } });
+    expect(placeableSpec('large_park').air).toEqual({ strength: -15, radius: 6 });
+    expect(placeableSpec('playground').parkEffect?.com).toEqual({ strength: 0, radius: 0 });
+  });
+
+  it('roles, departments and budget lines', () => {
+    expect(new Set(PLACEABLE_KINDS.map((k) => placeableSpec(k).role))).toEqual(new Set(KIND_ROLES));
     for (const kind of UTILITY_KINDS) {
-      const u = BALANCE.utilities[kind];
-      expect(placeableSpec(kind)).toMatchObject({
-        class: 'utility',
-        w: u.w,
-        h: u.h,
-        cost: u.cost,
-        upkeep: u.upkeep,
-        capacity: u.capacity,
-        powerUse: u.powerUse,
-        waterUse: 0,
-        buildDays: 0,
-        department: null,
-        demolishCost: Math.round(u.cost * BALANCE.costs.utilityDemolishShare),
-      });
+      const s = placeableSpec(kind);
+      expect(s.class).toBe('utility');
+      expect(s.department).toBeNull();
+      expect(s.expenseLine).toBe(s.role);
+      expect(s.output?.resource).toBe(s.role);
     }
-    expect(placeableSpec('power_plant').expenseLine).toBe('power');
-    expect(placeableSpec('water_pump').expenseLine).toBe('water');
-  });
-
-  it('civic footprints: park 1×1, everything else 2×2, never larger', () => {
-    for (const kind of CIVIC_KINDS) {
-      const { w, h } = placeableSpec(kind);
-      expect([w, h], kind).toEqual(kind === 'park' ? [1, 1] : [2, 2]);
-    }
-  });
-
-  it('every civic kind has a department that pays it, finite non-negative numbers and a road need', () => {
     for (const kind of CIVIC_KINDS) {
       const s = placeableSpec(kind);
       expect(s.class).toBe('civic');
@@ -46,30 +102,94 @@ describe('placeable catalog (P2-00)', () => {
       expect(s.expenseLine).toBe(s.department);
       expect(EXPENSE_LINES).toContain(s.expenseLine);
       expect(s.needs.road).toBe(true);
-      for (const n of [s.cost, s.upkeep, s.buildDays, s.powerUse, s.waterUse, s.capacity, s.radius, s.demolishCost]) {
+    }
+    expect(DEPARTMENTS.flatMap(kindsOfDepartment).sort()).toEqual([...CIVIC_KINDS].sort());
+    expect(kindsOfRole('parks')).toEqual(['lawn', 'park', 'playground', 'square', 'green', 'plaza', 'large_park', 'large_plaza']);
+    expect(kindsOfDepartment('waste')).toEqual(['recycling_center', 'waste_to_energy']);
+    expect(utilityKindsOf('power')).toEqual(['wind_turbine', 'gas_plant', 'coal_plant', 'oil_plant']);
+    expect(utilityKindsOf('water')).toEqual(['water_tower', 'water_pump']);
+  });
+
+  it('several kinds per service; the default kind is the successor of the proto-2 building', () => {
+    expect(kindsOf('police')).toEqual(['police_post', 'police_station', 'police_headquarters']);
+    expect(kindsOf('fire')).toEqual(['fire_station', 'fire_headquarters']);
+    expect(kindsOf('education')).toEqual(['primary_school', 'secondary_school']);
+    expect(kindsOf('health')).toEqual(['clinic', 'medical_center']);
+    for (const service of SERVICE_KINDS) {
+      expect(kindsOf(service)).toContain(defaultKindOf(service));
+      for (const kind of kindsOf(service)) expect(serviceOfKind(kind)).toBe(service);
+    }
+    expect(SERVICE_KINDS.map(defaultKindOf)).toEqual(['police_station', 'fire_station', 'primary_school', 'clinic']);
+    expect([DEFAULT_POWER_KIND, DEFAULT_WATER_KIND]).toEqual(['coal_plant', 'water_pump']);
+    expect(serviceOfKind('R')).toBeNull();
+    expect(serviceOfKind('park')).toBeNull();
+    expect(producesFor('gas_plant')).toBe('power');
+    expect(producesFor('water_tower')).toBe('water');
+    // The waste plant makes power from waste, but it is not a utility of the network until P3-09/P3-10.
+    expect(producesFor('waste_to_energy')).toBeNull();
+    expect(producesFor('I')).toBeNull();
+  });
+
+  it('own funding for police, fire, schools, health and power plants (GAME_DESIGN §3); buses and ambulances only at schools and health', () => {
+    const funded = PLACEABLE_KINDS.filter((k) => placeableSpec(k).buildingFunding);
+    expect(funded.sort()).toEqual([...kindsOf('police'), ...kindsOf('fire'), ...kindsOf('education'), ...kindsOf('health'), ...utilityKindsOf('power'), 'waste_to_energy'].sort());
+    const fleet = PLACEABLE_KINDS.filter((k) => placeableSpec(k).fleetShare > 0);
+    expect(fleet.sort()).toEqual([...kindsOf('education'), ...kindsOf('health')].sort());
+  });
+
+  it('whole non-negative numbers, flammability 0–255, demolition below the price', () => {
+    for (const kind of PLACEABLE_KINDS) {
+      const s = placeableSpec(kind);
+      for (const n of [s.cost, s.upkeep, s.demolishCost, s.buildDays, s.powerUse, s.waterUse, s.capacity, s.reach, s.radius, s.strength, s.places]) {
         expect(Number.isInteger(n) && n >= 0, `${kind}: ${n}`).toBe(true);
       }
       expect(s.cost).toBeGreaterThan(0);
       expect(s.upkeep).toBeGreaterThan(0);
-      expect(s.needs.power).toBe(s.powerUse > 0);
-      expect(s.needs.water).toBe(s.waterUse > 0);
+      expect(s.demolishCost).toBeGreaterThan(0);
+      expect(s.demolishCost).toBeLessThan(s.cost);
+      expect(s.flammability >= 0 && s.flammability <= 255, kind).toBe(true);
+      expect(s.fleetShare >= 0 && s.fleetShare < 1, kind).toBe(true);
     }
   });
 
-  it('maps services and departments to kinds', () => {
-    expect(SERVICE_KINDS.map(serviceBuildingKind)).toEqual(['police_station', 'fire_station', 'school', 'hospital']);
-    for (const service of SERVICE_KINDS) {
-      const s = placeableSpec(serviceBuildingKind(service));
-      expect(s.service).toBe(service);
-      expect(s.capacity).toBeGreaterThan(0);
-      expect(s.radius).toBeGreaterThan(0);
+  it('the bridge keeps the proto-2 rule values of the successor kinds (DECISIONS P3-D09)', () => {
+    // Power and water network units: the coal plant is the proto-2 plant, the pump the proto-2 pump.
+    expect(placeableSpec('coal_plant').capacity).toBe(500);
+    expect(placeableSpec('water_pump').capacity).toBe(250);
+    expect(placeableSpec('coal_plant').pollution).toEqual({ strength: 90, radius: 8 });
+    // Service places and reach of the proto-2 buildings.
+    expect(placeableSpec('police_station')).toMatchObject({ capacity: 2500, reach: 12, buildDays: 45 });
+    expect(placeableSpec('fire_station')).toMatchObject({ capacity: 5000, reach: 12, buildDays: 45 });
+    expect(placeableSpec('primary_school')).toMatchObject({ capacity: 500, reach: 14, buildDays: 60 });
+    expect(placeableSpec('clinic')).toMatchObject({ capacity: 4000, reach: 16, buildDays: 60 });
+    expect(placeableSpec('recycling_center').capacity).toBe(BALANCE.bridge.recyclingCapacity);
+    expect(placeableSpec('waste_to_energy').capacity).toBe(BALANCE.bridge.burnCapacity);
+    expect(placeableSpec('park')).toMatchObject({ reach: 4, buildDays: 10 });
+    expect(placeableSpec('plaza')).toMatchObject({ reach: 6, buildDays: 20 });
+    // A kind needs a resource exactly when it draws some; parks and plants need only a road.
+    for (const kind of PLACEABLE_KINDS) {
+      const s = placeableSpec(kind);
+      expect(s.needs.power, kind).toBe(s.powerUse > 0);
+      expect(s.needs.water, kind).toBe(s.waterUse > 0);
     }
-    expect(kindsOfDepartment('parks')).toEqual(['park', 'plaza']);
-    expect(kindsOfDepartment('waste')).toEqual(['recycling_center', 'incinerator']);
-    expect(DEPARTMENTS.flatMap(kindsOfDepartment).sort()).toEqual([...CIVIC_KINDS].sort());
+    for (const kind of [...kindsOfRole('parks'), ...utilityKindsOf('power')]) expect(placeableSpec(kind).needs).toEqual({ road: true, power: false, water: false });
+    for (const kind of utilityKindsOf('water')) expect(placeableSpec(kind).needs).toEqual({ road: true, power: true, water: false });
+    // Pollution sources of the proto-2 field: the plants that burn fuel and the waste plant.
+    const sources = PLACEABLE_KINDS.filter((k) => placeableSpec(k).pollution !== null);
+    expect(sources.sort()).toEqual(['coal_plant', 'gas_plant', 'oil_plant', 'waste_to_energy']);
+  });
+
+  it('every number of the catalog section has a source comment (P3-D06)', () => {
+    const text = readFileSync(new URL('./balance-proto3.ts', import.meta.url), 'utf8');
+    const catalog = text.slice(text.indexOf('  catalog: {'), text.indexOf('  } satisfies {'));
+    // Each kind row follows a comment that names a BALANCE section or an approximation.
+    const rows = catalog.split('\n').filter((line) => /^\s+\w+: \{ w: /.test(line));
+    expect(rows).toHaveLength(25);
+    const groups = catalog.split(/\n\s{4}\w+: \{\n/).slice(1);
+    for (const group of groups) expect(group, group.slice(0, 80)).toMatch(/BALANCE §\d+|AP-\d+/);
   });
 
   it('records are frozen: callers cannot change the catalog', () => {
-    expect(Object.isFrozen(placeableSpec('school'))).toBe(true);
+    expect(Object.isFrozen(placeableSpec('primary_school'))).toBe(true);
   });
 });

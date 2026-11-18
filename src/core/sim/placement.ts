@@ -55,7 +55,7 @@ export function placeableTerms(kind: PlaceableKind, funding: Readonly<FundingLev
     funding: level,
     capacity: level === null ? spec.capacity : effectiveCapacity(spec.capacity, level),
     nominal: spec.capacity,
-    radius: spec.radius,
+    radius: spec.reach,
     buildDays: spec.buildDays,
   };
 }
@@ -66,7 +66,7 @@ export function placeableTerms(kind: PlaceableKind, funding: Readonly<FundingLev
  * `width × height` map; `null` without a radius (utilities and waste plants serve the whole network).
  */
 export function reachRect(kind: PlaceableKind, x: number, y: number, width: number, height: number): TileRect | null {
-  const { radius: r, w, h } = placeableSpec(kind);
+  const { reach: r, w, h } = placeableSpec(kind);
   if (r <= 0) return null;
   const x0 = Math.max(0, x - r);
   const y0 = Math.max(0, y - r);

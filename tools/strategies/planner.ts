@@ -5,19 +5,21 @@
 //
 // Proto-2 (P2-12): it zones cheap `medium` blocks until there is water and `high` ones after, raising
 // built-up blocks to `high` with `setZoneDensity` when their zone is wanted; it zones landfill rows
-// when collection falls short and may add a recycling center and an incinerator; it builds police,
-// fire stations, schools and hospitals where the service's unserved demand is largest while a
+// when collection falls short and may add a recycling center and a waste-to-energy plant; it builds the
+// default kind of each service (police and fire stations, primary schools, clinics — the proto-3
+// catalog, P3-00; P3-15 teaches it the rest) where the service's unserved demand is largest while a
 // service's coverage is below target; it adds plazas to the civic blocks; it takes the one loan when
 // an essential purchase is short of money and the budget can pay it back, and lowers the funding of a
 // department with spare capacity while the budget is in deficit (raising it again when coverage
 // falls). Everything it knows it reads from the state, the allocation and the previews of the game.
 
 import { BALANCE } from '../../src/core/config/balance.ts';
-import { placeableSpec, serviceBuildingKind } from '../../src/core/config/civic.ts';
+import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, defaultKindOf, placeableSpec, producesFor, serviceOfKind } from '../../src/core/config/civic.ts';
 import type { ServiceAllocation } from '../../src/core/contracts.ts';
 import type { Command } from '../../src/core/rules/commands.ts';
 import { withFunding } from '../../src/core/sim/departments.ts';
-import { loanPaymentDue } from '../../src/core/sim/finance.ts';
+import { loanPaymentDue, newLoan } from '../../src/core/sim/finance.ts';
+import { isParkKind } from '../../src/core/sim/parks.ts';
 import { footprintsDistance } from '../../src/core/sim/service-allocation.ts';
 import { allocateService, allocateServices, cityCoverage, type CityServices } from '../../src/core/sim/services.ts';
 import { cityGenerationMilli, wasteCapacities } from '../../src/core/sim/waste.ts';
@@ -30,8 +32,8 @@ import {
   ZoneType,
   type ServiceKind,
   type TileCoord,
+  type PlaceableKind,
   type TileRect,
-  type UtilityKind,
   type ZoneDensity,
   type ZoneKey,
 } from '../../src/core/types.ts';
@@ -55,7 +57,7 @@ export interface UtilityPlan {
  * When the planner zones landfill (proto-2 §5): from `fromMonth`, whenever the landfills' monthly
  * intake is below `intakeShare` × the month's generation, or their free room below `roomMonths` months
  * of it, one more row of a landfill block. Blocks are placed like utility blocks, away from homes.
- * From `recyclingFrom` / `incineratorFrom` residents (null: never) one recycling center / incinerator
+ * From `recyclingFrom` / `wasteToEnergyFrom` residents (null: never) one recycling center / waste-to-energy plant
  * in a utility block, once the budget's operating result can carry its upkeep.
  */
 export interface WastePlan {
@@ -63,7 +65,7 @@ export interface WastePlan {
   intakeShare: number;
   roomMonths: number;
   recyclingFrom: number | null;
-  incineratorFrom: number | null;
+  wasteToEnergyFrom: number | null;
 }
 
 /**
@@ -162,7 +164,7 @@ export const REASONABLE: PlannerOptions = {
   placement: 'reasonable',
   power: { fromMonth: 12, spareShare: 0.2 },
   water: { fromMonth: 24, spareShare: 0.2 },
-  waste: { fromMonth: 6, intakeShare: 1.5, roomMonths: 24, recyclingFrom: null, incineratorFrom: null },
+  waste: { fromMonth: 6, intakeShare: 1.5, roomMonths: 24, recyclingFrom: null, wasteToEnergyFrom: null },
   services: { fromPopulation: 1000, buildBelow: 0.9, minUse: 0.2, saveFrom: 4000, saveBelow: 0.8 },
   parks: { fromPopulation: 3000, perCivicBlock: 1, spare: 4000 },
   finance: { loan: true, loanCover: 2, trimFunding: true },
@@ -228,9 +230,9 @@ function unservedOf(state: GameState, a: ServiceAllocation): Unserved[] {
   return out;
 }
 
-/** Unserved units a 2×2 facility at (x, y) with `radius` would reach. */
-function reach(unserved: readonly Unserved[], x: number, y: number, radius: number): number {
-  const spot = { x, y, w: 2, h: 2 };
+/** Unserved units a `w × h` facility at (x, y) with `radius` would reach. */
+function reach(unserved: readonly Unserved[], x: number, y: number, w: number, h: number, radius: number): number {
+  const spot = { x, y, w, h };
   let units = 0;
   for (const u of unserved) if (footprintsDistance(spot, u) <= radius) units += u.units;
   return units;
@@ -275,10 +277,10 @@ export class PlannerStrategy implements Strategy {
   decide(ctx: StrategyContext): void {
     this.#funding(ctx);
     // A city short of power or water saves up for the plant first: nothing else is bought meanwhile.
-    if (!this.#utility(ctx, 'power_plant') || !this.#utility(ctx, 'water_pump')) return;
+    if (!this.#utility(ctx, 'power') || !this.#utility(ctx, 'water')) return;
     this.#landfill(ctx);
     // A waste plant that is due is saved up for, like a plant of the network.
-    if (!this.#wastePlant(ctx, 'recycling_center') || !this.#wastePlant(ctx, 'incinerator')) return;
+    if (!this.#wastePlant(ctx, 'recycling_center') || !this.#wastePlant(ctx, 'waste_to_energy')) return;
     // A service short of its floor coverage in a grown city: save up for the facility, zone nothing.
     if (!this.#service(ctx)) return;
     this.#plaza(ctx);
@@ -427,14 +429,13 @@ export class PlannerStrategy implements Strategy {
     if (this.#canPay(ctx, cost)) return true;
     const f = this.options.finance;
     const { economy } = ctx.state;
-    if (!f?.loan || economy.loan) return false;
+    if (!f?.loan || economy.loans.length > 0) return false;
     if (economy.funds + BALANCE.loan.principal - cost < this.options.reserve) return false;
     // The operating result of the last three closed months must cover the payments.
     const recent = economy.history.slice(-3);
     if (recent.length < 3) return false;
     const net = Math.min(...recent.map((m) => m.operatingNet));
-    const loan = { principal: BALANCE.loan.principal, outstanding: BALANCE.loan.principal, termMonths: BALANCE.loan.termMonths, monthlyRateBp: BALANCE.loan.monthlyRateBp, monthsPaid: 0, takenTick: 0 };
-    const due = loanPaymentDue(loan);
+    const due = loanPaymentDue(newLoan(0));
     if (net < f.loanCover * (due.interest + due.principal)) return false;
     return ctx.dispatch({ type: 'takeLoan' }).ok && this.#canPay(ctx, cost);
   }
@@ -450,21 +451,22 @@ export class PlannerStrategy implements Strategy {
   }
 
   /**
-   * A power plant or water pump when the network runs low. Returns false while one is needed and not
-   * affordable yet: the planner then saves up (the first ones from their month, more of them always —
-   * a shortage stops growth, so they may take the loan).
+   * A power plant or water building (the toolbar's: coal plant, pump) when the network runs low. Returns
+   * false while one is needed and not affordable yet: the planner then saves up (the first ones from
+   * their month, more of them always — a shortage stops growth, so they may take the loan).
    */
-  #utility(ctx: StrategyContext, kind: UtilityKind): boolean {
-    const plan = kind === 'power_plant' ? this.options.power : this.options.water;
+  #utility(ctx: StrategyContext, resource: 'power' | 'water'): boolean {
+    const plan = resource === 'power' ? this.options.power : this.options.water;
     if (!plan || ctx.month < plan.fromMonth) return true;
+    const kind = resource === 'power' ? DEFAULT_POWER_KIND : DEFAULT_WATER_KIND;
     const { stats, buildings } = ctx.state;
-    const count = buildings.filter((b) => b.kind === kind).length;
-    if (kind === 'water_pump' && !buildings.some((b) => b.kind === 'power_plant')) return true;
-    if (buildings.some((b) => b.kind === kind && b.state === 'construction')) return true;
-    const supply = kind === 'power_plant' ? stats.powerSupply : stats.waterSupply;
-    const demand = kind === 'power_plant' ? stats.powerDemand : stats.waterDemand;
+    const count = buildings.filter((b) => producesFor(b.kind) === resource).length;
+    if (resource === 'water' && !buildings.some((b) => producesFor(b.kind) === 'power')) return true;
+    if (buildings.some((b) => producesFor(b.kind) === resource && b.state === 'construction')) return true;
+    const supply = resource === 'power' ? stats.powerSupply : stats.waterSupply;
+    const demand = resource === 'power' ? stats.powerDemand : stats.waterDemand;
     if (count > 0 && supply - demand >= plan.spareShare * supply) return true;
-    const cost = BALANCE.utilities[kind].cost;
+    const cost = placeableSpec(kind).cost;
     if (!(count > 0 ? this.#canPayEssential(ctx, cost) : this.#canPay(ctx, cost))) return false;
     const spot = this.#utilitySpot(ctx, kind) ?? this.#newUtilitySpot(ctx, kind);
     if (spot) ctx.dispatch({ type: 'placeBuilding', kind, x: spot.x, y: spot.y });
@@ -492,19 +494,19 @@ export class PlannerStrategy implements Strategy {
   }
 
   /**
-   * One recycling center / incinerator from its population, in a utility block, once the budget carries
-   * its upkeep. Returns false while it is due and not affordable yet (the planner saves up for it).
+   * One recycling center / waste-to-energy plant from its population, in a utility block, once the budget
+   * carries its upkeep. Returns false while it is due and not affordable yet (the planner saves up for it).
    */
-  #wastePlant(ctx: StrategyContext, kind: 'recycling_center' | 'incinerator'): boolean {
+  #wastePlant(ctx: StrategyContext, kind: 'recycling_center' | 'waste_to_energy'): boolean {
     const plan = this.options.waste;
-    const from = kind === 'recycling_center' ? plan?.recyclingFrom : plan?.incineratorFrom;
+    const from = kind === 'recycling_center' ? plan?.recyclingFrom : plan?.wasteToEnergyFrom;
     const { state } = ctx;
     if (from == null || state.stats.population < from || state.stats.waterSupply === 0) return true;
     if (state.buildings.some((b) => b.kind === kind)) return true;
     const spec = placeableSpec(kind);
     if (this.#recentNet(ctx) < spec.upkeep) return true;
     if (!this.#canPay(ctx, spec.cost)) return false;
-    const spot = this.#utilitySpot(ctx, 'power_plant') ?? this.#newUtilitySpot(ctx, 'power_plant');
+    const spot = this.#utilitySpot(ctx, kind) ?? this.#newUtilitySpot(ctx, kind);
     if (spot) ctx.dispatch({ type: 'placeBuilding', kind, x: spot.x, y: spot.y });
     return true;
   }
@@ -530,15 +532,15 @@ export class PlannerStrategy implements Strategy {
       .sort((a, b) => a.coverage - b.coverage);
     const saving = (coverage: number): boolean => state.stats.population >= plan.saveFrom && coverage < plan.saveBelow;
     for (const { s, coverage } of order) {
-      const kind = serviceBuildingKind(s);
+      const kind = defaultKindOf(s);
       // A facility still being built counts as coming coverage: wait for it.
-      if (state.buildings.some((b) => b.kind === kind && b.state === 'construction')) continue;
+      if (state.buildings.some((b) => serviceOfKind(b.kind) === s && b.state === 'construction')) continue;
       // Below target funding first: raising it costs no construction.
       if (state.economy.funding[s] < BALANCE.funding.max) continue;
       const spec = placeableSpec(kind);
       // The budget must carry the upkeep: the worst of the last three operating results covers it.
       if (this.#recentNet(ctx) < spec.upkeep) return true;
-      const spot = this.#serviceSpot(ctx, services[s], spec.radius, spec.capacity * plan.minUse);
+      const spot = this.#serviceSpot(ctx, services[s], kind, spec.capacity * plan.minUse);
       if (!spot) continue;
       if (!this.#canPayEssential(ctx, spec.cost + (spot.block ? this.#streetsCost(ctx, spot.block) : 0))) return !saving(coverage);
       if (spot.block && !this.#claimBlock(ctx, 'civic', false, spot.block)) return !saving(coverage);
@@ -565,41 +567,42 @@ export class PlannerStrategy implements Strategy {
   }
 
   /**
-   * The 2×2 slot that reaches the most unserved demand of the service: a free slot of a civic block,
-   * or the first slot of a free block (claimed as civic) when that reaches clearly more. Null when
-   * no slot reaches `minUnits`.
+   * The slot of `kind`'s footprint that reaches the most unserved demand of the service: a free slot of
+   * a civic block, or the first slot of a free block (claimed as civic) when that reaches clearly more.
+   * Null when no slot reaches `minUnits`.
    */
-  #serviceSpot(ctx: StrategyContext, a: ServiceAllocation, radius: number, minUnits: number): (TileCoord & { block: Block | null }) | null {
+  #serviceSpot(ctx: StrategyContext, a: ServiceAllocation, kind: PlaceableKind, minUnits: number): (TileCoord & { block: Block | null }) | null {
+    const { w, h, reach: radius } = placeableSpec(kind);
     const unserved = unservedOf(ctx.state, a);
     if (unserved.length === 0) return null;
     let best: (TileCoord & { block: Block | null; units: number }) | null = null;
     for (const [id, use] of this.#uses) {
       if (use !== 'civic') continue;
-      for (const slot of this.#freeSlots(ctx, this.layout.blocks[id]!.rect)) {
-        const units = reach(unserved, slot.x, slot.y, radius);
+      for (const slot of this.#freeSlots(ctx, this.layout.blocks[id]!.rect, w, h)) {
+        const units = reach(unserved, slot.x, slot.y, w, h, radius);
         if (!best || units > best.units) best = { ...slot, block: null, units };
       }
     }
     let fresh: (TileCoord & { block: Block | null; units: number }) | null = null;
     for (const block of this.layout.blocks) {
       if (this.#uses.has(block.id) || block.ring < this.options.minRing) continue;
-      const slot = this.#freeSlots(ctx, block.rect)[0];
+      const slot = this.#freeSlots(ctx, block.rect, w, h)[0];
       if (!slot) continue;
       // Civic blocks among homes, away from plants and landfills — but fire stations go where the risk is.
       const around = neighbours(this.layout, block, true).map((b) => this.#uses.get(b.id));
       if (a.service !== 'fire' && around.some((u) => u === 'utility' || u === 'landfill')) continue;
-      const units = reach(unserved, slot.x, slot.y, radius);
+      const units = reach(unserved, slot.x, slot.y, w, h, radius);
       if (!fresh || units > fresh.units) fresh = { ...slot, block, units };
     }
     if (fresh && (!best || fresh.units > NEW_CIVIC_BLOCK_GAIN * best.units)) best = fresh;
     return best && best.units >= minUnits ? best : null;
   }
 
-  /** Free 2×2 slots of a block rectangle, row by row. */
-  #freeSlots(ctx: StrategyContext, r: TileRect): TileCoord[] {
+  /** Free `w × h` slots of a block rectangle on a grid of that size, row by row. */
+  #freeSlots(ctx: StrategyContext, r: TileRect, w: number, h: number): TileCoord[] {
     const out: TileCoord[] = [];
-    for (let y = r.y; y + 1 < r.y + r.h; y += 2) {
-      for (let x = r.x; x + 1 < r.x + r.w; x += 2) if (this.#free(ctx, x, y, 2)) out.push({ x, y });
+    for (let y = r.y; y + h <= r.y + r.h; y += h) {
+      for (let x = r.x; x + w <= r.x + r.w; x += w) if (this.#free(ctx, x, y, w, h)) out.push({ x, y });
     }
     return out;
   }
@@ -615,10 +618,10 @@ export class PlannerStrategy implements Strategy {
     for (const [id, use] of this.#uses) {
       if (use !== 'civic') continue;
       const r = this.layout.blocks[id]!.rect;
-      const parks = state.buildings.filter((b) => (b.kind === 'plaza' || b.kind === 'park') && b.x >= r.x && b.y >= r.y && b.x < r.x + r.w && b.y < r.y + r.h);
+      const parks = state.buildings.filter((b) => isParkKind(b.kind) && b.x >= r.x && b.y >= r.y && b.x < r.x + r.w && b.y < r.y + r.h);
       if (parks.length >= plan.perCivicBlock) continue;
       // The last free slot: services take the first ones.
-      const slot = this.#freeSlots(ctx, r).at(-1);
+      const slot = this.#freeSlots(ctx, r, spec.w, spec.h).at(-1);
       if (!slot) continue;
       ctx.dispatch({ type: 'placeBuilding', kind: 'plaza', x: slot.x, y: slot.y });
       return;
@@ -647,12 +650,13 @@ export class PlannerStrategy implements Strategy {
     if (!last || last.operatingNet >= 0) return;
     let best: { s: ServiceKind; level: number; saving: number } | null = null;
     for (const s of SERVICE_KINDS) {
-      const facilities = state.buildings.filter((b) => b.kind === serviceBuildingKind(s)).length;
-      if (facilities === 0) continue;
+      let upkeep = 0;
+      for (const b of state.buildings) if (serviceOfKind(b.kind) === s) upkeep += placeableSpec(b.kind as PlaceableKind).upkeep;
+      if (upkeep === 0) continue;
       let level = funding[s];
       while (level - step >= step && cityCoverage(allocateService(withFunding(state, s, level - step), s)) >= target) level -= step;
       if (level === funding[s]) continue;
-      const saving = (funding[s] - level) * facilities * placeableSpec(serviceBuildingKind(s)).upkeep;
+      const saving = (funding[s] - level) * upkeep;
       if (!best || saving > best.saving) best = { s, level, saving };
     }
     if (best) ctx.dispatch({ type: 'setFunding', department: best.s, level: best.level });
@@ -671,10 +675,10 @@ export class PlannerStrategy implements Strategy {
     return null;
   }
 
-  #free(ctx: StrategyContext, x: number, y: number, side: number): boolean {
+  #free(ctx: StrategyContext, x: number, y: number, w: number, h: number): boolean {
     const { world } = ctx.state;
-    for (let dy = 0; dy < side; dy++) {
-      for (let dx = 0; dx < side; dx++) {
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
         const i = (y + dy) * world.width + x + dx;
         if (world.road[i] !== RoadType.None || world.building[i] !== 0 || world.zone[i] !== ZoneType.None) return false;
       }
@@ -682,24 +686,25 @@ export class PlannerStrategy implements Strategy {
     return true;
   }
 
-  /** Plants (and waste plants) fill 2×2 slots from the block's first row, pumps single lots from its last one. */
-  #utilitySpot(ctx: StrategyContext, kind: UtilityKind): TileCoord | null {
+  /** Plants (and waste plants) fill slots of their footprint from the block's first row, single lots (pumps) from its last one. */
+  #utilitySpot(ctx: StrategyContext, kind: PlaceableKind): TileCoord | null {
+    const { w, h } = placeableSpec(kind);
     for (const [id, use] of this.#uses) {
       if (use !== 'utility') continue;
       const r = this.layout.blocks[id]!.rect;
-      if (kind === 'power_plant') {
-        const slot = this.#freeSlots(ctx, r)[0];
+      if (w * h > 1) {
+        const slot = this.#freeSlots(ctx, r, w, h)[0];
         if (slot) return slot;
       } else {
         for (let y = r.y + r.h - 1; y >= r.y; y--) {
-          for (let x = r.x + r.w - 1; x >= r.x; x--) if (this.#free(ctx, x, y, 1)) return { x, y };
+          for (let x = r.x + r.w - 1; x >= r.x; x--) if (this.#free(ctx, x, y, 1, 1)) return { x, y };
         }
       }
     }
     return null;
   }
 
-  #newUtilitySpot(ctx: StrategyContext, kind: UtilityKind): TileCoord | null {
+  #newUtilitySpot(ctx: StrategyContext, kind: PlaceableKind): TileCoord | null {
     return this.#claimBlock(ctx, 'utility') ? this.#utilitySpot(ctx, kind) : null;
   }
 }

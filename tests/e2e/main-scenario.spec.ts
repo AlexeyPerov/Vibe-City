@@ -75,7 +75,7 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
   await test.step('1. the game opens: a full-screen canvas, the HUD shows the date and the money', async () => {
     await gotoGame(page, { seed: 7, size: 64, autosave: 0 }); // speed 1: the clock runs
     await expect(page.locator('canvas#game')).toBeVisible();
-    await expect(page.getByTestId('hud-funds')).toHaveText('$20,000');
+    await expect(page.getByTestId('hud-funds')).toHaveText('$100,000');
     await expect(page.getByTestId('hud-date')).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, 2000$/);
     await expect(page.getByTestId('hud-date')).not.toHaveText('Jan 1, 2000'); // time runs at 1x
     await page.getByTestId('speed-0').click(); // pause
@@ -93,7 +93,7 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
     await dialog.locator('label', { has: page.getByTestId('new-city-size-64') }).click();
     await page.getByTestId('new-city-create').click();
     await expect(dialog).toHaveCount(0);
-    expect(await snapshot(page)).toMatchObject({ name: 'Main Street', seed: 7, mapSize: 64, tick: 0, funds: 20_000, speed: 0 });
+    expect(await snapshot(page)).toMatchObject({ name: 'Main Street', seed: 7, mapSize: 64, tick: 0, funds: 100_000, speed: 0 });
     await expect(page.getByTestId('city-name')).toHaveText('Main Street');
     await expect(page.getByTestId('hud-date')).toHaveText('Jan 1, 2000');
     await expect(page.getByTestId('hud-population')).toHaveText('0');
@@ -149,7 +149,7 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
   const zoneR = tilesOf(at(11, 1), at(13, ROAD_LENGTH));
   const zoneC = tilesOf(at(15, 1), at(17, 5));
   const zoneI = tilesOf(at(15, 6), at(17, ROAD_LENGTH));
-  const plantSite = at(24, -3); // across the highway, far enough for its smoke to miss the homes
+  const plantSite = at(24, -4); // a 4×4 coal plant across the highway, far enough for its smoke to miss the homes
   const pumpSite = at(14, -2);
   const loneRoad = { from: at(50, 15), to: at(50, 24) }; // not connected to the highway
   const loneZone = tilesOf(at(51, 15), at(52, 24));
@@ -189,7 +189,7 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
       expect(before - (await funds(page))).toBe(cost);
       for (const t of tiles) expect(await tileInfo(page, t)).toMatchObject({ zone: code, density: 3 });
     }
-    for (const [tool, site, kind] of [['place-power', plantSite, 'power_plant'], ['place-water', pumpSite, 'water_pump']] as const) {
+    for (const [tool, site, kind] of [['place-power', plantSite, 'coal_plant'], ['place-water', pumpSite, 'water_pump']] as const) {
       await selectTool(page, tool);
       const before = await funds(page);
       await hoverTile(page, site);
@@ -243,7 +243,7 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
     await expect(page.getByTestId('hud-population')).toHaveText(grown.population.toLocaleString('en-US'));
     // The monthly budget moves the money: the last report has the upkeep of the roads, the plant and the pump.
     expect(grown.history.length).toBeGreaterThanOrEqual(12);
-    expect(grown.lastMonth!.expenses).toMatchObject({ power: 300, water: 100 });
+    expect(grown.lastMonth!.expenses).toMatchObject({ power: 250, water: 350 });
     expect(grown.lastMonth!.expenses.roads).toBeGreaterThan(0);
     expect(grown.lastMonth!.income.R).toBeGreaterThan(0);
     expect(new Set(grown.history.map((m) => m.population)).size).toBeGreaterThan(1);

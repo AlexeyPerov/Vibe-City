@@ -88,8 +88,8 @@ describe('describePreview', () => {
 
   it('a rejection with neither tiles nor affected reddens the whole gesture area', () => {
     const s = blankGame();
-    const area = { x: 31, y: 30, w: 2, h: 2 }; // half off the 32×32 map
-    const cmd: Command = { type: 'placeBuilding', kind: 'power_plant', x: 31, y: 30 };
+    const area = { x: 31, y: 30, w: 4, h: 4 }; // the 4×4 coal plant, mostly off the 32×32 map
+    const cmd: Command = { type: 'placeBuilding', kind: 'coal_plant', x: 31, y: 30 };
     const p = describePreview(s.world, 'place-power', 'hover', { cmd, area, outline: area }, validateCommand(s, cmd));
     expect(p.badTiles.sort((a, b) => a - b)).toEqual([at(31, 30), at(31, 31)]);
     expect(p.issue).toBe('out_of_bounds');

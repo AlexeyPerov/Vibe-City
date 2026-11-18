@@ -11,7 +11,7 @@
     open: OpenMonthView;
     /** The last closed month, `null` before the first one. */
     last: MonthReport | null;
-    /** Its full change of funds; `null` on a legacy row. */
+    /** Its full change of funds; `null` before the first month closes. */
     lastChange: number | null;
     forecast: Forecast;
     onForecast: () => void;
@@ -100,8 +100,6 @@
   <p class="hint">{t.expectedNote}</p>
   {#if !last}
     <p class="hint">{t.noMonthYet}</p>
-  {:else if !flow}
-    <p class="hint">{t.legacyMonth}</p>
   {/if}
   <p class={['forecast', { bad: negative }]} data-testid="budget-forecast-line">
     {negative ? t.forecastNegative(month(negative.monthStartTick)) : t.forecastOk}

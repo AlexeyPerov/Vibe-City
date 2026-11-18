@@ -31,7 +31,7 @@ describe('saves middleware handlers', () => {
     const put = await request('PUT', '/my-city', town);
     expect(put.status).toBe(200);
     const meta = JSON.parse(put.body) as SaveMeta;
-    expect(meta).toMatchObject({ name: 'my-city', city: 'Savefield', broken: false, version: 2 });
+    expect(meta).toMatchObject({ name: 'my-city', city: 'Savefield', broken: false, outdated: false, version: 3 });
     expect(meta.summary).toMatchObject({ tick: 60, mapWidth: 64, mapHeight: 64 });
     expect(await readFile(join(dirs.saves, 'my-city.json'), 'utf8')).toBe(town); // readable JSON as sent
 

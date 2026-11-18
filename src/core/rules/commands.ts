@@ -74,7 +74,8 @@ export type Command =
       x: number;
       y: number;
       level?: BuildingLevel;
-      w?: 1 | 2;
+      /** Zone buildings: 1 or 2 (a merged 2×2); a utility's must match its catalog size. */
+      w?: number;
       state?: BuildingState;
       variant?: number;
     };

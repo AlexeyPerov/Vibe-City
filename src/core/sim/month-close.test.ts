@@ -1,6 +1,5 @@
 // The month close of proto-2 (ARCHITECTURE §4, P2-06): the order of the steps and what they hand to
-// each other, the boundary days, carrying indicators and waste through growth, the v1 adaptation, and
-// derived recomputes (preview, inspector, forecast) that never age the city or move its RNG.
+// each other, the boundary days, carrying indicators and waste through growth, and derived recomputes (preview, inspector, forecast) that never age the city or move its RNG.
 
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
@@ -8,13 +7,12 @@ import { massReportIssue } from '../contracts.ts';
 import type { SimEvent } from '../events.ts';
 import { hashState } from '../hash.ts';
 import type { Command } from '../rules/commands.ts';
-import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
 import { validateCommand } from '../rules/validate.ts';
 import type { GameState } from '../state.ts';
 import { isCivicKind, ZoneType } from '../types.ts';
 import { setZone } from '../world/density.ts';
 import { totalStoredMass } from '../world/waste-store.ts';
-import { adaptationFrom, adaptationMonthsLeft, adaptationScale, adaptationWarnsNow } from './adaptation.ts';
 import { capacityOf } from './economy.ts';
 import { recomputeFields } from './fields.ts';
 import { forecast } from './forecast.ts';
@@ -32,9 +30,9 @@ const N = BALANCE.social.neutral;
 /** Houses, shops and a school under the highway, power and water, a landfill row by the highway. */
 function town(): GameState {
   const state = blankGame();
-  stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+  stampPlant(state);
   stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
-  stampBuilding(state, { kind: 'school', x: 2, y: ROW, w: 2, h: 2 });
+  stampPlaceable(state, 'primary_school', 2, ROW);
   for (let x = 4; x <= 16; x++) stampBuilding(state, { kind: 'R', x, y: ROW, level: 2 });
   for (let x = 4; x <= 10; x++) stampBuilding(state, { kind: 'C', x, y: ROW + 1 });
   recomputeUtilities(state);
@@ -108,7 +106,7 @@ describe('the order of the close (ARCHITECTURE §4)', () => {
       expect(waste?.kind === 'wasteReport' && massReportIssue(waste.report)).toBeNull();
       expect(waste?.kind === 'wasteReport' && waste.report.storedEnd).toBe(totalStoredMass(state.buildings, state.waste));
       const r = state.economy.lastMonth!;
-      expect(r.cashflow!.closingFunds).toBe(state.economy.funds);
+      expect(r.cashflow.closingFunds).toBe(state.economy.funds);
     }
   });
 });
@@ -121,7 +119,7 @@ describe('derived recomputes never age the city (ARCHITECTURE §4)', () => {
     recomputeFields(state);
     cityRisks(state, allocateServices(state));
     forecast(state);
-    validateCommand(state, { type: 'placeBuilding', kind: 'hospital', x: 20, y: ROW });
+    validateCommand(state, { type: 'placeBuilding', kind: 'clinic', x: 20, y: ROW });
     validateCommand(state, { type: 'zoneLandfill', rect: { x: 18, y: ROW, w: 3, h: 2 } });
     expect(hashState(state)).toBe(before);
   });
@@ -172,47 +170,12 @@ describe('a small town grows without the four facilities (GAME_DESIGN §3.3)', (
     for (let y = ROW; y <= ROW + 2; y++) {
       for (let x = 0; x < 26; x++) setZone(state.world, y * width + x, x < 14 ? ZoneType.R : x < 19 ? ZoneType.C : ZoneType.I, 'high');
     }
-    stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+    stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     recomputeUtilities(state);
     for (let m = 0; m < 24; m++) closeMonth(state);
     expect(state.buildings.some((b) => isCivicKind(b.kind))).toBe(false);
     expect(state.stats.population).toBeGreaterThan(200);
     expect(state.stats.buildingsByLevel.R[2]).toBeGreaterThan(0);
-  });
-});
-
-describe('the v1 adaptation hooks (GAME_DESIGN §6)', () => {
-  it('ramps from 0 to 1 over 24 months, counts the months left, warns once before the end', () => {
-    const state = blankGame();
-    expect([adaptationScale(state), adaptationMonthsLeft(state), adaptationWarnsNow(state)]).toEqual([1, 0, false]);
-    state.adaptation = adaptationFrom(0);
-    const { endTick } = state.adaptation;
-    expect(endTick).toBe(BALANCE.adaptation.months * DAYS);
-    expect(adaptationScale(state)).toBe(0);
-    expect(adaptationMonthsLeft(state)).toBe(BALANCE.adaptation.months);
-    state.tick = endTick / 2;
-    expect(adaptationScale(state)).toBe(0.5);
-    const warned: number[] = [];
-    for (let t = 0; t < endTick + 3 * DAYS; t += DAYS) {
-      state.tick = t + DAYS - 1; // the last day of a month: the close
-      if (adaptationWarnsNow(state)) warned.push(t / DAYS);
-    }
-    expect(warned).toEqual([BALANCE.adaptation.months - 1 - BALANCE.adaptation.warnMonthsBefore]);
-    state.tick = endTick;
-    expect([adaptationScale(state), adaptationMonthsLeft(state)]).toEqual([1, 0]);
-  });
-
-  it('a migrated city makes no waste at the start of the transition and has no fires during it', () => {
-    const state = town();
-    state.adaptation = adaptationFrom(0);
-    const events = closeMonth(state);
-    const waste = events.find((e) => e.kind === 'wasteReport');
-    // Day 29 of 720: scale 29/720 — a trickle, not the full flow.
-    expect(waste?.kind === 'wasteReport' && waste.report.generated).toBe(0);
-    for (let m = 0; m < 23; m++) expect(closeMonth(state).some((e) => e.kind === 'localFire')).toBe(false);
-    expect(state.buildings.every((b) => b.abandonCause !== 'fire')).toBe(true);
-    expect(state.incidents.rng).toEqual(town().incidents.rng);
-    expect(state.buildings.filter((b) => b.kind === 'R').every((b) => b.waste + b.wasteRemainder > 0)).toBe(true);
   });
 });

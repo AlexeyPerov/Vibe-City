@@ -10,8 +10,8 @@
 // 2. where: a building picked with probability proportional to its fire risk (id order);
 // 3. the outcome: `nextFloat < damageChance` damages it, damageChance = base · (1 − coveredReduction · fire coverage).
 // Fire coverage lowers both: the risk of a covered building (fewer and rarer fires) and the damage.
-// Nothing is drawn while fires are off (`options.localFires`), during the v1 adaptation, below the
-// population ramp, or when the city has no active R/C/I with risk: the chance is 0, the stream stays.
+// Nothing is drawn while fires are off (`options.localFires`), below the population ramp, or when the
+// city has no active R/C/I with risk: the chance is 0, the stream stays.
 //
 // A damaged building is abandoned with cause `fire`: it houses and employs nobody, its street backlog
 // stays on the ground as a pile on its anchor tile (mass unchanged), and the city clears or rebuilds the
@@ -24,7 +24,6 @@ import { nextFloat } from '../rng.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
 import { isZoneKey } from '../types.ts';
-import { adaptationActive } from './adaptation.ts';
 import { burnBuilding } from './growth-actions.ts';
 import type { ZoneBuilding } from './growth-rules.ts';
 import { coverageMap } from './service-allocation.ts';
@@ -39,9 +38,9 @@ function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
-/** Fires may break out this month: the option is on and no v1 adaptation is running. */
-export function firesAllowed(state: Pick<GameState, 'options' | 'adaptation' | 'tick'>): boolean {
-  return state.options.localFires && !adaptationActive(state);
+/** Fires may break out this month: the option is on. */
+export function firesAllowed(state: Pick<GameState, 'options'>): boolean {
+  return state.options.localFires;
 }
 
 /**
@@ -71,7 +70,6 @@ export function localFireMonthly(
   if (!firesAllowed(state)) return null;
   let total = 0;
   for (const r of risks) total += r.fireRisk;
-  // During the adaptation fires are off (above); after it `shortageFactor` is the population ramp alone.
   const chance = fireChance(total, shortageFactor(state));
   if (chance <= 0) return null;
   const rng = state.incidents.rng;

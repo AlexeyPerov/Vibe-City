@@ -6,6 +6,7 @@
 // Never used by the main e2e scenario or the autoplayer.
 
 import { BALANCE } from '../config/balance.ts';
+import { placeableSpec } from '../config/civic.ts';
 import { nextInt, nextU32 } from '../rng.ts';
 import {
   isCivicKind,
@@ -36,7 +37,9 @@ export interface DebugSpawnSpec {
   kind: BuildingKind;
   x: number;
   y: number;
-  w: 1 | 2;
+  /** Footprint: 1×1 or 2×2 for a zone building, the catalog size for a utility. */
+  w: number;
+  h: number;
   level: BuildingLevel;
   state: BuildingState;
   /** `null`: drawn from the simulation RNG on apply. */
@@ -45,18 +48,19 @@ export interface DebugSpawnSpec {
 
 /**
  * Checks the arguments and fills the defaults: zone buildings are 1×1 stage 1 unless told otherwise,
- * a 2×2 zone building is always stage 3 (D-07), utilities take their size from the balance table.
+ * a 2×2 zone building is always stage 3 (D-07), utilities take their size from the catalog.
  */
 export function debugSpawnSpec(cmd: CommandOf<'debugSpawnBuilding'>): DebugSpawnSpec | string {
   const { kind, x, y } = cmd;
   // Civic buildings get their records and meshes with P2-02/P2-04/P2-05 and P2-08.
   if (isCivicKind(kind)) return `${kind} cannot be spawned yet`;
   const zone = isZoneKey(kind);
-  if (!zone && !isUtilityKind(kind)) return 'kind must be R, C, I, power_plant or water_pump';
+  if (!zone && !isUtilityKind(kind)) return 'kind must be R, C, I or a utility';
   if (!Number.isInteger(x) || !Number.isInteger(y)) return 'x and y must be integers';
-  const size = zone ? (cmd.w ?? 1) : BALANCE.utilities[kind].w;
-  if (size !== 1 && size !== 2) return 'w must be 1 or 2';
-  if (!zone && cmd.w !== undefined && cmd.w !== size) return `a ${kind} is ${size}×${size}`;
+  const size = zone ? (cmd.w ?? 1) : placeableSpec(kind).w;
+  const depth = zone ? size : placeableSpec(kind).h;
+  if (zone && size !== 1 && size !== 2) return 'w must be 1 or 2';
+  if (!zone && cmd.w !== undefined && cmd.w !== size) return `a ${kind} is ${size}×${depth}`;
   const level = zone ? (cmd.level ?? (size === 2 ? 3 : 1)) : (cmd.level ?? 1);
   if (level !== 1 && level !== 2 && level !== 3) return 'level must be 1, 2 or 3';
   if (zone && size === 2 && level !== 3) return 'a 2×2 zone building is stage 3';
@@ -68,7 +72,7 @@ export function debugSpawnSpec(cmd: CommandOf<'debugSpawnBuilding'>): DebugSpawn
     const max = zone ? BALANCE.buildings.variants : 2 ** 32;
     if (!Number.isInteger(variant) || variant < 0 || variant >= max) return `variant must be an integer in [0, ${max})`;
   }
-  return { kind, x, y, w: size, level, state, variant };
+  return { kind, x, y, w: size, h: depth, level, state, variant };
 }
 
 export const debugSpawnBuilding: CommandHandler<CommandOf<'debugSpawnBuilding'>> = {
@@ -78,11 +82,11 @@ export const debugSpawnBuilding: CommandHandler<CommandOf<'debugSpawnBuilding'>>
     const spec = debugSpawnSpec(cmd);
     if (typeof spec === 'string') return rejected('invalid_value', spec);
     const { world } = state;
-    const { x, y, w } = spec;
-    if (!inBounds(world, x, y) || !inBounds(world, x + w - 1, y + w - 1)) {
-      return rejected('out_of_bounds', `a ${w}×${w} footprint at (${x}, ${y}) leaves the map`);
+    const { x, y, w, h } = spec;
+    if (!inBounds(world, x, y) || !inBounds(world, x + w - 1, y + h - 1)) {
+      return rejected('out_of_bounds', `a ${w}×${h} footprint at (${x}, ${y}) leaves the map`);
     }
-    const tiles = footprintTiles(world, { x, y, w, h: w });
+    const tiles = footprintTiles(world, { x, y, w, h });
     const issues = new IssueList();
     for (const i of tiles) {
       if (world.road[i] !== RoadType.None || world.building[i] !== 0) issues.tile('occupied', i);
@@ -111,13 +115,13 @@ export const debugSpawnBuilding: CommandHandler<CommandOf<'debugSpawnBuilding'>>
       markTileDirty(dirty, world, 'buildings', i);
     }
     const variant = spec.variant ?? (isZoneKey(spec.kind) ? nextInt(state.rng, BALANCE.buildings.variants) : nextU32(state.rng));
-    const days = spec.w === 2 ? BALANCE.buildings.mergeConstructionDays : BALANCE.buildings.constructionDays;
+    const days = isZoneKey(spec.kind) && spec.w === 2 ? BALANCE.buildings.mergeConstructionDays : BALANCE.buildings.constructionDays;
     const building = addBuilding(state, {
       kind: spec.kind,
       x: spec.x,
       y: spec.y,
       w: spec.w,
-      h: spec.w,
+      h: spec.h,
       level: spec.level,
       variant,
       state: spec.state,

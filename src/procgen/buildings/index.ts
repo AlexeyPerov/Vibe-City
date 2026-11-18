@@ -2,19 +2,27 @@
 //
 // Local frame: the footprint is [0, w] x [0, h] in XZ, y = 0 is the ground, the front
 // (entrances, shopfronts) faces -Z. The renderer turns a building by 90°·k about the footprint
-// centre to face its road, and caches meshes by key: the generator itself keeps no state.
+// centre to face its road (an oblong one only by 0 or 2, so its footprint stays w × h), and caches
+// meshes by key: the generator itself keeps no state.
 //
-// Proto-2 (P2-08) adds the civic kinds of the core: park (1×1), plaza and the six 2×2 services and
-// waste plants. They never grow (level 1) and are never abandoned by the simulation; a burnt-out
-// zone building (abandoned by a local fire) keeps its shape and gets charred colours (`burnt`).
+// Proto-3 (P3-00) replaces the proto-2 public buildings with the SC4-sized catalog of the core
+// (GAME_DESIGN proto-3 §2, concept sheets in specs/proto-3/art): three police buildings, two fire
+// stations, two schools, two health buildings, eight parks, four power plants, the water tower and
+// pump, recycling and the waste-to-energy plant — 1×1 up to 4×4, some of them oblong (3×2, 1×2, 2×1).
+// Footprints come from the catalog (`placeableSpec`), never from here. Placed kinds never grow (level
+// 1) and are never abandoned by the simulation; a burnt-out zone building (abandoned by a local fire)
+// keeps its shape and gets charred colours (`burnt`).
 
-import { CIVIC_KINDS, type CivicKind } from '../../core/types.ts';
+import { placeableSpec } from '../../core/config/civic.ts';
 import { fork, hash32 } from '../../core/rng.ts';
+import { CIVIC_KINDS, isCivicKind, isUtilityKind, MAX_FOOTPRINT_SIDE, UTILITY_KINDS, type CivicKind, type PlaceableKind, type UtilityKind } from '../../core/types.ts';
 import { MeshBuilder, type MeshData } from '../mesh-data.ts';
 import { abandonColor, burntColor, pickScheme } from '../palette.ts';
+import { CIVIC_EDUCATION } from './civic-education.ts';
+import { CIVIC_FIRE } from './civic-fire.ts';
+import { CIVIC_HEALTH } from './civic-care.ts';
 import { CIVIC_PARKS, landscapingSite } from './civic-parks.ts';
-import { CIVIC_SERVICES } from './civic-services.ts';
-import { CIVIC_CARE } from './civic-care.ts';
+import { CIVIC_POLICE } from './civic-police.ts';
 import { CIVIC_WASTE } from './civic-waste.ts';
 import { COMMERCIAL_SMALL } from './commercial.ts';
 import { COMMERCIAL_TALL } from './commercial-tall.ts';
@@ -24,25 +32,26 @@ import { INDUSTRIAL_SMALL } from './industrial.ts';
 import { INDUSTRIAL_LARGE } from './industrial-large.ts';
 import { RESIDENTIAL_SMALL } from './residential.ts';
 import { RESIDENTIAL_TALL } from './residential-tall.ts';
-import { UTILITY } from './utility.ts';
+import { POWER_PLANTS } from './utility-power.ts';
+import { WATER_WORKS } from './utility.ts';
 
 export type { ZoneTier } from './context.ts';
-export { incineratorStackTop } from './civic-waste.ts';
-export type { CivicKind } from '../../core/types.ts';
+export { wasteToEnergyStackTop } from './civic-waste.ts';
+export type { CivicKind, PlaceableKind, UtilityKind } from '../../core/types.ts';
 
 export type ZoneKind = 'R' | 'C' | 'I';
-export type UtilityKind = 'power_plant' | 'water_pump';
-/** Same literals as `Building.kind` in the core (ARCHITECTURE §3.2, proto-2 §1). */
+/** Same literals as `Building.kind` in the core (ARCHITECTURE §3.2, proto-3 §1). */
 export type BuildingKind = ZoneKind | UtilityKind | CivicKind;
 export type BuildingState = 'construction' | 'active' | 'abandoned';
 
 /** Everything that changes how a building looks. */
 export interface BuildingKey {
   readonly kind: BuildingKind;
-  /** Stage 1-3 for R/C/I; service and civic buildings use 1. */
+  /** Stage 1-3 for R/C/I; utilities and civic buildings use 1. */
   readonly level: 1 | 2 | 3;
-  readonly w: 1 | 2;
-  readonly h: 1 | 2;
+  /** Footprint in tiles along X and Z: 1×1 or 2×2 for R/C/I, the catalog size for placed kinds. */
+  readonly w: number;
+  readonly h: number;
   /** Appearance seed from the simulation RNG (uint32). */
   readonly variant: number;
   readonly state: BuildingState;
@@ -50,49 +59,74 @@ export interface BuildingKey {
   readonly burnt?: true;
 }
 
-export type BuildingTier = ZoneTier | 'utility' | 'civic' | 'park';
+/**
+ * Triangle-budget tiers: zone stages, small utilities (wind turbine, water tower, pump) and the 4×4
+ * power plants, civic buildings up to 2×2 and larger ones, 1×1 parks and larger parks.
+ */
+export type BuildingTier = ZoneTier | 'utility' | 'plant' | 'civic' | 'civic-large' | 'park' | 'park-large';
 
 export const ZONE_KINDS: readonly ZoneKind[] = ['R', 'C', 'I'];
-export const UTILITY_KINDS: readonly UtilityKind[] = ['power_plant', 'water_pump'];
 export const BUILDING_KINDS: readonly BuildingKind[] = [...ZONE_KINDS, ...UTILITY_KINDS, ...CIVIC_KINDS];
-export { CIVIC_KINDS };
+export { CIVIC_KINDS, UTILITY_KINDS };
 
-/** Whether the generator draws this core kind (every kind of the core since P2-08). */
+/** Whether the generator draws this core kind (every kind of the core). */
 export function isRenderableKind(kind: string): kind is BuildingKind {
   return (BUILDING_KINDS as readonly string[]).includes(kind);
 }
 export const ZONE_TIERS: readonly ZoneTier[] = [1, 2, 3, 'large'];
 export const BUILDING_STATES: readonly BuildingState[] = ['active', 'construction', 'abandoned'];
 
-/** Triangle budget per tier (T09; civic 2×2 and the 1×1 park — P2-08). */
+/** Triangle budget per tier (T09; civic and parks — P2-08; the SC4-sized kinds of proto-3). */
 export const TRIANGLE_BUDGET: Readonly<Record<BuildingTier, number>> = {
   1: 500,
   2: 1000,
   3: 1800,
   large: 3500,
   utility: 3000,
+  plant: 4500,
   civic: 3500,
+  'civic-large': 4500,
   park: 1200,
+  'park-large': 4000,
 };
 
 /** Geometry stays at least this far inside the footprint edge (room for the sidewalk). */
 export const FOOTPRINT_MARGIN = 0.05;
 
 const ZONE_HEIGHT: Readonly<Record<ZoneTier, number>> = { 1: 0.8, 2: 1.6, 3: 3.2, large: 6 };
-const UTILITY_HEIGHT: Readonly<Record<UtilityKind, number>> = { power_plant: 6, water_pump: 1.6 };
-/** Height limits of the civic kinds: low parks, a fire tower, a hospital block, an incinerator stack. */
-const CIVIC_HEIGHT: Readonly<Record<CivicKind, number>> = {
+/**
+ * Height limits of the placed kinds: a kiosk below a station below a headquarters, low parks, a
+ * hospital tower, the tall stacks of the coal plant and the waste-to-energy plant.
+ */
+const PLACEABLE_HEIGHT: Readonly<Record<PlaceableKind, number>> = {
+  police_post: 0.75,
+  police_station: 1.25,
+  police_headquarters: 2.45,
+  fire_station: 1.6,
+  fire_headquarters: 2.0,
+  primary_school: 1.25,
+  secondary_school: 1.45,
+  clinic: 1.15,
+  medical_center: 2.6,
+  lawn: 0.8,
   park: 0.8,
+  playground: 0.6,
+  square: 0.75,
+  green: 1.0,
   plaza: 0.9,
-  police_station: 1.2,
-  fire_station: 1.9,
-  school: 1.25,
-  hospital: 1.7,
+  large_park: 1.1,
+  large_plaza: 1.2,
   recycling_center: 1.0,
-  incinerator: 4.3,
+  waste_to_energy: 5.0,
+  wind_turbine: 3.0,
+  gas_plant: 3.0,
+  coal_plant: 6.0,
+  oil_plant: 4.0,
+  water_tower: 1.45,
+  water_pump: 0.6,
 };
 /** No vertex of any building is higher (`heightLimit` of every key); chunk bounds use it (T19). */
-export const MAX_BUILDING_HEIGHT = Math.max(...Object.values(ZONE_HEIGHT), ...Object.values(UTILITY_HEIGHT), ...Object.values(CIVIC_HEIGHT));
+export const MAX_BUILDING_HEIGHT = Math.max(...Object.values(ZONE_HEIGHT), ...Object.values(PLACEABLE_HEIGHT));
 
 const TABLES: Readonly<Record<ZoneKind, ArchetypeTable>> = {
   R: { ...RESIDENTIAL_SMALL, ...RESIDENTIAL_TALL },
@@ -100,22 +134,47 @@ const TABLES: Readonly<Record<ZoneKind, ArchetypeTable>> = {
   I: { ...INDUSTRIAL_SMALL, ...INDUSTRIAL_LARGE },
 };
 
-const CIVIC: Readonly<Record<CivicKind, Archetype>> = { ...CIVIC_PARKS, ...CIVIC_SERVICES, ...CIVIC_CARE, ...CIVIC_WASTE };
+const PLACED: Readonly<Record<PlaceableKind, Archetype>> = {
+  ...CIVIC_POLICE,
+  ...CIVIC_FIRE,
+  ...CIVIC_EDUCATION,
+  ...CIVIC_HEALTH,
+  ...CIVIC_PARKS,
+  ...CIVIC_WASTE,
+  ...POWER_PLANTS,
+  ...WATER_WORKS,
+};
 
+/** Seed codes of the kinds: stable, never reused (successors of proto-2 kinds keep their codes). */
 const KIND_CODE: Readonly<Record<BuildingKind, number>> = {
   R: 1,
   C: 2,
   I: 3,
-  power_plant: 4,
+  coal_plant: 4,
   water_pump: 5,
   park: 6,
   plaza: 7,
   police_station: 8,
   fire_station: 9,
-  school: 10,
-  hospital: 11,
+  primary_school: 10,
+  clinic: 11,
   recycling_center: 12,
-  incinerator: 13,
+  waste_to_energy: 13,
+  wind_turbine: 14,
+  gas_plant: 15,
+  oil_plant: 16,
+  water_tower: 17,
+  lawn: 18,
+  playground: 19,
+  square: 20,
+  green: 21,
+  large_park: 22,
+  large_plaza: 23,
+  police_post: 24,
+  police_headquarters: 25,
+  fire_headquarters: 26,
+  secondary_school: 27,
+  medical_center: 28,
 };
 const GEOMETRY_SALT = 0x6e0;
 const PAINT_SALT = 0x9a1;
@@ -124,25 +183,36 @@ function isZone(kind: BuildingKind): kind is ZoneKind {
   return kind === 'R' || kind === 'C' || kind === 'I';
 }
 
-export function isCivicVisual(kind: BuildingKind): kind is CivicKind {
-  return (CIVIC_KINDS as readonly string[]).includes(kind);
+function isPlaced(kind: BuildingKind): kind is PlaceableKind {
+  return isUtilityKind(kind) || isCivicKind(kind);
 }
 
-/** Footprint side of a civic kind (the core catalog agrees: park 1×1, the rest 2×2). */
-export function civicSize(kind: CivicKind): 1 | 2 {
-  return kind === 'park' ? 1 : 2;
+export function isCivicVisual(kind: BuildingKind): kind is CivicKind {
+  return isCivicKind(kind);
+}
+
+/** Footprint of a placed kind in tiles, from the core catalog (long side along X). */
+export function footprintOf(kind: PlaceableKind): { w: number; h: number } {
+  const { w, h } = placeableSpec(kind);
+  return { w, h };
+}
+
+/** Parks are drawn with lawn and trees and built as landscaping, not as a frame. */
+function isPark(kind: BuildingKind): boolean {
+  return isCivicKind(kind) && placeableSpec(kind).role === 'parks';
 }
 
 export function buildingTier(key: BuildingKey): BuildingTier {
-  if (isCivicVisual(key.kind)) return key.kind === 'park' ? 'park' : 'civic';
-  if (!isZone(key.kind)) return 'utility';
-  return key.w === 2 ? 'large' : key.level;
+  if (isZone(key.kind)) return key.w === 2 ? 'large' : key.level;
+  const area = key.w * key.h;
+  if (isPark(key.kind)) return area === 1 ? 'park' : 'park-large';
+  if (isCivicKind(key.kind)) return area <= 4 ? 'civic' : 'civic-large';
+  return area >= 16 ? 'plant' : 'utility';
 }
 
 /** Maximum height of any vertex for this key. */
 export function heightLimit(key: BuildingKey): number {
-  if (isCivicVisual(key.kind)) return CIVIC_HEIGHT[key.kind];
-  return isZone(key.kind) ? ZONE_HEIGHT[buildingTier(key) as ZoneTier] : UTILITY_HEIGHT[key.kind];
+  return isZone(key.kind) ? ZONE_HEIGHT[buildingTier(key) as ZoneTier] : PLACEABLE_HEIGHT[key.kind];
 }
 
 export function triangleBudget(key: BuildingKey): number {
@@ -155,14 +225,17 @@ export function zoneKey(kind: ZoneKind, tier: ZoneTier, variant: number, state: 
   return { kind, level: large ? 3 : tier, w: large ? 2 : 1, h: large ? 2 : 1, variant, state };
 }
 
+/** Key of a placed kind (utility or civic) at its catalog footprint. */
+export function placedKey(kind: PlaceableKind, variant: number, state: BuildingState = 'active'): BuildingKey {
+  return { kind, level: 1, ...footprintOf(kind), variant, state };
+}
+
 export function utilityKey(kind: UtilityKind, variant: number, state: BuildingState = 'active'): BuildingKey {
-  const size = kind === 'power_plant' ? 2 : 1;
-  return { kind, level: 1, w: size, h: size, variant, state };
+  return placedKey(kind, variant, state);
 }
 
 export function civicKey(kind: CivicKind, variant: number, state: BuildingState = 'active'): BuildingKey {
-  const size = civicSize(kind);
-  return { kind, level: 1, w: size, h: size, variant, state };
+  return placedKey(kind, variant, state);
 }
 
 /** Seed of a key. The state is left out: an abandoned building keeps its shape. */
@@ -175,22 +248,23 @@ function validate(key: BuildingKey): void {
     throw new RangeError(`generateBuilding: ${why} in ${JSON.stringify(key)}`);
   };
   if (!(key.kind in KIND_CODE)) bad('unknown kind');
-  if (key.w !== key.h || (key.w !== 1 && key.w !== 2)) bad('footprint must be 1x1 or 2x2');
+  const side = (v: number): boolean => Number.isInteger(v) && v >= 1 && v <= MAX_FOOTPRINT_SIDE;
+  if (!side(key.w) || !side(key.h)) bad(`footprint sides must be 1..${MAX_FOOTPRINT_SIDE}`);
   if (key.level !== 1 && key.level !== 2 && key.level !== 3) bad('level must be 1, 2 or 3');
   if (!Number.isInteger(key.variant)) bad('variant must be an integer');
-  if (key.kind === 'power_plant' && key.w !== 2) bad('a power plant is 2x2');
-  if (key.kind === 'water_pump' && key.w !== 1) bad('a water pump is 1x1');
-  if (isCivicVisual(key.kind)) {
-    if (key.w !== civicSize(key.kind)) bad(`a ${key.kind} is ${civicSize(key.kind)}x${civicSize(key.kind)}`);
-    if (key.level !== 1) bad('civic buildings have level 1');
+  if (isZone(key.kind)) {
+    if (key.w !== key.h || key.w > 2) bad('a zone building is 1x1 or 2x2');
+  } else if (isPlaced(key.kind)) {
+    const { w, h } = footprintOf(key.kind);
+    if (key.w !== w || key.h !== h) bad(`a ${key.kind} is ${w}x${h}`);
+    if (key.level !== 1) bad('placed buildings have level 1');
   }
   if (key.burnt && key.state !== 'abandoned') bad('only an abandoned building is burnt');
 }
 
 /** Archetype used for an active or abandoned building with this key. */
 export function archetypeOf(key: BuildingKey): Archetype {
-  if (isCivicVisual(key.kind)) return CIVIC[key.kind];
-  if (!isZone(key.kind)) return UTILITY[key.kind];
+  if (!isZone(key.kind)) return PLACED[key.kind];
   const list = TABLES[key.kind][buildingTier(key) as ZoneTier];
   const archetype = list[(key.variant >>> 0) % list.length];
   if (!archetype) throw new Error(`no archetypes for ${key.kind} tier ${buildingTier(key)}`);
@@ -215,7 +289,7 @@ export function describeBuilding(key: BuildingKey): string {
 
 function schemeOf(kind: BuildingKind): 'R' | 'C' | 'I' | 'utility' | 'civic' {
   if (isZone(kind)) return kind;
-  return isCivicVisual(kind) ? 'civic' : 'utility';
+  return isCivicKind(kind) ? 'civic' : 'utility';
 }
 
 /** Pure and deterministic: equal keys give byte-identical arrays. */
@@ -227,7 +301,8 @@ export function generateBuilding(key: BuildingKey): MeshData {
     b,
     rng: fork(seed, GEOMETRY_SALT),
     paint: fork(seed, PAINT_SALT),
-    size: key.w,
+    w: key.w,
+    h: key.h,
     level: key.level,
     scheme: pickScheme(schemeOf(key.kind), seed),
     abandoned: key.state === 'abandoned',
@@ -235,7 +310,7 @@ export function generateBuilding(key: BuildingKey): MeshData {
     style: Math.floor((key.variant >>> 0) / archetypeTotal(key)),
   };
   if (key.state !== 'construction') archetypeOf(key).build(ctx);
-  else if (key.kind === 'park' || key.kind === 'plaza') landscapingSite(ctx);
+  else if (isPark(key.kind)) landscapingSite(ctx);
   else constructionSite(ctx);
   const mesh = b.build();
   if (ctx.abandoned) recolor(mesh, key.burnt ? burntColor : abandonColor);

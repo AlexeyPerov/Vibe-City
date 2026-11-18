@@ -6,13 +6,17 @@ import { burnBuilding } from '../core/sim/growth-actions.ts';
 import type { ZoneBuilding } from '../core/sim/growth-rules.ts';
 import { stepTick } from '../core/sim/tick.ts';
 import { createNewGame, defaultFunding, type GameState } from '../core/state.ts';
-import { DensityCode } from '../core/types.ts';
+import { DensityCode, ORDINANCE_IDS } from '../core/types.ts';
 import { MAX_STORED_MASS } from '../core/world/waste-store.ts';
 import { isSaveError, type SaveErrorCode } from './errors.ts';
-import { deserialize, parseSaveText, SAVE_VERSION, saveFileText, serialize, type SaveFile } from './format.ts';
+import { deserialize, OUTDATED_MESSAGE, parseSaveText, SAVE_VERSION, saveFileText, serialize, type SaveFile } from './format.ts';
 import { decodeHistory, encodeHistory } from './history-table.ts';
 import type { JsonObject } from './json.ts';
 import { denseCity, grownTown, runScript, TOWN_SCRIPT } from './test-cities.ts';
+import { placeableSpec } from '../core/config/civic.ts';
+import { stampPlaceable } from '../core/rules/test-helpers.ts';
+import { newLoan } from '../core/sim/finance.ts';
+import { stateIssue } from '../core/state-check.ts';
 import { bytesToBase64, decodeTyped, encodeTyped } from './typed.ts';
 
 const SAVED_AT = '2026-11-09T12:00:00.000Z';
@@ -42,8 +46,11 @@ describe('save format: round trip', () => {
   it('a new game survives serialize → text → deserialize with the same hash and fields', () => {
     const state = createNewGame({ seed: 123, size: 64, name: 'Fresh', createdAt: '2026-01-01T00:00:00.000Z' });
     const file = serialize(state, SAVED_AT);
-    expect(SAVE_VERSION).toBe(2);
-    expect(file).toMatchObject({ format: 'city-builder-save', version: 2, savedAt: SAVED_AT, name: 'Fresh', state: { version: 2, adaptation: null } });
+    expect(SAVE_VERSION).toBe(3);
+    expect(file).toMatchObject({ format: 'city-builder-save', version: 3, savedAt: SAVED_AT, name: 'Fresh', state: { version: 3 } });
+    expect(Object.keys(file.state).sort()).toEqual(
+      ['buildings', 'cooldowns', 'economy', 'flags', 'growth', 'incidents', 'meta', 'nextBuildingId', 'options', 'rng', 'stats', 'tick', 'version', 'waste', 'world'],
+    );
     const loaded = deserialize(viaText(file));
     expect(hashState(loaded)).toBe(hashState(state));
     expect(loaded.meta.createdAt).toBe(state.meta.createdAt);
@@ -69,7 +76,7 @@ describe('save format: round trip', () => {
     // Derived index and the lastMonth === history[-1] identity are restored.
     for (const b of loaded.buildings) expect(loaded.buildingIndex.get(b.id)).toBe(b);
     expect(loaded.economy.lastMonth).toBe(loaded.economy.history.at(-1));
-    // v2 writes the history as a column table (P2-07), `lastMonth` as a plain report.
+    // The history is a column table (P2-07), `lastMonth` a plain report.
     const { economy } = serialize(state, SAVED_AT).state;
     expect(economy.history).toMatchObject({ count: 24 });
     expect(economy.lastMonth).toEqual(state.economy.lastMonth);
@@ -135,16 +142,16 @@ describe('save format: round trip', () => {
     const run = (state: ReturnType<typeof grownTown>, until: number): typeof state => runScript(state, until, script);
     const straight = run(grownTown(0), N + M);
     const first = run(grownTown(0), N);
-    expect(first.economy.loan).not.toBeNull();
+    expect(first.economy.loans).toHaveLength(1);
     expect(first.economy.ledger.loanDraws).toBe(10_000);
     const loaded = deserialize(viaText(serialize(first, SAVED_AT)));
     expect(loaded.economy.ledger).toEqual(first.economy.ledger);
-    expect(loaded.economy.loan).toEqual(first.economy.loan);
+    expect(loaded.economy.loans).toEqual(first.economy.loans);
     expect(loaded.economy.history).toEqual(first.economy.history);
     const resumed = run(loaded, N + M);
     expect(hashState(resumed)).toBe(hashState(straight));
-    expect(resumed.economy.loan?.monthsPaid).toBe(3);
-    expect(resumed.economy.history.slice(-3).map((r) => r.cashflow!.principalPaid)).toEqual([166, 166, 166]);
+    expect(resumed.economy.loans[0]?.monthsPaid).toBe(3);
+    expect(resumed.economy.history.slice(-3).map((r) => r.cashflow.principalPaid)).toEqual([166, 166, 166]);
   });
 
   it('services, waste and fires (P2-06): a mid-month save keeps indicators, backlogs, landfill, incident RNG; the future is the same', () => {
@@ -179,7 +186,7 @@ describe('save format: round trip', () => {
         ...TOWN_SCRIPT,
         [30, { type: 'zoneLandfill', rect: { x: 11, y: 25, w: 3, h: 1 } }],
         [720, { type: 'placeBuilding', kind: 'fire_station', x: 6, y: 24 }],
-        [725, { type: 'placeBuilding', kind: 'school', x: 6, y: 27 }],
+        [725, { type: 'placeBuilding', kind: 'primary_school', x: 6, y: 27 }],
         [at - 2, { type: 'takeLoan' }],
         [at - 1, { type: 'setFunding', department: 'education', level: 55 }],
       ];
@@ -221,8 +228,9 @@ describe('save format: round trip', () => {
   // First prototype: ≤ 200 KB. Proto-2 adds the density layer and five building columns (P2-00:
   // 175.7 → 201.7 KB) and a 120-month budget history with cash flows (P2-03: ~95 KB as JSON rows, up to
   // 311.8 KB). v2 writes the history as a column table (~13 KB, P2-07): 206 KB; the final v2 budget is
-  // 240 KB (DECISIONS P2-D22; the stress-64 fixture with real waste and indicator columns is ~210 KB).
-  it('a dense 64×64 with ~3 000 buildings and a full history: ≤ 240 KB and serialize + deserialize ≤ 200 ms', () => {
+  // 240 KB (DECISIONS P2-D22). v3 adds three building columns (funding, fleet funding, output) and small
+  // economy parts (loans, strikes, tax memory, ordinances): the v3 budget is 260 KB (PLAN proto-3 §8, P3-D12).
+  it('a dense 64×64 with ~3 000 buildings and a full history: ≤ 260 KB and serialize + deserialize ≤ 200 ms', () => {
     const state = denseCity();
     expect(state.buildings.length).toBe(3000);
     deserialize(serialize(state, SAVED_AT)); // warm-up (template state, JIT)
@@ -233,7 +241,7 @@ describe('save format: round trip', () => {
     const bytes = new TextEncoder().encode(text).length;
     console.info(`dense 64×64, ${state.buildings.length} buildings: ${(bytes / 1024).toFixed(1)} KB, ${ms.toFixed(1)} ms`);
     expect(hashState(loaded)).toBe(hashState(state));
-    expect(bytes).toBeLessThanOrEqual(240 * 1024);
+    expect(bytes).toBeLessThanOrEqual(260 * 1024);
     expect(ms).toBeLessThanOrEqual(200);
   });
 });
@@ -252,8 +260,13 @@ describe('save format: errors', () => {
     expectSaveError(() => deserialize(next), 'future_version', /newer/);
   });
 
-  it('a version without a migration path: unknown_format', () => {
-    expectSaveError(() => deserialize({ ...editable(file), version: 0 }), 'unknown_format', /migration/);
+  it('an older version — the first prototype’s v1, proto-2’s v2, anything below 3: outdated_format, no migration (P3-D02)', () => {
+    for (const version of [0, 1, 2]) {
+      expectSaveError(() => deserialize({ ...editable(file), version }), 'outdated_format', new RegExp(`${OUTDATED_MESSAGE}.*version ${version}`));
+      // Whatever the state of an old file looks like, the version decides first.
+      expectSaveError(() => deserialize({ format: 'city-builder-save', version, state: { version, world: {} } }), 'outdated_format');
+    }
+    expectSaveError(() => deserialize({ ...editable(file), version: 2.5 }), 'corrupted', /version/);
   });
 
   it('broken JSON text: corrupted', () => {
@@ -340,8 +353,82 @@ function townWithPile(): GameState {
   return state;
 }
 
-describe('save format v2: strict proto-2 parts (P2-07)', () => {
-  const base = serialize(townWithPile(), SAVED_AT);
+/** Free tiles for a `w × h` building: no road, building or zone (the first such rectangle, row by row). */
+function freeSpot(state: GameState, w: number, h: number): { x: number; y: number } {
+  const { world } = state;
+  for (let y = 0; y + h <= world.height; y++) {
+    for (let x = 0; x + w <= world.width; x++) {
+      let ok = true;
+      for (let dy = 0; dy < h && ok; dy++) {
+        for (let dx = 0; dx < w && ok; dx++) {
+          const i = (y + dy) * world.width + x + dx;
+          ok = world.road[i] === 0 && world.building[i] === 0 && world.zone[i] === 0;
+        }
+      }
+      if (ok) return { x, y };
+    }
+  }
+  throw new Error(`no free ${w}×${h} spot`);
+}
+
+/** The town with every proto-3 storage part set to a non-default value (ARCHITECTURE proto-3 §2). */
+function townV3(): GameState {
+  const state = townWithPile();
+  const place = (kind: 'primary_school' | 'waste_to_energy' | 'police_station') => {
+    const { x, y } = freeSpot(state, ...([placeableSpec(kind).w, placeableSpec(kind).h] as const));
+    return stampPlaceable(state, kind, x, y);
+  };
+  const school = place('primary_school');
+  school.funding = 110;
+  school.fleetFunding = 60;
+  place('police_station').funding = 45;
+  place('waste_to_energy').output = 1234;
+  state.buildings.find((b) => b.kind === 'coal_plant')!.funding = 85;
+  const loan = newLoan(state.tick - 3);
+  state.economy.loans = [loan];
+  state.economy.funds += loan.principal;
+  state.economy.ledger.loanDraws += loan.principal;
+  state.economy.strikes.police = { untilTick: state.tick + 18 * 30 };
+  state.economy.taxPeak.R = { rate: 12, untilTick: state.tick + 90 };
+  state.economy.ordinances = ['clean_air', 'curfew', 'smoke_detectors'];
+  return state;
+}
+
+describe('save format v3: the proto-3 storage round-trips (P3-00)', () => {
+  it('building and fleet funding, loans, strikes, tax memory, ordinances and the waste plant output survive save → load', () => {
+    const state = townV3();
+    expect(stateIssue(state)).toBeNull();
+    const loaded = deserialize(viaText(serialize(state, SAVED_AT)));
+    expect(hashState(loaded)).toBe(hashState(state));
+    expect(loaded.buildings).toEqual(state.buildings);
+    expect(loaded.economy.loans).toEqual(state.economy.loans);
+    expect(loaded.economy.strikes).toEqual(state.economy.strikes);
+    expect(loaded.economy.taxPeak).toEqual(state.economy.taxPeak);
+    expect(loaded.economy.ordinances).toEqual(state.economy.ordinances);
+    const school = loaded.buildings.find((b) => b.kind === 'primary_school')!;
+    expect([school.funding, school.fleetFunding]).toEqual([110, 60]);
+    expect(loaded.buildings.find((b) => b.kind === 'waste_to_energy')!.output).toBe(1234);
+    expect(loaded.buildings.find((b) => b.kind === 'coal_plant')!.funding).toBe(85);
+  });
+
+  it('every ordinance and all ten loans fit; their order is kept', () => {
+    const state = townV3();
+    state.economy.ordinances = [...ORDINANCE_IDS];
+    const loans = Array.from({ length: 10 }, (_, k) => newLoan(k * 30));
+    for (const loan of loans) {
+      state.economy.funds += loan.principal;
+      state.economy.ledger.loanDraws += loan.principal;
+    }
+    state.economy.loans = [...state.economy.loans.slice(0, 0), ...loans];
+    // The first loan of townV3 is replaced: its draw stays in the ledger, the funds explain it.
+    const loaded = deserialize(viaText(serialize(state, SAVED_AT)));
+    expect(loaded.economy.loans).toEqual(loans);
+    expect(loaded.economy.ordinances).toEqual(ORDINANCE_IDS);
+  });
+});
+
+describe('save format v3: strict parts (P2-07, P3-00)', () => {
+  const base = serialize(townV3(), SAVED_AT);
   const edit = (change: (state: JsonObject) => void): JsonObject => {
     const data = editable(base);
     change(data.state as JsonObject);
@@ -373,21 +460,29 @@ describe('save format v2: strict proto-2 parts (P2-07)', () => {
     expect(state.economy.history.length).toBe(36);
   });
 
-  it('a v2 file is not filled in: a missing proto-2 part is corrupted', () => {
+  it('a v3 file is not filled in: a missing part is corrupted', () => {
     const cases: [unknown, RegExp][] = [
       [edit((s) => delete (s.world as { layers: JsonObject }).layers.density), /layers\.density: missing/],
       [edit((s) => delete (s.buildings as { columns: JsonObject }).columns.education), /education: missing/],
+      [edit((s) => delete (s.buildings as { columns: JsonObject }).columns.funding), /funding: missing/],
+      [edit((s) => delete (s.buildings as { columns: JsonObject }).columns.fleetFunding), /fleetFunding: missing/],
+      [edit((s) => delete (s.buildings as { columns: JsonObject }).columns.output), /output: missing/],
       [edit((s) => delete s.waste), /state\.waste: missing/],
-      [edit((s) => delete s.adaptation), /state\.adaptation: missing/],
       [edit((s) => delete s.incidents), /state\.incidents: missing/],
       [edit((s) => delete economy(s).ledger), /state\.economy\.ledger: missing/],
       [edit((s) => delete economy(s).funding), /state\.economy\.funding: missing/],
-      [edit((s) => delete (economy(s).history as { columns: JsonObject }).columns.legacy), /history\.columns\.legacy: missing/],
+      [edit((s) => delete economy(s).loans), /state\.economy\.loans: missing/],
+      [edit((s) => delete economy(s).strikes), /state\.economy\.strikes: missing/],
+      [edit((s) => delete economy(s).taxPeak), /state\.economy\.taxPeak: missing/],
+      [edit((s) => delete economy(s).ordinances), /state\.economy\.ordinances: missing/],
+      // Proto-2 fields that proto-3 removed are not read either (a v3 file never has them).
+      [edit((s) => (economy(s).loan = null)), /state\.economy\.loan: not a field/],
+      [edit((s) => (s.transition = null)), /state\.transition: not a field/],
     ];
     for (const [data, message] of cases) expectSaveError(() => deserialize(data), 'corrupted', message);
   });
 
-  it('values out of bounds or inconsistent are corrupted: density, kinds, indicators, mass, funding, debt, ledger, report rows, RNG, adaptation', () => {
+  it('values out of bounds or inconsistent are corrupted: density, kinds, indicators, mass, funding, debt, ledger, report rows, RNG, proto-3 parts', () => {
     const big = MAX_STORED_MASS + 1;
     const cases: [unknown, RegExp][] = [
       [edit((s) => layer(s, 'density', (v) => v.fill(DensityCode.low))), /density: tile \d+ with zone none has density low/],
@@ -402,13 +497,22 @@ describe('save format v2: strict proto-2 parts (P2-07)', () => {
       [edit((s) => ((s.waste as JsonObject).street = [{ tile: 5, amount: 0 }])), /state\.waste\.street/],
       [edit((s) => ((s.incidents as JsonObject).rng = [1, 2, 3, 4.5])), /incidents\.rng/],
       [edit((s) => ((s.options as JsonObject).localFires = 1)), /options\.localFires/],
-      [edit((s) => (s.adaptation = { startTick: 900, endTick: 300 })), /state\.adaptation/],
-      [edit((s) => (s.adaptation = { startTick: 0, endTick: 720, extra: 1 })), /state\.adaptation/],
       // P2-03: the money must add up.
       [edit((s) => ((economy(s).ledger as JsonObject).capitalOutflows = 7)), /ledger: ledger closes at/],
-      [edit((s) => (economy(s).loan = { principal: 10_000, outstanding: 9_000, termMonths: 60, monthlyRateBp: 50, monthsPaid: 2, takenTick: 0 })), /loan\.outstanding/],
+      [edit((s) => ((economy(s).loans as JsonObject[])[0]!.outstanding = 9_000)), /loans\[0\]\.outstanding/],
+      [edit((s) => ((economy(s).loans as JsonObject[])[0]!.monthlyRateBp = 50)), /loans\[0\]\.monthlyRateBp: unexpected key/],
       [edit((s) => rows(s, (r) => ((r[0]!.cashflow as JsonObject).capitalOutflows = 1))), /history\[0\]\.cashflow/],
-      [edit((s) => rows(s, (r) => (r[1]!.legacy = true))), /history\[1\]\.cashflow\.openingFunds: a legacy row has no cash flow/],
+      [edit((s) => ((economy(s).history as { columns: JsonObject }).columns.legacy = encodeTyped(new Uint8Array(36)))), /history\.columns\.legacy: not a column/],
+      // P3-00: the proto-3 parts.
+      [edit((s) => column(s, 'funding', new Uint32Array(count).fill(130))), /funding: expected 0\.\.120 in steps of 5/],
+      [edit((s) => column(s, 'funding', new Uint32Array(count).fill(50))), /has no funding of its own/],
+      [edit((s) => column(s, 'fleetFunding', new Uint32Array(count).fill(60))), /no buses or ambulances/],
+      [edit((s) => column(s, 'output', new Uint32Array(count).fill(1))), /output/],
+      [edit((s) => ((economy(s).strikes as JsonObject).police = { untilTick: 'soon' })), /strikes\.police/],
+      [edit((s) => ((economy(s).strikes as JsonObject).roads = null)), /strikes\.roads: not a field/],
+      [edit((s) => ((economy(s).taxPeak as JsonObject).R = { rate: 25, untilTick: 0 })), /taxPeak\.R\.rate/],
+      [edit((s) => (economy(s).ordinances = ['curfew', 'clean_air'])), /ordinances: sorted, each once/],
+      [edit((s) => (economy(s).ordinances = ['carpool'])), /ordinances\[0\]: unknown ordinance/],
       [edit((s) => rows(s, (r) => ((r[0]!.expenses as JsonObject).police = -3))), /expenses\.police/],
       [edit((s) => rows(s, (r) => (r[2]!.operatingNet = 1))), /history\[2\]\.operatingNet/],
     ];

@@ -39,12 +39,12 @@ export function civic(state: GameState, kind: CivicKind, x: number, y: number): 
 
 export function troubleTown(): TroubleTown {
   const state = blankGame();
-  stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+  stampBuilding(state, { kind: 'coal_plant', x: 26, y: HIGHWAY_ROW - 4, w: 4, h: 4 });
   stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
   roadColumn(state, 10, HIGHWAY_ROW + 1, 31);
   const police = civic(state, 'police_station', 11, 6);
-  const school = civic(state, 'school', 24, 20);
-  const hospital = civic(state, 'hospital', 6, 6);
+  const school = civic(state, 'primary_school', 24, 20);
+  const hospital = civic(state, 'clinic', 6, 6);
   const near: Building[] = [];
   for (let y = 9; y <= 18; y++) for (const x of [8, 12]) near.push(lot(state, x, y, { level: 3 }));
   const far: Building[] = [];

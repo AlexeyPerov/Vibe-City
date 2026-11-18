@@ -5,8 +5,11 @@ import {
   funds,
   gotoGame,
   highwayFrame,
+  hoverTile,
   preview,
   screenOf,
+  selectFamilyTool,
+  selectZoneDensity,
   startDrag,
   tileInfo as tileAt,
 } from './helpers.ts';
@@ -24,6 +27,9 @@ async function boot(page: Page): Promise<string[]> {
 }
 
 const meshes = (page: Page) => page.evaluate(() => window.__city!.perf().meshes);
+
+/** Funds of a new city (BALANCE.economy.startingFunds, P3-00). */
+const START_FUNDS = 100_000;
 
 test('road from the highway by mouse drag: preview cost equals the charge, no new meshes', async ({ page }) => {
   const errors = await boot(page);
@@ -161,12 +167,27 @@ test('zone beyond road reach: amber lots and a counted warning, still zoned and 
 
 test('not enough money: red tooltip while dragging, nothing applied, the reason lingers', async ({ page }) => {
   const errors = await boot(page);
+  // The city spends most of its start money first, like a player: a waste-to-energy plant ($25,000) from
+  // the waste palette. High-density zoning of the whole map ($20 a tile) is then more than is left.
+  await selectFamilyTool(page, 'waste', 'place-incinerator');
+  // Clear of the highway and of the waste map's legend (it covers the map's west corner).
+  const plant = (await highwayFrame(page))(40, 3);
+  await hoverTile(page, plant);
+  await expect.poll(async () => (await preview(page))?.cmd).toMatchObject({ type: 'placeBuilding', kind: 'waste_to_energy', ...plant });
+  await expect.poll(async () => (await preview(page))?.severity).not.toBe('error');
+  await page.mouse.down();
+  await page.mouse.up();
+  expect((await tileAt(page, plant)).buildingInfo).toMatchObject({ kind: 'waste_to_energy' });
+  const left = await funds(page);
+  expect(left).toBe(START_FUNDS - 25_000);
+
   await page.keyboard.press('3');
+  await selectZoneDensity(page, 'high');
   // Corner to corner: every step re-validates thousands of tiles, so few steps (a slow frame each).
   await startDrag(page, { x: 0, y: 0 }, { x: 63, y: 63 }, 3);
   await expect.poll(async () => (await preview(page))?.issue).toBe('insufficient_funds');
   const p = (await preview(page))!;
-  expect(p.result.cost).toBeGreaterThan(20_000);
+  expect(p.result.cost).toBeGreaterThan(left);
   expect(p.okTiles).toEqual([]);
   expect(p.badTiles.length).toBeGreaterThan(4000);
   const tooltip = page.getByTestId('tool-tooltip');
@@ -180,8 +201,8 @@ test('not enough money: red tooltip while dragging, nothing applied, the reason 
   await page.mouse.up();
   await page.mouse.move(5, 5); // off the map: only the notice keeps the tooltip up
   await expect(page.getByTestId('tool-reason')).toHaveText('Not enough money');
-  expect(await funds(page)).toBe(20_000);
-  expect((await tileAt(page, { x: 1, y: 1 })).zone).toBe(0);
+  expect(await funds(page)).toBe(left);
+  expect((await tileAt(page, { x: 1, y: 30 })).zone).toBe(0);
   await expect(tooltip).toBeHidden({ timeout: 5000 });
   expect(errors).toEqual([]);
 });
@@ -198,13 +219,13 @@ test('RMB click and Esc cancel a drag; a second Esc returns to inspect', async (
   await expect.poll(async () => (await preview(page))?.phase).toBe('hover');
   await page.mouse.move(b.x + 2, b.y + 1);
   await page.mouse.up();
-  expect(await funds(page)).toBe(20_000);
+  expect(await funds(page)).toBe(START_FUNDS);
   expect((await tileAt(page, at(30, 3))).road).toBe(0);
 
   await startDrag(page, at(30, 1), at(30, 6));
   await page.keyboard.press('Escape');
   await page.mouse.up();
-  expect(await funds(page)).toBe(20_000);
+  expect(await funds(page)).toBe(START_FUNDS);
   expect(await page.evaluate(() => window.__city!.getSnapshot().tool)).toBe('road');
   await page.keyboard.press('Escape');
   expect(await page.evaluate(() => window.__city!.getSnapshot().tool)).toBe('inspect');
@@ -220,14 +241,14 @@ test('RMB click and Esc cancel a drag; a second Esc returns to inspect', async (
 test('power plant: green footprint and price at the cursor, a click builds it and powers the network (T06)', async ({ page }) => {
   const errors = await boot(page);
   const at = await highwayFrame(page);
-  await page.keyboard.press('p');
+  await page.keyboard.press('p'); // the coal plant, 4×4 (P3-00)
 
   // Over the highway: the footprint tiles on it are red.
   const onHighway = at(10, -1);
   const h = await screenOf(page, onHighway);
   await page.mouse.move(h.x, h.y);
   await expect.poll(async () => (await preview(page))?.issue).toBe('occupied');
-  expect((await preview(page))!.badTiles).toHaveLength(2);
+  expect((await preview(page))!.badTiles).toHaveLength(4);
   await expect(page.getByTestId('tool-tooltip')).toContainText('Something is in the way');
 
   // Two tiles off the highway: free, within road reach.
@@ -236,16 +257,16 @@ test('power plant: green footprint and price at the cursor, a click builds it an
   await page.mouse.move(t.x, t.y);
   await expect.poll(async () => (await preview(page))?.severity).toBe('ok');
   const p = (await preview(page))!;
-  expect(p.outline).toMatchObject({ x: site.x, y: site.y, w: 2, h: 2 });
-  expect(p.okTiles).toHaveLength(4);
+  expect(p.outline).toMatchObject({ x: site.x, y: site.y, w: 4, h: 4 });
+  expect(p.okTiles).toHaveLength(16);
   expect(p.badTiles).toEqual([]);
-  expect(p.result.cost).toBe(5000);
-  await expect(page.getByTestId('tool-tooltip')).toContainText('$5,000');
+  expect(p.result.cost).toBe(10_000);
+  await expect(page.getByTestId('tool-tooltip')).toContainText('$10,000');
 
   await page.mouse.click(t.x, t.y);
-  expect(await funds(page)).toBe(15_000);
+  expect(await funds(page)).toBe(START_FUNDS - 10_000);
   const placed = await tileAt(page, site);
-  expect(placed.buildingInfo).toMatchObject({ kind: 'power_plant', w: 2, h: 2, state: 'active' });
+  expect(placed.buildingInfo).toMatchObject({ kind: 'coal_plant', w: 4, h: 4, state: 'active' });
   expect(placed.power).toBe(1);
   expect((await tileAt(page, at(30, 1))).power).toBe(1); // next to the highway, far from the plant
   expect((await tileAt(page, at(30, 4))).power).toBe(0); // out of road reach

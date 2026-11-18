@@ -1,9 +1,11 @@
 // Every tunable number of the game (GAME_DESIGN.md is the narrative; this file is the source of truth).
 // Systems never hard-code balance values: they read them from BALANCE.
 // Stage tables use keys 1/2/3 for 1×1 buildings and `big` for merged 2×2 buildings.
-// The proto-2 systems keep their starting numbers in balance-proto2.ts, spread in at the end.
+// The proto-2 systems keep their starting numbers in balance-proto2.ts and proto-3 its SC4 numbers in
+// balance-proto3.ts, spread in at the end in that order (a proto-3 key overrides a proto-2 one).
 
 import { PROTO2_BALANCE } from './balance-proto2.ts';
+import { PROTO3_BALANCE } from './balance-proto3.ts';
 
 export const BALANCE = {
   map: {
@@ -49,18 +51,7 @@ export const BALANCE = {
     /** Zone building demolition: this × level × tiles (2×2 level 3 = 120). */
     bulldozeBuildingPerLevelTile: 10,
     bulldozeAbandonedPerTile: 5,
-    /** Utility demolition as a share of its build cost. */
-    utilityDemolishShare: 0.2,
-  },
-
-  /**
-   * Player-placed utilities (GAME_DESIGN §5, §7). `capacity` is what a working one produces (power for
-   * the plant, water for the pump); `powerUse` is the power it draws itself: a pump is an ordinary
-   * power consumer and pumps only while it gets power (D-34).
-   */
-  utilities: {
-    power_plant: { w: 2, h: 2, cost: 5000, upkeep: 300, capacity: 500, powerUse: 0 },
-    water_pump: { w: 1, h: 1, cost: 1500, upkeep: 100, capacity: 250, powerUse: 10 },
+    // Utilities and civic buildings: `demolishCost` of the proto-3 catalog (balance-proto3.ts).
   },
 
   buildings: {
@@ -127,12 +118,12 @@ export const BALANCE = {
   /**
    * Pollution (GAME_DESIGN §8): every source adds strength · max(0, 1 − dist/radius), dist being the
    * Euclidean distance between tile centres and the footprint centre; the sum is capped at `max`.
-   * Sources are `active` buildings only (D-35): industry by stage, and power plants.
+   * Sources are `active` buildings only (D-35): industry by stage, and power plants and the burning waste
+   * plant with their SC4 air through the proto-3 bridge (`bridge.pollutionStrength`, until P3-08).
    */
   pollution: {
     max: 100,
     industrial: { strength: { 1: 12, 2: 22, 3: 32, big: 110 }, radius: { 1: 6, 2: 6, 3: 6, big: 7 } },
-    powerPlant: { strength: 90, radius: 8 },
   },
 
   /**
@@ -196,7 +187,11 @@ export const BALANCE = {
   },
 
   economy: {
-    startingFunds: 20000,
+    /**
+     * Proto-3: the SC4 start on Hard, 100 000 (SC4-BALANCE §2 P; GAME_DESIGN proto-3 §1), set with the SC4
+     * prices of the catalog (DECISIONS proto-3 P3-D09) — the proto-2 start of 20 000 cannot pay a 10 000 coal plant.
+     */
+    startingFunds: 100000,
     /** Percent. Each month the effective rate moves `catchUp` of the way to the set rate. */
     tax: { min: 0, max: 20, default: 7, catchUp: 0.35 },
     /** Monthly income per resident / filled job at 100% tax. */
@@ -222,6 +217,7 @@ export const BALANCE = {
   },
 
   ...PROTO2_BALANCE,
+  ...PROTO3_BALANCE,
 } as const;
 
 export type Balance = typeof BALANCE;

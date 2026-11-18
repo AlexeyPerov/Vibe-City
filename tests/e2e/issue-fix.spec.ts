@@ -20,41 +20,47 @@ async function cause(page: Page, code: CityProblem['code'], service: CityProblem
   return issues!.find((p) => p.code === code && p.service === service) ?? null;
 }
 
+/** Footprints of the stations the fixes build (P3-00 catalog: w along x, h along y). */
+const FOOTPRINT: Record<string, { w: number; h: number }> = { fire_station: { w: 1, h: 2 }, police_station: { w: 3, h: 2 } };
+
 /**
- * A free, unzoned 2×2 with a road in reach for a station of `kind` (radius `radius`): the one whose reach
- * takes in the most active buildings of the zones that need the service (`zones`) that no station of that
- * kind reaches now (reading the map only to aim the mouse).
+ * A free, unzoned footprint of a station of `kind` with a road in reach (radius `radius`): the one whose
+ * reach takes in the most active buildings of the zones that need the service (`zones`) that no station of
+ * that kind reaches now (reading the map only to aim the mouse).
  */
 async function stationSite(page: Page, kind: string, radius: number, zones: string[]): Promise<{ site: Tile; reached: number }> {
+  const size = FOOTPRINT[kind]!;
   const found = await page.evaluate(
-    ([k, r, z]) => {
+    ([k, r, z, s]) => {
       const c = window.__city!;
       const n = c.getSnapshot().mapSize;
       const tiles = Array.from({ length: n * n }, (_, i) => c.getTile(i % n, Math.floor(i / n))!);
       const at = (x: number, y: number) => tiles[y * n + x]!;
       const anchors = (pick: (kind: string) => boolean) =>
         tiles.filter((t) => t.buildingInfo && pick(t.buildingInfo.kind) && t.buildingInfo.x === t.x && t.buildingInfo.y === t.y).map((t) => t.buildingInfo!);
-      const dist = (x: number, y: number, b: { x: number; y: number; w: number; h: number }) =>
-        Math.max(Math.max(0, b.x - (x + 1), x - (b.x + b.w - 1)), Math.max(0, b.y - (y + 1), y - (b.y + b.h - 1)));
+      type Box = { x: number; y: number; w: number; h: number };
+      // Chebyshev distance between two footprints (the reach rule of the services).
+      const dist = (a: Box, b: Box) =>
+        Math.max(Math.max(0, b.x - (a.x + a.w - 1), a.x - (b.x + b.w - 1)), Math.max(0, b.y - (a.y + a.h - 1), a.y - (b.y + b.h - 1)));
       const stations = anchors((kind) => kind === k);
       // The consumers of the service: active buildings of its zones (construction sites are not).
       const lots = anchors((kind) => (z as string[]).includes(kind)).filter((b) => b.state === 'active');
-      // Stations are 2×2 like the new one: the same distance rule.
-      const away = lots.filter((b) => stations.every((s) => dist(s.x, s.y, b) > (r as number)));
+      const away = lots.filter((b) => stations.every((st) => dist(st, b) > (r as number)));
       let best: { x: number; y: number; reached: number } | null = null;
-      for (let y = 1; y < n - 2; y++) {
-        for (let x = 1; x < n - 2; x++) {
-          const four = [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)];
-          if (four.some((t) => t.building !== 0 || t.road !== 0 || t.zone !== 0) || !four.some((t) => t.access === 1)) continue;
-          const reached = away.filter((b) => dist(x, y, b) <= (r as number)).length;
+      for (let y = 1; y + s.h < n; y++) {
+        for (let x = 1; x + s.w < n; x++) {
+          const cells = [];
+          for (let dy = 0; dy < s.h; dy++) for (let dx = 0; dx < s.w; dx++) cells.push(at(x + dx, y + dy));
+          if (cells.some((t) => t.building !== 0 || t.road !== 0 || t.zone !== 0) || !cells.some((t) => t.access === 1)) continue;
+          const reached = away.filter((b) => dist({ x, y, ...s }, b) <= (r as number)).length;
           if (!best || reached > best.reached) best = { x, y, reached };
         }
       }
       return best && { site: { x: best.x, y: best.y }, reached: best.reached };
     },
-    [kind, radius, zones] as const,
+    [kind, radius, zones, size] as const,
   );
-  expect(found, `a free 2×2 with a road for a ${kind}`).not.toBeNull();
+  expect(found, `a free ${size.w}×${size.h} with a road for a ${kind}`).not.toBeNull();
   return found!;
 }
 

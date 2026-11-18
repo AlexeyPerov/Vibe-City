@@ -1,23 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { CIVIC_KINDS } from '../procgen/buildings/index.ts';
-import { DEFAULT_OPTIONS, formatOptions, layoutBounds, layoutGallery, parseOptions, type GalleryOptions } from './layout.ts';
+import { placeableSpec } from '../core/config/civic.ts';
+import { CIVIC_KINDS, UTILITY_KINDS } from '../procgen/buildings/index.ts';
+import { civicKindsOf, DEFAULT_OPTIONS, formatOptions, layoutBounds, layoutGallery, parseOptions, type GalleryOptions } from './layout.ts';
 
 function layout(partial: Partial<GalleryOptions>) {
   return layoutGallery({ ...DEFAULT_OPTIONS, ...partial });
 }
 
 describe('gallery layout', () => {
-  it('shows every zone tier and the service buildings in the overview', () => {
+  it('shows every zone tier and a utility per stage band in the overview', () => {
     const { rows, captions } = layout({});
-    expect(rows).toHaveLength(3 * 4 + 2);
+    expect(rows).toHaveLength(3 * 4 + 4);
     for (const row of rows) expect(row.items).toHaveLength(DEFAULT_OPTIONS.perRow);
     const kinds = new Set(rows.flatMap((r) => r.items.map((i) => i.key.kind)));
-    expect(kinds).toEqual(new Set(['R', 'C', 'I', 'power_plant', 'water_pump']));
-    expect(captions.filter((c) => c.kind === 'group').map((c) => c.text)).toEqual(['Residential', 'Commercial', 'Industrial', 'Service']);
+    expect(kinds).toEqual(new Set(['R', 'C', 'I', 'water_pump', 'water_tower', 'wind_turbine', 'coal_plant']));
+    expect(captions.filter((c) => c.kind === 'group').map((c) => c.text)).toEqual(['Residential', 'Commercial', 'Industrial', 'Utility']);
   });
 
   it('never overlaps two footprints', () => {
-    for (const options of [{}, { state: 'all' as const }, { tier: 2 as const }, { zone: 'utility' as const }, { zone: 'civic' as const, state: 'all' as const }]) {
+    for (const options of [
+      {},
+      { state: 'all' as const },
+      { tier: 2 as const },
+      { zone: 'utility' as const, state: 'all' as const },
+      { zone: 'civic' as const, state: 'all' as const },
+      { zone: 'parks' as const, state: 'all' as const },
+    ]) {
       const items = layout(options).rows.flatMap((r) => r.items);
       for (let i = 0; i < items.length; i++) {
         for (let j = i + 1; j < items.length; j++) {
@@ -44,7 +52,7 @@ describe('gallery layout', () => {
   });
 
   it('filters by zone and state, and offsets the variants', () => {
-    expect(layout({ zone: 'utility' }).rows).toHaveLength(2);
+    expect(layout({ zone: 'utility' }).rows).toHaveLength(UTILITY_KINDS.length);
     const all = layout({ zone: 'C', state: 'all', offset: 40 });
     expect(all.rows).toHaveLength(4 * 3);
     expect(new Set(all.rows.flatMap((r) => r.items.map((i) => i.key.state)))).toEqual(new Set(['active', 'construction', 'abandoned']));
@@ -76,16 +84,31 @@ describe('gallery layout', () => {
   });
 });
 
-describe('civic section (P2-08)', () => {
-  it('one row per civic kind, finished and under construction with "all"', () => {
-    const layout = layoutGallery({ ...DEFAULT_OPTIONS, zone: 'civic', state: 'all', perRow: 3 });
-    expect(layout.rows).toHaveLength(CIVIC_KINDS.length * 2);
-    const kinds = new Set(layout.rows.flatMap((r) => r.items.map((it) => it.key.kind)));
-    expect([...kinds].sort()).toEqual([...CIVIC_KINDS].sort());
-    for (const row of layout.rows) for (const it of row.items) expect(it.key.state).not.toBe('abandoned');
+describe('civic, parks and utility sections (P2-08, P3-00)', () => {
+  it('one row per kind at its catalog footprint, finished and under construction with "all"', () => {
+    const civic = layoutGallery({ ...DEFAULT_OPTIONS, zone: 'civic', state: 'all', perRow: 3 });
+    const parks = layoutGallery({ ...DEFAULT_OPTIONS, zone: 'parks', state: 'all', perRow: 3 });
+    const utility = layoutGallery({ ...DEFAULT_OPTIONS, zone: 'utility', perRow: 3 });
+    expect(civic.rows).toHaveLength(civicKindsOf('civic').length * 2);
+    expect(parks.rows).toHaveLength(civicKindsOf('parks').length * 2);
+    const kindsOf = (l: typeof civic): string[] => [...new Set(l.rows.flatMap((r) => r.items.map((it) => it.key.kind)))].sort();
+    // Every civic kind is in exactly one section: civic, parks, or waste (the waste section draws those).
+    expect([...kindsOf(civic), ...kindsOf(parks), ...civicKindsOf('waste')].sort()).toEqual([...CIVIC_KINDS].sort());
+    expect(civicKindsOf('waste').sort()).toEqual(['recycling_center', 'waste_to_energy']);
+    expect(kindsOf(utility)).toEqual([...UTILITY_KINDS].sort());
+    for (const l of [civic, parks, utility]) {
+      for (const row of l.rows) {
+        for (const it of row.items) {
+          expect(it.key.state).not.toBe('abandoned');
+          const { w, h } = placeableSpec(it.key.kind as (typeof CIVIC_KINDS)[number]);
+          expect([it.key.w, it.key.h]).toEqual([w, h]);
+        }
+      }
+    }
     expect(parseOptions('?zone=civic').zone).toBe('civic');
+    expect(parseOptions('?zone=parks').zone).toBe('parks');
     expect(parseOptions('?zone=waste').zone).toBe('waste');
-    // The overview keeps its old content.
+    // The overview keeps to zones and a few utilities.
     const overview = layoutGallery(DEFAULT_OPTIONS);
     expect(overview.rows.some((r) => r.items.some((it) => (CIVIC_KINDS as readonly string[]).includes(it.key.kind)))).toBe(false);
   });

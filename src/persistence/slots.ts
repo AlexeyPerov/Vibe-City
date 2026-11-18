@@ -2,7 +2,7 @@
 // (tools/vite-plugin-saves.ts), so it imports nothing heavy at runtime.
 
 import { SaveError } from './errors.ts';
-import type { SaveSummary } from './format.ts';
+import { SAVE_VERSION, type SaveSummary } from './format.ts';
 
 /** Slot names (D-03): they become file names in `saves/`, so nothing that could leave the folder. */
 export const SLOT_NAME_RE = /^[a-z0-9_-]{1,64}$/;
@@ -63,6 +63,11 @@ export interface SaveMeta {
   bytes: number | null;
   /** The file is not a readable save (bad JSON, another format): it can only be deleted. */
   broken: boolean;
+  /**
+   * A save of an older version (below `SAVE_VERSION`): this build does not read it (`outdated_format`,
+   * DECISIONS proto-3 P3-D02), so the list offers only to delete it.
+   */
+  outdated: boolean;
 }
 
 function field<T>(data: Record<string, unknown>, key: string, check: (v: unknown) => v is T): T | null {
@@ -99,19 +104,21 @@ function fileCityId(file: Record<string, unknown>): string | null {
 
 /** List metadata of slot `name` holding `data` (parsed JSON, or `undefined` if it did not parse). */
 export function saveMetaOf(name: string, data: unknown, bytes: number | null = null): SaveMeta {
-  const meta: SaveMeta = { name, city: null, savedAt: null, version: null, summary: null, cityId: null, bytes, broken: true };
+  const meta: SaveMeta = { name, city: null, savedAt: null, version: null, summary: null, cityId: null, bytes, broken: true, outdated: false };
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return meta;
   const file = data as Record<string, unknown>;
   if (file.format !== 'city-builder-save') return meta;
   const summary = field(file, 'summary', isSummary);
+  const version = field(file, 'version', isNumber);
   return {
     ...meta,
     city: field(file, 'name', isString),
     savedAt: field(file, 'savedAt', isString),
-    version: field(file, 'version', isNumber),
+    version,
     summary: summary && { ...summary },
     cityId: fileCityId(file),
     broken: false,
+    outdated: version !== null && version < SAVE_VERSION,
   };
 }
 

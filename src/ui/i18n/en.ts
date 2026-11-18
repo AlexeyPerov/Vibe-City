@@ -4,12 +4,14 @@ import { BALANCE } from '../../core/config/balance.ts';
 import type { NotificationSeverity } from '../../core/events.ts';
 import type { IssueCode } from '../../core/rules/commands.ts';
 import type { BuildingKind, BuildingState, StageKey, ZoneDensity, ZoneKey } from '../../core/types.ts';
+import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, placeableSpec } from '../../core/config/civic.ts';
+import { PLACED_KIND } from '../../game/tools/place.ts';
 import type { ToolId } from '../../game/tools/types.ts';
 import type { SaveErrorCode } from '../../persistence/errors.ts';
 import { formatCount, formatMoney } from '../format.ts';
 import { firstStepsTexts } from './first-steps.ts';
 import { growthTexts, overlayTexts } from './growth.ts';
-import { adaptationTexts, budgetTexts, servicesTexts } from './management.ts';
+import { budgetTexts, servicesTexts } from './management.ts';
 import { demandTexts } from './demand.ts';
 import { alertTexts, inspectorTexts, mapTexts, problemTexts } from './diagnostics.ts';
 import { notificationTexts, type NotificationText } from './notifications.ts';
@@ -18,6 +20,7 @@ import type { UiNotificationKey } from '../../game/ui-snapshot.ts';
 import { keepTexts, quickSaveTexts } from './saves.ts';
 import { newCityFireTexts, newToolCosts, newToolHints, newToolNames, toolTexts } from './tools.ts';
 import { undoTexts } from './undo.ts';
+import { byKind, kindTitle } from './kinds.ts';
 
 const toolNames: Record<ToolId, string> = {
   inspect: 'Inspect',
@@ -27,12 +30,14 @@ const toolNames: Record<ToolId, string> = {
   'zone-i': 'Industrial zone',
   dezone: 'Dezone',
   bulldoze: 'Bulldoze',
-  'place-power': 'Power plant',
-  'place-water': 'Water pump',
+  'place-power': kindTitle(PLACED_KIND['place-power'] ?? DEFAULT_POWER_KIND),
+  'place-water': kindTitle(PLACED_KIND['place-water'] ?? DEFAULT_WATER_KIND),
   ...newToolNames,
 };
 
-const { costs, utilities } = BALANCE;
+const { costs } = BALANCE;
+const power = placeableSpec(PLACED_KIND['place-power'] ?? DEFAULT_POWER_KIND);
+const water = placeableSpec(PLACED_KIND['place-water'] ?? DEFAULT_WATER_KIND);
 const { zoneCost, maxStage } = BALANCE.density;
 const perTile = (n: number): string => `${formatMoney(n)} per tile`;
 /** The zone tools are priced by the density chosen in the HUD (P2-09). */
@@ -49,8 +54,8 @@ const toolCosts: Record<ToolId, string> = {
   'zone-c': zoneToolCost,
   'zone-i': zoneToolCost,
   dezone: perTile(costs.dezone),
-  'place-power': utilityCost(utilities.power_plant),
-  'place-water': utilityCost(utilities.water_pump),
+  'place-power': utilityCost(power),
+  'place-water': utilityCost(water),
   ...newToolCosts,
 };
 
@@ -63,8 +68,8 @@ const toolHints: Record<ToolId, string> = {
   'zone-c': 'Shops and offices. Drag a rectangle near roads',
   'zone-i': 'Workshops and factories. Drag a rectangle near roads',
   dezone: 'Remove zoning from empty lots',
-  'place-power': `${formatCount(utilities.power_plant.capacity)} power for buildings along connected roads`,
-  'place-water': `${formatCount(utilities.water_pump.capacity)} water; needs power itself`,
+  'place-power': `${formatCount(power.capacity)} power for buildings along connected roads`,
+  'place-water': `${formatCount(water.capacity)} water; needs power itself`,
   ...newToolHints,
 };
 
@@ -114,16 +119,7 @@ const buildingNames: Record<BuildingKind, string> = {
   R: 'Residential building',
   C: 'Commercial building',
   I: 'Industrial building',
-  power_plant: 'Power plant',
-  water_pump: 'Water pump',
-  park: 'Small park',
-  plaza: 'Plaza',
-  police_station: 'Police station',
-  fire_station: 'Fire station',
-  school: 'School',
-  hospital: 'Hospital',
-  recycling_center: 'Recycling center',
-  incinerator: 'Incinerator',
+  ...byKind(kindTitle),
 };
 
 const buildingStates: Record<BuildingState, string> = {
@@ -144,6 +140,7 @@ const plural = (n: number, one: string, many: string): string => `${formatCount(
 /** What went wrong with a save, by `SaveError` code. */
 const saveErrors: Record<SaveErrorCode, string> = {
   unknown_format: 'This is not a City Builder save',
+  outdated_format: 'Saved by an older version; this build cannot read it',
   future_version: 'This save comes from a newer version of the game',
   corrupted: 'The save is damaged and cannot be loaded',
   not_found: 'There is no such save',
@@ -191,8 +188,7 @@ export const en = {
     budget: 'Budget',
     budgetHint: 'Taxes, funding, loan and forecast',
     services: 'Services',
-    servicesHint: 'Police, fire, schools, hospitals, waste and parks',
-    adaptation: adaptationTexts,
+    servicesHint: 'Police, fire, schools, clinics, waste and parks',
     saveLoad: 'Save / Load',
     saveLoadHint: (key: string): string => `Save, load, export and import cities. ${quickSaveTexts.topBarHint(key)}`,
     newCity: 'New',
@@ -364,6 +360,8 @@ export const en = {
     autosave: 'Autosave',
     autosaveHint: 'Written every 12 game months and when you leave the tab; opening the game continues it',
     unreadable: 'Unreadable file',
+    outdated: 'Saved by an older version; this build cannot read it',
+    outdatedHint: 'Old saves are not kept while the game is in active development: delete it',
     load: 'Load',
     loadHint: (name: string): string => `Load “${name}”: the current city is replaced`,
     delete: 'Delete',

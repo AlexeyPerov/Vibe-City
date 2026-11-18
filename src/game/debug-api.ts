@@ -2,9 +2,8 @@
 // Everything it returns is plain JSON-friendly data (copies), never live objects.
 
 import { hashState } from '../core/hash.ts';
-import type { AdaptationState, CityOptions, FundingLevels } from '../core/state.ts';
+import type { CityOptions, FundingLevels } from '../core/state.ts';
 import type { RngState } from '../core/rng.ts';
-import { adaptationMonthsLeft, adaptationScale } from '../core/sim/adaptation.ts';
 import { getDevelopmentBlockers, type Blocker } from '../core/sim/blockers.ts';
 import { desirabilityTermsAt, type DesirabilityTerms } from '../core/sim/fields.ts';
 import { firesAllowed } from '../core/sim/incidents.ts';
@@ -68,16 +67,13 @@ export interface SimInfo {
   tick: number;
   options: CityOptions;
   /**
-   * Fires are on at the next close (option on, no adaptation running); their chance also follows the
+   * Fires are on at the next close (the option is on); their chance also follows the
    * population ramp, `shortageFactor` (0 below 1 000 residents, P2-D56).
    */
   firesAllowed: boolean;
   /** The incident RNG stream (four uint32): moves only when a fire is drawn. */
   incidentRng: RngState;
-  adaptation: AdaptationState | null;
-  adaptationScale: number;
-  adaptationMonthsLeft: number;
-  /** Share of service shortage penalties now: population ramp × adaptation. */
+  /** Share of service shortage penalties now: the population ramp. */
   shortageFactor: number;
   funding: FundingLevels;
   waste: WasteStore & { stored: number; backlog: number };
@@ -89,7 +85,7 @@ export interface CityDebugApi {
   getTile(x: number, y: number): TileInfo | null;
   /** Why tile (x, y) does not develop — the inspector's reasons (T15); empty: it does. */
   getBlockers(x: number, y: number): Blocker[];
-  /** Proto-2 simulation state: options, incident RNG, adaptation, funding, waste (P2-06). */
+  /** Proto-2 simulation state: options, incident RNG, funding, waste (P2-06). */
   getSim(): SimInfo;
   /** Every term of the tile's desirability for the current world (the layer keeps the last recompute); `null` outside. */
   getDesirability(x: number, y: number): DesirabilityTerms | null;
@@ -225,9 +221,6 @@ export function createDebugApi(
         options: state.options,
         firesAllowed: firesAllowed(state),
         incidentRng: state.incidents.rng,
-        adaptation: state.adaptation,
-        adaptationScale: adaptationScale(state),
-        adaptationMonthsLeft: adaptationMonthsLeft(state),
         shortageFactor: shortageFactor(state),
         funding: state.economy.funding,
         waste: { ...state.waste, stored: totalStoredMass(state.buildings, state.waste), backlog },

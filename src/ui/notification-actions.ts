@@ -2,7 +2,7 @@
 // which notifications are the same cause (a newer one replaces the older toast instead of stacking).
 // Pure: no DOM, unit-tested.
 
-import { serviceBuildingKind } from '../core/config/civic.ts';
+import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, defaultKindOf } from '../core/config/civic.ts';
 import type { BuildTarget, StoppedReason } from '../core/contracts.ts';
 import type { ServiceKind } from '../core/types.ts';
 import type { ToolId } from '../game/tools/index.ts';
@@ -44,8 +44,8 @@ function serviceOf(value: string | number | undefined): ServiceKind | null {
 
 const STOPPED_FIX: Record<StoppedReason, () => NotificationFix> = {
   no_road: () => build('road'),
-  no_power: () => build('power_plant'),
-  no_water: () => build('water_pump'),
+  no_power: () => build(DEFAULT_POWER_KIND),
+  no_water: () => build(DEFAULT_WATER_KIND),
   unfunded: () => budget('funding'),
 };
 
@@ -62,17 +62,17 @@ export function notificationFix(n: Pick<UiNotification, 'key' | 'params'>): Noti
       return budget('forecast');
     case 'power_needed':
     case 'power_shortage':
-      return build('power_plant');
+      return build(DEFAULT_POWER_KIND);
     case 'water_needed':
     case 'water_shortage':
-      return build('water_pump');
+      return build(DEFAULT_WATER_KIND);
     case 'no_access':
       return build('road');
     case 'worker_shortage':
       return { kind: 'tool', tool: 'zone-r', map: null, label: t.housing };
     case 'service_overloaded': {
       const service = serviceOf(p.service);
-      return service ? build(serviceBuildingKind(service) as BuildTarget) : null;
+      return service ? build(defaultKindOf(service)) : null;
     }
     case 'facilities_stopped': {
       const reason = String(p.reason ?? '') as StoppedReason;

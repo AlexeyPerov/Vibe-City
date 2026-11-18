@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
-import { PLACEABLE_KINDS, placeableSpec } from '../config/civic.ts';
+import { kindsOfRole, PLACEABLE_KINDS, placeableSpec } from '../config/civic.ts';
 import { nextInt, seedRng } from '../rng.ts';
 import { recomputeRoadNetwork } from '../rules/roads.ts';
 import { validateCommand } from '../rules/validate.ts';
 import { blankGame, HIGHWAY_ROW, run } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
-import { CIVIC_KINDS, DEPARTMENTS, RoadType, type PlaceableKind, type TileIndex } from '../types.ts';
+import { CIVIC_KINDS, DEPARTMENTS, RoadType, UTILITY_KINDS, type TileIndex } from '../types.ts';
 import { createWorld, idx } from '../world/world.ts';
 import { unconnectedRoadNear } from './blockers.ts';
 import { effectiveCapacity, operatingExpenses, upkeepAtFunding } from './finance.ts';
@@ -27,11 +27,11 @@ import { recomputeUtilities } from './utilities.ts';
 
 const NEAR = HIGHWAY_ROW + 1; // a footprint right below the highway has road access
 
-/** A blank city with a power plant and a water pump working by the highway. */
+/** A blank city with a power plant (tiles 0..3 below the highway) and a water pump working by the highway. */
 function poweredCity(): GameState {
   const state = blankGame({ funds: 1_000_000 });
-  expect(run(state, { type: 'placeBuilding', kind: 'power_plant', x: 0, y: NEAR }).result.ok).toBe(true);
-  expect(run(state, { type: 'placeBuilding', kind: 'water_pump', x: 3, y: NEAR }).result.ok).toBe(true);
+  expect(run(state, { type: 'placeBuilding', kind: 'coal_plant', x: 0, y: NEAR }).result.ok).toBe(true);
+  expect(run(state, { type: 'placeBuilding', kind: 'water_pump', x: placeableSpec('coal_plant').w, y: NEAR }).result.ok).toBe(true);
   recomputeUtilities(state);
   expect(state.stats.powerSupply).toBeGreaterThan(0);
   expect(state.stats.waterSupply).toBeGreaterThan(0);
@@ -52,15 +52,14 @@ describe('placeableTerms', () => {
           funding: level,
           capacity: effectiveCapacity(spec.capacity, level),
           nominal: spec.capacity,
-          radius: spec.radius,
+          radius: spec.reach,
           buildDays: spec.buildDays,
         });
       }
-      expect(placeableTerms('power_plant', state.economy.funding)).toMatchObject({
-        upkeep: BALANCE.utilities.power_plant.upkeep,
-        funding: null,
-        capacity: BALANCE.utilities.power_plant.capacity,
-      });
+      for (const kind of UTILITY_KINDS) {
+        const spec = placeableSpec(kind);
+        expect(placeableTerms(kind, state.economy.funding), kind).toMatchObject({ upkeep: spec.upkeep, funding: null, capacity: spec.capacity });
+      }
     }
   });
 
@@ -86,7 +85,7 @@ describe('placementGaps', () => {
     expect(placementGaps(state, 'police_station', 10, 20)).toEqual(['no_road', 'no_power', 'no_water']);
     expect(placementGaps(state, 'park', 10, NEAR)).toEqual([]);
     expect(placementGaps(state, 'plaza', 10, 20)).toEqual(['no_road']);
-    expect(placementGaps(state, 'power_plant', 10, NEAR)).toEqual([]);
+    expect(placementGaps(state, 'coal_plant', 10, NEAR)).toEqual([]);
     expect(placementGaps(state, 'water_pump', 10, NEAR)).toEqual(['no_power']);
   });
 
@@ -94,15 +93,15 @@ describe('placementGaps', () => {
     const state = poweredCity();
     for (const kind of CIVIC_KINDS) expect(placementGaps(state, kind, 10, NEAR), kind).toEqual([]);
     state.economy.funding.health = 0;
-    expect(placementGaps(state, 'hospital', 10, NEAR)).toEqual(['unfunded']);
-    expect(placementGaps(state, 'school', 10, NEAR)).toEqual([]);
+    expect(placementGaps(state, 'clinic', 10, NEAR)).toEqual(['unfunded']);
+    expect(placementGaps(state, 'primary_school', 10, NEAR)).toEqual([]);
   });
 
   it('agrees with facilityStatus once the building stands finished', () => {
     for (const [x, y] of [[10, NEAR], [10, 20]] as const) {
       for (const city of [blankGame({ funds: 1_000_000 }), poweredCity()]) {
-        const gaps = placementGaps(city, 'school', x, y);
-        expect(run(city, { type: 'placeBuilding', kind: 'school', x, y }).result.ok).toBe(true);
+        const gaps = placementGaps(city, 'primary_school', x, y);
+        expect(run(city, { type: 'placeBuilding', kind: 'primary_school', x, y }).result.ok).toBe(true);
         const b = city.buildings.at(-1)!;
         b.state = 'active';
         recomputeUtilities(city);
@@ -114,27 +113,28 @@ describe('placementGaps', () => {
 
   it('a lack of spare power is a gap even inside the network', () => {
     const state = poweredCity();
-    state.stats.powerDemand = state.stats.powerSupply - placeableSpec('hospital').powerUse + 1;
-    expect(placementGaps(state, 'hospital', 10, NEAR)).toEqual(['no_power']);
+    state.stats.powerDemand = state.stats.powerSupply - placeableSpec('clinic').powerUse + 1;
+    expect(placementGaps(state, 'clinic', 10, NEAR)).toEqual(['no_power']);
   });
 
   it('placementOutlook bundles the terms, the footprint, the reach and the gaps', () => {
     const state = blankGame();
-    const o = placementOutlook(state, 'school', 10, NEAR);
-    expect(o.footprint).toEqual({ x: 10, y: NEAR, w: 2, h: 2 });
-    expect(o.reach).toEqual(reachRect('school', 10, NEAR, 32, 32));
-    expect(o.gaps).toEqual(placementGaps(state, 'school', 10, NEAR));
-    expect(o.cost).toBe(validateCommand(state, { type: 'placeBuilding', kind: 'school', x: 10, y: NEAR }).cost);
+    const o = placementOutlook(state, 'police_station', 10, NEAR);
+    expect(o.footprint).toEqual({ x: 10, y: NEAR, w: 3, h: 2 });
+    expect(o.reach).toEqual(reachRect('police_station', 10, NEAR, 32, 32));
+    expect(o.gaps).toEqual(placementGaps(state, 'police_station', 10, NEAR));
+    expect(o.cost).toBe(validateCommand(state, { type: 'placeBuilding', kind: 'police_station', x: 10, y: NEAR }).cost);
   });
 });
 
 describe('reachRect', () => {
-  it('grows the footprint by the radius, clipped to the map; none without a radius', () => {
-    const r = placeableSpec('hospital').radius;
-    expect(reachRect('hospital', 30, 30, 64, 64)).toEqual({ x: 30 - r, y: 30 - r, w: 2 + 2 * r, h: 2 + 2 * r });
-    expect(reachRect('park', 0, 0, 32, 32)).toEqual({ x: 0, y: 0, w: 1 + placeableSpec('park').radius, h: 1 + placeableSpec('park').radius });
-    for (const kind of ['power_plant', 'water_pump', 'recycling_center', 'incinerator'] as PlaceableKind[]) {
-      expect(reachRect(kind, 10, 10, 64, 64)).toBeNull();
+  it('grows the footprint by the reach, clipped to the map; none without a reach', () => {
+    // The proto-2 reach of the rules (bridge until P3-05–P3-07), not the SC4 radius.
+    const r = placeableSpec('police_station').reach;
+    expect(reachRect('police_station', 30, 30, 64, 64)).toEqual({ x: 30 - r, y: 30 - r, w: 3 + 2 * r, h: 2 + 2 * r });
+    expect(reachRect('park', 0, 0, 32, 32)).toEqual({ x: 0, y: 0, w: 1 + placeableSpec('park').reach, h: 1 + placeableSpec('park').reach });
+    for (const kind of [...UTILITY_KINDS, ...kindsOfRole('waste')]) {
+      expect(reachRect(kind, 10, 10, 64, 64), kind).toBeNull();
     }
   });
 });
@@ -179,7 +179,7 @@ describe('landfillOutlook', () => {
   it('reads the state only', () => {
     const state = poweredCity();
     const before = JSON.stringify({ e: state.economy, s: state.stats, rng: state.rng });
-    placementOutlook(state, 'hospital', 12, NEAR);
+    placementOutlook(state, 'clinic', 12, NEAR);
     landfillOutlook(state, [idx(state.world, 20, 20)]);
     zoneOutlook(state, [idx(state.world, 20, 20), idx(state.world, 5, NEAR)]);
     expect(JSON.stringify({ e: state.economy, s: state.stats, rng: state.rng })).toBe(before);

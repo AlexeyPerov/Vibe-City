@@ -3,7 +3,7 @@ import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
 import { hashState } from '../hash.ts';
 import type { Command } from '../rules/commands.ts';
-import { blankGame, HIGHWAY_ROW, stampBuilding } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlant } from '../rules/test-helpers.ts';
 import { createNewGame, type GameState } from '../state.ts';
 import type { CivicKind } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
@@ -40,13 +40,13 @@ function civic(state: GameState, kind: CivicKind, x: number, y: number): Buildin
   return stampBuilding(state, { kind, x, y, w, h });
 }
 
-/** Houses at 1..9 tiles from a school and a hospital, power and water from the right edge. */
+/** Houses at 1..9 tiles from a primary school and a clinic, power and water from the right edge. */
 function serviceTown(): { state: GameState; houses: Building[]; pump: Building } {
   const state = blankGame();
-  stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+  stampPlant(state);
   const pump = stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
-  civic(state, 'school', 2, ROW);
-  civic(state, 'hospital', 2, ROW + 2);
+  civic(state, 'primary_school', 2, ROW);
+  civic(state, 'clinic', 2, ROW + 2);
   const houses = [5, 7, 9, 11].map((x) => stampBuilding(state, { kind: 'R', x, y: ROW, level: 3 }));
   recomputeUtilities(state);
   return { state, houses, pump };
@@ -151,7 +151,7 @@ describe('education and health over time in a city', () => {
     }
   });
 
-  it('losing water stops the hospital: health falls towards the unserved target, recovers with a new pump', () => {
+  it('losing water stops the clinic: health falls towards the unserved target, recovers with a new pump', () => {
     const { state, houses, pump } = serviceTown();
     for (let m = 0; m < 6; m++) closeMonth(state);
     const served = houses[1]!.health;
@@ -184,7 +184,7 @@ describe('education and health over time in a city', () => {
     const ruin = stampBuilding(state, { kind: 'R', x: 15, y: ROW, state: 'abandoned', abandonCause: 'decline' });
     const shop = stampBuilding(state, { kind: 'C', x: 17, y: ROW });
     for (let m = 0; m < 3; m++) closeMonth(state);
-    for (const b of [site, ruin, shop, ...state.buildings.filter((x) => x.kind === 'school' || x.kind === 'hospital')]) {
+    for (const b of [site, ruin, shop, ...state.buildings.filter((x) => x.kind === 'primary_school' || x.kind === 'clinic')]) {
       expect([b.education, b.health]).toEqual([S.neutral.education, S.neutral.health]);
     }
   });
@@ -237,7 +237,7 @@ describe('crime and fire risk (GAME_DESIGN §3.3)', () => {
 
   it('in the city: police lowers crime of housing it serves and of shops it reaches; nothing out of reach', () => {
     const state = blankGame();
-    stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+    stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     civic(state, 'police_station', 2, ROW);
     civic(state, 'fire_station', 2, ROW + 2);

@@ -5,6 +5,7 @@ import type { IssueCode } from '../../core/rules/commands.ts';
 import type { PlaceableKind, ZoneDensity, ZoneKey } from '../../core/types.ts';
 import type { UndoActionType, UndoActionView } from '../../game/undo-view.ts';
 import { formatCount, formatMoney } from '../format.ts';
+import { byKind, kindName } from './kinds.ts';
 
 const { accessRadius } = BALANCE.roads;
 
@@ -13,18 +14,7 @@ const days = (n: number): string => (n === 1 ? '1 day' : `${formatCount(n)} days
 
 const ZONES: Record<ZoneKey, string> = { R: 'residential', C: 'commercial', I: 'industrial' };
 const DENSITIES: Record<ZoneDensity, string> = { low: 'low', medium: 'medium', high: 'high' };
-const BUILDINGS: Record<PlaceableKind, string> = {
-  power_plant: 'power plant',
-  water_pump: 'water pump',
-  park: 'small park',
-  plaza: 'plaza',
-  police_station: 'police station',
-  fire_station: 'fire station',
-  school: 'school',
-  hospital: 'hospital',
-  recycling_center: 'recycling center',
-  incinerator: 'incinerator',
-};
+const BUILDINGS: Record<PlaceableKind, string> = byKind(kindName);
 
 /** What the action was, as an object of "Undo …": "the power plant", "the road (5 tiles)". */
 function what(a: UndoActionView): string {
@@ -38,7 +28,7 @@ function what(a: UndoActionView): string {
     case 'density':
       return `the density change to ${DENSITIES[a.density ?? 'low']} (${tiles(a.tiles)})`;
     case 'building':
-      return `the ${BUILDINGS[a.building ?? 'power_plant']}`;
+      return a.building ? `the ${BUILDINGS[a.building]}` : 'the building';
   }
 }
 
@@ -48,7 +38,7 @@ const SHORT: Record<UndoActionType, (a: UndoActionView) => string> = {
   zone: (a) => `${a.zone ?? ''} zone`,
   landfill: () => 'landfill',
   density: () => 'density',
-  building: (a) => BUILDINGS[a.building ?? 'power_plant'],
+  building: (a) => (a.building ? BUILDINGS[a.building] : 'building'),
 };
 
 /** Why an undo is refused, for this kind of action (`undo_*` codes); other codes use the tools' issue texts. */

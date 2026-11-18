@@ -7,8 +7,8 @@
 // buildings like the demolition tiles, since a refusal is mostly a building in the way, P2-D59);
 // yellow: the outline of a footprint (and of the buildings a density brush covers only in part, P2-09);
 // blue dashes: what a civic building would reach (`area`, P2-08, filled by the placement tools of P2-09);
-// charcoal smog, in three strengths: the pollution footprint — tiles a power plant, an incinerator, new
-// industry or a landfill would cost desirability (`harm`, P2-D55), whole tiles drawn over the buildings
+// charcoal smog, in three strengths: the pollution footprint — tiles a power plant, a waste-to-energy
+// plant, new industry or a landfill would cost desirability (`harm`, P2-D55), whole tiles drawn over the buildings
 // (rendering group 1, like the demolition tiles), so the homes in the smoke are veiled. All
 // meshes are created once; matrix buffers are reused and only grow (doubling), so dragging never creates
 // meshes (the perf overlay's mesh count stays put).

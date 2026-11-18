@@ -33,12 +33,13 @@ export const setFunding: CommandHandler<CommandOf<'setFunding'>> = {
 
 export const takeLoan: CommandHandler<CommandOf<'takeLoan'>> = {
   validate(state) {
-    if (state.economy.loan) return rejected('loan_outstanding', 'one loan at a time: repay the current one first');
+    // The proto-2 rule until P3-03: one loan at a time.
+    if (state.economy.loans.length > 0) return rejected('loan_outstanding', 'one loan at a time: repay the current one first');
     return accepted();
   },
   apply(state) {
     const loan = newLoan(state.tick);
-    state.economy.loan = loan;
+    state.economy.loans.push(loan);
     receiveLoan(state.economy, loan.principal);
   },
 };

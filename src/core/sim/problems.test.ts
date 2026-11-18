@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
+import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, placeableSpec } from '../config/civic.ts';
 import type { CityProblem, CoverageGap } from '../contracts.ts';
 import { hashState } from '../hash.ts';
-import { blankGame, HIGHWAY_ROW, stampBuilding } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { isZoneKey, ZoneType, type ServiceKind } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
@@ -106,7 +107,7 @@ describe('cityProblems (P2-11)', () => {
     expect(road.count).toBe(1);
     expect(unfunded.count).toBe(1);
     // Every consumer the allocation leaves `not_working` is counted under the reason of the stopped
-    // facility that reaches it: the school (no road) for education, the hospital (unfunded) for health.
+    // facility that reaches it: the school (no road) for education, the clinic (unfunded) for health.
     const education = gapCount(state, 'education', 'not_working');
     const health = gapCount(state, 'health', 'not_working');
     expect(education.count).toBeGreaterThan(0);
@@ -137,14 +138,14 @@ describe('cityProblems (P2-11)', () => {
 
     // Without water and power the fixes are a pump and a plant.
     const dry = blankGame();
-    stampBuilding(dry, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+    stampPlant(dry);
     civic(dry, 'fire_station', 2, HIGHWAY_ROW + 1);
     recomputeUtilities(dry);
-    expect(find(problems(dry), 'facility_not_working', { reason: 'no_water' }).actions).toEqual([{ kind: 'build', target: 'water_pump' }]);
+    expect(find(problems(dry), 'facility_not_working', { reason: 'no_water' }).actions).toEqual([{ kind: 'build', target: DEFAULT_WATER_KIND }]);
     const dark = blankGame();
     civic(dark, 'fire_station', 2, HIGHWAY_ROW + 1);
     recomputeUtilities(dark);
-    expect(find(problems(dark), 'facility_not_working', { reason: 'no_power' }).actions).toEqual([{ kind: 'build', target: 'power_plant' }]);
+    expect(find(problems(dark), 'facility_not_working', { reason: 'no_power' }).actions).toEqual([{ kind: 'build', target: DEFAULT_POWER_KIND }]);
   });
 
   it('no facility of a service at all is its own cause; one far away turns it into "out of reach"', () => {
@@ -153,7 +154,8 @@ describe('cityProblems (P2-11)', () => {
     const expected = gapCount(state, 'fire', 'out_of_range');
     expect({ count: missing.count, affected: missing.affected, amount: missing.amount }).toEqual(expected);
     expect(missing.actions).toEqual([{ kind: 'build', target: 'fire_station' }]);
-    // A fire station by the highway, more than 12 tiles from every house: the same houses, now out of its reach.
+    // A fire station (1×2) by the highway, left of the plant, more than 12 tiles from every house: the
+    // same houses, now out of its reach.
     civic(state, 'fire_station', 25, 0);
     const list = problems(state);
     expect(list.some((p) => p.code === 'service_missing')).toBe(false);
@@ -206,7 +208,7 @@ describe('cityProblems (P2-11)', () => {
     // houses lack power (stage 3 water too); old, wanted stage-1 houses would grow but for power.
     const state = blankGame();
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
-    const plant = stampBuilding(state, { kind: 'power_plant', x: 20, y: 25, w: 2, h: 2 });
+    const plant = stampPlaceable(state, 'coal_plant', 20, 25);
     const pump = stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     for (let y = 6; y <= 9; y++) lot(state, 11, y, { level: 2 });
     for (const y of [10, 11]) lot(state, 11, y, { level: 3 });
@@ -226,7 +228,7 @@ describe('cityProblems (P2-11)', () => {
       affected: without.affected + 5 * 8,
       amount: state.stats.powerDemand,
       detail: { without: without.count, waiting: 5, supply: 0, demand: state.stats.powerDemand },
-      actions: [{ kind: 'build', target: 'power_plant' }],
+      actions: [{ kind: 'build', target: DEFAULT_POWER_KIND }],
     });
     const water = find(list, 'water_shortage');
     expect(water).toMatchObject({ count: 2, affected: 2 * 45, detail: { without: lacking(state, 'water').count, waiting: 0 } });
@@ -236,7 +238,7 @@ describe('cityProblems (P2-11)', () => {
     expect(road).toMatchObject({ count: 1, affected: power.affected, detail: { plants: 1, pumps: 0 }, actions: [{ kind: 'build', target: 'road' }] });
     expect(road.exampleTile).toBe(plant.y * state.world.width + plant.x);
     const dark = find(list, 'utility_not_working', { reason: 'no_power' });
-    expect(dark).toMatchObject({ count: 1, affected: water.affected, detail: { plants: 0, pumps: 1 }, actions: [{ kind: 'build', target: 'power_plant' }] });
+    expect(dark).toMatchObject({ count: 1, affected: water.affected, detail: { plants: 0, pumps: 1 }, actions: [{ kind: 'build', target: DEFAULT_POWER_KIND }] });
     expect(dark.exampleTile).toBe(pump.y * state.world.width + pump.x);
     // The houses with a stage to lose are the example, not the ones that only wait.
     expect([6, 7, 8, 9, 10, 11].map((y) => y * state.world.width + 11)).toContain(power.exampleTile);
@@ -245,7 +247,7 @@ describe('cityProblems (P2-11)', () => {
   it('water: growth waits for it, then a pump ends the entry; a shortage counts what the network leaves out', () => {
     const state = blankGame();
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
-    stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+    stampPlant(state);
     for (let y = 6; y <= 8; y++) lot(state, 11, y, { level: 3 });
     for (let y = 6; y <= 9; y++) lot(state, 9, y, { level: 2 });
     setDesirability(state, 60, 9, 6, 1, 4);
@@ -259,7 +261,7 @@ describe('cityProblems (P2-11)', () => {
       count: 3 + 4,
       affected: 3 * 45 + 4 * 20,
       detail: { without: 3, waiting: 4, supply: 0 },
-      actions: [{ kind: 'build', target: 'water_pump' }],
+      actions: [{ kind: 'build', target: DEFAULT_WATER_KIND }],
     });
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     recomputeUtilities(state);
@@ -279,12 +281,17 @@ describe('cityProblems (P2-11)', () => {
     // A plant short of capacity: the buildings the distribution leaves out, by its own count.
     const busy = blankGame();
     roadColumn(busy, 10, HIGHWAY_ROW + 1, 31);
-    stampBuilding(busy, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+    stampPlant(busy);
     for (let y = 5; y <= 29; y += 2) for (const x of [8, 11]) lot(busy, x, y, { kind: 'I', level: 3, w: 2, h: 2 });
     const report = recomputeUtilities(busy);
     expect(report.power.demand).toBeGreaterThan(report.power.supply);
     const short = find(problems(busy), 'power_shortage');
-    expect(short.detail).toMatchObject({ without: report.power.consumers - report.power.served, waiting: 0, supply: 500, demand: report.power.demand });
+    expect(short.detail).toMatchObject({
+      without: report.power.consumers - report.power.served,
+      waiting: 0,
+      supply: placeableSpec('coal_plant').capacity,
+      demand: report.power.demand,
+    });
     expect(short.amount).toBe(report.power.demand - report.power.supply);
     expect(short.count).toBe(lacking(busy, 'power').count);
   });
@@ -292,7 +299,7 @@ describe('cityProblems (P2-11)', () => {
   it('density: buildings at the top stage of a low or medium lot while their zone has demand and their next stage has power and water', () => {
     const state = blankGame();
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
-    stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+    stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     lot(state, 11, 8, { level: 1, density: 'low' });
     lot(state, 11, 9, { level: 2, density: 'medium' });
@@ -328,11 +335,11 @@ describe('cityProblems (P2-11)', () => {
       count: 20,
       affected: residentsAndJobs,
       detail: { without: 0, waiting: 0, denser: 20, supply: 0 },
-      actions: [{ kind: 'build', target: 'power_plant' }],
+      actions: [{ kind: 'build', target: DEFAULT_POWER_KIND }],
     });
 
     // With a plant the density is what is left: now the summary says so.
-    stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+    stampPlant(state);
     recomputeUtilities(state);
     list = problems(state);
     expect(list.some((p) => p.code === 'power_shortage')).toBe(false);
@@ -352,15 +359,13 @@ describe('cityProblems (P2-11)', () => {
     expect(find(list, 'density_limit').count).toBe(20);
   });
 
-  it('money and the transition come first; ranking by urgency, then people affected; nothing changes the state', () => {
+  it('money comes first; ranking by urgency, then people affected; nothing changes the state', () => {
     const { state } = troubleTown();
     state.economy.funds = -500;
-    state.adaptation = { startTick: state.tick - 30, endTick: state.tick + 300 };
     const before = hashState(state);
     const list = problems(state);
     expect(hashState(state)).toBe(before);
-    expect(list.slice(0, 2).map((p) => p.code)).toEqual(['funds_negative', 'adaptation']);
-    expect(list[1]!.detail.scale).toBeCloseTo(30 / 330, 6);
+    expect(list[0]!.code).toBe('funds_negative');
     const districts = list.filter((p) => !p.cityWide);
     const tier = (p: CityProblem): number => (p.severity === 'critical' ? 0 : p.severity === 'warning' ? 1 : isServiceNote(p) ? 3 : 2);
     for (let k = 1; k < districts.length; k++) {
@@ -444,7 +449,7 @@ describe('cityProblems (P2-11)', () => {
   it('an empty city has no problem, and a service nobody needs is not a problem either', () => {
     const state = blankGame();
     expect(problems(state)).toEqual([]);
-    stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+    stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     civic(state, 'police_station', 2, HIGHWAY_ROW + 1);
     recomputeUtilities(state);

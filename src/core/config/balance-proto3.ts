@@ -1,0 +1,237 @@
+// Numbers of proto-3 (specs/proto-3): SimCity 4 Deluxe mechanics and numbers, own content. Spread into
+// BALANCE after PROTO2_BALANCE (balance.ts), so a key here overrides the proto-2 one of the same name;
+// keys proto-2 had and proto-3 drops are deleted from balance-proto2.ts, not left dead.
+//
+// Source rule (DECISIONS proto-3 P3-D06): every number carries a comment with its source —
+//   `BALANCE §N L` — specs/reference-sc-4/SC4-BALANCE.md section N with its label (P official guide,
+//                   E game files, E? editor default, F fan source, D derived), `X…` for a contradiction
+//                   resolved in DECISIONS P3-D07, `research NN` for a row only in the research files;
+//   `AP-NN`       — an approximation of the DECISIONS registry (SC4 gives no number, or one we cannot use);
+//   `bridge`      — a proto-2 rule value kept until the task named next to it rewrites that system
+//                   (DECISIONS P3-D09; the section `bridge` below, nothing else may be one).
+// A number without one of these is a review defect. The SC4 name of a building lives only in the comment,
+// as the key to its numbers (P3-D05); ids and UI texts are our own.
+//
+// Sections by owner task: P3-00 — the catalog of placeable kinds, the bounds of the v3 state and the
+// bridge. Later tasks add their own sections here (P3-01 money, P3-02 funding and strikes, P3-03 loans and
+// taxes, P3-04 ordinances, P3-05–P3-10 their systems) and delete the bridge entries they replace.
+
+/** SC4 air pollution of a building: strength on its footprint and radius in tiles (BALANCE §17). */
+export interface AirSource {
+  readonly strength: number;
+  readonly radius: number;
+}
+
+/** SC4 park effect on R (`Park Effect`) or C (`Landmark Effect`): strength and radius in tiles (BALANCE §24). */
+export interface ParkEffect {
+  readonly strength: number;
+  readonly radius: number;
+}
+
+/**
+ * One kind of the proto-3 catalog (GAME_DESIGN §2) in SC4 units: footprint `w × h` (SC4 1 : 1, the long
+ * side along X), price and full monthly upkeep at 100 %, demolition price, the part of upkeep that pays
+ * buses or ambulances, flammability 0–255, power (MWh) and water (m³) a month it consumes.
+ */
+export interface KindNumbers {
+  readonly w: number;
+  readonly h: number;
+  readonly cost: number;
+  readonly upkeep: number;
+  readonly demolish: number;
+  readonly flammability: number;
+  readonly power: number;
+  readonly water: number;
+}
+
+/** Police and fire: coverage strength at the centre and at the edge of the radius (tiles). */
+export interface CoverageNumbers extends KindNumbers {
+  readonly strength: number;
+  readonly strengthEdge: number;
+  readonly radius: number;
+}
+
+/** Schools and health: places (pupils, patients), radius (tiles) and the upkeep of buses or ambulances. */
+export interface PlacesNumbers extends KindNumbers {
+  readonly places: number;
+  readonly radius: number;
+  readonly fleetUpkeep: number;
+}
+
+export interface ParkNumbers extends KindNumbers {
+  readonly res: ParkEffect;
+  readonly com: ParkEffect;
+  readonly air: AirSource;
+}
+
+/** A station: output a month at 100 % (MWh or m³) and its air pollution. */
+export interface StationNumbers extends KindNumbers {
+  readonly output: number;
+  readonly air: AirSource;
+}
+
+const NO_AIR: AirSource = { strength: 0, radius: 0 };
+const NO_PARK: ParkEffect = { strength: 0, radius: 0 };
+
+export const PROTO3_BALANCE = {
+  // ------------------------------------------------------------------ P3-00: catalog (GAME_DESIGN §2)
+
+  /**
+   * Placeable kinds by role. Demolition prices are SC4 `Bulldoze Cost`; power and water use are the
+   * SC4 `Electricity / Water` of the building (research 04–06, E01 p. 217–221, D01 p. 217–221).
+   */
+  catalog: {
+    police: {
+      // SC4 Police Kiosk (RH): 1×1, §80 / §40, strength 100 → 0, radius 12 (192 m) — BALANCE §18 P/E;
+      // demolition AP-19; power and water AP-20; flammability AP-10.
+      police_post: { w: 1, h: 1, cost: 80, upkeep: 40, demolish: 6, strength: 100, strengthEdge: 0, radius: 12, flammability: 40, power: 1, water: 1 },
+      // SC4 Small Police Station: 3×2, §250 / §125, demolition §20, strength 200 → 0, radius 24 (384 m),
+      // 2 MWh / 2 m³ — BALANCE §18 P/E, research 05; flammability AP-10.
+      police_station: { w: 3, h: 2, cost: 250, upkeep: 125, demolish: 20, strength: 200, strengthEdge: 0, radius: 24, flammability: 40, power: 2, water: 2 },
+      // SC4 Large Police Station: 3×3, §800 / §250, demolition §50, strength 300 → 0, radius 37 (585 m, X47),
+      // 3 MWh / 5 m³ — BALANCE §18 P/E, research 05; flammability AP-10.
+      police_headquarters: { w: 3, h: 3, cost: 800, upkeep: 250, demolish: 50, strength: 300, strengthEdge: 0, radius: 37, flammability: 40, power: 3, water: 5 },
+    },
+    fire: {
+      // SC4 Small Fire Station: 1×2, §250 / §125, demolition §20, strength 200 → 50, radius 24,
+      // 2 MWh / 5 m³ — BALANCE §19 P, research 05; flammability AP-10.
+      fire_station: { w: 1, h: 2, cost: 250, upkeep: 125, demolish: 20, strength: 200, strengthEdge: 50, radius: 24, flammability: 40, power: 2, water: 5 },
+      // SC4 Large Fire Station: 3×2, §800 / §250 (X43), demolition §50, strength 200 → 50, radius 37,
+      // 3 MWh / 10 m³ — BALANCE §19 P, research 05; flammability AP-10.
+      fire_headquarters: { w: 3, h: 2, cost: 800, upkeep: 250, demolish: 50, strength: 200, strengthEdge: 50, radius: 37, flammability: 40, power: 3, water: 10 },
+    },
+    education: {
+      // SC4 Elementary School: 2×2 (AP-13), §300 / §400 of which §100 buses (F04 E?/D), demolition §30,
+      // 500 pupils, radius 24 (384 m), 2 MWh / 5 m³ — BALANCE §22 P, research 06; flammability AP-10.
+      primary_school: { w: 2, h: 2, cost: 300, upkeep: 400, fleetUpkeep: 100, demolish: 30, places: 500, radius: 24, flammability: 40, power: 2, water: 5 },
+      // SC4 High School: 4×4 (AP-13), §1 050 / §750 of which §100 buses (F04 E?/D), demolition §90,
+      // 750 pupils (X50), radius 32 (512 m), 5 MWh / 15 m³ — BALANCE §22 P/D, research 06; flammability AP-10.
+      secondary_school: { w: 4, h: 4, cost: 1050, upkeep: 750, fleetUpkeep: 100, demolish: 90, places: 750, radius: 32, flammability: 40, power: 5, water: 15 },
+    },
+    health: {
+      // SC4 Medical Clinic: 2×2 (AP-13), §400 / §400 of which §100 ambulances (F04 E?/D), demolition §40,
+      // 500 patients, radius 24 (384 m), 4 MWh / 10 m³ — BALANCE §23 P, research 06; flammability AP-10.
+      clinic: { w: 2, h: 2, cost: 400, upkeep: 400, fleetUpkeep: 100, demolish: 40, places: 500, radius: 24, flammability: 40, power: 4, water: 10 },
+      // SC4 Large Medical Center: 3×3 (AP-13), §1 100 / §1 200 (ambulances §100: AP-21), demolition §100,
+      // 3 000 patients, radius 37 (X52), 63 MWh / 175 m³ — BALANCE §23 P, research 06; flammability AP-10.
+      medical_center: { w: 3, h: 3, cost: 1100, upkeep: 1200, fleetUpkeep: 100, demolish: 100, places: 3000, radius: 37, flammability: 40, power: 63, water: 175 },
+    },
+    parks: {
+      // SC4 parks: size, price / upkeep, demolition, Com and Res (strength / radius), air (− cleans),
+      // power / water — BALANCE §24 P, research 06 (F01 p. 277–282, 217–221); flammability AP-10.
+      // Open Grass Area.
+      lawn: { w: 1, h: 1, cost: 40, upkeep: 5, demolish: 10, res: { strength: 30, radius: 15 }, com: { strength: 20, radius: 10 }, air: { strength: -2, radius: 2 }, flammability: 10, power: 0, water: 5 },
+      // Small Park Green.
+      park: { w: 1, h: 1, cost: 40, upkeep: 5, demolish: 10, res: { strength: 50, radius: 15 }, com: { strength: 30, radius: 15 }, air: { strength: -2, radius: 3 }, flammability: 10, power: 0, water: 5 },
+      // Playground.
+      playground: { w: 1, h: 1, cost: 90, upkeep: 10, demolish: 10, res: { strength: 60, radius: 15 }, com: NO_PARK, air: { strength: -1, radius: 2 }, flammability: 10, power: 0, water: 1 },
+      // Small Plaza.
+      square: { w: 1, h: 1, cost: 90, upkeep: 10, demolish: 10, res: { strength: 25, radius: 15 }, com: { strength: 50, radius: 15 }, air: NO_AIR, flammability: 10, power: 0, water: 0 },
+      // Medium Park Green.
+      green: { w: 2, h: 2, cost: 160, upkeep: 15, demolish: 20, res: { strength: 60, radius: 30 }, com: { strength: 20, radius: 15 }, air: { strength: -7, radius: 4 }, flammability: 10, power: 0, water: 10 },
+      // Medium Plaza (power and water «?»: AP-20).
+      plaza: { w: 2, h: 2, cost: 210, upkeep: 25, demolish: 20, res: { strength: 25, radius: 25 }, com: { strength: 60, radius: 15 }, air: NO_AIR, flammability: 10, power: 0, water: 0 },
+      // Large Park Green.
+      large_park: { w: 3, h: 3, cost: 320, upkeep: 25, demolish: 30, res: { strength: 75, radius: 45 }, com: { strength: 30, radius: 15 }, air: { strength: -15, radius: 6 }, flammability: 10, power: 0, water: 15 },
+      // Large Plaza.
+      large_plaza: { w: 3, h: 3, cost: 400, upkeep: 35, demolish: 40, res: { strength: 35, radius: 30 }, com: { strength: 80, radius: 15 }, air: NO_AIR, flammability: 10, power: 0, water: 0 },
+    },
+    power: {
+      // SC4 power plants: size, price / upkeep, demolition, output MWh a month, air (strength / radius),
+      // water m³ — BALANCE §14 P, research 04 (D01 p. 16, 208, 217–221). Flammability: wind, coal and oil
+      // E (D03), gas AP-10.
+      // Wind Power Plant.
+      wind_turbine: { w: 2, h: 1, cost: 500, upkeep: 50, demolish: 20, output: 200, air: NO_AIR, flammability: 10, power: 0, water: 0 },
+      // Natural Gas Power Plant.
+      gas_plant: { w: 4, h: 4, cost: 9000, upkeep: 400, demolish: 410, output: 3000, air: { strength: 60, radius: 12 }, flammability: 100, power: 0, water: 20 },
+      // Coal Power Plant.
+      coal_plant: { w: 4, h: 4, cost: 10000, upkeep: 250, demolish: 450, output: 6000, air: { strength: 200, radius: 16 }, flammability: 100, power: 0, water: 50 },
+      // Oil Power Plant.
+      oil_plant: { w: 4, h: 4, cost: 17000, upkeep: 600, demolish: 770, output: 7000, air: { strength: 150, radius: 14 }, flammability: 100, power: 0, water: 25 },
+    },
+    water: {
+      // SC4 Water Tower and Water Pump: size, price / upkeep, demolition, output m³ a month, power MWh,
+      // air — BALANCE §15 P, research 04 (D01 p. 17, 213–214, 221). Flammability: tower E (D03), pump AP-10.
+      water_tower: { w: 1, h: 1, cost: 150, upkeep: 50, demolish: 10, output: 2400, air: NO_AIR, flammability: 45, power: 1, water: 0 },
+      water_pump: { w: 1, h: 1, cost: 1400, upkeep: 350, demolish: 100, output: 20000, air: { strength: 1, radius: 1 }, flammability: 45, power: 3, water: 0 },
+    },
+    waste: {
+      // SC4 Recycling Center: 3×2, §5 000 / §350, demolition §450, air 4 / 3, 9 MWh / 150 m³ — BALANCE §16 P,
+      // research 04; its effect (−20 % of the city's waste, X32) is P3-09's. Flammability AP-10.
+      recycling_center: { w: 3, h: 2, cost: 5000, upkeep: 350, demolish: 450, output: 0, air: { strength: 4, radius: 3 }, flammability: 40, power: 9, water: 150 },
+      // SC4 Waste to Energy Plant: 4×4, §25 000 / §1 000, demolition §2 250, up to 5 000 MWh a month from
+      // burnt waste (AP-16, P3-09/P3-10), air 250 / 20, 1 000 m³ — BALANCE §14, §16 P, research 04.
+      // Flammability AP-10.
+      waste_to_energy: { w: 4, h: 4, cost: 25000, upkeep: 1000, demolish: 2250, output: 5000, air: { strength: 250, radius: 20 }, flammability: 100, power: 0, water: 1000 },
+    },
+  } satisfies {
+    police: Record<string, CoverageNumbers>;
+    fire: Record<string, CoverageNumbers>;
+    education: Record<string, PlacesNumbers>;
+    health: Record<string, PlacesNumbers>;
+    parks: Record<string, ParkNumbers>;
+    power: Record<string, StationNumbers>;
+    water: Record<string, StationNumbers>;
+    waste: Record<string, StationNumbers>;
+  },
+
+  // ------------------------------------------------------------------ P3-00: bounds of the v3 state
+
+  /** Funding of one building (`Building.funding`, `fleetFunding`): 0–120 % in steps of 5 — BALANCE §5 P. */
+  buildingFunding: { min: 0, max: 120, step: 5, default: 100 },
+  /** Loans outstanding at once (`economy.loans`) — BALANCE §6 P. The rest of the loan rules: P3-03. */
+  loans: { maxCount: 10 },
+
+  // ------------------------------------------------------------------ P3-00: bridge (DECISIONS P3-D09)
+
+  /**
+   * Proto-2 rule values the systems read until their proto-3 owner rewrites them. Every entry names
+   * that owner; the owner deletes it with the rule. Nothing outside this section is a bridge value.
+   */
+  bridge: {
+    /**
+     * Units of the proto-2 power and water networks per SC4 MWh and m³ — bridge until P3-10 (consumption
+     * of R/C/I in MWh and m³, AP-08). The coal plant's 6 000 MWh are the proto-2 plant's 500 units, the
+     * pump's 20 000 m³ the proto-2 pump's 250. A building that needs a resource draws at least 1 unit.
+     */
+    powerUnitsPerMWh: 1 / 12,
+    waterUnitsPerM3: 1 / 80,
+    /**
+     * Proto-2 allocation capacity per unit of the SC4 quantity — bridge until P3-05 (police), P3-06 (fire),
+     * P3-07 (education, health): police and fire have strength, not places; the proto-2 station of
+     * strength 200 held 2 500 residents (police) and 5 000 risk points (fire); proto-2 hospitals served
+     * 4 000 residents where the clinic has 500 patients.
+     */
+    serviceCapacity: { police: 12.5, fire: 25, education: 1, health: 8 },
+    /**
+     * Proto-2 reach (Chebyshev tiles from the footprint) per tile of the SC4 radius (Euclidean from the
+     * centre) — bridge until P3-05, P3-06, P3-07: the proto-2 reach of the predecessor kind (police and
+     * fire 12, school 14, hospital 16) over the SC4 radius of its successor (24).
+     */
+    serviceReach: { police: 12 / 24, fire: 12 / 24, education: 14 / 24, health: 16 / 24 },
+    /**
+     * Days of construction (proto-2 GAME_DESIGN §3.1) by role — bridge until a proto-3 rule replaces it
+     * (SC4 gives no construction times): police and fire 45, education and health 60, parks 10 for 1×1 and
+     * 20 larger, waste plants 45; utilities work at once.
+     */
+    buildDays: { police: 45, fire: 45, education: 60, health: 60, parksSmall: 10, parksLarge: 20, waste: 45, power: 0, water: 0 },
+    /**
+     * Proto-2 park bonus (desirability points) and reach (Chebyshev tiles) by kind — bridge until P3-08
+     * (SC4 Res and Com effects, `catalog.parks`). Park and plaza keep the proto-2 values (8 / 4, 12 / 6);
+     * the others ≈ 0.16 × max(Res, Com) strength and ¼ of the larger radius.
+     */
+    parkBonus: { lawn: 5, park: 8, playground: 10, square: 8, green: 10, plaza: 12, large_park: 12, large_plaza: 13 },
+    parkReach: { lawn: 4, park: 4, playground: 4, square: 4, green: 8, plaza: 6, large_park: 11, large_plaza: 8 },
+    /**
+     * Proto-2 pollution field (0–100, Euclidean from the footprint centre) per SC4 air strength and radius
+     * — bridge until P3-08 (SC4 scale, fall-off from the footprint edge, AP-12): the coal plant's 200 / 16
+     * are the proto-2 plant's 90 / 8. Sources as in proto-2: power plants and the waste plant that burns.
+     */
+    pollutionStrength: 0.45,
+    pollutionReach: 0.5,
+    /** Proto-2 recycling: waste units a month at 100 % funding (≤ 40 % of new waste) — bridge until P3-09. */
+    recyclingCapacity: 250,
+    /** Proto-2 incinerator: units burnt a month at 100 % — bridge until P3-09; equals SC4's 500 t (X33). */
+    burnCapacity: 500,
+  },
+} as const;

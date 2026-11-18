@@ -117,7 +117,7 @@ describe('tile categories', () => {
     const { world } = state;
     expect(tileCategory('power', world, 3, 6)).toBe('partial'); // by the highway, but no plant
     expect(tileCategory('power', world, 3, 25)).toBe('bad');
-    place(state, 'power_plant', 24, 5);
+    place(state, 'coal_plant', 24, 5);
     expect(tileCategory('power', world, 3, 6)).toBe('good');
     expect(tileCategory('water', world, 3, 6)).toBe('partial');
     place(state, 'water_pump', 22, 5);
@@ -185,7 +185,7 @@ describe('density map (P2-08)', () => {
     expect(at(13).slice(0, 3)).toEqual(rgb(LANDFILL_COLOR).map((c) => Math.fround(c)));
     expect(at(14)[3]).toBe(0);
     // The overlay mode reads the same function, built lots included (density does not care about buildings).
-    place(state, 'power_plant', 20, 20);
+    place(state, 'coal_plant', 20, 20);
     overlayTileColor('density', world, 11, 10, out, 0);
     expect(out[3]).toBeCloseTo(DENSITY_ALPHA[2], 6);
   });
@@ -326,7 +326,7 @@ describe('colour vision (P2-D59)', () => {
     zoneRect(state, 'R', 5, 25);
     const legend = overlayLegend('power').sections[0]!;
     if (legend.kind !== 'categories') throw new Error('categories expected');
-    place(state, 'power_plant', 24, 5);
+    place(state, 'coal_plant', 24, 5);
     const good = overlayTileColor('power', state.world, 3, 6, out, 0);
     expect(cssColor(CATEGORY_COLORS.good)).toBe(legend.items.find((i) => i.key === 'good')!.color);
     expect(good).toBe(patternCode('none'));

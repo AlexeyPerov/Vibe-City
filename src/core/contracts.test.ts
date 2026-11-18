@@ -5,6 +5,7 @@ import {
   allocationIssue,
   ledgerClosing,
   ledgerIssue,
+  loanInterest,
   loanIssue,
   loanPrincipalPart,
   massReportIssue,
@@ -16,18 +17,22 @@ import {
 
 const zeroLines = (): Record<ExpenseLine, number> => Object.fromEntries(EXPENSE_LINES.map((l) => [l, 0])) as Record<ExpenseLine, number>;
 
-describe('proto-2 contracts (P2-00)', () => {
-  it('loan: the starting loan repays in equal whole parts, the outstanding amount follows the schedule', () => {
-    const { principal, termMonths, monthlyRateBp } = BALANCE.loan;
-    const loan: LoanState = { principal, termMonths, monthlyRateBp, monthsPaid: 0, outstanding: principal, takenTick: 90 };
+describe('proto-2 and proto-3 contracts (P2-00, P3-00)', () => {
+  it('loan (v3 shape, proto-2 schedule): equal whole parts, the outstanding amount follows the schedule', () => {
+    const { principal, termMonths, annualRateBp } = BALANCE.loan;
+    const loan: LoanState = { principal, termMonths, annualRateBp, payment: 166, monthsPaid: 0, outstanding: principal, takenTick: 90 };
     expect(loanPrincipalPart(loan)).toBe(166);
     expect(loanIssue(loan)).toBeNull();
     expect(loanIssue({ ...loan, monthsPaid: 59, outstanding: principal - 59 * 166 })).toBeNull();
     expect(principal - 59 * 166).toBe(206); // the last payment takes the rest
     expect(loanIssue({ ...loan, monthsPaid: 60, outstanding: 0 })).toMatch(/monthsPaid/);
     expect(loanIssue({ ...loan, outstanding: principal - 1 })).toMatch(/schedule says 10000/);
-    expect(loanIssue({ ...loan, monthlyRateBp: -1 })).toMatch(/monthlyRateBp/);
+    expect(loanIssue({ ...loan, annualRateBp: -1 })).toMatch(/annualRateBp/);
+    expect(loanIssue({ ...loan, payment: 200 })).toMatch(/payment: 200, the schedule says 166/);
     expect(loanIssue({ ...loan, principal: 0 })).toMatch(/principal/);
+    // 600 bp a year is the proto-2 0.5 % a month: round(10 000 · 0.005) = 50.
+    expect(loanInterest(loan)).toBe(50);
+    expect(loanInterest({ outstanding: 333, annualRateBp: 600 })).toBe(2);
   });
 
   it('ledger: closing = opening + taxes + draws − capital − operating − principal', () => {

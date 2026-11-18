@@ -23,43 +23,43 @@ test.use({ viewport: { width: 1280, height: 800 } });
 const undoButton = (page: Page) => page.getByTestId('undo');
 const flash = (page: Page) => page.getByTestId('undo-flash');
 
-test('a stray power plant and a road: the Undo button and Ctrl+Z take them back with the money', async ({ page }) => {
+test('a stray coal power plant and a road: the Undo button and Ctrl+Z take them back with the money', async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await gotoGame(page, { seed: 7, speed: 0, autosave: 0 });
   const at = await highwayFrame(page);
   const start = await funds(page);
   await expect(undoButton(page)).toHaveCount(0);
 
-  // The plant, then a second one by a stray click: the tool stays active.
+  // The plant (4×4, $10,000), then a second one by a stray click next to it: the tool stays active.
   await selectTool(page, 'place-power');
   const first = at(20, 1);
-  const second = at(20, 4);
+  const second = at(20, 5);
   await clickTile(page, first);
-  await expect.poll(() => funds(page)).toBe(start - 5000);
-  await expect(undoButton(page)).toBeVisible();
-  await expect(undoButton(page)).toContainText('+$5,000');
-  await clickTile(page, second);
   await expect.poll(() => funds(page)).toBe(start - 10_000);
-  expect((await tileInfo(page, second)).buildingInfo?.kind).toBe('power_plant');
+  await expect(undoButton(page)).toBeVisible();
+  await expect(undoButton(page)).toContainText('+$10,000');
+  await clickTile(page, second);
+  await expect.poll(() => funds(page)).toBe(start - 20_000);
+  expect((await tileInfo(page, second)).buildingInfo?.kind).toBe('coal_plant');
   const tip = await undoButton(page).getAttribute('data-tip');
-  expect(tip).toContain(`Undo the power plant at ${second.x}, ${second.y}`);
-  expect(tip).toContain('Refunds $5,000');
+  expect(tip).toContain(`Undo the coal power plant at ${second.x}, ${second.y}`);
+  expect(tip).toContain('Refunds $10,000');
   expect(tip).toContain('Then 1 earlier action');
-  expect((await snapshot(page)).undo).toMatchObject({ action: { type: 'building', at: second }, refund: 5000, blocked: null });
+  expect((await snapshot(page)).undo).toMatchObject({ action: { type: 'building', at: second }, refund: 10_000, blocked: null });
 
   // The HUD button undoes the stray one: gone, its price back.
   await undoButton(page).click();
-  await expect.poll(() => funds(page)).toBe(start - 5000);
+  await expect.poll(() => funds(page)).toBe(start - 10_000);
   expect((await tileInfo(page, second)).building).toBe(0);
-  await expect(flash(page)).toHaveText(/Undone: power plant\s*\+\$5,000/);
-  expect((await tileInfo(page, first)).buildingInfo?.kind).toBe('power_plant');
+  await expect(flash(page)).toHaveText(/Undone: coal power plant\s*\+\$10,000/);
+  expect((await tileInfo(page, first)).buildingInfo?.kind).toBe('coal_plant');
 
   // Ctrl+Z the first: nothing left to undo, the button goes.
   await page.keyboard.press('Control+z');
   await expect.poll(() => funds(page)).toBe(start);
   expect((await tileInfo(page, first)).building).toBe(0);
   await expect(undoButton(page)).toHaveCount(0);
-  await expect(flash(page)).toHaveText(/Undone: power plant\s*\+\$5,000/);
+  await expect(flash(page)).toHaveText(/Undone: coal power plant\s*\+\$10,000/);
 
   // A road from the highway by drag; Ctrl+Z takes it back.
   await selectTool(page, 'road');

@@ -150,8 +150,8 @@ describe('undo (P2-D52): each build action is reversed exactly and refunded', ()
     world.tree[idx(world, 11, ROW + 1)] = 4;
     const supply = state.stats.powerSupply;
     const before = state.buildings.length;
-    const { record, charged } = roundTrip(state, { type: 'placeBuilding', kind: 'power_plant', x: 10, y: ROW });
-    expect(charged).toBe(placeableSpec('power_plant').cost);
+    const { record, charged } = roundTrip(state, { type: 'placeBuilding', kind: 'coal_plant', x: 10, y: ROW });
+    expect(charged).toBe(placeableSpec('coal_plant').cost);
     expect(record.building).toBeGreaterThan(0);
     expect(state.buildings).toHaveLength(before);
     expect(state.buildingIndex.has(record.building!)).toBe(false);
@@ -164,7 +164,7 @@ describe('undo (P2-D52): each build action is reversed exactly and refunded', ()
     const state = blankGame({ funds: 100_000 });
     const { world } = state;
     world.tree[idx(world, 4, ROW)] = 2;
-    roundTrip(state, { type: 'placeBuilding', kind: 'school', x: 3, y: ROW });
+    roundTrip(state, { type: 'placeBuilding', kind: 'primary_school', x: 3, y: ROW });
     expect(world.tree[idx(world, 4, ROW)]).toBe(2);
 
     act(state, { type: 'zone', rect: { x: 8, y: ROW + 1, w: 3, h: 1 }, zone: 'R' });
@@ -190,9 +190,9 @@ describe('undo of placements over zoned lots and buildings (P2-D53)', () => {
     act(state, { type: 'zone', rect: { x: 10, y: ROW, w: 1, h: 2 }, zone: 'R', density: 'high' });
     act(state, { type: 'zone', rect: { x: 11, y: ROW, w: 1, h: 1 }, zone: 'C', density: 'medium' });
     world.tree[idx(world, 11, ROW + 1)] = 4;
-    // With Shift too: nothing was in the way, so nothing was demolished.
-    const { record, charged } = roundTrip(state, { type: 'placeBuilding', kind: 'fire_station', x: 10, y: ROW, replace: true });
-    expect(charged).toBe(placeableSpec('fire_station').cost);
+    // With Shift too: nothing was in the way, so nothing was demolished. The 2×2 clinic covers all four lots.
+    const { record, charged } = roundTrip(state, { type: 'placeBuilding', kind: 'clinic', x: 10, y: ROW, replace: true });
+    expect(charged).toBe(placeableSpec('clinic').cost);
     expect(record.demolished).toBeUndefined();
     expect(world.zone[idx(world, 10, ROW + 1)]).toBe(ZoneType.R);
     expect(world.density[idx(world, 10, ROW + 1)]).toBe(DensityCode.high);
@@ -203,15 +203,26 @@ describe('undo of placements over zoned lots and buildings (P2-D53)', () => {
   it('a placement that replaced buildings is recorded with their count and cannot be undone', () => {
     const state = blankGame({ funds: 50_000 });
     const { world } = state;
-    act(state, { type: 'zone', rect: { x: 10, y: ROW, w: 3, h: 2 }, zone: 'R' });
+    // The police station is 3×2: tiles 10..12 × ROW..ROW + 1.
+    const { w, h } = placeableSpec('police_station');
+    expect([w, h]).toEqual([3, 2]);
+    act(state, { type: 'zone', rect: { x: 10, y: ROW, w: 4, h: 2 }, zone: 'R' });
     stampBuilding(state, { x: 10, y: ROW });
     stampBuilding(state, { x: 11, y: ROW + 1, level: 2 });
-    stampBuilding(state, { x: 12, y: ROW }); // outside the footprint: stays
+    stampBuilding(state, { x: 13, y: ROW }); // outside the footprint: stays
     const funds = state.economy.funds;
     const record = act(state, { type: 'placeBuilding', kind: 'police_station', x: 10, y: ROW, replace: true });
     expect(funds - state.economy.funds).toBe(placeableSpec('police_station').cost + 10 + 20);
     expect(record.demolished).toBe(2);
-    expect(record.tiles).toEqual([idx(world, 10, ROW), idx(world, 11, ROW), idx(world, 10, ROW + 1), idx(world, 11, ROW + 1)]);
+    expect(record.tiles).toEqual([
+      idx(world, 10, ROW),
+      idx(world, 11, ROW),
+      idx(world, 12, ROW),
+      idx(world, 10, ROW + 1),
+      idx(world, 11, ROW + 1),
+      idx(world, 12, ROW + 1),
+    ]);
+    expect(world.building[idx(world, 13, ROW)]).not.toBe(0);
     expect(undoCodes(state, record)).toEqual(['undo_demolished']);
     const { result, spent } = run(state, { type: 'undo', action: record });
     expect(result.ok).toBe(false);
@@ -230,7 +241,7 @@ describe('undo of placements over zoned lots and buildings (P2-D53)', () => {
     const { world } = state;
     act(state, { type: 'zone', rect: { x: 11, y: ROW, w: 2, h: 2 }, zone: 'R', density: 'high' });
     stampBuilding(state, { x: 11, y: ROW, w: 2, h: 2, level: 3 });
-    const { result, undo } = applyCommandRecorded(state, { type: 'placeBuilding', kind: 'school', x: 10, y: ROW, replace: true }, newContext());
+    const { result, undo } = applyCommandRecorded(state, { type: 'placeBuilding', kind: 'primary_school', x: 10, y: ROW, replace: true }, newContext());
     expect(result.affected).toHaveLength(6);
     expect(undo).toMatchObject({ demolished: 1, tiles: [idx(world, 10, ROW), idx(world, 11, ROW), idx(world, 10, ROW + 1), idx(world, 11, ROW + 1)] });
     expect(undoCodes(state, undo!)).toEqual(['undo_demolished']);
@@ -338,7 +349,7 @@ describe('undo (P2-D52): determinism', () => {
     };
     const road = apply({ type: 'buildRoad', path: [3, 4, 5, 6, 7].map((y) => ({ x: 12, y: ROW + y - 3 })) });
     passDays(live, 2);
-    const plant = apply({ type: 'placeBuilding', kind: 'power_plant', x: 13, y: ROW + 1 });
+    const plant = apply({ type: 'placeBuilding', kind: 'coal_plant', x: 13, y: ROW + 1 });
     apply({ type: 'undo', action: plant });
     apply({ type: 'undo', action: road });
     passDays(live, 3);

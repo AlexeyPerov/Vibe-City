@@ -18,6 +18,26 @@ describe('waste section layout (P2-08)', () => {
     expect(Object.values(WASTE_BUDGET).every((b) => b > 0)).toBe(true);
     expect(partsHeight(layout)).toBeGreaterThan(0.1);
     expect(wasteViewPoints(layout, 1).length).toBeGreaterThan(layout.tiles.length);
+    // The waste plants of proto-3 at their footprints, finished and under construction.
+    const plants = layout.buildings.filter((b) => b.key.kind === 'recycling_center' || b.key.kind === 'waste_to_energy');
+    expect(plants.map((b) => `${b.key.kind} ${b.key.w}x${b.key.h} ${b.key.state}`)).toEqual([
+      'recycling_center 3x2 active',
+      'recycling_center 3x2 construction',
+      'waste_to_energy 4x4 active',
+      'waste_to_energy 4x4 construction',
+    ]);
+  });
+
+  it('never overlaps two building footprints', () => {
+    const items = layoutWaste(2).buildings;
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i]!;
+        const b = items[j]!;
+        const apart = a.x + a.key.w <= b.x || b.x + b.key.w <= a.x || a.z + a.key.h <= b.z || b.z + b.key.h <= a.z;
+        expect(apart, `${a.key.kind} / ${b.key.kind}`).toBe(true);
+      }
+    }
   });
 
   it('never overlaps two tiles', () => {

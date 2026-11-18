@@ -6,23 +6,28 @@ import {
   archetypeOf,
   BUILDING_STATES,
   buildingSeed,
+  buildingTier,
   CIVIC_KINDS,
   civicKey,
   describeBuilding,
   FOOTPRINT_MARGIN,
   generateBuilding,
   heightLimit,
-  incineratorStackTop,
   isRenderableKind,
   MAX_BUILDING_HEIGHT,
+  placedKey,
   triangleBudget,
+  UTILITY_KINDS,
   utilityKey,
+  wasteToEnergyStackTop,
   ZONE_TIERS,
   zoneKey,
   type BuildingKey,
+  type PlaceableKind,
   type ZoneKind,
 } from './index.ts';
-import { BUILDING_KINDS as CORE_KINDS } from '../../core/types.ts';
+import { PLACEABLE_KINDS, placeableSpec } from '../../core/config/civic.ts';
+import { BUILDING_KINDS as CORE_KINDS, MAX_FOOTPRINT_SIDE } from '../../core/types.ts';
 
 const ZONES: readonly ZoneKind[] = ['R', 'C', 'I'];
 
@@ -34,8 +39,7 @@ function allKeys(): BuildingKey[] {
   for (const state of BUILDING_STATES) {
     for (const v of VARIANTS) {
       for (const zone of ZONES) for (const tier of ZONE_TIERS) keys.push(zoneKey(zone, tier, v, state));
-      keys.push(utilityKey('power_plant', v, state), utilityKey('water_pump', v, state));
-      for (const kind of CIVIC_KINDS) keys.push(civicKey(kind, v, state));
+      for (const kind of PLACEABLE_KINDS) keys.push(placedKey(kind, v, state));
     }
   }
   // Burnt-out zone buildings (P2-08).
@@ -115,11 +119,10 @@ describe('generateBuilding', () => {
     for (const key of KEYS) {
       const { min, max } = meshBounds(MESHES.get(key)!);
       const lo = FOOTPRINT_MARGIN - 1e-6;
-      const hi = key.w - FOOTPRINT_MARGIN + 1e-6;
       expect(min[0], name(key)).toBeGreaterThanOrEqual(lo);
       expect(min[2], name(key)).toBeGreaterThanOrEqual(lo);
-      expect(max[0], name(key)).toBeLessThanOrEqual(hi);
-      expect(max[2], name(key)).toBeLessThanOrEqual(hi);
+      expect(max[0], name(key)).toBeLessThanOrEqual(key.w - FOOTPRINT_MARGIN + 1e-6);
+      expect(max[2], name(key)).toBeLessThanOrEqual(key.h - FOOTPRINT_MARGIN + 1e-6);
       expect(min[1], name(key)).toBeGreaterThanOrEqual(-1e-6);
       expect(max[1], name(key)).toBeLessThanOrEqual(heightLimit(key));
     }
@@ -132,7 +135,8 @@ describe('generateBuilding', () => {
     expect(triangleBudget(zoneKey('C', 2, 0))).toBe(1000);
     expect(triangleBudget(zoneKey('I', 3, 0))).toBe(1800);
     expect(triangleBudget(zoneKey('R', 'large', 0))).toBe(3500);
-    expect(triangleBudget(utilityKey('power_plant', 0))).toBe(3000);
+    expect(triangleBudget(utilityKey('water_pump', 0))).toBe(3000);
+    expect(triangleBudget(utilityKey('coal_plant', 0))).toBe(4500);
   });
 
   it('makes taller buildings at higher stages', () => {
@@ -194,40 +198,78 @@ describe('generateBuilding', () => {
     expect(buildingSeed(k)).not.toBe(buildingSeed({ ...k, kind: 'R' }));
   });
 
-  it('draws every core building kind, civic ones (P2-08) included, below the chunk height bound', () => {
+  it('draws every core building kind below the chunk height bound', () => {
     for (const kind of CORE_KINDS) expect(isRenderableKind(kind), kind).toBe(true);
     for (const key of KEYS) expect(heightLimit(key)).toBeLessThanOrEqual(MAX_BUILDING_HEIGHT);
+    expect(isRenderableKind('power_plant')).toBe(false);
+    expect(isRenderableKind('incinerator')).toBe(false);
   });
 
-  it('gives civic kinds their budgets, sizes and distinct looks', () => {
-    expect(triangleBudget(civicKey('park', 0))).toBe(1200);
-    for (const kind of CIVIC_KINDS) {
-      const key = civicKey(kind, 0);
-      expect(key.w, kind).toBe(kind === 'park' ? 1 : 2);
-      if (kind !== 'park') expect(triangleBudget(key), kind).toBe(3500);
-      expect(archetypeOf(key).name.length).toBeGreaterThan(3);
-      // Neighbouring variants differ (mirrored layouts, styles, jitter), and the site differs from the building.
-      const meshes = [0, 1, 2, 3].map((v) => generateBuilding(civicKey(kind, v)));
-      for (let i = 1; i < meshes.length; i++) expect(sameGeometry(meshes[i - 1]!, meshes[i]!), `${kind} v${i}`).toBe(false);
-      expect(sameGeometry(meshes[0]!, generateBuilding(civicKey(kind, 0, 'construction'))), kind).toBe(false);
+  it('takes every placed footprint from the catalog, oblong ones included', () => {
+    expect(new Set(PLACEABLE_KINDS)).toEqual(new Set([...UTILITY_KINDS, ...CIVIC_KINDS]));
+    for (const kind of PLACEABLE_KINDS) {
+      const key = placedKey(kind, 3);
+      const spec = placeableSpec(kind);
+      expect([key.w, key.h], kind).toEqual([spec.w, spec.h]);
+      expect(Math.max(key.w, key.h), kind).toBeLessThanOrEqual(MAX_FOOTPRINT_SIDE);
+      // The mesh fills its footprint: no oblong building is drawn into a square.
+      const { min, max } = meshBounds(generateBuilding(key));
+      expect(max[0] - min[0], kind).toBeGreaterThan(key.w - 0.25);
+      expect(max[2] - min[2], kind).toBeGreaterThan(key.h - 0.25);
     }
-    // Silhouettes tell the kinds apart at game zoom: heights differ between the services.
-    const height = (kind: (typeof CIVIC_KINDS)[number]): number => meshBounds(generateBuilding(civicKey(kind, 0))).max[1];
-    expect(height('incinerator')).toBeGreaterThan(3);
-    expect(height('hospital')).toBeGreaterThan(height('school'));
-    expect(height('fire_station')).toBeGreaterThan(height('police_station'));
-    expect(height('park')).toBeLessThan(0.8);
-    expect(describeBuilding(civicKey('plaza', 1, 'construction'))).toBe('construction site');
+    expect([placedKey('police_station', 0).w, placedKey('police_station', 0).h]).toEqual([3, 2]);
+    expect([placedKey('fire_station', 0).w, placedKey('fire_station', 0).h]).toEqual([1, 2]);
+    expect([placedKey('wind_turbine', 0).w, placedKey('wind_turbine', 0).h]).toEqual([2, 1]);
+    expect(placedKey('waste_to_energy', 0).w).toBe(4);
+    expect(utilityKey('gas_plant', 1)).toEqual(placedKey('gas_plant', 1));
+    expect(civicKey('clinic', 1)).toEqual(placedKey('clinic', 1));
   });
 
-  it('puts the incinerator smoke at the top of its stack', () => {
+  it('gives placed kinds their tiers, distinct variants and a construction site of their own', () => {
+    const tier = (kind: PlaceableKind): string => String(buildingTier(placedKey(kind, 0)));
+    expect(tier('park')).toBe('park');
+    expect(tier('large_park')).toBe('park-large');
+    expect(tier('clinic')).toBe('civic');
+    expect(tier('police_station')).toBe('civic-large');
+    expect(tier('wind_turbine')).toBe('utility');
+    expect(tier('oil_plant')).toBe('plant');
+    expect(triangleBudget(civicKey('park', 0))).toBe(1200);
+    for (const kind of PLACEABLE_KINDS) {
+      const key = placedKey(kind, 0);
+      expect(archetypeOf(key).name.length, kind).toBeGreaterThan(3);
+      // Neighbouring variants differ (mirrored layouts, styles, jitter), and the site differs from the building.
+      const meshes = [0, 1, 2, 3].map((v) => generateBuilding(placedKey(kind, v)));
+      for (let i = 1; i < meshes.length; i++) expect(sameGeometry(meshes[i - 1]!, meshes[i]!), `${kind} v${i}`).toBe(false);
+      expect(sameGeometry(meshes[0]!, generateBuilding(placedKey(kind, 0, 'construction'))), kind).toBe(false);
+    }
+    expect(describeBuilding(civicKey('plaza', 1, 'construction'))).toBe('construction site');
+    expect(describeBuilding(civicKey('large_park', 1, 'construction'))).toBe('construction site');
+  });
+
+  it('tells the size tiers of a service apart by silhouette', () => {
+    const height = (kind: PlaceableKind): number => meshBounds(generateBuilding(placedKey(kind, 0))).max[1];
+    // Police post < station < headquarters; the larger fire station and hospital are taller too.
+    expect(height('police_post')).toBeLessThan(height('police_station'));
+    expect(height('police_station')).toBeLessThan(height('police_headquarters') - 0.5);
+    expect(height('fire_headquarters')).toBeGreaterThan(height('fire_station'));
+    expect(height('medical_center')).toBeGreaterThan(height('clinic') + 0.5);
+    expect(height('secondary_school')).toBeGreaterThan(height('primary_school'));
+    // Stacks and towers: the coal and waste-to-energy stacks stand out, parks stay low.
+    expect(height('coal_plant')).toBeGreaterThan(5);
+    expect(height('waste_to_energy')).toBeGreaterThan(4);
+    expect(height('wind_turbine')).toBeGreaterThan(2.5);
+    expect(height('water_tower')).toBeGreaterThan(height('water_pump') + 0.5);
+    for (const kind of ['lawn', 'park', 'playground', 'square'] as const) expect(height(kind), kind).toBeLessThan(0.8);
+  });
+
+  it('puts the waste-to-energy smoke at the top of its stack', () => {
     for (const v of [0, 1, 7, 0xffffffff]) {
-      const top = incineratorStackTop(v);
-      const m = generateBuilding(civicKey('incinerator', v));
+      const top = wasteToEnergyStackTop(v);
+      const m = generateBuilding(civicKey('waste_to_energy', v));
       expect(top[1]).toBeCloseTo(meshBounds(m).max[1], 2);
       let near = false;
       for (let i = 0; i < m.positions.length; i += 3) {
-        if (Math.abs(m.positions[i + 1]! - top[1]) < 1e-3 && Math.hypot(m.positions[i]! - top[0], m.positions[i + 2]! - top[2]) < 0.12) near = true;
+        if (Math.abs(m.positions[i + 1]! - top[1]) < 1e-3 && Math.hypot(m.positions[i]! - top[0], m.positions[i + 2]! - top[2]) < 0.18) near = true;
       }
       expect(near, `stack top of v${v}`).toBe(true);
     }
@@ -249,12 +291,18 @@ describe('generateBuilding', () => {
   });
 
   it('rejects impossible keys', () => {
-    expect(() => generateBuilding({ ...civicKey('school', 1), w: 1, h: 1 })).toThrow(RangeError);
+    expect(() => generateBuilding({ ...civicKey('primary_school', 1), w: 1, h: 1 })).toThrow(RangeError);
     expect(() => generateBuilding({ ...civicKey('park', 1), w: 2, h: 2 })).toThrow(RangeError);
-    expect(() => generateBuilding({ ...civicKey('hospital', 1), level: 2 })).toThrow(RangeError);
+    expect(() => generateBuilding({ ...civicKey('clinic', 1), level: 2 })).toThrow(RangeError);
     expect(() => generateBuilding({ ...zoneKey('R', 1, 1), burnt: true })).toThrow(RangeError);
-    expect(() => generateBuilding({ ...utilityKey('power_plant', 1), w: 1, h: 1 })).toThrow(RangeError);
+    expect(() => generateBuilding({ ...utilityKey('coal_plant', 1), w: 2, h: 2 })).toThrow(RangeError);
     expect(() => generateBuilding({ ...utilityKey('water_pump', 1), w: 2, h: 2 })).toThrow(RangeError);
+    // An oblong kind turned on its side is not its catalog footprint.
+    expect(() => generateBuilding({ ...civicKey('police_station', 1), w: 2, h: 3 })).toThrow(RangeError);
+    expect(() => generateBuilding({ ...utilityKey('wind_turbine', 1), w: 1, h: 2 })).toThrow(RangeError);
+    expect(() => generateBuilding({ ...zoneKey('R', 'large', 1), w: 3, h: 3 })).toThrow(RangeError);
+    expect(() => generateBuilding({ ...civicKey('waste_to_energy', 1), w: 5, h: 5 })).toThrow(RangeError);
+    expect(() => generateBuilding({ kind: 'incinerator', level: 1, w: 2, h: 2, variant: 0, state: 'active' } as unknown as BuildingKey)).toThrow(RangeError);
     expect(() => generateBuilding({ ...zoneKey('R', 1, 1), h: 2 })).toThrow(RangeError);
     expect(() => generateBuilding({ ...zoneKey('R', 1, 1), variant: 1.5 })).toThrow(RangeError);
   });

@@ -1,9 +1,9 @@
 // Loaded buildings must be real buildings, ordered by id, and agree with the `building` layer tile for
 // tile (ARCHITECTURE §3.2): a save that says otherwise is corrupted, not something to simulate.
-// Kinds, footprints by class and the proto-2 fields follow the core checks (state-check.ts).
+// Kinds, footprints by class and the proto-2 and proto-3 fields follow the core checks (state-check.ts).
 
 import { buildingIssue } from '../core/state-check.ts';
-import { isBuildingKind } from '../core/types.ts';
+import { isBuildingKind, MAX_FOOTPRINT_SIDE } from '../core/types.ts';
 import type { Building } from '../core/world/buildings.ts';
 import type { World } from '../core/world/world.ts';
 import { corrupted } from './errors.ts';
@@ -27,6 +27,9 @@ const BUILDING_FIELDS = {
   waste: true,
   wasteRemainder: true,
   abandonCause: true,
+  funding: true,
+  fleetFunding: true,
+  output: true,
 } as const satisfies Record<keyof Building, true>;
 
 const FIELDS = Object.keys(BUILDING_FIELDS);
@@ -46,7 +49,9 @@ function checkRecord(b: Record<string, unknown>, world: World, path: string): vo
   if (!isBuildingKind(b.kind)) throw corrupted(`${path}.kind: unknown kind`);
   if (!STATES.includes(b.state)) throw corrupted(`${path}.state: unknown state`);
   if (!isWhole(b.level, 1, 3)) throw corrupted(`${path}.level: must be 1..3`);
-  if (!isWhole(b.w, 1, 2) || !isWhole(b.h, 1, 2)) throw corrupted(`${path}: footprint must be 1 or 2 tiles a side`);
+  if (!isWhole(b.w, 1, MAX_FOOTPRINT_SIDE) || !isWhole(b.h, 1, MAX_FOOTPRINT_SIDE)) {
+    throw corrupted(`${path}: footprint must be 1..${MAX_FOOTPRINT_SIDE} tiles a side`);
+  }
   if (!isWhole(b.x, 0, world.width - b.w) || !isWhole(b.y, 0, world.height - b.h)) {
     throw corrupted(`${path}: footprint outside the map`);
   }

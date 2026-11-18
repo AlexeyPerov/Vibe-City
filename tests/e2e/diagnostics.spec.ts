@@ -3,8 +3,9 @@ import { advance, clickTile, collectConsoleErrors, gotoGame, snapshot, view, typ
 
 // Diagnostics (P2-11): the city maps with their legends, the inspector of civic buildings and landfills,
 // the city summary with a jump to the worst place and the fix, and alerts that are not repeated every
-// month. demo-64 (P2-12) has two of each service, plazas, a recycling center, an incinerator and 12
-// landfill tiles; its services fall short of the city in places (overloads, out of reach).
+// month. demo-64 (regrown in P3-00) has five police and five fire stations, four primary schools, three
+// clinics, plazas, a recycling center and 16 landfill tiles; its services fall short of the city in places
+// (overloads, out of reach).
 
 test.use({ viewport: { width: 1280, height: 800 } });
 

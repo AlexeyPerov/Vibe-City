@@ -2,16 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { placeableSpec } from './config/civic.ts';
 import { cloneRng, fork, seedRng } from './rng.ts';
 import { demolitionCost } from './rules/cmd-bulldoze.ts';
-import { blankGame, HIGHWAY_ROW, newContext, stampBuilding } from './rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, newContext, stampBuilding, stampPlaceable } from './rules/test-helpers.ts';
 import { getDevelopmentBlockers, growthChance } from './sim/blockers.ts';
 import { computeBudget, computeStats } from './sim/economy.ts';
 import { recomputeFields } from './sim/fields.ts';
 import { evaluateTile } from './sim/growth.ts';
 import { roadColumn, zoneRect } from './sim/growth-fixtures.ts';
 import { consumptionOf, recomputeUtilities } from './sim/utilities.ts';
-import { buildingIssue, fundingIssue, proto2StateIssue } from './state-check.ts';
-import { createNewGame, defaultFunding, INCIDENT_SALT, isFundingLevel, PROTO2_STATE_PATHS, proto2StateDefault } from './state.ts';
-import { DEPARTMENTS, ZoneType } from './types.ts';
+import { buildingIssue, fundingIssue, stateIssue } from './state-check.ts';
+import { createNewGame, defaultFunding, defaultTaxPeaks, INCIDENT_SALT, isFundingLevel, noStrikes } from './state.ts';
+import { DEPARTMENTS, ORDINANCE_IDS, ZoneType } from './types.ts';
 import { neutralBuildingFields, type Building } from './world/buildings.ts';
 import { idx } from './world/world.ts';
 
@@ -22,8 +22,8 @@ describe('a 2×2 civic building is not a zone building (P2-00)', () => {
     roadColumn(state, 10, HIGHWAY_ROW + 1, HIGHWAY_ROW + 8);
     zoneRect(state, 'R', 11, HIGHWAY_ROW + 1, 2, 2);
     stampBuilding(state, { kind: 'R', x: 11, y: HIGHWAY_ROW + 1, w: 2, h: 2, level: 3 });
-    stampBuilding(state, { kind: 'power_plant', x: 6, y: HIGHWAY_ROW + 2, w: 2, h: 2 });
-    const school = withSchool ? stampBuilding(state, { kind: 'school', x: 11, y: HIGHWAY_ROW + 4, w: 2, h: 2 }) : null;
+    stampPlaceable(state, 'coal_plant', 5, HIGHWAY_ROW + 2);
+    const school = withSchool ? stampPlaceable(state, 'primary_school', 11, HIGHWAY_ROW + 4) : null;
     recomputeUtilities(state);
     recomputeFields(state);
     return { state, school };
@@ -42,7 +42,7 @@ describe('a 2×2 civic building is not a zone building (P2-00)', () => {
 
   it('draws power and water from the catalog, never from the R/C/I stage tables', () => {
     const { state, school } = block(true);
-    const spec = placeableSpec('school');
+    const spec = placeableSpec('primary_school');
     expect(consumptionOf(school!, 'power')).toBe(spec.powerUse);
     expect(consumptionOf(school!, 'water')).toBe(spec.waterUse);
     expect(consumptionOf({ ...school!, state: 'construction' }, 'power')).toBe(0);
@@ -67,17 +67,18 @@ describe('a 2×2 civic building is not a zone building (P2-00)', () => {
 
   it('is demolished at the catalog price and adds no first-prototype expense line, only its own (P2-03)', () => {
     const { state, school } = block(true);
-    expect(demolitionCost(school!)).toBe(placeableSpec('school').demolishCost);
+    expect(demolitionCost(school!)).toBe(placeableSpec('primary_school').demolishCost);
     const plain = block(false).state;
     const withSchool = computeBudget(state, computeStats(state)).expenses;
     const without = computeBudget(plain, computeStats(plain)).expenses;
-    expect(withSchool).toEqual({ ...without, education: without.education + placeableSpec('school').upkeep });
+    expect(withSchool).toEqual({ ...without, education: without.education + placeableSpec('primary_school').upkeep });
   });
 });
 
-describe('neutral proto-2 defaults (P2-00)', () => {
-  it('a new city: full funding, fires on, its own incident stream, no adaptation, no waste', () => {
+describe('neutral defaults of a new city (P2-00, P3-00)', () => {
+  it('full funding, fires on, its own incident stream, no waste, no loans, strikes or ordinances, the tax memory at the default rate', () => {
     const state = createNewGame({ seed: 77, size: 32 });
+    expect(state.version).toBe(3);
     expect(state.economy.funding).toEqual(defaultFunding());
     expect(Object.values(state.economy.funding)).toEqual(DEPARTMENTS.map(() => 100));
     expect(state.options).toEqual({ localFires: true });
@@ -85,18 +86,25 @@ describe('neutral proto-2 defaults (P2-00)', () => {
     expect(state.incidents.rng).toEqual(fork(77, INCIDENT_SALT));
     expect(state.incidents.rng).not.toEqual(seedRng(77));
     expect(state.rng).toEqual(seedRng(77));
-    expect(state.adaptation).toBeNull();
+    expect(Object.keys(state).sort()).toEqual(
+      ['buildingIndex', 'buildings', 'cooldowns', 'economy', 'flags', 'growth', 'incidents', 'meta', 'nextBuildingId', 'options', 'rng', 'stats', 'tick', 'version', 'waste', 'world'],
+    );
     expect(state.waste).toEqual({ street: [], landfill: [] });
-    expect(proto2StateIssue(state)).toBeNull();
-    for (const path of PROTO2_STATE_PATHS) {
-      let value: unknown = state;
-      for (const key of path) value = (value as Record<string, unknown>)[key];
-      expect(proto2StateDefault(path, 77, state.economy.funds), path.join('.')).toEqual(value);
-    }
+    expect(state.economy.loans).toEqual([]);
+    expect(state.economy.strikes).toEqual({ police: null, fire: null, education: null, health: null });
+    expect(state.economy.strikes).toEqual(noStrikes());
+    expect(state.economy.taxPeak).toEqual(defaultTaxPeaks());
+    expect(state.economy.taxPeak.R).toEqual({ rate: 7, untilTick: 0 });
+    expect(state.economy.ordinances).toEqual([]);
+    expect(stateIssue(state)).toBeNull();
+  });
+
+  it('a placed building gets the neutral defaulted fields: funding 100, no fleet change, no output', () => {
+    expect(neutralBuildingFields('active')).toMatchObject({ funding: 100, fleetFunding: 100, output: 0 });
   });
 });
 
-describe('proto-2 state checks (P2-00)', () => {
+describe('state checks (P2-00, P3-00)', () => {
   it('funding: six departments, whole percent 0..100 in steps of 5', () => {
     for (const ok of [0, 5, 50, 95, 100]) expect(isFundingLevel(ok)).toBe(true);
     for (const bad of [-5, 3, 101, 105, 50.5, Number.NaN, '50', null]) expect(isFundingLevel(bad), String(bad)).toBe(false);
@@ -111,37 +119,82 @@ describe('proto-2 state checks (P2-00)', () => {
     const base = { id: 1, x: 0, y: 0, variant: 0, state: 'active', readyAt: 0, bornAt: 0, troubleMonths: 0, ...neutralBuildingFields('active') } as const;
     const issue = (b: Partial<Building>) => buildingIssue({ ...base, kind: 'R', w: 1, h: 1, level: 1, ...b } as Building);
     expect(issue({})).toBeNull();
-    expect(issue({ kind: 'school', w: 2, h: 2 })).toBeNull();
+    expect(issue({ kind: 'primary_school', w: 2, h: 2 })).toBeNull();
     expect(issue({ kind: 'park' })).toBeNull();
-    expect(issue({ kind: 'school' })).toMatch(/school is 2×2/);
+    expect(issue({ kind: 'police_station', w: 3, h: 2 })).toBeNull();
+    expect(issue({ kind: 'coal_plant', w: 4, h: 4 })).toBeNull();
+    expect(issue({ kind: 'primary_school' })).toMatch(/primary_school is 2×2/);
+    expect(issue({ kind: 'police_station', w: 2, h: 3 })).toMatch(/police_station is 3×2/);
     expect(issue({ kind: 'park', w: 2, h: 2 })).toMatch(/park is 1×1/);
-    expect(issue({ kind: 'hospital', w: 2, h: 2, level: 3 })).toMatch(/level 1/);
+    expect(issue({ kind: 'clinic', w: 2, h: 2, level: 3 })).toMatch(/level 1/);
     expect(issue({ kind: 'C', w: 2, h: 2, level: 2 })).toMatch(/stage 3/);
     expect(issue({ kind: 'I', w: 2, h: 1 })).toMatch(/1×1 or 2×2/);
+    expect(issue({ kind: 'R', w: 3, h: 3, level: 3 })).toMatch(/1×1 or 2×2/);
     expect(issue({ health: 120 })).toMatch(/health/);
   });
 
-  it('state: options, incident RNG, adaptation window and waste store', () => {
+  it('buildings: own funding only where the kind has it, a fleet only at schools and health, output only at the waste plant', () => {
+    const base = { id: 1, x: 0, y: 0, variant: 0, state: 'active', readyAt: 0, bornAt: 0, troubleMonths: 0, level: 1, ...neutralBuildingFields('active') } as const;
+    const at = (kind: Building['kind'], b: Partial<Building> = {}) => {
+      const spec = kind === 'R' || kind === 'C' || kind === 'I' ? { w: 1, h: 1 } : placeableSpec(kind);
+      return buildingIssue({ ...base, kind, w: spec.w, h: spec.h, ...b } as Building);
+    };
+    for (const funding of [0, 5, 95, 100, 115, 120]) expect(at('police_station', { funding })).toBeNull();
+    expect(at('police_station', { funding: 125 })).toMatch(/funding: expected 0\.\.120 in steps of 5/);
+    expect(at('police_station', { funding: 33 })).toMatch(/funding/);
+    expect(at('coal_plant', { funding: 50 })).toBeNull();
+    expect(at('park', { funding: 50 })).toMatch(/park has no funding of its own/);
+    expect(at('R', { funding: 0 })).toMatch(/R has no funding of its own/);
+    expect(at('water_pump', { funding: 120 })).toMatch(/no funding of its own/);
+    expect(at('primary_school', { fleetFunding: 120 })).toBeNull();
+    expect(at('clinic', { fleetFunding: 0 })).toBeNull();
+    expect(at('police_station', { fleetFunding: 50 })).toMatch(/no buses or ambulances/);
+    expect(at('waste_to_energy', { output: 5000 })).toBeNull();
+    expect(at('waste_to_energy', { output: 5001 })).toMatch(/output: at most 5000/);
+    expect(at('coal_plant', { output: 1 })).toMatch(/makes no output from waste/);
+    expect(at('waste_to_energy', { output: -1 })).toMatch(/output: expected a whole number/);
+    expect(at('waste_to_energy', { output: 2.5 })).toMatch(/output/);
+  });
+
+  it('state: options, incident RNG, waste store, loans, strikes, tax memory and ordinances', () => {
     const fresh = () => createNewGame({ seed: 3, size: 32 });
+    const loan = { principal: 10_000, outstanding: 10_000, termMonths: 60, annualRateBp: 600, payment: 166, monthsPaid: 0, takenTick: 0 };
     const broken: [(s: ReturnType<typeof fresh>) => void, RegExp][] = [
       [(s) => (s.economy.funding.parks = 7), /funding\.parks|parks/],
       [(s) => ((s.options as unknown as Record<string, unknown>).localFires = 'yes'), /localFires/],
       [(s) => (s.incidents.rng = [1, 2, 3] as never), /incidents\.rng/],
       [(s) => (s.incidents.rng = [1, 2, 3, -4]), /incidents\.rng/],
-      [(s) => (s.adaptation = { startTick: 30, endTick: 30 }), /adaptation/],
-      [(s) => (s.adaptation = { startTick: 30, endTick: 750, extra: 1 } as never), /adaptation: expected \{ startTick, endTick \}/],
       [(s) => (s.waste.street = [{ tile: -1, amount: 1 }]), /state\.waste\.street/],
       [(s) => (s.waste.landfill = [{ tile: 0, stored: 5, remainder: 0 }]), /not a landfill tile/],
       [(s) => (s.world.density[10] = 2), /density: tile 10/],
       [(s) => (s.world.zone[11] = ZoneType.Landfill + 1), /unknown zone/],
+      [(s) => (s.economy.loans = null as never), /loans: expected a list/],
+      [(s) => (s.economy.loans = Array.from({ length: 11 }, () => ({ ...loan }))), /at most 10 loans/],
+      [(s) => (s.economy.loans = [{ ...loan, outstanding: 9_000 }]), /loans\[0\]\.outstanding/],
+      [(s) => (s.economy.loans = [{ ...loan, extra: 1 } as never]), /loans\[0\]\.extra: unexpected key/],
+      [(s) => (s.economy.loans = [{ ...loan, takenTick: 90 }, { ...loan, takenTick: 30 }]), /in the order they were taken/],
+      [(s) => (s.economy.strikes = { ...s.economy.strikes, parks: null } as never), /strikes\.parks: unexpected key/],
+      [(s) => (s.economy.strikes.fire = { untilTick: -1 }), /strikes\.fire/],
+      [(s) => (s.economy.strikes.fire = { untilTick: 30, since: 0 } as never), /strikes\.fire/],
+      [(s) => (s.economy.taxPeak.C = { rate: 21, untilTick: 0 }), /taxPeak\.C\.rate/],
+      [(s) => (s.economy.taxPeak.C = { rate: 9.5, untilTick: 0 }), /taxPeak\.C\.rate/],
+      [(s) => (s.economy.taxPeak.I = { rate: 9, untilTick: -3 }), /taxPeak\.I\.untilTick/],
+      [(s) => (s.economy.ordinances = ['curfew', 'clean_air']), /sorted, each once/],
+      [(s) => (s.economy.ordinances = ['curfew', 'curfew']), /sorted, each once/],
+      [(s) => (s.economy.ordinances = ['nuclear_free'] as never), /unknown ordinance/],
     ];
     for (const [breakIt, message] of broken) {
       const state = fresh();
       breakIt(state);
-      expect(proto2StateIssue(state)).toMatch(message);
+      expect(stateIssue(state), message.source).toMatch(message);
     }
-    const migrated = fresh();
-    migrated.adaptation = { startTick: 3240, endTick: 3240 + 24 * 30 };
-    expect(proto2StateIssue(migrated)).toBeNull();
+    const busy = fresh();
+    busy.economy.loans = [{ ...loan, takenTick: 30 }];
+    busy.economy.funds += 10_000;
+    busy.economy.ledger.loanDraws = 10_000;
+    busy.economy.strikes.police = { untilTick: 30 * 18 };
+    busy.economy.taxPeak = { R: { rate: 12, untilTick: 90 }, C: { rate: 0, untilTick: 0 }, I: { rate: 20, untilTick: 4000 } };
+    busy.economy.ordinances = [...ORDINANCE_IDS];
+    expect(stateIssue(busy)).toBeNull();
   });
 });

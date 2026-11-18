@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
+import { placeableSpec } from '../config/civic.ts';
 import { run } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { DensityCode, ZoneType, type ZoneKey } from '../types.ts';
@@ -36,7 +37,7 @@ function stage3Block(state: GameState, kind: ZoneKey, x: number, y: number, w: n
 /** A plant and a pump by the highway, far enough not to matter, and a block of stage-3 R houses. */
 function town(w = 2, h = 2): { state: GameState; houses: ZoneBuilding[] } {
   const state = blankGame();
-  place(state, 'power_plant', 26, 5);
+  place(state, 'coal_plant', 26, 5);
   place(state, 'water_pump', 25, 5);
   const houses = stage3Block(state, 'R', 4, 5, w, h);
   recomputeUtilities(state);
@@ -140,7 +141,7 @@ describe('merging', () => {
     expect(eventsOf(done.events, 'buildingCompleted').map((e) => e.building.id)).toEqual([merged.id]);
     expect(computeStats(state).population).toBe(B.capacity.R.big);
     // Its consumption is booked at once, before the month-end recompute.
-    expect(spareCapacity(state, 'power')).toBe(BALANCE.utilities.power_plant.capacity - B.power.R.big - BALANCE.utilities.water_pump.powerUse);
+    expect(spareCapacity(state, 'power')).toBe(placeableSpec('coal_plant').capacity - B.power.R.big - placeableSpec('water_pump').powerUse);
   });
 
   it('reports the merge: event with the merged ids, removed and added buildings', () => {

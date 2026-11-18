@@ -62,7 +62,7 @@ test('a new city: the steps from the checklist in any order, the next one explai
 
   // Power first: by the highway, which counts as a connected road. The next step is still the road.
   await pick(page, 'place-power', 'place-power', 'power');
-  await placeAt(page, at(24, -3), 'power_plant');
+  await placeAt(page, at(24, -4), 'coal_plant');
   await expectDone(page, ['power']);
   await expect(page.getByTestId('first-step-road')).toHaveClass(/next/);
 

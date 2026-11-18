@@ -3,15 +3,14 @@ import { BALANCE } from '../core/config/balance.ts';
 import { EXPENSE_LINES, placeableSpec } from '../core/config/civic.ts';
 import { allocationIssue, monthReportIssue, openLedger } from '../core/contracts.ts';
 import { hashState } from '../core/hash.ts';
-import { blankGame, HIGHWAY_ROW, stampBuilding } from '../core/rules/test-helpers.ts';
-import { adaptationFrom } from '../core/sim/adaptation.ts';
+import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlant } from '../core/rules/test-helpers.ts';
 import { forecast } from '../core/sim/forecast.ts';
 import { loanSchedule, newLoan, operatingExpenses } from '../core/sim/finance.ts';
 import { parkEffectAt, parkShare } from '../core/sim/parks.ts';
 import { allocateServices } from '../core/sim/services.ts';
 import { wasteCapacities } from '../core/sim/waste.ts';
 import type { GameState } from '../core/state.ts';
-import { DEPARTMENTS, SERVICE_KINDS, ZoneType, type CivicKind } from '../core/types.ts';
+import { DEPARTMENTS, SERVICE_KINDS, ZoneType, type PlaceableKind } from '../core/types.ts';
 import { recomputeUtilities } from '../core/sim/utilities.ts';
 import { GameSession } from './session.ts';
 import { UiBridge, type UiSnapshot } from './ui-bridge.ts';
@@ -24,30 +23,32 @@ function setFunds(state: GameState, funds: number): void {
   state.economy.ledger = openLedger(funds);
 }
 
-function civic(state: GameState, kind: CivicKind, x: number, y: number, extra: { state?: 'construction'; readyAt?: number } = {}): void {
+function civic(state: GameState, kind: PlaceableKind, x: number, y: number, extra: { state?: 'construction'; readyAt?: number } = {}): void {
   const { w, h } = placeableSpec(kind);
   stampBuilding(state, { kind, x, y, w, h, ...extra });
 }
 
 /**
  * A 32×32 town by the highway with something in every department: police (one cut off from the
- * roads), a fire station still being built, a school, a hospital, a park and a plaza among houses, a
- * recycling center, an incinerator and a landfill strip. Power and water reach everything by the road.
+ * roads), a fire station still being built, a primary school, a clinic, a park and a plaza among houses,
+ * a recycling center, a waste-to-energy plant and a landfill strip. Power and water reach everything by
+ * the road. Below the highway: police 0..2, fire 4, school 6..7, clinic 8..9; above it: recycling
+ * 0..2 × 2..3, the waste plant 3..6 × 0..3, the coal plant 26..29 × 0..3 and the pump at (30, 3).
  */
 function town(funds = 50_000): GameState {
   const state = blankGame();
   setFunds(state, funds);
-  stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
-  stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+  stampPlant(state);
+  civic(state, 'water_pump', 30, HIGHWAY_ROW - 1);
   civic(state, 'police_station', 0, ROW);
   civic(state, 'police_station', 2, 24);
   civic(state, 'fire_station', 4, ROW, { state: 'construction', readyAt: 400 });
-  civic(state, 'school', 6, ROW);
-  civic(state, 'hospital', 8, ROW);
+  civic(state, 'primary_school', 6, ROW);
+  civic(state, 'clinic', 8, ROW);
   civic(state, 'park', 12, ROW + 1);
   civic(state, 'plaza', 16, ROW + 1);
   civic(state, 'recycling_center', 0, HIGHWAY_ROW - 2);
-  civic(state, 'incinerator', 2, HIGHWAY_ROW - 2);
+  civic(state, 'waste_to_energy', 3, HIGHWAY_ROW - 4);
   for (let x = 10; x < 22; x++) {
     for (const y of [ROW, ROW + 3]) {
       if (state.world.building[y * state.world.width + x]) continue;
@@ -113,7 +114,7 @@ describe('window data only while a window is open', () => {
     expect(hashState(session.state)).toBe(before);
     expect(session.state.economy.funds).toBe(funds);
     expect(session.state.economy.ledger).toEqual(openLedger(funds));
-    expect(session.state.economy.loan).toBeNull();
+    expect(session.state.economy.loans).toEqual([]);
   });
 });
 
@@ -131,7 +132,8 @@ describe('budget window: the numbers are the core numbers', () => {
     expect(b.openMonth).toMatchObject({ openingFunds: funds, loanDraws: 0, capitalOutflows: 0, principal: 0, monthStartTick: 0 });
     expect(b.departments.map((d) => d.department)).toEqual([...DEPARTMENTS]);
     for (const d of b.departments) expect(d.upkeep, d.department).toBe(b.openMonth.expenses[d.department]);
-    expect(b.departments.find((d) => d.department === 'police')).toMatchObject({ buildings: 2, working: 1, capacity: 2500, capacityAtFull: 2500 });
+    const police = placeableSpec('police_station').capacity;
+    expect(b.departments.find((d) => d.department === 'police')).toMatchObject({ buildings: 2, working: 1, capacity: police, capacityAtFull: police });
     expect(b.departments.find((d) => d.department === 'fire')).toMatchObject({ buildings: 1, working: 0, capacity: 0 });
   });
 
@@ -151,7 +153,7 @@ describe('budget window: the numbers are the core numbers', () => {
       }
       const waste = s.services!.waste.capacities;
       expect(waste.recycling + waste.incineration + waste.intake).toBe(previews[5]!.capacity);
-      expect(s.services!.services.find((x) => x.service === 'education')!.capacity).toBe(level === 0 ? 0 : (placeableSpec('school').capacity * level) / 100);
+      expect(s.services!.services.find((x) => x.service === 'education')!.capacity).toBe(level === 0 ? 0 : (placeableSpec('primary_school').capacity * level) / 100);
       session.step(DAYS);
       const report = session.state.economy.lastMonth!;
       for (const p of previews) expect(report.expenses[p.department], `${p.department} paid at ${level}%`).toBe(p.upkeep);
@@ -184,7 +186,7 @@ describe('budget window: the loan', () => {
     expect(before.loan.offer).toMatchObject({
       principal: BALANCE.loan.principal,
       termMonths: BALANCE.loan.termMonths,
-      monthlyRateBp: BALANCE.loan.monthlyRateBp,
+      annualRateBp: BALANCE.loan.annualRateBp,
       totalInterest: plan.totalInterest,
       totalPrincipal: BALANCE.loan.principal,
       totalPaid: plan.totalPaid,
@@ -256,7 +258,7 @@ describe('budget window: the loan', () => {
     expect(loaned[0]!.interest).toBe(50);
     expect(loaned[0]!.principal).toBe(166);
     expect(loaned[0]!.closingFunds).toBe(built[0]!.closingFunds + 10_000 - 50 - 166);
-    expect(session.state.economy.loan).not.toBeNull();
+    expect(session.state.economy.loans).toHaveLength(1);
   });
 });
 
@@ -297,10 +299,9 @@ describe('services window', () => {
     const w = watched(bridge).services!.waste;
     expect(w.capacities).toEqual(wasteCapacities(session.state));
     expect(w.recycling).toMatchObject({ buildings: 1, statuses: { working: 1 } });
-    expect(w.incinerators).toMatchObject({ buildings: 1, statuses: { working: 1 } });
+    expect(w.wasteToEnergy).toMatchObject({ buildings: 1, statuses: { working: 1 } });
     expect(w.capacities.landfillTiles).toBe(4);
     expect(w.generation).toBeGreaterThan(0);
-    expect(w.generationScale).toBe(1);
     expect(w.lastMonth).toBeNull();
     session.step(DAYS);
     const after = watched(bridge).services!.waste;
@@ -335,23 +336,5 @@ describe('services window', () => {
     expect(p.mean).toBeCloseTo(sum / tiles, 10);
     bridge.setFunding('parks', 0);
     expect(watched(bridge).services!.parks).toMatchObject({ tiles: 0, statuses: { unfunded: 2, working: 0 } });
-  });
-});
-
-describe('the v1 adaptation in the HUD', () => {
-  it('shows the months left while it runs and disappears at its end; new cities have none', () => {
-    const state = town();
-    expect(setup(state).bridge.snapshot.adaptation).toBeNull();
-    const migrated = town();
-    migrated.adaptation = adaptationFrom(0);
-    const { session, bridge } = setup(migrated);
-    expect(bridge.snapshot.adaptation).toMatchObject({ monthsLeft: 24, scale: 0, endTick: 24 * DAYS, endDate: { day: 1, month: 1, year: 2002 } });
-    session.step(DAYS * 6);
-    bridge.refresh();
-    expect(bridge.snapshot.adaptation).toMatchObject({ monthsLeft: 18, scale: 0.25 });
-    expect(watched(bridge).services!.waste.generationScale).toBe(0.25);
-    session.step(DAYS * 18);
-    bridge.refresh();
-    expect(bridge.snapshot.adaptation).toBeNull();
   });
 });

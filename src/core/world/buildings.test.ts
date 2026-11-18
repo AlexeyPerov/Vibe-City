@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
+import { PLACEABLE_KINDS, placeableSpec } from '../config/civic.ts';
 import {
   addBuilding,
   footprintTiles,
   getBuilding,
   getBuildingAt,
   neutralBuildingFields,
-  proto2FieldsIssue,
+  buildingFieldsIssue,
   rebuildBuildingIndex,
   removeBuilding,
   stageKeyOf,
@@ -89,34 +90,40 @@ describe('buildings', () => {
   });
 });
 
-describe('stage keys and proto-2 fields (P2-00)', () => {
-  it('only R/C/I have a stage: a 2×2 R is big, a 2×2 school or power plant is no stage at all', () => {
+describe('stage keys and defaulted fields (P2-00, P3-00)', () => {
+  it('only R/C/I have a stage: a 2×2 R is big, a 2×2 school or a 4×4 power plant is no stage at all', () => {
     expect(stageKeyOf({ kind: 'R', w: 2, h: 2, level: 3 })).toBe('big');
     expect(stageKeyOf({ kind: 'I', w: 1, h: 1, level: 2 })).toBe(2);
-    for (const kind of ['school', 'hospital', 'plaza', 'incinerator', 'power_plant', 'water_pump', 'park'] as const) {
+    for (const kind of PLACEABLE_KINDS) {
+      const { w, h } = placeableSpec(kind);
+      expect(() => stageKeyOf({ kind, w, h, level: 1 }), kind).toThrow(/not an R\/C\/I building/);
       expect(() => stageKeyOf({ kind, w: 2, h: 2, level: 1 }), kind).toThrow(/not an R\/C\/I building/);
     }
   });
 
-  it('new records get neutral proto-2 fields unless the spec gives them', () => {
+  it('new records get neutral defaulted fields unless the spec gives them', () => {
     const s = store();
     const plain = addBuilding(s, spec(0, 0));
     expect(plain).toMatchObject({ education: 40, health: 50, waste: 0, wasteRemainder: 0, abandonCause: 'none' });
     const ruin = addBuilding(s, { ...spec(2, 0), state: 'abandoned' });
     expect(ruin.abandonCause).toBe('decline');
-    const given = addBuilding(s, { ...spec(4, 0), waste: 12, health: 80 });
-    expect([given.waste, given.health]).toEqual([12, 80]);
+    const given = addBuilding(s, { ...spec(4, 0), waste: 12, health: 80, funding: 120, fleetFunding: 0 });
+    expect([given.waste, given.health, given.funding, given.fleetFunding]).toEqual([12, 80, 120, 0]);
+    expect(plain).toMatchObject({ funding: BALANCE.buildingFunding.default, fleetFunding: BALANCE.buildingFunding.default, output: 0 });
     expect(neutralBuildingFields('active')).toEqual({
       education: BALANCE.social.neutral.education,
       health: BALANCE.social.neutral.health,
       waste: 0,
       wasteRemainder: 0,
       abandonCause: 'none',
+      funding: BALANCE.buildingFunding.default,
+      fleetFunding: BALANCE.buildingFunding.default,
+      output: 0,
     });
-    for (const b of s.buildings) expect(proto2FieldsIssue(b)).toBeNull();
+    for (const b of s.buildings) expect(buildingFieldsIssue(b)).toBeNull();
   });
 
-  it('proto2FieldsIssue rejects values out of bounds and causes that disagree with the state', () => {
+  it('buildingFieldsIssue rejects values out of bounds and causes that disagree with the state', () => {
     const ok = { ...neutralBuildingFields('active'), state: 'active' } as Building;
     const cases: [Partial<Building>, RegExp][] = [
       [{ education: 101 }, /education/],
@@ -128,9 +135,18 @@ describe('stage keys and proto-2 fields (P2-00)', () => {
       [{ abandonCause: 'flood' as never }, /unknown cause/],
       [{ abandonCause: 'fire' }, /does not match state active/],
       [{ state: 'abandoned' }, /none does not match state abandoned/],
+      [{ funding: 7 }, /funding:/],
+      [{ funding: BALANCE.buildingFunding.max + BALANCE.buildingFunding.step }, /funding:/],
+      [{ funding: -5 }, /funding:/],
+      [{ fleetFunding: 2.5 }, /fleetFunding:/],
+      [{ fleetFunding: '100' as never }, /fleetFunding:/],
+      [{ output: -1 }, /output:/],
+      [{ output: 1.5 }, /output:/],
     ];
-    for (const [change, message] of cases) expect(proto2FieldsIssue({ ...ok, ...change }), JSON.stringify(change)).toMatch(message);
-    expect(proto2FieldsIssue({ ...ok, state: 'abandoned', abandonCause: 'fire' })).toBeNull();
-    expect(proto2FieldsIssue({ ...ok, waste: MAX_STORED_MASS })).toBeNull();
+    for (const [change, message] of cases) expect(buildingFieldsIssue({ ...ok, ...change }), JSON.stringify(change)).toMatch(message);
+    expect(buildingFieldsIssue({ ...ok, state: 'abandoned', abandonCause: 'fire' })).toBeNull();
+    expect(buildingFieldsIssue({ ...ok, waste: MAX_STORED_MASS })).toBeNull();
+    const { min, max } = BALANCE.buildingFunding;
+    expect(buildingFieldsIssue({ ...ok, funding: min, fleetFunding: max, output: 5000 })).toBeNull();
   });
 });

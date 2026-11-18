@@ -84,7 +84,7 @@ describe('a landfill holding waste is untouchable (A15)', () => {
     expect(codes(state, { type: 'buildRoad', path: [{ x: 10, y: ROW }] })).toEqual(['landfill_not_empty']);
     expect(codes(state, { type: 'placeBuilding', kind: 'water_pump', x: 10, y: ROW })).toEqual(['landfill_not_empty']);
     expect(codes(state, { type: 'placeBuilding', kind: 'park', x: 10, y: ROW })).toEqual(['landfill_not_empty']);
-    expect(codes(state, { type: 'placeBuilding', kind: 'power_plant', x: 11, y: ROW - 1 })).toEqual(['landfill_not_empty']);
+    expect(codes(state, { type: 'placeBuilding', kind: 'coal_plant', x: 11, y: ROW - 1 })).toEqual(['landfill_not_empty']);
     expect(codes(state, { type: 'bulldoze', rect: at })).toEqual(['landfill_not_empty']);
     expect(codes(state, { type: 'debugSpawnBuilding', kind: 'R', x: 10, y: ROW })).toEqual(['landfill_not_empty']);
     // The almost decomposed tile still holds a unit.
@@ -102,11 +102,11 @@ describe('a landfill holding waste is untouchable (A15)', () => {
     const { state, empty } = landfillTown();
     expect(codes(state, { type: 'zone', rect: { x: 12, y: ROW, w: 1, h: 1 }, zone: 'C' })).toEqual(['special_zone']);
     // P2-D53: a placement clears an empty landfill tile like a zoned lot, never one that holds waste.
-    expect(codes(state, { type: 'placeBuilding', kind: 'school', x: 11, y: ROW })).toEqual(['landfill_not_empty']);
-    expect(codes(state, { type: 'placeBuilding', kind: 'school', x: 11, y: ROW, replace: true })).toEqual(['landfill_not_empty']);
+    expect(codes(state, { type: 'placeBuilding', kind: 'primary_school', x: 11, y: ROW })).toEqual(['landfill_not_empty']);
+    expect(codes(state, { type: 'placeBuilding', kind: 'primary_school', x: 11, y: ROW, replace: true })).toEqual(['landfill_not_empty']);
     const civic = blankGame({ funds: 100_000 });
     run(civic, { type: 'zoneLandfill', rect: { x: 12, y: ROW, w: 2, h: 1 } });
-    expect(run(civic, { type: 'placeBuilding', kind: 'school', x: 12, y: ROW }).result.ok).toBe(true);
+    expect(run(civic, { type: 'placeBuilding', kind: 'primary_school', x: 12, y: ROW }).result.ok).toBe(true);
     expect(civic.world.zone[idx(civic.world, 12, ROW)]).toBe(ZoneType.None);
     expect(civic.world.zone[idx(civic.world, 13, ROW)]).toBe(ZoneType.None);
     expect(run(state, { type: 'buildRoad', path: [{ x: 12, y: ROW }] }).result.ok).toBe(true);

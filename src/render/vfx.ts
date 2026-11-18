@@ -1,7 +1,7 @@
 // Fire and smoke (P2-08, art/vfx.png): a local fire burns a few seconds over its building — flames
 // on the upper floors, a smoke column — and ends as the simulation decided: put out (the flames die,
 // light smoke thins) or burnt out (the building is already abandoned and charred, dark smoke lingers).
-// A working incinerator lets thin smoke out of its stack. Purely visual and bounded: at most
+// A working waste-to-energy plant lets thin smoke out of its stack. Purely visual and bounded: at most
 // `MAX_FIRES` fires and `MAX_SMOKE_EMITTERS` stacks are drawn, as camera-facing discs of one batch.
 // The outcome is the simulation's (`localFire` event); nothing here touches the state.
 
@@ -123,7 +123,7 @@ export function fireDiscs(fire: Fire, now: number): Disc[] {
   return out;
 }
 
-/** Thin smoke from a working incinerator's stack, drifting with the wind (+X). Pure. */
+/** Thin smoke from a working waste-to-energy plant's stack, drifting with the wind (+X). Pure. */
 export function stackDiscs(emitter: SmokeEmitter, now: number): Disc[] {
   const out: Disc[] = [];
   for (let j = 0; j < STACK_PUFFS; j++) {
@@ -146,7 +146,7 @@ export function stackDiscs(emitter: SmokeEmitter, now: number): Disc[] {
 export type VfxSource = Pick<GameSession, 'state' | 'onChange' | 'onEvents'>;
 
 export interface CityVfxOptions {
-  /** Working incinerators' stack tops (the facility markers know them). */
+  /** Working waste-to-energy plants' stack tops (the facility markers know them). */
   emitters?: () => readonly SmokeEmitter[];
   /** Height of a building's mesh for the flames. */
   heightOf?: (id: number) => number;

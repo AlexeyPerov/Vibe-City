@@ -36,7 +36,7 @@ describe('notificationFix', () => {
     expect(notificationFix(n('no_access'))).toEqual({ kind: 'tool', tool: 'road', map: 'access', label: 'Build a road' });
     expect(notificationFix(n('power_needed'))).toMatchObject({ tool: 'place-power', map: 'power' });
     expect(notificationFix(n('water_shortage'))).toMatchObject({ tool: 'place-water', map: 'water' });
-    expect(notificationFix(n('service_overloaded', { service: 'education' }))).toMatchObject({ tool: 'place-school', map: 'education', label: 'Build a school' });
+    expect(notificationFix(n('service_overloaded', { service: 'education' }))).toMatchObject({ tool: 'place-school', map: 'education', label: 'Build a primary school' });
     expect(notificationFix(n('facilities_stopped', { reason: 'no_water' }))).toMatchObject({ tool: 'place-water' });
     expect(notificationFix(n('street_waste', { cause: 'waste_no_handling' }))).toMatchObject({ tool: 'landfill', map: 'waste', label: 'Zone a landfill' });
     expect(notificationFix(n('high_risk', { risk: 'fire' }))).toMatchObject({ tool: 'place-fire', map: 'fire' });

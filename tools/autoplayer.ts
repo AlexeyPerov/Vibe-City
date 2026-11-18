@@ -7,10 +7,11 @@
 
 import type { LocalFireReport, WasteMassReport } from '../src/core/contracts.ts';
 import type { ExpenseLine } from '../src/core/config/civic.ts';
-import { serviceBuildingKind } from '../src/core/config/civic.ts';
+import { serviceOfKind } from '../src/core/config/civic.ts';
 import type { Command, ValidationResult } from '../src/core/rules/commands.ts';
 import { dateOf } from '../src/core/sim/clock.ts';
 import { capacityOf, monthNet, totalExpenses, totalIncome } from '../src/core/sim/economy.ts';
+import { totalDebt } from '../src/core/sim/finance.ts';
 import { isParkBuilding } from '../src/core/sim/parks.ts';
 import { allocateServices, cityCoverage, facilityStatus, type CityServices } from '../src/core/sim/services.ts';
 import { cityRisks } from '../src/core/sim/social.ts';
@@ -165,7 +166,7 @@ export function monthRecord(state: GameState, month: number, events: MonthEvents
   const services = allocateServices(state);
   const flow = report?.cashflow ?? null;
   const facilities = (working: boolean) =>
-    perService((s) => state.buildings.filter((b) => b.kind === serviceBuildingKind(s) && (!working || facilityStatus(state, b) === 'working')).length);
+    perService((s) => state.buildings.filter((b) => serviceOfKind(b.kind) === s && (!working || facilityStatus(state, b) === 'working')).length);
   return {
     month,
     date: `${closed.year}-${String(closed.month).padStart(2, '0')}`,
@@ -189,7 +190,7 @@ export function monthRecord(state: GameState, month: number, events: MonthEvents
     capital: flow?.capitalOutflows ?? 0,
     loanDraws: flow?.loanDraws ?? 0,
     principal: flow?.principalPaid ?? 0,
-    debt: state.economy.loan?.outstanding ?? 0,
+    debt: totalDebt(state.economy.loans),
     funding: { ...state.economy.funding },
     coverage: perService((s) => Math.round(cityCoverage(services[s]) * 1000) / 1000),
     facilities: facilities(false),

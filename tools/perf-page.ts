@@ -248,16 +248,16 @@ export async function runSeries(o: { settleMs: number }): Promise<EditRun[]> {
   }
   steps.push({ name: 'funding education 0', pick: () => ({ tile: null, cmd: { type: 'setFunding', department: 'education', level: 0 } }) });
   steps.push({ name: 'funding education 100', pick: () => ({ tile: null, cmd: { type: 'setFunding', department: 'education', level: 100 } }) });
-  const place = (kind: 'park' | 'police_station' | 'school') => () => placeFor((x, y) => ({ type: 'placeBuilding', kind, x, y }));
+  const place = (kind: 'park' | 'police_station' | 'primary_school') => () => placeFor((x, y) => ({ type: 'placeBuilding', kind, x, y }));
   steps.push({ name: 'build park', pick: place('park') });
   steps.push({ name: 'build police station', pick: place('police_station') });
-  steps.push({ name: 'build school', pick: place('school') });
+  steps.push({ name: 'build school', pick: place('primary_school') });
   const bulldozeOf = (pred: (b: (typeof session.state.buildings)[number]) => boolean) => () => {
     const b = session.state.buildings.filter(pred).sort((p, q) => near(p.x, p.y) - near(q.x, q.y))[0];
     return b ? { tile: { x: b.x, y: b.y }, cmd: { type: 'bulldoze', rect: { x: b.x, y: b.y, w: 1, h: 1 } } as Cmd } : null;
   };
   steps.push({ name: 'bulldoze fire station', pick: bulldozeOf((b) => b.kind === 'fire_station' && b.state === 'active') });
-  steps.push({ name: 'bulldoze hospital', pick: bulldozeOf((b) => b.kind === 'hospital' && b.state === 'active') });
+  steps.push({ name: 'bulldoze clinic', pick: bulldozeOf((b) => b.kind === 'clinic' && b.state === 'active') });
   steps.push({ name: 'bulldoze 2×2 home', pick: bulldozeOf((b) => b.kind === 'R' && b.w === 2) });
 
   city.setSpeed(0);

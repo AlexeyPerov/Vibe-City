@@ -8,14 +8,16 @@ import { effectArea, PREVIEW_COLORS, REFUSED_PATTERN, ToolPreviews } from './pre
 import type { TilePatternPlugin } from './tile-pattern-plugin.ts';
 
 describe('effectArea (P2-08 for P2-09)', () => {
-  it('grows the footprint by the catalog radius, clipped to the map; none for utilities', () => {
-    const r = placeableSpec('school').radius;
+  it('grows the footprint by the catalog reach, clipped to the map, oblong footprints included; none for utilities', () => {
+    const r = placeableSpec('primary_school').reach;
     expect(r).toBeGreaterThan(0);
-    expect(effectArea('school', 30, 30, 64, 64)).toEqual({ x: 30 - r, y: 30 - r, w: 2 + 2 * r, h: 2 + 2 * r });
-    expect(effectArea('school', 0, 0, 64, 64)).toEqual({ x: 0, y: 0, w: 2 + r, h: 2 + r });
-    const p = placeableSpec('park').radius;
+    expect(effectArea('primary_school', 30, 30, 64, 64)).toEqual({ x: 30 - r, y: 30 - r, w: 2 + 2 * r, h: 2 + 2 * r });
+    expect(effectArea('primary_school', 0, 0, 64, 64)).toEqual({ x: 0, y: 0, w: 2 + r, h: 2 + r });
+    const s = placeableSpec('police_station').reach;
+    expect(effectArea('police_station', 30, 30, 128, 128)).toEqual({ x: 30 - s, y: 30 - s, w: 3 + 2 * s, h: 2 + 2 * s });
+    const p = placeableSpec('park').reach;
     expect(effectArea('park', 10, 10, 64, 64)).toEqual({ x: 10 - p, y: 10 - p, w: 1 + 2 * p, h: 1 + 2 * p });
-    expect(effectArea('power_plant', 10, 10, 64, 64)).toBeNull();
+    expect(effectArea('coal_plant', 10, 10, 64, 64)).toBeNull();
   });
 });
 

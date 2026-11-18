@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { ZoneType } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { setZone } from '../world/density.ts';
-import { adaptationFrom } from './adaptation.ts';
 import { desirabilityTermsAt, recomputeFields } from './fields.ts';
 import { allocateServices } from './services.ts';
 import { indicatorTerm, penaltyRamp, riskTerm, shortageFactor, socialInputs, socialTermsAt, emptySocialTerms } from './social-field.ts';
@@ -19,7 +18,7 @@ const ROW = HIGHWAY_ROW + 1;
 /** A row of stage-1 houses under the highway (x 4..20), power and water at the right edge. */
 function street(): { state: GameState; houses: Building[] } {
   const state = blankGame();
-  stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+  stampPlant(state);
   stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
   const houses: Building[] = [];
   for (let x = 4; x <= 20; x++) houses.push(stampBuilding(state, { kind: 'R', x, y: ROW }));
@@ -30,13 +29,12 @@ function street(): { state: GameState; houses: Building[] } {
 const at = (state: GameState, x: number, y = ROW) => desirabilityTermsAt(state, x, y);
 
 describe('terms (GAME_DESIGN §3.3)', () => {
-  it('the shortage ramp: 0 up to 1 000 residents, linear, full from 5 000; the v1 adaptation scales it', () => {
+  it('the shortage ramp: 0 up to 1 000 residents, linear, full from 5 000; it is the shortage factor', () => {
     expect([0, 1000, 3000, 5000, 9000].map(penaltyRamp)).toEqual([0, 0, 0.5, 1, 1]);
     const state = blankGame();
     state.stats.population = 5000;
     expect(shortageFactor(state)).toBe(1);
-    state.adaptation = adaptationFrom(0);
-    state.tick = state.adaptation.endTick / 2;
+    state.stats.population = 3000;
     expect(shortageFactor(state)).toBe(0.5);
   });
 
@@ -86,7 +84,7 @@ describe('services and indicators on desirability', () => {
     const { state } = street();
     state.stats.population = 5000;
     const before = at(state, 12).crime;
-    stampBuilding(state, { kind: 'police_station', x: 10, y: ROW + 2, w: 2, h: 2 });
+    stampPlaceable(state, 'police_station', 10, ROW + 2);
     recomputeUtilities(state);
     const after = at(state, 12).crime;
     expect(after).toBeGreaterThan(before);

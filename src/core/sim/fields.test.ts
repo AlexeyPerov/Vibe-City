@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../rules/test-helpers.ts';
+import { placeableSpec } from '../config/civic.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
 import { recomputeRoadNetwork } from '../rules/roads.ts';
 import { createNewGame, type GameState } from '../state.ts';
 import { RoadType, ZoneType, type ZoneKey } from '../types.ts';
@@ -18,6 +19,8 @@ import {
 import { stepTick, SYSTEMS } from './tick.ts';
 
 const { pollution: P, desirability: D } = BALANCE;
+/** The coal plant's source (4×4; the proto-3 bridge keeps the proto-2 plant's 90 / 8). */
+const COAL = placeableSpec('coal_plant').pollution!;
 
 function at(state: GameState, layer: 'pollution' | 'desirability', x: number, y: number): number {
   return state.world[layer][idx(state.world, x, y)] ?? -1;
@@ -54,17 +57,24 @@ describe('pollution', () => {
     }
   });
 
-  it('a 2×2 source is centred on its footprint (power plant)', () => {
+  it('a 4×4 source is centred on its footprint (coal plant)', () => {
     const state = blankGame({ highwayRow: null });
-    stampBuilding(state, { x: 10, y: 10, kind: 'power_plant', w: 2, h: 2 });
+    stampPlaceable(state, 'coal_plant', 10, 10); // tiles 10..13: the centre is the corner of (12, 12)
     recomputePollution(state);
-    const { strength, radius } = P.powerPlant;
+    const { strength, radius } = COAL;
     const inside = Math.round(strength * (1 - Math.SQRT1_2 / radius));
-    for (const [x, y] of [[10, 10], [11, 10], [10, 11], [11, 11]] as const) expect(at(state, 'pollution', x, y)).toBe(inside);
-    // Symmetric around (11, 11); tile centres 7.5 away are reached, 8.5 away are not.
-    expect(at(state, 'pollution', 3, 10)).toBe(at(state, 'pollution', 18, 11));
-    expect(at(state, 'pollution', 3, 10)).toBeGreaterThan(0);
-    expect([at(state, 'pollution', 2, 10), at(state, 'pollution', 19, 11), at(state, 'pollution', 10, 19)]).toEqual([0, 0, 0]);
+    for (const [x, y] of [[11, 11], [12, 11], [11, 12], [12, 12]] as const) expect(at(state, 'pollution', x, y)).toBe(inside);
+    // The corners of the footprint are 1.5√2 from the centre, all four alike.
+    const corner = Math.round(strength * (1 - (1.5 * Math.SQRT2) / radius));
+    for (const [x, y] of [[10, 10], [13, 10], [10, 13], [13, 13]] as const) expect(at(state, 'pollution', x, y)).toBe(corner);
+    // Symmetric around (12, 12); tile centres radius − 0.5 away are reached, radius + 0.5 away are not.
+    expect(at(state, 'pollution', 12 - radius, 11)).toBe(at(state, 'pollution', 11 + radius, 12));
+    expect(at(state, 'pollution', 12 - radius, 11)).toBeGreaterThan(0);
+    expect([
+      at(state, 'pollution', 11 - radius, 11),
+      at(state, 'pollution', 12 + radius, 12),
+      at(state, 'pollution', 11, 12 + radius),
+    ]).toEqual([0, 0, 0]);
   });
 
   it('every stage uses its own strength and radius; only active industry and power plants pollute', () => {
@@ -72,13 +82,19 @@ describe('pollution', () => {
     expect(pollutionSourceOf(base)).toEqual({ strength: 12, radius: 6 });
     expect(pollutionSourceOf({ ...base, level: 2 })).toEqual({ strength: 22, radius: 6 });
     expect(pollutionSourceOf({ ...base, level: 3, w: 2, h: 2 })).toEqual({ strength: 110, radius: 7 });
-    expect(pollutionSourceOf({ ...base, kind: 'power_plant', w: 2, h: 2 })).toEqual({ strength: 90, radius: 8 });
+    for (const kind of ['coal_plant', 'gas_plant', 'oil_plant'] as const) {
+      expect(pollutionSourceOf({ ...base, kind, w: 4, h: 4 }), kind).toEqual(placeableSpec(kind).pollution);
+      expect(placeableSpec(kind).pollution, kind).not.toBeNull();
+    }
+    expect(pollutionSourceOf({ ...base, kind: 'coal_plant', w: 4, h: 4, state: 'construction' })).toBeNull();
     for (const off of [
       { ...base, state: 'abandoned' },
       { ...base, state: 'construction' },
       { ...base, kind: 'R' },
       { ...base, kind: 'C', level: 3 },
       { ...base, kind: 'water_pump' },
+      { ...base, kind: 'wind_turbine', w: 2 }, // a power plant without air pollution
+      { ...base, kind: 'waste_to_energy', w: 4, h: 4 }, // pollutes through the waste sources (waste-effects.ts)
     ] as const) {
       expect(pollutionSourceOf(off)).toBeNull();
     }
@@ -95,8 +111,8 @@ describe('pollution', () => {
     const state = blankGame({ highwayRow: null });
     stampBuilding(state, { x: 8, y: 16, kind: 'I', level: 3 });
     stampBuilding(state, { x: 14, y: 16, kind: 'I', level: 3 });
-    stampBuilding(state, { x: 10, y: 4, kind: 'power_plant', w: 2, h: 2 });
-    stampBuilding(state, { x: 12, y: 4, kind: 'power_plant', w: 2, h: 2 });
+    stampPlaceable(state, 'coal_plant', 8, 4); // tiles 8..11
+    stampPlaceable(state, 'coal_plant', 12, 4); // tiles 12..15
     recomputePollution(state);
     expect(at(state, 'pollution', 11, 16)).toBe(32); // 16 + 16, both 3 tiles away
     expect(at(state, 'pollution', 11, 4)).toBe(P.max);
@@ -152,12 +168,12 @@ describe('desirability', () => {
 
   it('heavy pollution clamps desirability at 0', () => {
     const state = blankGame({ highwayRow: null });
-    stampBuilding(state, { x: 10, y: 10, kind: 'power_plant', w: 2, h: 2 });
-    stampBuilding(state, { x: 13, y: 10, kind: 'power_plant', w: 2, h: 2 });
-    zoneAt(state, 'R', 12, 10);
+    stampPlaceable(state, 'coal_plant', 7, 10); // tiles 7..10
+    stampPlaceable(state, 'coal_plant', 12, 10); // tiles 12..15
+    zoneAt(state, 'R', 11, 11);
     recomputeFields(state);
-    expect(at(state, 'pollution', 12, 10)).toBe(P.max);
-    expect(at(state, 'desirability', 12, 10)).toBe(0);
+    expect(at(state, 'pollution', 11, 11)).toBe(P.max);
+    expect(at(state, 'desirability', 11, 11)).toBe(0);
   });
 
   it('trees within radius 2: +2 each for R, +1 for C, none for I, never more than +10', () => {
@@ -342,18 +358,18 @@ describe('fields system', () => {
     const state = blankGame();
     const path = Array.from({ length: 6 }, (_, k) => ({ x: 9, y: HIGHWAY_ROW + 1 + k }));
     expect(run(state, { type: 'buildRoad', path }).result.ok).toBe(true);
-    expect(run(state, { type: 'placeBuilding', kind: 'power_plant', x: 10, y: 8 }).result.ok).toBe(true);
-    expect(at(state, 'pollution', 10, 8)).toBe(0); // fields are monthly
+    expect(run(state, { type: 'placeBuilding', kind: 'coal_plant', x: 10, y: 8 }).result.ok).toBe(true); // tiles 10..13, 8..11
+    expect(at(state, 'pollution', 11, 9)).toBe(0); // fields are monthly
     const { changes } = closeMonth(state);
-    expect(at(state, 'pollution', 10, 8)).toBe(Math.round(90 * (1 - Math.SQRT1_2 / 8)));
-    expect(at(state, 'desirability', 13, 9)).toBeLessThan(D.base);
+    expect(at(state, 'pollution', 11, 9)).toBe(Math.round(COAL.strength * (1 - Math.SQRT1_2 / COAL.radius)));
+    expect(at(state, 'desirability', 15, 9)).toBeLessThan(D.base);
     const overlays = changes.dirty.tiles.overlays;
-    expect(overlays.has(idx(state.world, 10, 8))).toBe(true);
+    expect(overlays.has(idx(state.world, 11, 9))).toBe(true);
     expect(overlays.has(idx(state.world, 9, 11))).toBe(true); // below the road's end: +5, polluted
     expect(overlays.has(idx(state.world, 30, 30))).toBe(false); // nothing changed there
     // A month later nothing has changed: no overlay updates from the fields.
     const again = closeMonth(state).changes.dirty.tiles.overlays;
-    expect(again.has(idx(state.world, 10, 8))).toBe(false);
+    expect(again.has(idx(state.world, 11, 9))).toBe(false);
   });
 
   it('R demand takes the average desirability of R tiles', () => {
@@ -388,8 +404,14 @@ function denseCity(size: number): GameState {
       if (world.road[i] === 0) world.zone[i] = 1 + ((x >> 2) + (y >> 2)) % 3;
     }
   }
+  // Coal plants (4×4) every 8 tiles, on lots carved out of the grid: the roads and zones under them go.
+  const plants: [number, number][] = [];
+  for (let y = 1; y + 4 <= size; y += 8) for (let x = 1; x + 4 <= size; x += 8) plants.push([x, y]);
+  for (const [px, py] of plants) {
+    for (let y = py; y < py + 4; y++) for (let x = px; x < px + 4; x++) world.road[y * size + x] = world.zone[y * size + x] = 0;
+  }
   recomputeRoadNetwork(world);
-  for (let y = 1; y < size; y += 8) for (let x = 1; x < size; x += 8) stampBuilding(state, { x, y, kind: 'power_plant', w: 2, h: 2 });
+  for (const [x, y] of plants) stampPlaceable(state, 'coal_plant', x, y);
   // Merged 2×2 buildings in the corner of every third block (abandoned now and then).
   const bigKinds = ['R', 'C', 'I'] as const;
   for (let y = 1; y + 1 < size; y += 4) {

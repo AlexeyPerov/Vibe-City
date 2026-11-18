@@ -4,6 +4,7 @@
 // landfill zoning. Pure functions of the state, never saved; none of them is applied by P2-05.
 
 import { BALANCE } from '../config/balance.ts';
+import { catalogSpec, placeableSpec } from '../config/civic.ts';
 import type { GameState } from '../state.ts';
 import { ZoneType, type TileIndex } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
@@ -48,19 +49,26 @@ export interface WastePollutionSource {
   radius: number;
 }
 
-/** What a working incinerator emits (no power output in proto-2): its pollution source, as `wastePollutionSources` stamps it. */
-export const INCINERATOR_POLLUTION: { readonly strength: number; readonly radius: number } = W.incinerator.pollution;
+/**
+ * What a working waste-to-energy plant emits while it burns: its catalog `pollution` (the SC4 air
+ * through the proto-3 bridge until P3-08), as `wastePollutionSources` stamps it.
+ */
+export const BURNER_POLLUTION: { readonly strength: number; readonly radius: number } = placeableSpec('waste_to_energy').pollution ?? {
+  strength: 0,
+  radius: 0,
+};
 
 /**
- * Pollution of waste handling (§5.2–§5.3), incinerators first (id order), then landfill tiles (tile
- * order): a working incinerator emits `incinerator.pollution` (no power output); a landfill tile emits
- * `strengthFull` scaled by its fill (stored / capacity), nothing when empty. Recycling does not pollute.
+ * Pollution of waste handling (§5.2–§5.3), burning plants first (id order), then landfill tiles (tile
+ * order): a working waste-to-energy plant emits `BURNER_POLLUTION`; a landfill tile emits `strengthFull`
+ * scaled by its fill (stored / capacity), nothing when empty. Recycling does not pollute (until P3-08).
  */
 export function wastePollutionSources(state: GameState): WastePollutionSource[] {
   const out: WastePollutionSource[] = [];
   for (const p of wastePlants(state)) {
-    if (p.b.kind !== 'incinerator' || !p.working) continue;
-    out.push({ x: p.b.x, y: p.b.y, w: p.b.w, h: p.b.h, ...INCINERATOR_POLLUTION });
+    const source = catalogSpec(p.b.kind)?.pollution;
+    if (!p.working || !source) continue;
+    out.push({ x: p.b.x, y: p.b.y, w: p.b.w, h: p.b.h, strength: source.strength, radius: source.radius });
   }
   const { width } = state.world;
   const { capacityPerTile, pollution } = W.landfill;

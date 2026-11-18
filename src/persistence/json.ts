@@ -42,7 +42,9 @@ function kindOf(value: unknown): string {
  * Checks that `value` has every field of `template` with the same JSON kind, recursively. Template
  * `null` accepts `null` or an object (e.g. `lastMonth`), an empty template object or array accepts any
  * content (dictionaries like `flags`, lists like `history`), a non-empty array checks every item against
- * its first item. Fields beyond the template are allowed. Throws `corrupted` with the path.
+ * its first item. A non-empty template object allows no other field (proto-3, P3-00: a v3 file holds
+ * exactly the v3 state — a field an older format had, like the v2 `loan`, is not read). Throws `corrupted`
+ * with the path.
  */
 export function checkShape(template: unknown, value: unknown, path: string): void {
   const want = kindOf(template);
@@ -61,11 +63,15 @@ export function checkShape(template: unknown, value: unknown, path: string): voi
   if (want === 'object') {
     const t = template as JsonObject;
     const v = value as JsonObject;
-    for (const key of Object.keys(t)) {
+    const keys = Object.keys(t);
+    for (const key of keys) {
       const child = path === '' ? key : `${path}.${key}`;
       if (!Object.hasOwn(v, key)) throw corrupted(`${child}: missing`);
       checkShape(t[key], v[key], child);
     }
+    if (keys.length === 0) return;
+    const extra = Object.keys(v).find((key) => !Object.hasOwn(t, key));
+    if (extra !== undefined) throw corrupted(`${path === '' ? extra : `${path}.${extra}`}: not a field`);
   }
 }
 

@@ -23,7 +23,6 @@ import { isCivicKind, isZoneKey, ZoneType, type CivicKind, type TileIndex } from
 import { footprintTiles, stageKeyOf, type Building } from '../world/buildings.ts';
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import { addMass, addStreetWaste, totalStoredMass, type LandfillCell, type StreetWaste } from '../world/waste-store.ts';
-import { adaptationScale } from './adaptation.ts';
 import { effectiveCapacity } from './finance.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { facilityStatus } from './services.ts';
@@ -46,34 +45,25 @@ export function generationMilliOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h'
 /**
  * One month of generation into the building's own backlog: milli-units plus the carried remainder,
  * whole units to `waste`, the rest stays in `wasteRemainder` (< 1 unit), so a small house still makes
- * a unit every few months. `scale` 0..1 is the v1 adaptation ramp (GAME_DESIGN §6, hooked by P2-06).
- * Returns the whole units added.
+ * a unit every few months. Returns the whole units added.
  */
-export function generateWaste(b: Building, scale = 1): number {
+export function generateWaste(b: Building): number {
   const base = generationMilliOf(b);
   if (base === 0) return 0;
-  const milli = scaledMilli(base, scale) + b.wasteRemainder;
+  const milli = base + b.wasteRemainder;
   const units = Math.floor(milli / FIXED);
   b.wasteRemainder = milli - units * FIXED;
   b.waste = addMass(b.waste, units);
   return units;
 }
 
-/** Milli-units of a month's generation `base` at the adaptation ramp `scale` (one rounding, as `generateWaste`). */
-function scaledMilli(base: number, scale: number): number {
-  return scale === 1 ? base : Math.round(base * scale);
-}
-
 /**
- * Milli-units the city's active R/C/I generate in one month now, at the adaptation ramp `scale` (the
- * services window, P2-10): the sum of what `generateWaste` adds to each backlog before the remainders.
+ * Milli-units the city's active R/C/I generate in one month now (the services window, P2-10): the sum
+ * of what `generateWaste` adds to each backlog before the remainders.
  */
-export function cityGenerationMilli(state: GameState, scale = 1): number {
+export function cityGenerationMilli(state: GameState): number {
   let milli = 0;
-  for (const b of state.buildings) {
-    const base = generationMilliOf(b);
-    if (base > 0) milli += scaledMilli(base, scale);
-  }
+  for (const b of state.buildings) milli += generationMilliOf(b);
   return milli;
 }
 
@@ -343,11 +333,6 @@ function takeQueue(sources: readonly Source[], limit: number): number {
   return old + takeFrom(sources, 'fresh', limit - old);
 }
 
-export interface WasteMonthOptions {
-  /** v1 adaptation ramp of generation, 0..1 (GAME_DESIGN §6); 1 for cities started under proto-2. */
-  generationScale?: number;
-}
-
 function markFootprint(state: GameState, dirty: DirtySet | undefined, b: Building): void {
   if (dirty) for (const i of footprintTiles(state.world, b)) markTileDirty(dirty, state.world, 'waste', i);
 }
@@ -364,9 +349,8 @@ function markFootprint(state: GameState, dirty: DirtySet | undefined, b: Buildin
  * Whatever is left stays on the street. Mutates backlogs, piles and landfill tiles; marks the `waste`
  * channel; returns the month's mass report. P2-06 calls it after the services step.
  */
-export function wasteMonthly(state: GameState, ctx?: ApplyContext, options: WasteMonthOptions = {}): WasteMassReport {
+export function wasteMonthly(state: GameState, ctx?: ApplyContext): WasteMassReport {
   const dirty = ctx?.changes.dirty;
-  const scale = options.generationScale ?? 1;
   const storedStart = totalStoredMass(state.buildings, state.waste);
   // Decomposition before the intake: the shares now, the idle tiles' floor once the intake is known.
   const decay = decayShares(state, dirty);
@@ -375,7 +359,7 @@ export function wasteMonthly(state: GameState, ctx?: ApplyContext, options: Wast
   let generated = 0;
   for (const b of state.buildings) {
     const old = b.waste;
-    const fresh = generateWaste(b, scale);
+    const fresh = generateWaste(b);
     generated += fresh;
     if (old + fresh > 0) sources.push({ building: b, pile: null, start: old, old, fresh, reachable: hasRoadAccess(state, b) });
   }
@@ -462,13 +446,13 @@ function buryInLandfills(state: GameState, intakes: readonly LandfillIntake[], a
 }
 
 /**
- * Step 4 of the month close (ARCHITECTURE §4), after the services: generation follows the v1
- * adaptation ramp; the report goes to the close (`month.waste`) and out as a `wasteReport` event.
+ * Step 4 of the month close (ARCHITECTURE §4), after the services: the report goes to the close
+ * (`month.waste`) and out as a `wasteReport` event.
  */
 export const wasteSystem: SimSystem = {
   name: 'waste',
   monthly: (state, ctx, month) => {
-    const report = wasteMonthly(state, ctx, { generationScale: adaptationScale(state) });
+    const report = wasteMonthly(state, ctx);
     if (month) month.waste = report;
     ctx.events.push({ kind: 'wasteReport', report: { ...report } });
   },

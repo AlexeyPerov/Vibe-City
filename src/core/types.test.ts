@@ -8,12 +8,15 @@ import {
   DEPARTMENTS,
   isBuildingKind,
   isCivicKind,
+  isOrdinanceId,
   isPlaceableKind,
   isRciZone,
+  isServiceKind,
   isUtilityKind,
   isZoneDensity,
   isZoneKey,
   MAX_ZONE_TYPE,
+  ORDINANCE_IDS,
   SERVICE_KINDS,
   UTILITY_KINDS,
   ZONE_KEYS,
@@ -31,7 +34,7 @@ describe('building classification (P2-00)', () => {
       expect(isBuildingKind(kind)).toBe(true);
     }
     expect(ZONE_KEYS.map(buildingClassOf)).toEqual(['zone', 'zone', 'zone']);
-    expect(UTILITY_KINDS.map(buildingClassOf)).toEqual(['utility', 'utility']);
+    expect(new Set(UTILITY_KINDS.map(buildingClassOf))).toEqual(new Set(['utility']));
     expect(new Set(CIVIC_KINDS.map(buildingClassOf))).toEqual(new Set(['civic']));
   });
 
@@ -41,7 +44,8 @@ describe('building classification (P2-00)', () => {
       expect(isPlaceableKind(kind), kind).toBe(true);
     }
     for (const kind of ZONE_KEYS) expect(isPlaceableKind(kind)).toBe(false);
-    for (const bad of ['landfill', 'stadium', '', 1, null, undefined, 'r']) {
+    // The proto-2 kinds left with the proto-3 catalog (P3-00).
+    for (const bad of ['landfill', 'stadium', '', 1, null, undefined, 'r', 'power_plant', 'school', 'hospital', 'incinerator']) {
       expect(isBuildingKind(bad), String(bad)).toBe(false);
     }
   });
@@ -66,5 +70,14 @@ describe('building classification (P2-00)', () => {
   it('six departments, four of them services', () => {
     expect(DEPARTMENTS).toEqual(['police', 'fire', 'education', 'health', 'parks', 'waste']);
     expect(SERVICE_KINDS.every((s) => (DEPARTMENTS as readonly string[]).includes(s))).toBe(true);
+    expect(SERVICE_KINDS.every(isServiceKind)).toBe(true);
+    for (const bad of ['parks', 'waste', 'roads', '', null]) expect(isServiceKind(bad), String(bad)).toBe(false);
+  });
+
+  it('ordinance ids are sorted and unique: the order of economy.ordinances (P3-00)', () => {
+    expect([...ORDINANCE_IDS].sort()).toEqual(ORDINANCE_IDS);
+    expect(new Set(ORDINANCE_IDS).size).toBe(ORDINANCE_IDS.length);
+    expect(ORDINANCE_IDS.every(isOrdinanceId)).toBe(true);
+    for (const bad of ['', 'legalize_gambling', 1, null]) expect(isOrdinanceId(bad), String(bad)).toBe(false);
   });
 });

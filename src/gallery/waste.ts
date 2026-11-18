@@ -51,11 +51,11 @@ function groundMesh(layout: WasteLayout, scene: Scene, material: Material): Mesh
   return mesh;
 }
 
-function placed(name: string, items: readonly { mesh: MeshData; x: number; z: number; size: number; turns: number }[], scene: Scene, material: Material): { mesh: Mesh; data: MeshData } {
+function placed(name: string, items: readonly { mesh: MeshData; x: number; z: number; w: number; h: number; turns: number }[], scene: Scene, material: Material): { mesh: Mesh; data: MeshData } {
   const b = new MeshBuilder({ ao: null });
-  for (const { mesh, x, z, size, turns } of items) {
+  for (const { mesh, x, z, w, h, turns } of items) {
     b.group(() => {
-      b.translate(x + size / 2, 0, z + size / 2).rotateY(turns).translate(-size / 2, 0, -size / 2);
+      b.translate(x + w / 2, 0, z + h / 2).rotateY(turns).translate(-w / 2, 0, -h / 2);
       b.merge(mesh);
     });
   }
@@ -69,10 +69,10 @@ function placed(name: string, items: readonly { mesh: MeshData; x: number; z: nu
 
 /** Builds the section: clusters and buildings cast shadows, everything receives them. */
 export function buildWasteScene(layout: WasteLayout, scene: Scene, material: Material, shadows: ShadowGenerator): WasteScene {
-  const clusters = placed('waste-parts', layout.parts, scene, material);
+  const clusters = placed('waste-parts', layout.parts.map((p) => ({ ...p, w: p.size, h: p.size })), scene, material);
   const buildings = placed(
     'waste-buildings',
-    layout.buildings.map(({ key, x, z }) => ({ mesh: generateBuilding(key), x, z, size: key.w, turns: 0 })),
+    layout.buildings.map(({ key, x, z }) => ({ mesh: generateBuilding(key), x, z, w: key.w, h: key.h, turns: 0 })),
     scene,
     material,
   );

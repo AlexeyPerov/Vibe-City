@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { producesFor } from '../../core/config/civic.ts';
   import { onMount, untrack } from 'svelte';
   import type { CityProblem, ProblemAction } from '../../core/contracts.ts';
   import { causeKey, isServiceNote } from '../../core/sim/problems.ts';
@@ -76,8 +77,8 @@
   function mapOf(p: CityProblem, a: ProblemAction): OverlayMode | null {
     if (a.kind !== 'build') return null;
     if (a.target === 'road') return 'access';
-    if (a.target === 'power_plant') return 'power';
-    if (a.target === 'water_pump') return 'water';
+    const makes = a.target === 'landfill' || a.target === 'density' ? null : producesFor(a.target);
+    if (makes) return makes;
     if (p.service) return p.service;
     if (p.code.startsWith('waste_') || p.code === 'landfill_filling') return 'waste';
     return null;

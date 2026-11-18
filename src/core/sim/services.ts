@@ -9,7 +9,7 @@
 // utilities; the inspector and the city summary may allocate again at any time and get the same answer.
 
 import { BALANCE } from '../config/balance.ts';
-import { placeableSpec, serviceBuildingKind } from '../config/civic.ts';
+import { placeableSpec, serviceOfKind } from '../config/civic.ts';
 import type { FacilityStatus, ServiceAllocation } from '../contracts.ts';
 import type { GameState } from '../state.ts';
 import { isCivicKind, isZoneKey, SERVICE_KINDS, ZONE_KEYS, type ServiceKind, type StageKey, type ZoneKey } from '../types.ts';
@@ -80,15 +80,14 @@ export function allocationFacility(state: GameState, b: Building): AllocationFac
     status,
     nominal: spec.capacity,
     effective: status === 'working' ? effectiveCapacity(spec.capacity, funding) : 0,
-    radius: spec.radius,
+    radius: spec.reach,
   };
 }
 
-/** Every facility of `service` in the city, in id order (any status). */
+/** Every facility of `service` in the city — every kind that provides it — in id order (any status). */
 export function serviceFacilities(state: GameState, service: ServiceKind): AllocationFacility[] {
-  const kind = serviceBuildingKind(service);
   const out: AllocationFacility[] = [];
-  for (const b of state.buildings) if (b.kind === kind) out.push(allocationFacility(state, b));
+  for (const b of state.buildings) if (serviceOfKind(b.kind) === service) out.push(allocationFacility(state, b));
   return out;
 }
 

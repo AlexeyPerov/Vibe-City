@@ -14,7 +14,7 @@ import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import { monthIndexOf } from './clock.ts';
 import { avgDesirability } from './fields.ts';
-import { cashflowOf, loanAfterPayment, loanPaymentDue, operatingExpenses, sumExpenses, taxIncome } from './finance.ts';
+import { cashflowOf, loansAfterPayment, loansPaymentDue, operatingExpenses, sumExpenses, taxIncome } from './finance.ts';
 import type { MonthClose, SimSystem } from './tick.ts';
 
 const { demand: D, economy: E } = BALANCE;
@@ -218,7 +218,7 @@ export interface DemandTerm {
 }
 
 /** What the player can do about a driver of demand (the HUD turns it into a fix button). */
-export type DemandFix = 'zone_R' | 'zone_C' | 'zone_I' | 'road' | 'power_plant' | 'water_pump' | 'taxes' | 'desirability';
+export type DemandFix = 'zone_R' | 'zone_C' | 'zone_I' | 'road' | 'power' | 'water' | 'taxes' | 'desirability';
 
 /** The term that moves a zone's target most, and what to do about it. */
 export interface DemandDriver {
@@ -278,7 +278,7 @@ export const DRIVER_MIN = 2;
 /** The term worth acting on: a binding no-power cap first, else the largest of the causes (the clamp is none). */
 function driverOf(zone: ZoneKey, terms: readonly DemandTerm[], b: DemandBreakdown, stats: CityStats, taxRate: number): DemandDriver | null {
   const noPower = terms.find((t) => t.key === 'no_power');
-  if (noPower && noPower.value <= -DRIVER_MIN) return { term: 'no_power', sign: -1, fix: 'power_plant' };
+  if (noPower && noPower.value <= -DRIVER_MIN) return { term: 'no_power', sign: -1, fix: 'power' };
   let best: DemandTerm | null = null;
   for (const t of terms) {
     if (t.key === 'limit' || t.key === 'no_power') continue;
@@ -300,7 +300,7 @@ function driverOf(zone: ZoneKey, terms: readonly DemandTerm[], b: DemandBreakdow
     case 'desirability':
       return { term: 'desirability', sign, fix: sign > 0 ? more : 'desirability' };
     default:
-      return { term: 'shortage', sign: -1, fix: stats.powerDemand > stats.powerSupply ? 'power_plant' : 'water_pump' };
+      return { term: 'shortage', sign: -1, fix: stats.powerDemand > stats.powerSupply ? 'power' : 'water' };
   }
 }
 
@@ -365,7 +365,7 @@ export interface MonthBudget {
  */
 export function computeBudget(state: GameState, taxStats: CityStats): MonthBudget {
   const income = taxIncome(taxStats, state.economy.taxRates);
-  const expenses = operatingExpenses(state, loanPaymentDue(state.economy.loan).interest);
+  const expenses = operatingExpenses(state, loansPaymentDue(state.economy.loans).interest);
   return { income, expenses };
 }
 
@@ -393,7 +393,7 @@ function copyReport(report: MonthReport): MonthReport {
     income: { ...report.income },
     expenses: { ...report.expenses },
     demand: { ...report.demand },
-    cashflow: report.cashflow ? { ...report.cashflow } : null,
+    cashflow: { ...report.cashflow },
   };
 }
 
@@ -406,14 +406,14 @@ function copyReport(report: MonthReport): MonthReport {
 function closeBudget(state: GameState, stats: CityStats, taxStats: CityStats, ctx: ApplyContext): void {
   const { economy } = state;
   const { ledger } = economy;
-  const payment = loanPaymentDue(economy.loan);
+  const payment = loansPaymentDue(economy.loans);
   const { income, expenses } = computeBudget(state, taxStats);
   for (const z of ZONE_KEYS) ledger.taxes[z] += income[z];
   for (const line of Object.keys(expenses) as ExpenseItem[]) ledger.operating[line] += expenses[line];
   ledger.principalPaid += payment.principal;
   const operatingNet = monthNet({ income, expenses });
   economy.funds += operatingNet - payment.principal;
-  economy.loan = economy.loan ? loanAfterPayment(economy.loan) : null;
+  economy.loans = loansAfterPayment(economy.loans);
   economy.deficitStreak = operatingNet < 0 ? economy.deficitStreak + 1 : 0;
 
   const report: MonthReport = {
@@ -428,7 +428,6 @@ function closeBudget(state: GameState, stats: CityStats, taxStats: CityStats, ct
     populationEnd: stats.population,
     operatingNet,
     cashflow: cashflowOf(ledger),
-    legacy: false,
   };
   economy.lastMonth = report;
   economy.history.push(report);

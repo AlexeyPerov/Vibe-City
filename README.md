@@ -236,7 +236,7 @@ first steps** at the top of the Controls window (`?`) brings it back.
    reach…; muted, with a note, while a missing service costs nothing yet — below 1,000 residents),
    crime, fire risk, education and health (now → where they are heading) and its street waste;
    *Why this value?* breaks desirability down into every term, with service penalties marked by the
-   share they count at (small towns and cities in the v1 transition pay less). The checklist comes
+   share they count at (small towns pay less). The checklist comes
    right after what stands on the tile; **Services**, **Indicators** and **Power, water and land** fold
    below it under a one-line gist (*All served*, *Crime 6 · fire risk 13*, *Desirability 67* or *No
    power or water*): open on a window 900 px tall or taller, folded on a shorter one until you open
@@ -256,8 +256,8 @@ first steps** at the top of the Controls window (`?`) brings it back.
    stage already has power and water — the others are listed under power or water first: build the
    plant, then raise the density), a coming deficit — the
    most urgent first (warnings, then notes), within that the most residents and jobs affected first.
-   Service gaps of a town that does not pay for them yet (below 1,000 residents, or early in the v1
-   transition) are folded into *Not needed yet* at the end. *Show* flies the camera to the worst place
+   Service gaps of a town that does not pay for them yet (below 1,000 residents) are folded into
+   *Not needed yet* at the end. *Show* flies the camera to the worst place
    and inspects it; the action button picks the right tool (with the matching map) or opens the budget
    on Funding. While you build a fix, the list folds into a small *Fixing* bar at the top right that
    follows that cause: after each building it shows the new count of residents and jobs (and what it
@@ -273,7 +273,7 @@ fly the camera there. Most have a fix button — build a road, a power plant, a 
 a service short of places, open the budget or its funding — that picks the tool and its map at the
 place. A newer notice of the same cause replaces its toast. Changes of the city — a service running out of places, buildings stopping, waste
 piling up, landfills filling, high crime or fire risk, a deficit ahead, a fire, funds back above zero,
-the loan repaid, the end of the transition — are announced once per cause (not once per house), not
+the loan repaid — are announced once per cause (not once per house), not
 repeated while they last unless they double, and their end is summed up in one "Back to normal". **Graphics** (sliders icon) switches between High (sun shadows) and Low quality
 and toggles a tilt-shift "miniature" look.
 
@@ -281,27 +281,32 @@ and toggles a tilt-shift "miniature" look.
 
 ## Prices and upkeep
 
-The city starts with $20,000. Upkeep is per month at 100 % funding; a department's funding scales the
-upkeep and the capacity of its buildings (at 0 % they stop and cost 20 %). Bulldozing a public building,
-plant or pump costs 20 % of its price; a home, shop or factory $10 a tile per stage ($5 a tile once
-abandoned) — also when a building placed with `Shift` replaces it. The tooltip always shows the exact price before you pay.
+Proto-3 is moving the economy to SimCity 4's numbers (`specs/proto-3/`): the buildings below already have
+SC4 sizes, prices, upkeep and demolition prices, the city starts with $100,000, and the services, parks,
+power and waste still work by the proto-2 rules until their proto-3 tasks rewrite them. The toolbar places
+one kind per tool for now; the other kinds of the catalog (police post and headquarters, fire headquarters,
+secondary school, medical center, six more parks, wind, gas and oil plants, the water tower) come with the
+proto-3 palettes. Upkeep is per month at 100 % funding; a department's funding scales the upkeep and the
+capacity of its buildings (at 0 % they stop and cost 20 %). A home, shop or factory costs $10 a tile per
+stage to bulldoze ($5 a tile once abandoned) — also when a building placed with `Shift` replaces it. The
+tooltip always shows the exact price before you pay.
 
-| What | Price | Upkeep / month | Does |
-|---|---|---|---|
-| Road | $10 a tile | $2 a tile | Connects lots (within 3 tiles) to the highway |
-| Zoning low / medium / high | $5 / $10 / $20 a tile | — | Lots grow up to stage 1 / 2 / 3 and 2×2 |
-| Power plant (2×2) | $5,000 | $300 | 500 power along connected roads |
-| Water pump | $1,500 | $100 | 250 water; needs 10 power |
-| Small park | $300 | $15 | Lifts homes and shops within 4 tiles, up to +8 |
-| Plaza (2×2) | $1,600 | $60 | Lifts homes and shops within 6 tiles, up to +12 |
-| Police station (2×2) | $2,500 | $200 | 2,500 residents within 12 tiles |
-| Fire station (2×2) | $2,500 | $200 | 5,000 risk points within 12 tiles |
-| School (2×2) | $3,000 | $270 | 500 pupils within 14 tiles |
-| Hospital (2×2) | $4,500 | $380 | 4,000 residents within 16 tiles |
-| Landfill | $40 a tile | $4 a tile | Holds 2,500 units, takes 50 a month |
-| Recycling center (2×2) | $5,000 | $320 | Up to 250 units of new waste a month |
-| Incinerator (2×2) | $6,500 | $380 | Burns 500 units a month; pollutes |
-| Loan | $10,000 once | ~$216 → $167 | 60 months at 0.5 % a month on what is still owed |
+| What | Price | Upkeep / month | Demolition | Does |
+|---|---|---|---|---|
+| Road | $10 a tile | $2 a tile | $5 | Connects lots (within 3 tiles) to the highway |
+| Zoning low / medium / high | $5 / $10 / $20 a tile | — | — | Lots grow up to stage 1 / 2 / 3 and 2×2 |
+| Coal power plant (4×4) | $10,000 | $250 | $450 | 500 power along connected roads |
+| Water pump | $1,400 | $350 | $100 | 250 water; needs 1 power |
+| Small park | $40 | $5 | $10 | Lifts homes and shops within 4 tiles, up to +8 |
+| Plaza (2×2) | $210 | $25 | $20 | Lifts homes and shops within 6 tiles, up to +12 |
+| Police station (3×2) | $250 | $125 | $20 | 2,500 residents within 12 tiles |
+| Fire station (1×2) | $250 | $125 | $20 | 5,000 risk points within 12 tiles |
+| Primary school (2×2) | $300 | $400 | $30 | 500 pupils within 14 tiles |
+| Clinic (2×2) | $400 | $400 | $40 | 4,000 residents within 16 tiles |
+| Landfill | $40 a tile | $4 a tile | — | Holds 2,500 units, takes 50 a month |
+| Recycling center (3×2) | $5,000 | $350 | $450 | Up to 250 units of new waste a month |
+| Waste-to-energy plant (4×4) | $25,000 | $1,000 | $2,250 | Burns 500 units a month; pollutes |
+| Loan | $10,000 once | ~$216 → $167 | — | 60 months at 0.5 % a month on what is still owed |
 
 All parks together add at most +15 to a lot (shops get three quarters, industry nothing). Taxes bring
 up to $8 a resident, $10 a shop job and $8 a factory job a month at 100 %; at the starting 7 % that is
@@ -327,7 +332,7 @@ about $0.56–0.70 a month each.
 | `5` | Density brush |
 | `-` / `=` (also numpad `-` / `+`) | Lower / higher zone density (while a zone tool or the density brush is active) |
 | `X` | Bulldoze |
-| `P` | Power plant |
+| `P` | Coal power plant |
 | `U` | Water pump |
 | `K` | Parks: small park, plaza (the kind used last; again: the next one) |
 | `E` | Services: police station, fire station, school, hospital (the kind used last; again: the next one) |
@@ -390,11 +395,10 @@ changes. While paused there is no hurry; at 3x a month passes in about a second.
   current city needs keeping swaps the two, so no other previous city is lost. The New City and
   Save / Load dialogs say what happens to the current city. If the copy cannot be written, the city is
   not replaced: the dialog says why and offers to replace it anyway.
-- The format is versioned (`city-builder-save` v2) with a migration chain. Saves of the first prototype
-  (v1) still load: lots keep their buildings at `high` density, money, date and history are kept, and the
-  city gets a 24-month adaptation to the new services and waste rules (no local fires meanwhile); the
-  top bar counts down its months (hover the clock badge for details). Growth follows the new rules
-  and may differ from the old city's pace. A built-up 64×64 city is about 150–210 KB.
+- The format is versioned (`city-builder-save` v3, since the SimCity 4 catalog of proto-3). While the
+  game is in active development old saves are not kept: a save of an older version (the first
+  prototype's v1, proto-2's v2) does not load — Save / Load marks it "Saved by an older version" and
+  offers only to delete it. A built-up 64×64 city is about 160–220 KB.
 
 ## URL parameters
 
@@ -443,7 +447,7 @@ Notes:
   are made this way (recipes and hashes in `fixtures/saves/README.md`).
 - `npm run sim -- --targets` checks the balance targets of the plan seed by seed (seeds 1–5, 64×64,
   15 years, with paired scenarios: funding cuts, waste overload, overspending and its fixes, a water
-  outage, a park, low density, the v1 transition) and writes `targets.md`, `targets.json` and monthly
+  outage, a park, low density) and writes `targets.md`, `targets.json` and monthly
   CSVs to `test-results/proto-2/` (`--seeds 1-5`, `--out <dir>`).
 - `gallery.html` (`http://127.0.0.1:5280/gallery.html` under `npm run dev`) shows every procedural
   building and decor template; the *Civic* and *Waste* sections show parks, services, waste plants,
@@ -460,7 +464,7 @@ src/render/       Babylon.js scene: camera, chunks of ground/roads/buildings/was
                   facility markers, overlays
 src/game/         game session, loop, input, build tools, HUD bridge, saves, debug API
 src/ui/           Svelte 5 HUD
-src/persistence/  save format, migrations, file and IndexedDB stores
+src/persistence/  save format, file and IndexedDB stores
 tools/            Vite saves plugin, console simulation, autoplayer, bench, perf, screenshots
 tests/e2e/        Playwright specs
 fixtures/saves/   demo, stress and e2e cities

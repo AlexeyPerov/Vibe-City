@@ -75,7 +75,7 @@ export interface Renderer {
   readonly waste: WasteLayer;
   /** Status pins over civic buildings that do not work or are overloaded (P2-08). */
   readonly markers: FacilityMarkers;
-  /** Local fires and incinerator smoke (P2-08). */
+  /** Local fires and the smoke of waste-to-energy stacks (P2-08). */
   readonly vfx: CityVfx;
   /** The zoning view: a light density map while a zone tool is in use and no overlay is shown (P2-08). */
   readonly zoning: OverlayLayer;

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
+import { placeableSpec } from '../config/civic.ts';
 import { hashState } from '../hash.ts';
-import { ZoneType } from '../types.ts';
+import { UTILITY_KINDS, ZoneType } from '../types.ts';
 import { idx } from '../world/world.ts';
 import type { Command, CommandOf } from './commands.ts';
 import { debugSpawnSpec } from './cmd-debug.ts';
@@ -11,13 +12,18 @@ import { validateCommand } from './validate.ts';
 const spawn = (spec: Omit<CommandOf<'debugSpawnBuilding'>, 'type'>): Command => ({ type: 'debugSpawnBuilding', ...spec });
 
 describe('debugSpawnBuilding', () => {
-  it('fills defaults: 1×1 stage 1 active, a 2×2 zone building is stage 3, utilities take their size', () => {
+  it('fills defaults: 1×1 stage 1 active, a 2×2 zone building is stage 3, utilities take their catalog size', () => {
     expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'R', x: 1, y: 2 })).toEqual({
-      kind: 'R', x: 1, y: 2, w: 1, level: 1, state: 'active', variant: null,
+      kind: 'R', x: 1, y: 2, w: 1, h: 1, level: 1, state: 'active', variant: null,
     });
-    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'C', x: 0, y: 0, w: 2 })).toMatchObject({ w: 2, level: 3 });
-    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'power_plant', x: 0, y: 0 })).toMatchObject({ w: 2, level: 1 });
-    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'water_pump', x: 0, y: 0 })).toMatchObject({ w: 1, level: 1 });
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'C', x: 0, y: 0, w: 2 })).toMatchObject({ w: 2, h: 2, level: 3 });
+    for (const kind of UTILITY_KINDS) {
+      const { w, h } = placeableSpec(kind);
+      expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind, x: 0, y: 0 }), kind).toMatchObject({ w, h, level: 1 });
+    }
+    // Not square: the wind turbine is 2×1.
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'wind_turbine', x: 0, y: 0 })).toMatchObject({ w: 2, h: 1 });
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'water_pump', x: 0, y: 0 })).toMatchObject({ w: 1, h: 1, level: 1 });
   });
 
   it('rejects bad arguments without touching the state', () => {
@@ -26,11 +32,13 @@ describe('debugSpawnBuilding', () => {
     const bad: Command[] = [
       spawn({ kind: 'X' as 'R', x: 1, y: 1 }),
       spawn({ kind: 'R', x: 1.5, y: 1 }),
-      spawn({ kind: 'R', x: 1, y: 1, w: 3 as 2 }),
+      spawn({ kind: 'R', x: 1, y: 1, w: 3 }),
       spawn({ kind: 'R', x: 1, y: 1, w: 2, level: 2 }),
       spawn({ kind: 'R', x: 1, y: 1, level: 4 as 3 }),
       spawn({ kind: 'water_pump', x: 1, y: 1, w: 2 }),
-      spawn({ kind: 'power_plant', x: 1, y: 1, level: 2 }),
+      spawn({ kind: 'coal_plant', x: 1, y: 1, w: 2 }),
+      spawn({ kind: 'coal_plant', x: 1, y: 1, level: 2 }),
+      spawn({ kind: 'power_plant' as 'coal_plant', x: 1, y: 1 }),
       spawn({ kind: 'R', x: 1, y: 1, state: 'ruined' as 'active' }),
       spawn({ kind: 'R', x: 1, y: 1, variant: BALANCE.buildings.variants }),
     ];
@@ -75,9 +83,10 @@ describe('debugSpawnBuilding', () => {
     expect(run(state, { type: 'zone', rect: { x: 2, y: 6, w: 3, h: 1 }, zone: 'R' }).result.ok).toBe(true);
     expect(run(state, spawn({ kind: 'R', x: 2, y: 6, level: 2, variant: 9, state: 'abandoned' })).result.ok).toBe(true);
     expect(state.buildings.at(-1)).toMatchObject({ level: 2, variant: 9, state: 'abandoned', readyAt: state.tick });
-    expect(run(state, spawn({ kind: 'power_plant', x: 3, y: 6 })).result.ok).toBe(true);
+    expect(run(state, spawn({ kind: 'coal_plant', x: 3, y: 6 })).result.ok).toBe(true);
+    expect(state.buildings.at(-1)).toMatchObject({ kind: 'coal_plant', w: 4, h: 4 });
     expect(world.zone[idx(world, 3, 6)]).toBe(ZoneType.None);
     expect(world.zone[idx(world, 4, 6)]).toBe(ZoneType.None);
-    expect(state.stats.powerSupply).toBe(BALANCE.utilities.power_plant.capacity);
+    expect(state.stats.powerSupply).toBe(placeableSpec('coal_plant').capacity);
   });
 });

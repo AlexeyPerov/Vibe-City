@@ -8,9 +8,8 @@ export type LotSurface = 'lawn' | 'paved' | 'gravel';
 
 /** Lot slab over the whole footprint minus the sidewalk margin. */
 export function lot(ctx: Ctx, surface: LotSurface): void {
-  const s = ctx.size;
   const top = surface === 'lawn' ? COMMON.lawn : surface === 'paved' ? COMMON.paving : COMMON.concrete;
-  ctx.b.box(MARGIN, 0, MARGIN, s - MARGIN, LOT_TOP, s - MARGIN, COMMON.curb, { top });
+  ctx.b.box(MARGIN, 0, MARGIN, ctx.w - MARGIN, LOT_TOP, ctx.h - MARGIN, COMMON.curb, { top });
 }
 
 /** Flat patch lying on the lot (paths, parking, courtyards). */
@@ -176,7 +175,7 @@ export function tree(ctx: Ctx, cx: number, cz: number, h: number): void {
   const b = ctx.b;
   const leaves = pick(ctx, COMMON.leaves);
   const x = inLot(ctx, cx, h * 0.33);
-  const z = inLot(ctx, cz, h * 0.33);
+  const z = inLot(ctx, cz, h * 0.33, ctx.h);
   b.box(x - 0.012, LOT_TOP, z - 0.012, x + 0.012, LOT_TOP + h * 0.4, z + 0.012, COMMON.trunk, { top: null });
   const r = h * 0.32;
   b.cylinder(x, z, r * 0.7, LOT_TOP + h * 0.3, LOT_TOP + h * 0.62, 6, leaves, { topRadius: r, top: null, startAngle: 0.3 });
@@ -186,7 +185,7 @@ export function tree(ctx: Ctx, cx: number, cz: number, h: number): void {
 export function bush(ctx: Ctx, cx: number, cz: number, r: number): void {
   const color = pick(ctx, COMMON.leaves);
   const x = inLot(ctx, cx, r + 0.005);
-  const z = inLot(ctx, cz, r + 0.005);
+  const z = inLot(ctx, cz, r + 0.005, ctx.h);
   ctx.b.cylinder(x, z, r, LOT_TOP, LOT_TOP + r * 0.8, 5, shade(color, 0.92), { topRadius: r * 0.8, top: null });
   ctx.b.cone(x, z, r * 0.8, LOT_TOP + r * 0.8, LOT_TOP + r * 1.5, 5, color);
 }

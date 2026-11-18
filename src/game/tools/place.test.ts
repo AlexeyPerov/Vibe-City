@@ -60,7 +60,8 @@ describe('civic placement tools (P2-09)', () => {
     run(state, { type: 'zone', rect: { x: 10, y: NEAR, w: 1, h: 1 }, zone: 'R' });
     const zoned = previewOf(state, 'place-police', 10, NEAR);
     expect(zoned).toMatchObject({ severity: 'ok', issue: null, warnings: ['no_power', 'no_water'], demolishTiles: [] });
-    expect(zoned.okTiles).toHaveLength(4);
+    const police = placeableSpec('police_station');
+    expect(zoned.okTiles).toHaveLength(police.w * police.h);
     expect(zoned.info?.type === 'placement' && zoned.info.outlook.clearance).toMatchObject({ lots: 1, landfill: 0, buildings: [] });
     expect(previewOf(state, 'place-police', 10, HIGHWAY_ROW)).toMatchObject({ severity: 'blocked', issue: 'occupied', warnings: [] });
     run(state, { type: 'zoneLandfill', rect: { x: 20, y: NEAR, w: 1, h: 1 } });
@@ -73,6 +74,7 @@ describe('civic placement tools (P2-09)', () => {
   });
 
   it('houses in the way: red with the reason; with Shift the replace command, demolition tiles and the total price', () => {
+    // A 2×2 footprint (the primary school) half over a merged 2×2 house.
     const state = blankGame({ funds: 100_000 });
     const { world } = state;
     run(state, { type: 'zone', rect: { x: 10, y: NEAR, w: 4, h: 2 }, zone: 'R', density: 'high' });
@@ -80,17 +82,18 @@ describe('civic placement tools (P2-09)', () => {
     const big = stampBuilding(state, { x: 12, y: NEAR, w: 2, h: 2, level: 3 });
     const footprint = [NEAR * 32 + 11, NEAR * 32 + 12, (NEAR + 1) * 32 + 11, (NEAR + 1) * 32 + 12];
     const demolished = [NEAR * 32 + 12, NEAR * 32 + 13, (NEAR + 1) * 32 + 12, (NEAR + 1) * 32 + 13];
-    const spec = placeableSpec('fire_station');
+    const spec = placeableSpec('primary_school');
+    expect([spec.w, spec.h]).toEqual([2, 2]);
 
-    const plain = previewOf(state, 'place-fire', 11, NEAR);
-    expect(plain.cmd).toEqual({ type: 'placeBuilding', kind: 'fire_station', x: 11, y: NEAR });
+    const plain = previewOf(state, 'place-school', 11, NEAR);
+    expect(plain.cmd).toEqual({ type: 'placeBuilding', kind: 'primary_school', x: 11, y: NEAR });
     expect(plain).toMatchObject({ severity: 'blocked', issue: 'buildings_in_way', okTiles: [], demolishTiles: [] });
     expect(plain.badTiles).toEqual([NEAR * 32 + 12, (NEAR + 1) * 32 + 12]);
     const clearance = plain.info?.type === 'placement' ? plain.info.outlook.clearance : null;
     expect(clearance).toMatchObject({ buildings: [big.id], demolition: demolitionCost(big), lots: 2 });
 
-    const replace = previewOf(state, 'place-fire', 11, NEAR, true);
-    expect(replace.cmd).toEqual({ type: 'placeBuilding', kind: 'fire_station', x: 11, y: NEAR, replace: true });
+    const replace = previewOf(state, 'place-school', 11, NEAR, true);
+    expect(replace.cmd).toEqual({ type: 'placeBuilding', kind: 'primary_school', x: 11, y: NEAR, replace: true });
     expect(replace).toMatchObject({ severity: 'ok', issue: null, badTiles: [] });
     expect(replace.result.cost).toBe(spec.cost + demolitionCost(big));
     expect(replace.result.affected).toEqual([...footprint, NEAR * 32 + 13, (NEAR + 1) * 32 + 13]);
@@ -115,11 +118,12 @@ describe('civic placement tools (P2-09)', () => {
   });
 
   it('not enough money: blocked and named, but the warnings still show what it would lack', () => {
-    const state = blankGame({ funds: 1000 });
+    const clinic = placeableSpec('clinic');
+    const state = blankGame({ funds: clinic.cost - 1 });
     const p = previewOf(state, 'place-hospital', 10, NEAR);
     expect(p).toMatchObject({ severity: 'blocked', issue: 'insufficient_funds', warnings: ['no_power', 'no_water'] });
     expect(p.okTiles).toEqual([]);
-    expect(p.badTiles).toHaveLength(4);
+    expect(p.badTiles).toHaveLength(clinic.w * clinic.h);
     expect(run(state, p.cmd).spent).toBe(0);
     expect(state.buildings).toHaveLength(0);
   });
@@ -136,7 +140,7 @@ describe('what a placement would do around it (UX review, Medium 2, P2-D55)', ()
     const state = blankGame({ funds: 100_000 });
     homes(state, 2, 9);
     const near = previewOf(state, 'place-power', 11, NEAR);
-    expect(near.info?.type === 'placement' && near.info.effect).toEqual(placementEffect(state, 'power_plant', 11, NEAR));
+    expect(near.info?.type === 'placement' && near.info.effect).toEqual(placementEffect(state, 'coal_plant', 11, NEAR));
     const effect = near.info?.type === 'placement' ? near.info.effect : null;
     expect(effect?.type).toBe('pollution');
     if (effect?.type !== 'pollution') return;
@@ -161,7 +165,7 @@ describe('what a placement would do around it (UX review, Medium 2, P2-D55)', ()
   it('a police station among homes with none: it would serve all of them it reaches; a park lifts the lots around it', () => {
     const state = blankGame({ funds: 100_000 });
     homes(state, 2, 13);
-    const p = previewOf(state, 'place-police', 14, NEAR); // reach 12: x 2..27
+    const p = previewOf(state, 'place-police', 14, NEAR); // 3×2 on x 14..16, reach 12: x 2..28
     const effect = p.info?.type === 'placement' ? p.info.effect : null;
     expect(effect?.type).toBe('service');
     if (effect?.type !== 'service') return;
@@ -169,7 +173,8 @@ describe('what a placement would do around it (UX review, Medium 2, P2-D55)', ()
     expect(effect.gain).toMatchObject({ service: 'police', gain: residents, served: residents, demandInReach: residents, unservedInReach: residents });
     expect(previewTiles(state.world, p).harm).toEqual([[], [], []]);
     const park = previewOf(state, 'place-park', 8, NEAR + 2);
-    expect(park.info).toMatchObject({ effect: { type: 'park', lift: { radius: 4 } } });
+    expect(park.info).toMatchObject({ effect: { type: 'park', lift: { radius: placeableSpec('park').reach } } });
+    expect(placeableSpec('park').reach).toBe(4);
     const lift = park.info?.type === 'placement' && park.info.effect?.type === 'park' ? park.info.effect.lift : null;
     expect(lift!.lifted).toBeGreaterThan(0);
   });
@@ -180,7 +185,7 @@ describe('what a placement would do around it (UX review, Medium 2, P2-D55)', ()
     const p = previewOf(state, 'place-police', 2, NEAR, true);
     expect(p.severity).toBe('ok');
     const effect = p.info?.type === 'placement' ? p.info.effect : null;
-    // Of six houses, the one at (2, NEAR) goes: five are left to protect.
-    expect(effect).toMatchObject({ type: 'service', gain: { gain: 5 * BALANCE.buildings.capacity.R[1] } });
+    // Of six houses, the two under the 3×2 station (x 2 and 4) go: four are left to protect.
+    expect(effect).toMatchObject({ type: 'service', gain: { gain: 4 * BALANCE.buildings.capacity.R[1] } });
   });
 });

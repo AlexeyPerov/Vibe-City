@@ -53,7 +53,7 @@ const capacityHints: Record<Department, string> = {
   police: 'Residents the working stations can protect',
   fire: 'Residents and jobs the working stations cover, weighted by fire risk (shops 1.5, industry 2)',
   education: 'Pupils the working schools can teach',
-  health: 'Residents the working hospitals can treat',
+  health: 'Residents the working clinics can treat',
   parks: 'Parks lift the desirability of nearby homes and shops in proportion to funding',
   waste: 'Waste the city can take a month: recycling, incineration and landfill intake',
 };
@@ -93,14 +93,14 @@ const serviceNames: Record<ServiceKind, string> = {
   police: 'Police',
   fire: 'Fire protection',
   education: 'Schools',
-  health: 'Hospitals',
+  health: 'Clinics',
 };
 
 const serviceBuildings: Record<ServiceKind, [string, string]> = {
   police: ['police station', 'police stations'],
   fire: ['fire station', 'fire stations'],
   education: ['school', 'schools'],
-  health: ['hospital', 'hospitals'],
+  health: ['clinic', 'clinics'],
 };
 
 export const budgetTexts = {
@@ -129,7 +129,6 @@ export const budgetTexts = {
   fundsChange: 'Change of funds',
   closingFunds: 'Funds at the end',
   expected: 'expected',
-  legacyMonth: 'The last month was saved by an earlier version: its money flows were not recorded.',
   zoneTaxes: (r: string, c: string, i: string): string => `R ${r} · C ${c} · I ${i}`,
   forecastOk: 'Under the forecast’s assumptions funds stay above zero for 12 months.',
   forecastNegative: (month: string): string => `Under the forecast’s assumptions funds go below zero at the end of ${month}.`,
@@ -155,7 +154,7 @@ export const budgetTexts = {
 
   // Loan.
   loanTitle: 'Loan',
-  loanTerms: `${formatMoney(loan.principal)} paid out at once, repaid over ${months(loan.termMonths)} in equal parts; interest ${percent(loan.monthlyRateBp)} a month on what is still owed.`,
+  loanTerms: `${formatMoney(loan.principal)} paid out at once, repaid over ${months(loan.termMonths)} in equal parts; interest ${percent(loan.annualRateBp / 12)} a month on what is still owed.`,
   loanHow: 'Borrowed money is not income. Interest is an operating expense; repaid principal is a separate outflow.',
   loanFirst: 'The first payment is at the end of this month.',
   loanNegative: 'Available with negative funds too. Payments are made even if funds go below zero.',
@@ -172,7 +171,7 @@ export const budgetTexts = {
   term: 'Term',
   termLeft: (left: number, total: number): string => `${months(left)} left of ${total}`,
   rate: 'Interest',
-  rateValue: percent(loan.monthlyRateBp) + ' a month',
+  rateValue: percent(loan.annualRateBp / 12) + ' a month',
   schedule: 'Repayment schedule',
   scheduleMonth: 'Month',
   scheduleInterest: 'Interest',
@@ -204,7 +203,6 @@ export const budgetTexts = {
   historyCapital: 'Building',
   historyLoan: 'Loan in / out',
   historyFunds: 'Funds',
-  legacyRow: 'saved by an earlier version: no money flows recorded',
 };
 
 export const servicesTexts = {
@@ -237,7 +235,6 @@ export const servicesTexts = {
 
   wasteTitle: 'Waste',
   generation: 'Made a month',
-  generationRamp: (share: number): string => `${Math.round(share * 100)}% of full while the city adapts`,
   handling: 'Can take a month',
   recycling: 'Recycling',
   recyclingCap: (share: number): string => `at most ${Math.round(share * 100)}% of new waste`,
@@ -245,7 +242,7 @@ export const servicesTexts = {
   intake: 'Landfill intake',
   plants: (n: number, one: string, many: string): string => plural(n, one, many),
   recyclingCenters: ['recycling center', 'recycling centers'] as [string, string],
-  incinerators: ['incinerator', 'incinerators'] as [string, string],
+  wasteToEnergy: ['waste-to-energy plant', 'waste-to-energy plants'] as [string, string],
   landfill: 'Landfills',
   landfillTiles: (n: number): string => plural(n, 'tile', 'tiles'),
   landfillFill: (stored: string, capacity: string): string => `${stored} of ${capacity} units stored`,
@@ -273,11 +270,3 @@ export const servicesTexts = {
   liftCap: (cap: number): string => `All parks together add at most +${cap} to a lot, scaled by funding`,
 };
 
-export const adaptationTexts = {
-  chip: (months: number): string => `${months} mo`,
-  label: (left: number): string => `Transition to the new rules: ${months(left)} left`,
-  hint: (left: number, share: number, end: string): string =>
-    `This city was saved by an earlier version. Until ${end} (${months(left)}) the new rules phase in: ` +
-    `service shortage penalties and waste are at ${Math.round(share * 100)}% of full strength and rise every month; ` +
-    'no local fires until then. Growth follows the new rules and may differ from before.',
-};

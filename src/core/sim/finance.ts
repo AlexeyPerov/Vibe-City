@@ -5,7 +5,7 @@
 
 import { BALANCE } from '../config/balance.ts';
 import { catalogSpec, EXPENSE_LINES, type ExpenseLine } from '../config/civic.ts';
-import { emptyExpenses, ledgerClosing, loanPrincipalPart, type CashLedger, type LoanState, type MonthCashflow } from '../contracts.ts';
+import { emptyExpenses, ledgerClosing, loanInterest, loanPrincipalPart, type CashLedger, type LoanState, type MonthCashflow } from '../contracts.ts';
 import type { CityStats, EconomyState, FundingLevels, GameState, PerZone } from '../state.ts';
 import { RoadType, ZoneType, type Department } from '../types.ts';
 
@@ -131,13 +131,14 @@ export function taxIncome(stats: Pick<CityStats, 'population' | 'jobsC' | 'jobsI
 
 /** The loan `takeLoan` gives at `tick` (GAME_DESIGN §4.3): the whole principal, nothing repaid yet. */
 export function newLoan(tick: number): LoanState {
-  const { principal, termMonths, monthlyRateBp } = BALANCE.loan;
-  return { principal, outstanding: principal, termMonths, monthlyRateBp, monthsPaid: 0, takenTick: tick };
+  const { principal, termMonths, annualRateBp } = BALANCE.loan;
+  const loan = { principal, outstanding: principal, termMonths, annualRateBp, monthsPaid: 0, takenTick: tick };
+  return { ...loan, payment: loanPrincipalPart(loan) };
 }
 
 /** What the next month close takes: interest on the outstanding amount, then a principal part. */
 export interface LoanPayment {
-  /** `round(outstanding · monthlyRateBp / 10 000)`: an operating expense (`loanInterest`). */
+  /** `round(outstanding · annualRateBp / 120 000)`: an operating expense (`loanInterest`). */
   interest: number;
   /** Equal whole parts rounded down; the last payment takes the rest. A cash outflow, not an expense. */
   principal: number;
@@ -145,9 +146,9 @@ export interface LoanPayment {
 
 export const NO_PAYMENT: Readonly<LoanPayment> = Object.freeze({ interest: 0, principal: 0 });
 
-export function loanPaymentDue(loan: LoanState | null): LoanPayment {
+export function loanPaymentDue(loan: LoanState | null | undefined): LoanPayment {
   if (!loan) return NO_PAYMENT;
-  const interest = Math.round((loan.outstanding * loan.monthlyRateBp) / 10_000);
+  const interest = loanInterest(loan);
   const last = loan.monthsPaid >= loan.termMonths - 1;
   const principal = last ? loan.outstanding : Math.min(loan.outstanding, loanPrincipalPart(loan));
   return { interest, principal };
@@ -159,6 +160,35 @@ export function loanAfterPayment(loan: LoanState): LoanState | null {
   const outstanding = loan.outstanding - principal;
   if (outstanding <= 0) return null;
   return { ...loan, outstanding, monthsPaid: loan.monthsPaid + 1 };
+}
+
+/** What the next month close takes for every outstanding loan together. */
+export function loansPaymentDue(loans: readonly LoanState[]): LoanPayment {
+  let interest = 0;
+  let principal = 0;
+  for (const loan of loans) {
+    const due = loanPaymentDue(loan);
+    interest += due.interest;
+    principal += due.principal;
+  }
+  return { interest, principal };
+}
+
+/** The loans after their due payments, in the same order, without those just repaid. */
+export function loansAfterPayment(loans: readonly LoanState[]): LoanState[] {
+  const out: LoanState[] = [];
+  for (const loan of loans) {
+    const next = loanAfterPayment(loan);
+    if (next) out.push(next);
+  }
+  return out;
+}
+
+/** Outstanding principal of every loan together. */
+export function totalDebt(loans: readonly LoanState[]): number {
+  let debt = 0;
+  for (const loan of loans) debt += loan.outstanding;
+  return debt;
 }
 
 export interface LoanScheduleRow {

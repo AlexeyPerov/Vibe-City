@@ -9,6 +9,7 @@ import {
   footprintDistance,
   isParkBuilding,
   parkBonusAt,
+  parkBonusOf,
   parkEffectAt,
   parkField,
   parkShare,
@@ -39,18 +40,19 @@ function fieldAt(state: GameState, x: number, y: number): number {
 }
 
 describe('park catalog (P2-02)', () => {
-  it('parks and plazas are the parks department: upkeep, no power or water, a radius and a bonus', () => {
+  it('parks and plazas are the parks department: upkeep, no power or water, a reach and a bonus', () => {
     expect(PARK_KINDS).toEqual(kindsOfDepartment('parks'));
     for (const kind of PARK_KINDS) {
       const s = placeableSpec(kind);
       expect(s).toMatchObject({ department: 'parks', expenseLine: 'parks', powerUse: 0, waterUse: 0, capacity: 0 });
       expect(s.needs).toEqual({ road: true, power: false, water: false });
       expect(s.upkeep).toBeGreaterThan(0);
-      expect(s.radius).toBeGreaterThanOrEqual(1);
-      expect(PK.bonus[kind]).toBeGreaterThan(0);
+      // The proto-2 reach and bonus the rules read (bridge until P3-08).
+      expect(s.reach).toBeGreaterThanOrEqual(1);
+      expect(parkBonusOf(kind)).toBeGreaterThan(0);
     }
     // The plaza differs by reach and price, not by a guaranteed upgrade.
-    expect(placeableSpec('plaza').radius).toBeGreaterThan(placeableSpec('park').radius);
+    expect(placeableSpec('plaza').reach).toBeGreaterThan(placeableSpec('park').reach);
     expect(placeableSpec('plaza').cost).toBeGreaterThan(placeableSpec('park').cost);
   });
 });
@@ -70,9 +72,9 @@ describe('park effect: one park', () => {
     expect([0, 1, 2, 3, 4, 5, 9].map((d) => parkBonusAt('park', d))).toEqual([8, 8, 6, 4, 2, 0, 0]);
     expect([1, 2, 3, 4, 5, 6, 7].map((d) => parkBonusAt('plaza', d))).toEqual([12, 10, 8, 6, 4, 2, 0]);
     for (const kind of PARK_KINDS) {
-      const { radius } = placeableSpec(kind);
-      expect(parkBonusAt(kind, radius)).toBeGreaterThan(0);
-      expect(parkBonusAt(kind, radius + 1)).toBe(0);
+      const { reach } = placeableSpec(kind);
+      expect(parkBonusAt(kind, reach), kind).toBeGreaterThan(0);
+      expect(parkBonusAt(kind, reach + 1), kind).toBe(0);
     }
   });
 
@@ -119,7 +121,7 @@ describe('park effect: one park', () => {
     expect(effect.value).toBe(12);
     expect(fieldAt(state, 12, HIGHWAY_ROW + 3)).toBe(12);
     expect(fieldAt(state, 9, HIGHWAY_ROW + 1)).toBe(12);
-    expect(fieldAt(state, 17, HIGHWAY_ROW + 2)).toBe(PK.bonus.plaza / 6); // d = 6
+    expect(fieldAt(state, 17, HIGHWAY_ROW + 2)).toBe(parkBonusOf('plaza') / 6); // d = 6
     expect(fieldAt(state, 18, HIGHWAY_ROW + 2)).toBe(0);
   });
 

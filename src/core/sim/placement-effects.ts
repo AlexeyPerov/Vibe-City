@@ -3,7 +3,7 @@
 // the homes and shops nearby; the nuisance of new landfill tiles; the pollution of industry on new I
 // lots (stage 1: the least it will be); how many more people a service building would serve; which home
 // and shop lots a park would lift. Every number is a rule of the game applied to the city of the moment:
-// - pollution: the month close's stamp (`stampSource` of `pollutionSourceOf` / `INCINERATOR_POLLUTION`)
+// - pollution: the month close's stamp (`stampSource` of `pollutionSourceOf` / `BURNER_POLLUTION`)
 //   added to today's pollution layer, capped at `pollution.max`, times the tile's own pollution weight
 //   (`pollutionTerm`): the source's own contribution from the next month close on, not a re-simulation
 //   of the month (growth, other sources and the rounding of the layer are left as they are);
@@ -30,7 +30,7 @@ import { placeableTerms } from './placement.ts';
 import { allocate, footprintsDistance, type AllocationConsumer, type AllocationFacility } from './service-allocation.ts';
 import { serviceConsumers, serviceFacilities } from './services.ts';
 import { landfillDistance, landfillNuisanceAt } from './social-field.ts';
-import { INCINERATOR_POLLUTION } from './waste-effects.ts';
+import { BURNER_POLLUTION } from './waste-effects.ts';
 
 /**
  * Desirability losses that count, in points of the tile's own weights: a tile is drawn and its lot
@@ -160,10 +160,17 @@ export function pollutionHarm(state: GameState, sources: readonly PlacedSource[]
   );
 }
 
-/** What a placed kind emits once it stands (and works, for an incinerator); `null` for kinds that do not pollute. */
+/** What a placed kind emits once it stands (and works, for the waste plant); `null` for kinds that do not pollute. */
 export function placedPollution(kind: PlaceableKind): PollutionSource | null {
-  if (kind === 'incinerator') return INCINERATOR_POLLUTION;
-  return pollutionSourceOf({ kind, level: 1, w: 1, h: 1, state: 'active' });
+  if (burnsWaste(kind)) return BURNER_POLLUTION;
+  const { w, h } = placeableSpec(kind);
+  return pollutionSourceOf({ kind, level: 1, w, h, state: 'active' });
+}
+
+/** A waste plant that pollutes only while it works (burns): the waste-to-energy plant. */
+function burnsWaste(kind: PlaceableKind): boolean {
+  const spec = placeableSpec(kind);
+  return spec.role === 'waste' && spec.pollution !== null;
 }
 
 /**
@@ -292,7 +299,7 @@ export function serviceGain(
     status: 'working',
     nominal: spec.capacity,
     effective: capacity,
-    radius: spec.radius,
+    radius: spec.reach,
   };
   const gone = replaced.length > 0 ? new Set(replaced) : null;
   let before = b.allocation.served;
@@ -303,14 +310,14 @@ export function serviceGain(
       before -= b.served[ci]!;
       return;
     }
-    if (!c.road || c.demand === 0 || footprintsDistance(facility, c) > spec.radius) return;
+    if (!c.road || c.demand === 0 || footprintsDistance(facility, c) > spec.reach) return;
     demandInReach += c.demand;
     unservedInReach += c.demand - b.served[ci]!;
   });
   const consumers = gone ? b.consumers.filter((c) => !gone.has(c.id)) : b.consumers;
   const after = allocate(service, [...b.facilities, facility], consumers);
   const own = after.facilities.find((f) => f.id === facility.id)?.served ?? 0;
-  return { service, capacity, radius: spec.radius, gain: after.served - before, served: own, demandInReach, unservedInReach };
+  return { service, capacity, radius: spec.reach, gain: after.served - before, served: own, demandInReach, unservedInReach };
 }
 
 // ---------------------------------------------------------------- parks
@@ -330,7 +337,7 @@ export interface ParkLift {
 /** `kind` with its top-left tile at (x, y): the park term of every R/C lot it reaches, with it and without it. */
 export function parkLift(state: GameState, kind: ParkKind, x: number, y: number, parks: readonly ParkBuilding[] = workingParks(state)): ParkLift {
   const spec = placeableSpec(kind);
-  const r = spec.radius;
+  const r = spec.reach;
   const { width, height, zone } = state.world;
   const funding = state.economy.funding.parks;
   const self = { x, y, w: spec.w, h: spec.h };
@@ -382,7 +389,7 @@ export function placementEffect(state: GameState, kind: PlaceableKind, x: number
   if (source) {
     const skip = [...footprintTiles(state.world, { x, y, w: spec.w, h: spec.h }), ...(ctx.replaced?.demolished ?? [])];
     const harm = pollutionHarm(state, [{ x, y, w: spec.w, h: spec.h, ...source }], skip);
-    return { type: 'pollution', harm, whileWorking: kind === 'incinerator' };
+    return { type: 'pollution', harm, whileWorking: burnsWaste(kind) };
   }
   if (spec.service) {
     const gain = serviceGain(state, kind, x, y, ctx.serviceBase?.(spec.service), ctx.replaced?.buildings ?? []);

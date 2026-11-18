@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { placeableSpec } from '../core/config/civic.ts';
 import type { SimEvent, WorldChange } from '../core/events.ts';
 import { hashState } from '../core/hash.ts';
 import type { Command } from '../core/rules/commands.ts';
@@ -160,7 +161,7 @@ describe('GameSession undo (P2-D52)', () => {
     expect(first.result).toMatchObject({ ok: true, refund: 30 });
     expect(s.state.world.road[idx(s.state.world, 10, ROW)]).toBe(RoadType.None);
     expect(s.undoStack.map((r) => r.cmd.type)).toEqual(['placeBuilding']);
-    expect(s.undo().result).toMatchObject({ ok: true, refund: 1500 });
+    expect(s.undo().result).toMatchObject({ ok: true, refund: placeableSpec('water_pump').cost });
     expect(s.state.economy.funds).toBe(funds);
     expect(s.state.buildings).toHaveLength(0);
     expect(s.undo()).toEqual({ target: null, result: expect.objectContaining({ ok: false, issues: [expect.objectContaining({ code: 'nothing_to_do' })] }) });
@@ -194,7 +195,7 @@ describe('GameSession undo (P2-D52)', () => {
     expect(s.undo().result.ok).toBe(true);
     expect(s.undoTarget()).toBeNull();
     s.step(1);
-    expect(s.state.economy.funds).toBe(funds + 30 + 1500);
+    expect(s.state.economy.funds).toBe(funds + 30 + placeableSpec('water_pump').cost);
     expect(s.undoStack).toHaveLength(0);
     expect(s.commandLog.map((e) => [e.tick, e.cmd.type])).toEqual([
       [0, 'placeBuilding'],
@@ -257,7 +258,7 @@ describe('GameSession undo (P2-D52)', () => {
     s.undo(); // the zoning, at the next tick
     s.step(3);
     s.setSpeed(0);
-    s.dispatch({ type: 'placeBuilding', kind: 'power_plant', x: 27, y: 6 });
+    s.dispatch({ type: 'placeBuilding', kind: 'coal_plant', x: 25, y: 6 }); // 4×4 west of the highway on x = 29
     s.undo(); // at once
     s.setSpeed(1);
     s.step(40);

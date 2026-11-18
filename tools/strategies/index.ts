@@ -63,7 +63,7 @@ const PRESETS = {
     earlyDensity: 'high',
     // Many waste flows for the performance cities: plants as soon as the budget carries them; services
     // never hold zoning back (the city grows first).
-    waste: { ...REASONABLE.waste!, recyclingFrom: 8000, incineratorFrom: 12000 },
+    waste: { ...REASONABLE.waste!, recyclingFrom: 8000, wasteToEnergyFrom: 12000 },
     services: { ...REASONABLE.services!, saveFrom: Number.MAX_SAFE_INTEGER },
     expandDemand: -100,
     minFreeLots: Number.MAX_SAFE_INTEGER,
@@ -72,8 +72,8 @@ const PRESETS = {
   demo: {
     ...REASONABLE,
     name: 'demo',
-    description: 'reasonable, plus a recycling center from 4 000 residents, an incinerator from 6 000, two plazas a civic block, homes from the third ring medium (the demo city)',
-    waste: { ...REASONABLE.waste!, recyclingFrom: 4000, incineratorFrom: 6000 },
+    description: 'reasonable, plus a recycling center from 4 000 residents, a waste-to-energy plant from 6 000, two plazas a civic block, homes from the third ring medium (the demo city)',
+    waste: { ...REASONABLE.waste!, recyclingFrom: 4000, wasteToEnergyFrom: 6000 },
     parks: { fromPopulation: 2500, perCivicBlock: 2, spare: 1000 },
     suburbs: { fromRing: 3, density: 'medium' },
   },

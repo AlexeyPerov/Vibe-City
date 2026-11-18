@@ -33,8 +33,9 @@ export interface BuildingRef {
   kind: ZoneKey;
   x: number;
   y: number;
-  w: 1 | 2;
-  h: 1 | 2;
+  /** 1×1 or a merged 2×2. */
+  w: number;
+  h: number;
   /** Stage after the change. */
   level: BuildingLevel;
 }

@@ -69,7 +69,7 @@ describe('checkRequirements', () => {
 
   it('a working network with nothing to spare is a shortage, not a missing plant', () => {
     const state = blankGame();
-    place(state, 'power_plant', 24, 5);
+    place(state, 'coal_plant', 24, 5);
     const house = lot(state, 3, 6, { level: 2 });
     recomputeUtilities(state);
     expect(checkRequirements(state, house)).toEqual([]);
@@ -109,7 +109,7 @@ describe('canUpgrade', () => {
     pinDemand(state, { R: 60 });
     state.tick = G.minAgeMonths[2] * DAYS;
     setDesirability(state, G.levelThreshold.R[2], 3, 6);
-    place(state, 'power_plant', 24, 5);
+    place(state, 'coal_plant', 24, 5);
     expect(canUpgrade(state, house)).toEqual([]);
 
     // Spare capacity below the extra need of the next stage: a shortage with the numbers.
@@ -121,7 +121,7 @@ describe('canUpgrade', () => {
 
   it('stage 2 → 3 waits for water and for the older age', () => {
     const state = blankGame();
-    place(state, 'power_plant', 24, 5);
+    place(state, 'coal_plant', 24, 5);
     const house = lot(state, 3, 6, { level: 2 });
     recomputeUtilities(state);
     setDesirability(state, 80, 3, 6);
@@ -157,7 +157,7 @@ describe('density limit (P2-01, GAME_DESIGN proto-2 §1)', () => {
   it('canUpgrade: a density below the next stage is the one reason, whatever else holds', () => {
     const state = blankGame();
     state.tick = 2 * 12 * DAYS; // old enough for any stage
-    place(state, 'power_plant', 24, 5);
+    place(state, 'coal_plant', 24, 5);
     place(state, 'water_pump', 22, 5);
     const low1 = lot(state, 3, 6, { density: 'low' });
     const medium1 = lot(state, 4, 6, { density: 'medium' });

@@ -9,7 +9,7 @@ import type { Forecast, ForecastAssumption, ForecastMonth } from '../contracts.t
 import type { GameState } from '../state.ts';
 import { monthIndexOf } from './clock.ts';
 import { computeStats } from './economy.ts';
-import { loanAfterPayment, loanPaymentDue, operatingExpenses, sumExpenses, taxIncome } from './finance.ts';
+import { loansAfterPayment, loansPaymentDue, operatingExpenses, sumExpenses, taxIncome } from './finance.ts';
 
 export const FORECAST_ASSUMPTIONS: readonly ForecastAssumption[] = [
   'no_growth',
@@ -32,9 +32,9 @@ export function forecast(state: GameState, months: number = BALANCE.finance.fore
   const start = monthIndexOf(state.tick) * BALANCE.time.daysPerMonth;
   const rows: ForecastMonth[] = [];
   let funds = economy.funds;
-  let loan = economy.loan;
+  let loans = economy.loans;
   for (let k = 0; k < months; k++) {
-    const { interest, principal } = loanPaymentDue(loan);
+    const { interest, principal } = loansPaymentDue(loans);
     const operatingExpensesTotal = upkeep + interest;
     funds += taxes - operatingExpensesTotal - principal;
     rows.push({
@@ -45,7 +45,7 @@ export function forecast(state: GameState, months: number = BALANCE.finance.fore
       principal,
       closingFunds: funds,
     });
-    loan = loan ? loanAfterPayment(loan) : null;
+    loans = loansAfterPayment(loans);
   }
   const negative = rows.findIndex((m) => m.closingFunds < 0);
   return { months: rows, firstNegative: negative < 0 ? null : negative, assumptions: [...FORECAST_ASSUMPTIONS] };

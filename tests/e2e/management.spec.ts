@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { collectConsoleErrors, gotoGame, hash, snapshot } from './helpers.ts';
 
 // Budget and Services panels (P2-10, side panels since P2-D54): department funding, the loan, the conditional forecast, the
-// month statement and history, the services' capacity and reasons, the v1 transition in the top bar.
+// month statement and history, the services' capacity and reasons.
 // Actions go through the HUD (sliders, tabs, buttons, keys); the debug API reads the snapshot (the same
 // data the windows show) and moves time. Paused game: commands apply at once.
 
@@ -55,10 +55,19 @@ test('budget: funding sliders preview and apply, the loan being repaid, forecast
   await expect(page.getByTestId('budget-tab-loan')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('budget-tab-loan')).toBeFocused();
 
-  // The demo city repays a loan (P2-12): what is left and the next payment; a second one is refused with
-  // the reason. The schedule lists the months left.
-  const active = (await snapshot(page)).budget!.loan.active!;
+  // The demo city has no loan (P3-00): it takes one with the button and repays it from the month after.
+  // A month on, what is left and the next payment; a second one is refused with the reason. The schedule
+  // lists the months left.
+  await expect(page.getByTestId('loan-offer')).toBeVisible();
+  const offer = (await snapshot(page)).budget!.loan.offer;
+  await page.getByTestId('take-loan').click();
+  await expect(page.getByTestId('loan-active')).toBeVisible();
+  await page.evaluate(() => window.__city!.step(30));
+  const repaying = await snapshot(page);
+  const active = repaying.budget!.loan.active!;
   expect(active.outstanding).toBeGreaterThan(0);
+  expect(active.outstanding).toBeLessThan(offer.principal);
+  expect(active.monthsLeft).toBeLessThan(offer.termMonths);
   await expect(page.getByTestId('loan-active')).toBeVisible();
   await expect(page.getByTestId('loan-offer')).toHaveCount(0);
   await expect(page.getByTestId('take-loan')).toBeDisabled();
@@ -76,7 +85,7 @@ test('budget: funding sliders preview and apply, the loan being repaid, forecast
   const closed = await snapshot(page);
   expect(closed.lastMonth!.expenses.loanInterest).toBe(active.next.interest);
   expect(closed.lastMonth!.cashflow).toMatchObject({ loanDraws: 0, principalPaid: active.next.principal });
-  expect(closed.history.at(-2)).toEqual(before.history.at(-1));
+  expect(closed.history.at(-2)).toEqual(repaying.history.at(-1));
   await page.getByTestId('budget-tab-history').click();
   await expect(page.getByTestId('spark-operating')).toBeVisible();
   await expect(page.getByTestId('history-table').locator('tbody tr').first()).toContainText(`$0 / -$${active.next.principal}`);
@@ -93,7 +102,7 @@ test('budget: funding sliders preview and apply, the loan being repaid, forecast
 });
 
 test('budget: the loan is shown before it is taken, drawn once, apart from taxes; its first payment', async ({ page }) => {
-  // A town without a loan (the demo city repays one).
+  // A town without a loan.
   const errors = await boot(page, '?load=fixture:e2e-start&speed=0&autosave=0');
   const before = await snapshot(page);
   expect(before.budget!.loan.active).toBeNull();
@@ -139,9 +148,8 @@ test('budget: the loan is shown before it is taken, drawn once, apart from taxes
   expect(errors).toEqual([]);
 });
 
-test('services: capacity, coverage and reasons per department, waste and parks; the v1 transition in the top bar', async ({ page }) => {
+test('services: capacity, coverage and reasons per department, waste and parks', async ({ page }) => {
   const errors = await boot(page, '?load=fixture:demo-64&speed=0&autosave=0');
-  await expect(page.getByTestId('hud-adaptation')).toHaveCount(0); // a city of these rules: no transition
 
   await page.getByTestId('open-services').click();
   await expect(page.getByTestId('services-panel')).toBeVisible();
@@ -160,14 +168,5 @@ test('services: capacity, coverage and reasons per department, waste and parks; 
   await expect(page.getByTestId('services-parks')).toBeVisible();
   await page.getByTestId('services-panel').getByRole('button', { name: 'Close' }).click();
   await expect(page.getByTestId('services-panel')).toHaveCount(0);
-
-  // A first-prototype save: the top bar counts down the transition.
-  await gotoGame(page, '?load=fixture:e2e-town-32&speed=0&autosave=0');
-  const migrated = await snapshot(page);
-  expect(migrated.adaptation).toMatchObject({ monthsLeft: 24 });
-  await expect(page.getByTestId('hud-adaptation')).toHaveText('24 mo');
-  await expect(page.getByTestId('hud-adaptation')).toHaveAccessibleName('Transition to the new rules: 24 months left');
-  await page.evaluate(() => window.__city!.step(30));
-  await expect(page.getByTestId('hud-adaptation')).toHaveText('23 mo');
   expect(errors).toEqual([]);
 });

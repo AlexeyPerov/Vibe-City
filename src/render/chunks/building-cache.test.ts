@@ -51,7 +51,8 @@ describe('BuildingMeshCache', () => {
     // 3 zones × 4 tiers × 16 variants × 3 states (D-36).
     // Zone keys in three states plus burnt out, civic kinds finished and under construction (P2-08).
     expect(BUILDING_CACHE_LIMIT).toBeGreaterThanOrEqual(3 * 4 * 16 * 4 + 8 * 16 * 2 + 32);
-    expect(buildingCacheKey(utilityKey('power_plant', 0xfedcba98))).toBe('power_plant:1:2x2:4275878552:active');
+    expect(buildingCacheKey(utilityKey('coal_plant', 0xfedcba98))).toBe('coal_plant:1:4x4:4275878552:active');
+    expect(buildingCacheKey(utilityKey('wind_turbine', 7))).toBe('wind_turbine:1:2x1:7:active');
   });
 
   it('defaults to the procedural generator', () => {

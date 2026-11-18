@@ -9,7 +9,7 @@ import { financeIssue } from '../state-check.ts';
 import type { GameState, MonthReport } from '../state.ts';
 import { DEPARTMENTS } from '../types.ts';
 import type { Command } from './commands.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding } from './test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
 
 const LOAN = BALANCE.loan;
@@ -72,8 +72,8 @@ describe('setFunding (P2-03)', () => {
 
   it('a preview changes nothing; the month is charged at the funding of its close, history is not rewritten', () => {
     const state = blankGame();
-    stampBuilding(state, { kind: 'school', x: 10, y: 20, w: 2, h: 2 });
-    const full = placeableSpec('school').upkeep;
+    stampPlaceable(state, 'primary_school', 10, 20);
+    const full = placeableSpec('primary_school').upkeep;
     const first = closeMonth(state);
     expect(first.expenses.education).toBe(full);
     validateCommand(state, { type: 'setFunding', department: 'education', level: 0 });
@@ -111,7 +111,14 @@ describe('takeLoan (P2-03)', () => {
     expect(state.economy.funds).toBe(funds + LOAN.principal);
     expect(state.economy.ledger.loanDraws).toBe(LOAN.principal);
     expect(state.economy.ledger.capitalOutflows).toBe(0);
-    expect(state.economy.loan).toMatchObject({ principal: LOAN.principal, outstanding: LOAN.principal, monthsPaid: 0, takenTick: 0 });
+    expect(state.economy.loans).toHaveLength(1);
+    expect(state.economy.loans[0]).toMatchObject({
+      principal: LOAN.principal,
+      outstanding: LOAN.principal,
+      annualRateBp: LOAN.annualRateBp,
+      monthsPaid: 0,
+      takenTick: 0,
+    });
     const snapshot = structuredClone(state.economy);
     expect(run(state, { type: 'takeLoan' }).result).toMatchObject({ ok: false, cost: 0, issues: [{ code: 'loan_outstanding' }] });
     expect(state.economy).toEqual(snapshot);
@@ -143,7 +150,7 @@ describe('takeLoan (P2-03)', () => {
     state.economy.ledger = openLedger(-20_000);
     const reports: MonthReport[] = [];
     for (let m = 0; m < 60; m++) reports.push(closeMonth(state));
-    expect(state.economy.loan).toBeNull();
+    expect(state.economy.loans).toEqual([]);
     const principal = reports.map((r) => r.cashflow!.principalPaid);
     expect(principal.reduce((a, b) => a + b, 0)).toBe(LOAN.principal);
     expect(principal.slice(0, 59).every((p) => p === 166)).toBe(true);
@@ -168,7 +175,7 @@ describe('the ledger of the open month (P2-03)', () => {
       { type: 'buildRoad', path: [5, 6, 7, 8].map((y) => ({ x: 9, y })) },
       { type: 'zone', rect: { x: 10, y: 6, w: 2, h: 2 }, zone: 'R', density: 'medium' },
       { type: 'placeBuilding', kind: 'park', x: 12, y: HIGHWAY_ROW + 2 },
-      { type: 'placeBuilding', kind: 'power_plant', x: 14, y: HIGHWAY_ROW + 2 },
+      { type: 'placeBuilding', kind: 'coal_plant', x: 14, y: HIGHWAY_ROW + 2 },
       { type: 'setTaxRate', zone: 'R', rate: 10 },
       { type: 'takeLoan' },
       { type: 'bulldoze', rect: { x: 14, y: HIGHWAY_ROW + 2, w: 1, h: 1 } },
@@ -215,7 +222,7 @@ describe('the ledger of the open month (P2-03)', () => {
 
   it('a deficit is an operating one: a loan draw does not hide it', () => {
     const state = blankGame();
-    stampBuilding(state, { kind: 'school', x: 10, y: 20, w: 2, h: 2 }); // upkeep, no taxes
+    stampPlaceable(state, 'primary_school', 10, 20); // upkeep, no taxes
     const report = closeMonth(state, [{ type: 'takeLoan' }]);
     expect(report.operatingNet).toBeLessThan(0);
     expect(report.cashflow!.closingFunds).toBeGreaterThan(report.cashflow!.openingFunds);

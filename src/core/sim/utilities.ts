@@ -1,15 +1,17 @@
 // Power and water (GAME_DESIGN §7, D-06, D-34). Working utilities feed the one network of roads
 // connected to the highway; consumers are served in order of distance from the nearest producer
 // (ties: building id) while capacity lasts, and everyone after the first one that does not fit goes
-// without. Power is distributed first: a water pump is a power consumer and pumps only when powered.
+// without. Power is distributed first: a water tower or pump is a power consumer and pumps only when
+// powered. Producers are the proto-3 power plants and water buildings (`producesFor`, catalog), each
+// giving its catalog `capacity` in network units (the proto-3 bridge until P3-10).
 // Recomputed in full once a month and right after commands that change roads or buildings.
 
 import { BALANCE } from '../config/balance.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { GameState } from '../state.ts';
-import { placeableSpec } from '../config/civic.ts';
-import { isUtilityKind, isZoneKey, type TileIndex, type UtilityKind } from '../types.ts';
+import { catalogSpec, placeableSpec, producesFor } from '../config/civic.ts';
+import { isZoneKey, type TileIndex } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import type { World } from '../world/world.ts';
@@ -229,7 +231,7 @@ function networkFlags(state: GameState): Uint8Array {
 function distribute(state: GameState, resource: Resource, producers: readonly Building[], inNet: Uint8Array): Distribution {
   const { world, buildings } = state;
   let supply = 0;
-  for (const p of producers) supply += isUtilityKind(p.kind) ? BALANCE.utilities[p.kind].capacity : 0;
+  for (const p of producers) supply += producesFor(p.kind) === resource ? (catalogSpec(p.kind)?.capacity ?? 0) : 0;
   // Consumers as positions in `buildings` (id order) with their use.
   let consumers: number[] = [];
   const use = new Float64Array(buildings.length);
@@ -286,7 +288,7 @@ function distribute(state: GameState, resource: Resource, producers: readonly Bu
  * (GAME_DESIGN §7, item 4). A building's value covers its whole footprint. `working`: producers that
  * work, by position.
  */
-function buildLayer(state: GameState, d: Distribution, producerKind: UtilityKind, working: Uint8Array, inNet: Uint8Array): Uint8Array {
+function buildLayer(state: GameState, d: Distribution, resource: Resource, working: Uint8Array, inNet: Uint8Array): Uint8Array {
   const { world, buildings } = state;
   const { width, accessNet } = world;
   const layer = new Uint8Array(accessNet.length);
@@ -296,7 +298,7 @@ function buildLayer(state: GameState, d: Distribution, producerKind: UtilityKind
     const b = buildings[k]!;
     const served = d.served[k]!;
     let value: number;
-    if (b.kind === producerKind) value = working[k]!;
+    if (producesFor(b.kind) === resource) value = working[k]!;
     else if (served !== -1) value = served;
     else if (b.w === 1 && b.h === 1) continue; // the tile already shows the network
     else value = reach && inNet[k] ? 1 : 0;
@@ -324,25 +326,25 @@ export function recomputeUtilities(state: GameState, dirty?: DirtySet): UtilityR
   const plants: Building[] = [];
   for (let k = 0; k < buildings.length; k++) {
     const b = buildings[k]!;
-    if (b.kind === 'power_plant' && b.state === 'active' && inNet[k]) {
+    if (producesFor(b.kind) === 'power' && b.state === 'active' && inNet[k]) {
       plants.push(b);
       plantWorks[k] = 1;
     }
   }
   const power = distribute(state, 'power', plants, inNet);
-  // A pump is a power consumer: it is in the network and served exactly when it has power.
+  // A water building is a power consumer: it is in the network and served exactly when it has power.
   const pumpWorks = new Uint8Array(buildings.length);
   const pumps: Building[] = [];
   for (let k = 0; k < buildings.length; k++) {
-    if (buildings[k]!.kind === 'water_pump' && power.served[k] === 1) {
+    if (producesFor(buildings[k]!.kind) === 'water' && power.served[k] === 1) {
       pumps.push(buildings[k]!);
       pumpWorks[k] = 1;
     }
   }
   const water = distribute(state, 'water', pumps, inNet);
 
-  commitLayer(world, world.power, buildLayer(state, power, 'power_plant', plantWorks, inNet), dirty);
-  commitLayer(world, world.water, buildLayer(state, water, 'water_pump', pumpWorks, inNet), dirty);
+  commitLayer(world, world.power, buildLayer(state, power, 'power', plantWorks, inNet), dirty);
+  commitLayer(world, world.water, buildLayer(state, water, 'water', pumpWorks, inNet), dirty);
 
   stats.powerSupply = power.flow.supply;
   stats.powerDemand = power.flow.demand;

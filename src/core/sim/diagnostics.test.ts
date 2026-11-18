@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
-import { blankGame, HIGHWAY_ROW, stampBuilding } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlant } from '../rules/test-helpers.ts';
 import { ZoneType } from '../types.ts';
 import { setZone } from '../world/density.ts';
 import {
@@ -51,7 +51,7 @@ describe('zoneDiagnostics (P2-11)', () => {
 
   it('a building without demand of a service is "not needed": reached or not, never 100% served', () => {
     const state = blankGame();
-    stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+    stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     civic(state, 'police_station', 2, HIGHWAY_ROW + 1);
     const shop = lot(state, 5, HIGHWAY_ROW + 1, { kind: 'C' });
@@ -76,13 +76,10 @@ describe('zoneDiagnostics (P2-11)', () => {
     expect(densityLimit(state, { x: 20, y: 20, w: 1, h: 1 })).toMatchObject({ density: 'none', maxStage: 0 });
   });
 
-  it('the shortage factor is the population ramp times the transition', () => {
+  it('the shortage factor is the population ramp', () => {
     const state = blankGame();
     state.stats.population = 3000;
-    expect(shortageView(state)).toEqual({ factor: 0.5, ramp: 0.5, adaptation: 1 });
-    state.adaptation = { startTick: 0, endTick: 720 };
-    state.tick = 180;
-    expect(shortageView(state)).toEqual({ factor: 0.125, ramp: 0.5, adaptation: 0.25 });
+    expect(shortageView(state)).toEqual({ factor: 0.5, ramp: 0.5 });
   });
 });
 
@@ -93,12 +90,12 @@ describe('facilityDiagnostics (P2-11)', () => {
     const d = facilityDiagnostics(state, ctx, police);
     const spec = placeableSpec('police_station');
     const a = allocateServices(state).police;
-    // Independent: the demand of consumers with a road within its radius.
+    // Independent: the demand of consumers with a road within its reach.
     let demand = 0;
     let unserved = 0;
     for (const c of a.consumers) {
       const b = state.buildingIndex.get(c.id)!;
-      if (c.gap === 'no_road' || footprintsDistance(police, b) > spec.radius) continue;
+      if (c.gap === 'no_road' || footprintsDistance(police, b) > spec.reach) continue;
       demand += c.demand;
       unserved += c.demand - c.served;
     }
@@ -112,7 +109,7 @@ describe('facilityDiagnostics (P2-11)', () => {
       demandInReach: demand,
       unservedInReach: unserved,
       overloaded: true,
-      radius: spec.radius,
+      radius: spec.reach,
       upkeepFull: spec.upkeep,
     });
     expect(d.upkeep).toBeLessThan(spec.upkeep);

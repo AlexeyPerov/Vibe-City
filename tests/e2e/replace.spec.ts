@@ -13,8 +13,9 @@ import {
 } from './helpers.ts';
 
 // Parks and public buildings over zoned lots and buildings in one step (DECISIONS P2-D53), like a player
-// in the starter town: a park on an empty zoned lot clears the zone for the park's price alone; a fire
-// station over four houses is red with the reason and refused on a plain click; with Shift held the
+// in the starter town: a park on an empty zoned lot clears the zone for the park's price alone; a primary
+// school (2×2 since proto-3; the fire station is 1×2 now) over four houses is red with the reason and
+// refused on a plain click; with Shift held the
 // preview turns into the replace preview (demolition tiles, the total with the demolition, who loses
 // their homes) and the Shift click replaces them. The debug API only aims and reads state. Paused
 // (speed=0): a release applies at once.
@@ -44,7 +45,7 @@ async function sites(page: Page): Promise<{ lot: Tile; block: Tile; houses: numb
   });
 }
 
-test('a park on an empty zoned lot, a fire station over houses: refused without Shift, replaced with it', async ({ page }) => {
+test('a park on an empty zoned lot, a school over houses: refused without Shift, replaced with it', async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await gotoGame(page, { load: 'fixture:e2e-start', speed: 0, autosave: 0 });
   const { lot, block, houses } = await sites(page);
@@ -57,17 +58,17 @@ test('a park on an empty zoned lot, a fire station over houses: refused without 
   await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'park', x: lot.x, y: lot.y });
   expect(await preview(page)).toMatchObject({ severity: 'ok', issue: null, demolishTiles: [] });
   await expect(tooltip).toContainText('Clears the zone of 1 lot');
-  expect(parseMoney(await page.getByTestId('tool-cost').textContent())).toBe(300);
+  expect(parseMoney(await page.getByTestId('tool-cost').textContent())).toBe(40); // SC4 Small Park Green
   const beforePark = await funds(page);
   await page.mouse.down();
   await page.mouse.up();
-  await expect.poll(() => funds(page)).toBe(beforePark - 300);
+  await expect.poll(() => funds(page)).toBe(beforePark - 40);
   const park = await tileInfo(page, lot);
   expect(park.zone).toBe(0);
   expect(park.buildingInfo).toMatchObject({ kind: 'park', state: 'construction' });
 
-  // A fire station over four houses: red, the reason says how to replace them and what it adds.
-  await selectFamilyTool(page, 'services', 'place-fire');
+  // A primary school over four houses: red, the reason says how to replace them and what it adds.
+  await selectFamilyTool(page, 'services', 'place-school');
   await aimAt(page, block);
   await hoverTile(page, block);
   await expect.poll(async () => (await preview(page))?.issue).toBe('buildings_in_way');
@@ -85,20 +86,20 @@ test('a park on an empty zoned lot, a fire station over houses: refused without 
 
   // Shift held over the same spot: the replace preview — demolition tiles, the total and who loses what.
   await page.keyboard.down('Shift');
-  await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'fire_station', x: block.x, y: block.y, replace: true });
+  await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'primary_school', x: block.x, y: block.y, replace: true });
   const p = (await preview(page))!;
   expect(p).toMatchObject({ severity: 'ok', issue: null, badTiles: [], okTiles: [] });
   expect(p.demolishTiles).toHaveLength(4);
-  expect(p.result.cost).toBe(2500 + 40);
+  expect(p.result.cost).toBe(300 + 40); // SC4 Elementary School + four stage-1 houses at $10 a tile
   await expect(page.getByTestId('tool-demolish')).toHaveText(/^Demolishes 4 buildings \(\+\$40\): \d+ residents? los/);
-  await expect(page.getByTestId('tool-cost')).toHaveText('$2,540');
+  await expect(page.getByTestId('tool-cost')).toHaveText('$340');
   await page.mouse.down();
   await page.mouse.up();
   await page.keyboard.up('Shift');
-  await expect.poll(() => funds(page)).toBe(before - 2540);
-  const station = await tileInfo(page, block);
-  expect(station.buildingInfo).toMatchObject({ kind: 'fire_station', x: block.x, y: block.y, state: 'construction' });
-  expect(station.zone).toBe(0);
+  await expect.poll(() => funds(page)).toBe(before - 340);
+  const school = await tileInfo(page, block);
+  expect(school.buildingInfo).toMatchObject({ kind: 'primary_school', x: block.x, y: block.y, state: 'construction' });
+  expect(school.zone).toBe(0);
   for (let k = 0; k < 4; k++) {
     const t = await tileInfo(page, { x: block.x + (k % 2), y: block.y + Math.floor(k / 2) });
     expect(houses).not.toContain(t.building);
@@ -108,7 +109,7 @@ test('a park on an empty zoned lot, a fire station over houses: refused without 
   const undo = page.getByTestId('undo');
   await expect(undo).toContainText("can't");
   expect(await undo.getAttribute('data-tip')).toContain(
-    `Can't undo the fire station at ${block.x}, ${block.y}: buildings were demolished to make room for it`,
+    `Can't undo the primary school at ${block.x}, ${block.y}: buildings were demolished to make room for it`,
   );
 
   // Shift + click is in the Controls window.

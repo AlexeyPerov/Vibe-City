@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
+import { placeableSpec } from '../config/civic.ts';
 import { recomputeRoadNetwork } from '../rules/roads.ts';
-import { newContext, run, stampBuilding } from '../rules/test-helpers.ts';
+import { newContext, run, stampBuilding, stampPlant } from '../rules/test-helpers.ts';
 import { createNewGame, type GameState } from '../state.ts';
 import { RoadType, ZoneType, type ZoneDensity } from '../types.ts';
 import { densityAt } from '../world/density.ts';
@@ -114,7 +115,7 @@ describe('stages', () => {
     expect(canUpgrade(state, houses[0]!)).toEqual([{ code: 'no_power' }]);
     expect(notificationKeys(events)).toContain('power_needed');
 
-    place(state, 'power_plant', 24, 5); // more than 8 tiles away: no pollution on the houses
+    place(state, 'coal_plant', 24, 5); // more than 8 tiles away: no pollution on the houses
     for (const h of houses) h.bornAt = state.tick;
     runMonths(state, G.minAgeMonths[2]);
     expect(houses.every((h) => h.level === 1)).toBe(true);
@@ -129,7 +130,7 @@ describe('stages', () => {
   it('no stage 3 without water; with a pump it comes', () => {
     const state = blankGame();
     state.tick = 2 * 12 * DAYS; // the houses are old enough
-    place(state, 'power_plant', 24, 5);
+    place(state, 'coal_plant', 24, 5);
     const houses = Array.from({ length: 6 }, (_, k) => lot(state, 2 + k, 6, { level: 2 }));
     setDesirability(state, 70, 2, 6, 6, 1);
     pinDemand(state, { R: 100 });
@@ -147,7 +148,7 @@ describe('stages', () => {
   it('upgrades in one month reserve capacity, so they never take more than the spare', () => {
     const state = blankGame();
     state.tick = 12 * DAYS;
-    place(state, 'power_plant', 24, 5);
+    place(state, 'coal_plant', 24, 5);
     const houses = Array.from({ length: 10 }, (_, k) => lot(state, 2 + k, 6));
     recomputeUtilities(state);
     pinDemand(state, { R: 100 });
@@ -166,7 +167,7 @@ describe('density (P2-01, GAME_DESIGN proto-2 §1)', () => {
   function servedStreet(): GameState {
     const state = blankGame();
     state.tick = 2 * 12 * DAYS; // houses born at tick 0 are old enough for every stage
-    place(state, 'power_plant', 26, 5);
+    place(state, 'coal_plant', 26, 5);
     place(state, 'water_pump', 24, 5);
     setDesirability(state, 90, 0, 5, 22, 2);
     pinDemand(state, { R: 100 });
@@ -226,7 +227,7 @@ describe('density (P2-01, GAME_DESIGN proto-2 §1)', () => {
 describe('decline', () => {
   it('losing the plant: troubleMonths grows, after troubleMonthsLimit months the stage drops', () => {
     const state = blankGame();
-    const plant = place(state, 'power_plant', 24, 5);
+    const plant = place(state, 'coal_plant', 24, 5);
     const house = lot(state, 3, 6, { level: 2 });
     recomputeUtilities(state);
     pinDemand(state, { R: 100 });
@@ -298,12 +299,17 @@ function busyCity(): GameState {
       if (world.road[i] === 0) world.zone[i] = 1 + (((x >> 2) + (y >> 2)) % 3);
     }
   }
+  // A 4×4 coal plant does not fit between roads 4 tiles apart: it takes the road tiles under its footprint.
+  const plant = placeableSpec('coal_plant');
+  const sites: [number, number][] = [];
+  for (let y = 1; y < size; y += 16) for (let x = 1; x < size; x += 16) sites.push([x, y]);
+  for (const [x, y] of sites) {
+    for (let yy = y; yy < y + plant.h; yy++) for (let xx = x; xx < x + plant.w; xx++) world.road[yy * size + xx] = 0;
+  }
   recomputeRoadNetwork(world);
-  for (let y = 1; y < size; y += 16) {
-    for (let x = 1; x < size; x += 16) {
-      stampBuilding(state, { x, y, kind: 'power_plant', w: 2, h: 2 });
-      stampBuilding(state, { x: x + 4, y, kind: 'water_pump' });
-    }
+  for (const [x, y] of sites) {
+    stampPlant(state, x, y);
+    stampBuilding(state, { x: x + plant.w, y, kind: 'water_pump' });
   }
   const kinds = ['R', 'C', 'I'] as const;
   let n = 0;

@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { SAVE_VERSION } from '../../src/persistence/format.ts';
 import {
   advance,
   collectConsoleErrors,
@@ -23,7 +25,7 @@ test('static build: no debug API without ?debug=1; a save in IndexedDB survives 
   await page.goto('/?seed=11&size=32&speed=0&autosave=0');
   await expect(page).toHaveTitle('City Builder');
   await expect(page.locator('canvas#game')).toBeVisible();
-  await expect(page.getByTestId('hud-funds')).toHaveText('$20,000');
+  await expect(page.getByTestId('hud-funds')).toHaveText('$100,000');
   expect(await page.evaluate(() => typeof window.__city)).toBe('undefined');
 
   await gotoGame(page, { seed: 11, size: 32, speed: 0, autosave: 0 });
@@ -82,30 +84,31 @@ test('static build: leaving the tab autosaves to IndexedDB, a plain reload conti
   expect(errors).toEqual([]);
 });
 
-test('static build: a first-prototype (v1) file imports as a v2 city with the adaptation, saved to IndexedDB it keeps it (P2-07)', async ({ page }) => {
+test('static build: an old save file (v1, v2) is refused on import with the reason; the city in play stays (P3-D02)', async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await gotoGame(page, { seed: 12, size: 32, speed: 0, autosave: 0 });
-  await page.getByTestId('open-save-load').click();
-  await page.getByTestId('import-file').setInputFiles(resolve('fixtures/saves/legacy/golden-v1-midmonth.json'));
-  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
-  await expect(page.getByTestId('city-name')).toHaveText('Fixture Falls');
-  expect(await snapshot(page)).toMatchObject({ mapSize: 32, tick: 400 });
-  const adaptation = { startTick: 390, endTick: 1110 };
-  expect((await page.evaluate(() => window.__city!.getSim())).adaptation).toEqual(adaptation);
+  const at = await highwayFrame(page);
+  await selectTool(page, 'road');
+  await dragTiles(page, at(10, 0), at(10, 6));
+  await page.keyboard.press('Escape');
   const expected = await hash(page);
+  // A fixture with its format version set back: the v1 and v2 files of the earlier prototypes are gone.
+  const fixture = JSON.parse(readFileSync(resolve('fixtures/saves/e2e-start.json'), 'utf8')) as { version: number };
 
   await page.getByTestId('open-save-load').click();
-  await page.getByTestId('save-name').fill('migrated');
-  await page.getByTestId('save-submit').click();
-  await expect(page.getByTestId('save-status')).toHaveText('Saved as “migrated”');
+  await expect(page.getByTestId('storage-mode')).toContainText('Browser storage');
+  for (const version of [1, 2]) {
+    const name = `old-v${version}.citysave.json`;
+    const buffer = Buffer.from(JSON.stringify({ ...fixture, version }));
+    await page.getByTestId('import-file').setInputFiles({ name, mimeType: 'application/json', buffer });
+    await expect(page.getByTestId('save-status'), name).toContainText('Saved by an older version; this build cannot read it');
+    await expect(page.getByTestId('save-status'), name).toContainText(`version ${version}, this build reads ${SAVE_VERSION}`);
+    expect(await hash(page), name).toBe(expected);
+  }
+  await expect(page.getByTestId('save-load-dialog')).toContainText('No saves yet.'); // nothing was written to IndexedDB
   await page.keyboard.press('Escape');
-  await page.reload(); // ?seed=12: a fresh city; the v2 save waits in IndexedDB
-  await waitForGame(page);
-  await page.getByTestId('open-save-load').click();
-  await page.getByTestId('save-load-migrated').click();
   await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
   expect(await hash(page)).toBe(expected);
-  expect((await page.evaluate(() => window.__city!.getSim())).adaptation).toEqual(adaptation);
   expect(errors).toEqual([]);
 });
 

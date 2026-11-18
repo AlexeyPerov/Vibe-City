@@ -1,7 +1,7 @@
 <script lang="ts">
   import { MediaQuery } from 'svelte/reactivity';
   import { BALANCE } from '../../core/config/balance.ts';
-  import { formatCount, formatGameDate, formatMoney, formatMoneyDelta, formatMonthYear } from '../format.ts';
+  import { formatCount, formatGameDate, formatMoney, formatMoneyDelta } from '../format.ts';
   import { en } from '../i18n/en.ts';
   import { TOP_BAR_ICONS_WIDTH } from '../hud-layout.ts';
   import { getHud } from '../session-context.ts';
@@ -32,7 +32,6 @@
   const { bridge, snapshot } = getHud();
   const snap = $derived(snapshot.current);
   const h = en.hud;
-  const adaptation = $derived(snap.adaptation);
   /**
    * A narrow window (UX review Medium 7): the buttons show their icons only, so the bar keeps one row;
    * their names stay in the accessible labels and lead the tips.
@@ -97,18 +96,6 @@
     </span>
     <span class="divider" aria-hidden="true"></span>
     <SpeedControl />
-    {#if adaptation}
-      <span class="divider" aria-hidden="true"></span>
-      <span
-        class="stat adaptation num"
-        role="note"
-        aria-label={h.adaptation.label(adaptation.monthsLeft)}
-        data-tip={h.adaptation.hint(adaptation.monthsLeft, adaptation.scale, formatMonthYear(adaptation.endDate))}
-        data-testid="hud-adaptation"
-      >
-        <Icon name="clock" size={14} />{h.adaptation.chip(adaptation.monthsLeft)}
-      </span>
-    {/if}
   </div>
 
   <div class="card hud-panel right">
@@ -294,17 +281,6 @@
 
   .delta.down {
     color: var(--hud-bad);
-  }
-
-  .adaptation {
-    color: var(--hud-warn);
-    font-size: 12px;
-    font-weight: 600;
-    cursor: help;
-  }
-
-  .adaptation :global(.icon) {
-    color: var(--hud-warn);
   }
 
   /* The Budget or Services button while its side panel is open. */

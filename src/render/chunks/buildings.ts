@@ -1,7 +1,9 @@
 // Buildings of one chunk (D-17, ARCHITECTURE §7): the cached procedural mesh of every building whose
 // anchor (top-left footprint tile) lies in the chunk, turned to face its road and moved into place,
-// merged into one mesh that casts and receives shadows. A 2×2 straddling a chunk border belongs to
-// its anchor's chunk only. Pure geometry here; the chunk manager owns the Babylon meshes.
+// merged into one mesh that casts and receives shadows. A building straddling a chunk border (up to
+// 4×4 since proto-3) belongs to its anchor's chunk only. An oblong footprint (3×2, 1×2, 2×1) only
+// faces north or south, so it stays w × h; a square one faces any side. Pure geometry here; the
+// chunk manager owns the Babylon meshes.
 //
 // The layer remembers the footprint of every building it drew, so a removed building (gone from the
 // state) still names its chunk, and effects can puff dust where it stood. It also keeps each chunk's
@@ -11,7 +13,7 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import type { WorldChange } from '../../core/events.ts';
 import type { GameState } from '../../core/state.ts';
-import { RoadType, type TileIndex, type TileRect } from '../../core/types.ts';
+import { MAX_FOOTPRINT_SIDE, RoadType, type TileIndex, type TileRect } from '../../core/types.ts';
 import type { Building } from '../../core/world/buildings.ts';
 import { chunkIdOf, type ChunkId, type DirtyChannel } from '../../core/world/chunks.ts';
 import type { World } from '../../core/world/world.ts';
@@ -49,18 +51,23 @@ function isRoad(world: World, x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < world.width && y < world.height && world.road[y * world.width + x] !== RoadType.None;
 }
 
+/** The sides an oblong footprint may face: north and south keep it w × h (`assembleBuildings`). */
+const LONG_SIDES = [SIDES[0], SIDES[2]] as const;
+
 /**
  * Quarter turns that face a building towards the nearest road (highway included) straight off one
  * of its sides, up to `radius` tiles away (the road-access radius); ties go by `SIDES` order. With
- * no road in reach the front looks at the camera (0).
+ * no road in reach the front looks at the camera (0). An oblong building (w ≠ h) looks only north or
+ * south, to the nearer road of those two sides; north when neither has one.
  */
 export function buildingFacing(
   world: World,
   b: Pick<Building, 'x' | 'y' | 'w' | 'h'>,
   radius: number = BALANCE.roads.accessRadius,
 ): QuarterTurns {
+  const sides = b.w === b.h ? SIDES : LONG_SIDES;
   for (let d = 1; d <= radius; d++) {
-    for (const { dx, dy, turns } of SIDES) {
+    for (const { dx, dy, turns } of sides) {
       const span = dx === 0 ? b.w : b.h;
       for (let k = 0; k < span; k++) {
         const x = dx === 0 ? b.x + k : dx > 0 ? b.x + b.w - 1 + d : b.x - d;
@@ -72,15 +79,19 @@ export function buildingFacing(
   return 0;
 }
 
-/** A building mesh in its local frame ([0, size]² in XZ, front −Z) and where it goes. */
+/** A building mesh in its local frame ([0, w] × [0, h] in XZ, front −Z) and where it goes. */
 export interface PlacedBuilding {
   mesh: PackedMeshData;
   /** World position of the footprint's (0, 0) corner. */
   x: number;
   z: number;
-  /** Footprint side in tiles (1 or 2). */
-  size: number;
-  /** Quarter turns about the footprint centre (`MeshBuilder.rotateY` sense). */
+  /** Footprint in tiles along X and Z. */
+  w: number;
+  h: number;
+  /**
+   * Quarter turns about the footprint centre (`MeshBuilder.rotateY` sense). An oblong footprint takes
+   * only 0 or 2 (an odd turn would swap its sides and leave the w × h tiles).
+   */
   turns: number;
   /**
    * The same building, already placed, in an earlier assembled mesh (first vertex `v`, first index
@@ -98,15 +109,16 @@ const TURNS: readonly (readonly [number, number, number, number])[] = [
 ];
 
 /**
- * World (x, z) of a point (lx, lz) of a building's local frame, the footprint's (0, 0) corner at
- * (x, z) and turned like `assembleBuildings` turns it (incinerator smoke, P2-08).
+ * World (x, z) of a point (lx, lz) of a building's local frame, the w × h footprint's (0, 0) corner
+ * at (x, z) and turned like `assembleBuildings` turns it (smoke of the waste-to-energy stack, P2-08).
  */
-export function placedPoint(x: number, z: number, size: number, turns: number, lx: number, lz: number): [number, number] {
+export function placedPoint(x: number, z: number, w: number, h: number, turns: number, lx: number, lz: number): [number, number] {
   const [a, b, c, d] = TURNS[((Math.round(turns) % 4) + 4) % 4]!;
-  const half = size / 2;
-  const dx = lx - half;
-  const dz = lz - half;
-  return [x + half + a * dx + b * dz, z + half + c * dx + d * dz];
+  const hw = w / 2;
+  const hh = h / 2;
+  const dx = lx - hw;
+  const dz = lz - hh;
+  return [x + hw + a * dx + b * dz, z + hh + c * dx + d * dz];
 }
 
 /**
@@ -127,7 +139,7 @@ export function assembleBuildings(parts: readonly PlacedBuilding[]): PackedMeshD
   const indices = new Uint32Array(indexCount);
   let v = 0;
   let n = 0;
-  for (const { mesh, x, z, size, turns, reuse } of parts) {
+  for (const { mesh, x, z, w, h, turns, reuse } of parts) {
     const src = mesh.positions;
     const nrm = mesh.normals;
     const count = src.length / 3;
@@ -155,12 +167,13 @@ export function assembleBuildings(parts: readonly PlacedBuilding[]): PackedMeshD
       normals.set(nrm, v * 4);
     } else {
       const [a, b, c, d] = TURNS[k]!;
-      const half = size / 2;
-      const cx = x + half;
-      const cz = z + half;
+      const hw = w / 2;
+      const hh = h / 2;
+      const cx = x + hw;
+      const cz = z + hh;
       for (let j = 0; j < src.length; j += 3) {
-        const dx = src[j]! - half;
-        const dz = src[j + 2]! - half;
+        const dx = src[j]! - hw;
+        const dz = src[j + 2]! - hh;
         positions[o + j] = cx + a * dx + b * dz;
         positions[o + j + 1] = src[j + 1]!;
         positions[o + j + 2] = cz + c * dx + d * dz;
@@ -301,10 +314,12 @@ export class BuildingLayer implements ChunkLayer {
 
   /**
    * Every building stays inside its footprint (procgen `FOOTPRINT_MARGIN`) and below
-   * `MAX_BUILDING_HEIGHT`; a 2×2 anchored on the last row or column reaches one tile past the chunk.
+   * `MAX_BUILDING_HEIGHT`; one anchored on the last row or column reaches up to
+   * `MAX_FOOTPRINT_SIDE − 1` tiles past the chunk.
    */
   bounds(rect: TileRect): MeshBounds {
-    return { min: [rect.x, 0, rect.y], max: [rect.x + rect.w + 1, MAX_BUILDING_HEIGHT, rect.y + rect.h + 1] };
+    const over = MAX_FOOTPRINT_SIDE - 1;
+    return { min: [rect.x, 0, rect.y], max: [rect.x + rect.w + over, MAX_BUILDING_HEIGHT, rect.y + rect.h + over] };
   }
 
   build(state: GameState, chunk: ChunkId, rect: TileRect): PackedMeshData | null {
@@ -338,7 +353,7 @@ export class BuildingLayer implements ChunkLayer {
         const mesh = this.cache.get(visual);
         const old = before.get(id);
         const same = previous && old && old.key === key && old.turns === turns;
-        parts.push({ mesh, x, z: y, size: b.w, turns, ...(same ? { reuse: { data: previous.data, v: old.v, i: old.i } } : {}) });
+        parts.push({ mesh, x, z: y, w: b.w, h: b.h, turns, ...(same ? { reuse: { data: previous.data, v: old.v, i: old.i } } : {}) });
         if (same) this.#reused++;
         else this.#placed++;
         drawn.push({ id, key, turns, v, i });

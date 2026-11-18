@@ -1,3 +1,5 @@
+// HISTORICAL since proto-3 (DECISIONS proto-3 P3-D11): excluded from `npm test` (vite.config.ts), run with
+// `HISTORICAL=1 npm test -- tools/balance`; P3-15 replaces it with the proto-3 targets.
 // Balance goals of GAME_DESIGN §10 of the first prototype, played by the autoplayer on 64×64 maps with
 // seeds 1–5 (T16); they still hold under proto-2. The proto-2 targets of PLAN §6 are checked in
 // balance-proto2.scenario.test.ts. Every run is a pure function of (strategy, seed, months), so runs

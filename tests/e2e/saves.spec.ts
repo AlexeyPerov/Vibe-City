@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { SAVE_VERSION } from '../../src/persistence/format.ts';
 import { saveMetaOf } from '../../src/persistence/slots.ts';
 import { advance, collectConsoleErrors, dragTiles, gotoGame, hash, highwayFrame, selectTool, snapshot, waitForGame } from './helpers.ts';
 
@@ -9,8 +10,19 @@ import { advance, collectConsoleErrors, dragTiles, gotoGame, hash, highwayFrame,
 // (playwright.config.ts), never in the developer's ./saves/.
 
 const SAVES_DIR = resolve('test-results/e2e-saves');
-/** An immutable first-prototype save (fixtures/saves/legacy/README.md), imported as a file. */
-const GOLDEN_V1_MIDMONTH = resolve('fixtures/saves/legacy/golden-v1-midmonth.json');
+/** What the game says of a save of an older version (`outdated_format`): no migrations (P3-D02). */
+const OUTDATED = 'Saved by an older version; this build cannot read it';
+
+/**
+ * The text of a save file of an older format version: a fixture with its `version` set back. The files of
+ * proto-2 (v2) and of the first prototype (v1) are gone; the version decides, the rest is not read.
+ */
+function oldSave(version: number): string {
+  const file = JSON.parse(readFileSync(resolve('fixtures/saves/e2e-start.json'), 'utf8')) as { version: number };
+  expect(version).toBeLessThan(SAVE_VERSION);
+  file.version = version;
+  return JSON.stringify(file);
+}
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -112,7 +124,7 @@ test('Save as writes a dev file, ?load= restores it bit for bit, Delete removes 
   await expect(page.getByTestId(`save-row-${slot}`)).toContainText(`${before.population.toLocaleString('en-US')} residents`);
   const file = resolve(SAVES_DIR, `${slot}.json`);
   expect(existsSync(file)).toBe(true);
-  expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ format: 'city-builder-save', version: 2, name: 'E2E Saveton' });
+  expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ format: 'city-builder-save', version: SAVE_VERSION, name: 'E2E Saveton' });
 
   // Same name again: the button asks before overwriting.
   await page.getByTestId('save-submit').click();
@@ -172,28 +184,57 @@ test('export downloads a .citysave.json, import brings the city back, a wrong fi
   await page.getByTestId('import-file').setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from('{"a":1}') });
   await expect(page.getByTestId('save-status')).toHaveText('This is not a City Builder save');
   const future = JSON.parse(readFileSync(path, 'utf8')) as { version: number };
-  future.version = 3;
+  future.version = SAVE_VERSION + 1;
   await page.getByTestId('import-file').setInputFiles({ name: 'future.citysave.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(future)) });
   await expect(page.getByTestId('save-status')).toContainText('newer version');
   expect(await hash(page)).toBe(expected);
   expect(errors).toEqual([]);
 });
 
-test('a first-prototype (v1) file imports as a v2 city with the 24-month adaptation; its export is v2 and keeps it (P2-07)', async ({ page }) => {
+test('an old save file (v1, v2) is refused on import with the reason; the city in play stays, nothing is written (P3-D02)', async ({ page }) => {
+  const saves = await pageSaves(page);
   const errors = await boot(page, '?seed=34&speed=0');
-  await page.getByTestId('open-save-load').click();
-  await page.getByTestId('import-file').setInputFiles(GOLDEN_V1_MIDMONTH);
-  await expect(page.getByTestId('save-load-dialog')).toHaveCount(0);
-  await expect(page.getByTestId('city-name')).toHaveText('Fixture Falls');
-  expect(await snapshot(page)).toMatchObject({ mapSize: 32, tick: 400 });
-  const sim = await page.evaluate(() => window.__city!.getSim());
-  expect(sim).toMatchObject({ adaptation: { startTick: 390, endTick: 1110 }, adaptationMonthsLeft: 24, firesAllowed: false });
+  await buildStreet(page); // a played city: a replacing import would keep it first
+  const expected = await hash(page);
 
   await page.getByTestId('open-save-load').click();
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-save').click()]);
-  const path = test.info().outputPath(download.suggestedFilename());
-  await download.saveAs(path);
-  expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ version: 2, state: { version: 2, tick: 400, adaptation: { startTick: 390, endTick: 1110 } } });
+  for (const version of [1, 2]) {
+    const name = `old-v${version}.citysave.json`;
+    await page.getByTestId('import-file').setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(oldSave(version)) });
+    const status = page.getByTestId('save-status');
+    await expect(status, name).toContainText(OUTDATED);
+    await expect(status, name).toContainText(`version ${version}, this build reads ${SAVE_VERSION}`);
+    await expect(page.getByTestId('save-load-dialog')).toBeVisible(); // the dialog stays open on the reason
+    expect(await hash(page), name).toBe(expected);
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('city-name')).toHaveText('New City');
+  expect(await hash(page)).toBe(expected);
+  expect(saves.puts).toEqual([]); // nothing kept as a previous city: the file was refused first
+  expect(errors).toEqual([]);
+});
+
+test('old saves in the list are marked outdated: no Load button, only delete; an old autosave at start opens the dialog with the reason (P3-D02)', async ({ page }) => {
+  const saves = await pageSaves(page, { autosave: oldSave(2), 'old-town': oldSave(1) });
+  const errors = await boot(page, '?speed=0'); // a plain page load continues the autosave: it cannot be read
+  const dialog = page.getByTestId('save-load-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(page.getByTestId('save-status')).toContainText(`Could not load “autosave” at start, a new city began instead. ${OUTDATED}.`);
+  expect((await snapshot(page)).tick).toBe(0); // a new city instead
+
+  for (const slot of ['autosave', 'old-town']) {
+    const row = page.getByTestId(`save-row-${slot}`);
+    await expect(row, slot).toContainText('Starter Town');
+    await expect(page.getByTestId(`save-outdated-${slot}`)).toHaveText(OUTDATED);
+    await expect(page.getByTestId(`save-load-${slot}`)).toHaveCount(0);
+    await expect(page.getByTestId(`save-delete-${slot}`)).toBeVisible();
+  }
+  await page.getByTestId('save-delete-old-town').click();
+  await page.getByTestId('save-delete-confirm-old-town').click();
+  await expect(page.getByTestId('save-status')).toHaveText('Deleted “old-town”');
+  await expect(page.getByTestId('save-row-old-town')).toHaveCount(0);
+  expect(saves.files.has('old-town')).toBe(false);
+  await expect(page.getByTestId('save-outdated-autosave')).toBeVisible();
   expect(errors).toEqual([]);
 });
 

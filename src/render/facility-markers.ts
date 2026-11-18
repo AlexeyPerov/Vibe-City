@@ -2,7 +2,7 @@
 // road, power or water, its department unfunded — or that works at its limit while people it reaches
 // go short (facility-status.ts). One thin-instance host per marker kind; the pins keep a constant size
 // on screen and draw over the city (like the overlays, D-42), so a marker is never hidden behind a
-// tower. The layer also knows which incinerators work: their stacks smoke (vfx.ts).
+// tower. The layer also knows which waste-to-energy plants work: their stacks smoke (vfx.ts).
 //
 // Statuses follow world changes (buildings, roads, utilities on the `overlays` channel) and funding,
 // which changes no tile: the layer compares the six funding levels every frame (cheap) instead of
@@ -22,11 +22,11 @@ import type { WasteMassReport } from '../core/contracts.ts';
 import type { SimEvent, WorldChange } from '../core/events.ts';
 import { allocateServices, type CityServices } from '../core/sim/services.ts';
 import type { GameState } from '../core/state.ts';
-import { DEPARTMENTS, SERVICE_KINDS } from '../core/types.ts';
+import { DEPARTMENTS } from '../core/types.ts';
 import type { Building } from '../core/world/buildings.ts';
-import { serviceBuildingKind } from '../core/config/civic.ts';
+import { serviceOfKind } from '../core/config/civic.ts';
 import type { GameSession, Unsubscribe } from '../game/session.ts';
-import { incineratorStackTop } from '../procgen/buildings/index.ts';
+import { wasteToEnergyStackTop } from '../procgen/buildings/index.ts';
 import { billboardMatrix } from './discs.ts';
 import { facilityVisuals, MARKER_KINDS, overloadedServices, overloadedWastePlants, type FacilityVisual, type MarkerKind } from './facility-status.ts';
 import { MARKER_HEIGHT, markerMesh } from './marker-shapes.ts';
@@ -37,13 +37,13 @@ import { buildingFacing, placedPoint } from './chunks/buildings.ts';
 export const MARKER_PX = 30;
 /** Gap between a building's top and its marker's tip, world units. */
 const MARKER_GAP = 0.12;
-/** Highest a pin's tip sits above the ground before the gap (the incinerator stack is ~4 high). */
+/** Highest a pin's tip sits above the ground before the gap (stacks and towers reach 2–6). */
 const MARKER_MAX_BASE = 1.5;
 /** Shortest real time between two overload recomputations while the city grows. */
 export const OVERLOAD_INTERVAL_MS = 500;
 const INITIAL_CAPACITY = 16;
 
-/** Where an incinerator's stack lets smoke out, in world coordinates. */
+/** Where a waste-to-energy plant's stack lets smoke out, in world coordinates. */
 export interface SmokeEmitter {
   id: number;
   x: number;
@@ -128,7 +128,7 @@ export class FacilityMarkers {
     return this.#visuals;
   }
 
-  /** Working incinerators' stack tops. */
+  /** Working waste-to-energy plants' stack tops. */
   get emitters(): readonly SmokeEmitter[] {
     return this.#emitters;
   }
@@ -192,9 +192,9 @@ export class FacilityMarkers {
   }
 
   #computeOverloaded(state: GameState): Set<number> {
-    const kinds = new Set(SERVICE_KINDS.map(serviceBuildingKind));
+    // Several kinds share a service (proto-3): any building that provides one needs the allocation.
     const services = (): CityServices => this.#session.diagnostics?.().services ?? allocateServices(state);
-    const out = state.buildings.some((b) => (kinds as Set<string>).has(b.kind)) ? overloadedServices(state, services()) : new Set<number>();
+    const out = state.buildings.some((b) => serviceOfKind(b.kind) !== null) ? overloadedServices(state, services()) : new Set<number>();
     for (const id of overloadedWastePlants(state, this.#waste)) out.add(id);
     return out;
   }
@@ -205,8 +205,8 @@ export class FacilityMarkers {
       if (!v.smoking) continue;
       const b = state.buildingIndex.get(v.id);
       if (!b) continue;
-      const [lx, ly, lz] = incineratorStackTop(b.variant);
-      const [x, z] = placedPoint(b.x, b.y, b.w, buildingFacing(state.world, b), lx, lz);
+      const [lx, ly, lz] = wasteToEnergyStackTop(b.variant);
+      const [x, z] = placedPoint(b.x, b.y, b.w, b.h, buildingFacing(state.world, b), lx, lz);
       out.push({ id: b.id, x, y: ly, z });
     }
     return out;
@@ -220,7 +220,7 @@ export class FacilityMarkers {
       const b = state.buildingIndex.get(v.id);
       if (!b) continue;
       const host = this.#grow(this.#hosts[v.marker]);
-      // Over the building's body, not over an incinerator's stack: the pins draw over everything anyway.
+      // Over the building's body, not over a stack or a tower: the pins draw over everything anyway.
       const top = Math.min(this.#heightOf(b), MARKER_MAX_BASE) + MARKER_GAP;
       billboardMatrix(host.matrices, host.count * 16, b.x + b.w / 2, top, b.y + b.h / 2, scale);
       host.count++;

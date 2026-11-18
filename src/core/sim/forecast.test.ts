@@ -3,7 +3,7 @@ import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
 import { openLedger } from '../contracts.ts';
 import { hashState } from '../hash.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { isMonthStart } from './clock.ts';
 import { economySystem } from './economy.ts';
@@ -23,10 +23,10 @@ function town(): GameState {
   for (let x = 2; x < 10; x++) stampBuilding(state, { x, y: HIGHWAY_ROW + 1, kind: 'R', level: 2 });
   for (let x = 10; x < 13; x++) stampBuilding(state, { x, y: HIGHWAY_ROW + 1, kind: 'C', level: 2 });
   stampBuilding(state, { x: 13, y: HIGHWAY_ROW + 1, kind: 'I', level: 1 });
-  stampBuilding(state, { x: 14, y: HIGHWAY_ROW + 1, kind: 'power_plant', w: 2, h: 2 });
-  stampBuilding(state, { x: 16, y: HIGHWAY_ROW + 1, kind: 'water_pump' });
-  stampBuilding(state, { x: 18, y: HIGHWAY_ROW + 1, kind: 'school', w: 2, h: 2 });
-  run(state, { type: 'placeBuilding', kind: 'park', x: 20, y: HIGHWAY_ROW + 1 }); // a site: upkeep already
+  stampPlaceable(state, 'coal_plant', 14, HIGHWAY_ROW + 1); // 4×4: tiles 14..17
+  stampPlaceable(state, 'water_pump', 18, HIGHWAY_ROW + 1);
+  stampPlaceable(state, 'primary_school', 19, HIGHWAY_ROW + 1);
+  run(state, { type: 'placeBuilding', kind: 'park', x: 21, y: HIGHWAY_ROW + 1 }); // a site: upkeep already
   run(state, { type: 'buildRoad', path: [5, 6, 7, 8].map((y) => ({ x: 22, y })) });
   run(state, { type: 'setFunding', department: 'education', level: 55 });
   run(state, { type: 'setTaxRate', zone: 'C', rate: 9 });
@@ -43,9 +43,10 @@ describe('12-month forecast (P2-03)', () => {
     const state = town();
     run(state, { type: 'takeLoan' });
     // Close to its end: 8 payments left, the last one inside the window.
-    let loan = state.economy.loan!;
+    expect(state.economy.loans).toHaveLength(1);
+    let loan = state.economy.loans[0]!;
     for (let k = 0; k < 52; k++) loan = loanAfterPayment(loan)!;
-    state.economy.loan = loan;
+    state.economy.loans = [loan];
     for (let d = 0; d < 10; d++) stepTick(state, [], FROZEN); // mid-month: some days already gone
     const f = forecast(state);
     expect(f.months).toHaveLength(BALANCE.finance.forecastMonths);
@@ -55,19 +56,19 @@ describe('12-month forecast (P2-03)', () => {
       stepToClose(state);
       const report = state.economy.lastMonth!;
       expect(report.monthStartTick, `month ${k}`).toBe(month.monthStartTick);
-      expect(report.cashflow!.taxes, `taxes ${k}`).toBe(month.taxes);
-      expect(report.cashflow!.operatingExpenses, `operating ${k}`).toBe(month.operatingExpenses);
+      expect(report.cashflow.taxes, `taxes ${k}`).toBe(month.taxes);
+      expect(report.cashflow.operatingExpenses, `operating ${k}`).toBe(month.operatingExpenses);
       expect(report.expenses.loanInterest, `interest ${k}`).toBe(month.interest);
-      expect(report.cashflow!.principalPaid, `principal ${k}`).toBe(month.principal);
+      expect(report.cashflow.principalPaid, `principal ${k}`).toBe(month.principal);
       expect(report.funds, `closing ${k}`).toBe(month.closingFunds);
     }
-    expect(state.economy.loan).toBeNull();
+    expect(state.economy.loans).toEqual([]);
     expect(f.months.slice(8).every((m) => m.principal === 0 && m.interest === 0)).toBe(true);
     expect(f.months[7]!.principal).toBe(206);
     expect(f.months[0]!.taxes).toBeGreaterThan(0);
     // Upkeep of the park site and the school at 55% are in it.
     const upkeep = f.months[11]!.operatingExpenses;
-    expect(upkeep).toBe(state.economy.lastMonth!.cashflow!.operatingExpenses);
+    expect(upkeep).toBe(state.economy.lastMonth!.cashflow.operatingExpenses);
     expect(state.economy.lastMonth!.expenses.parks).toBe(placeableSpec('park').upkeep);
   });
 
@@ -86,10 +87,10 @@ describe('12-month forecast (P2-03)', () => {
     const rich = town();
     expect(forecast(rich).firstNegative).toBeNull();
     const poor = blankGame();
-    stampBuilding(poor, { kind: 'hospital', x: 10, y: 20, w: 2, h: 2 }); // upkeep, no income
+    stampPlaceable(poor, 'clinic', 10, 20); // upkeep, no income
     poor.economy.funds = 1_000;
     poor.economy.ledger = openLedger(1_000);
-    const upkeep = placeableSpec('hospital').upkeep;
+    const upkeep = placeableSpec('clinic').upkeep;
     const f = forecast(poor);
     const first = Math.floor(1_000 / upkeep); // the month whose close goes below zero
     expect(f.firstNegative).toBe(first);

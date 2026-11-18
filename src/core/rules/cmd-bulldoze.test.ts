@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
+import { placeableSpec } from '../config/civic.ts';
 import { RoadType, ZoneType } from '../types.ts';
 import { densityAt, setZone } from '../world/density.ts';
 import { idx } from '../world/world.ts';
 import { demolitionCost } from './cmd-bulldoze.ts';
 import type { Command } from './commands.ts';
 import { HIGHWAY_NET } from './roads.ts';
-import { blankGame, changedTiles, HIGHWAY_ROW, run, snapshotBase, stampBuilding } from './test-helpers.ts';
+import { blankGame, changedTiles, HIGHWAY_ROW, run, snapshotBase, stampBuilding, stampPlaceable } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
 
 const { costs } = BALANCE;
@@ -69,18 +70,21 @@ describe('bulldoze', () => {
     expect(demolitionCost({ kind: 'C', level: 2, state: 'active', w: 1, h: 1 })).toBe(20);
     expect(demolitionCost({ kind: 'I', level: 1, state: 'construction', w: 1, h: 1 })).toBe(10);
     expect(demolitionCost({ kind: 'R', level: 3, state: 'abandoned', w: 2, h: 2 })).toBe(4 * costs.bulldozeAbandonedPerTile);
-    expect(demolitionCost({ kind: 'power_plant', level: 1, state: 'active', w: 2, h: 2 })).toBe(1000);
-    expect(demolitionCost({ kind: 'water_pump', level: 1, state: 'active', w: 1, h: 1 })).toBe(300);
+    // Placed kinds: the catalog's demolition price (SC4 Bulldoze Cost), whatever the size or state.
+    const coal = placeableSpec('coal_plant');
+    expect(demolitionCost({ kind: 'coal_plant', level: 1, state: 'active', w: coal.w, h: coal.h })).toBe(coal.demolishCost);
+    expect(demolitionCost({ kind: 'water_pump', level: 1, state: 'active', w: 1, h: 1 })).toBe(placeableSpec('water_pump').demolishCost);
+    expect(demolitionCost({ kind: 'clinic', level: 1, state: 'construction', w: 2, h: 2 })).toBe(placeableSpec('clinic').demolishCost);
 
     const state = blankGame();
-    const plant = stampBuilding(state, { kind: 'power_plant', x: 2, y: 20, w: 2, h: 2 });
+    const plant = stampPlaceable(state, 'coal_plant', 0, 20);
     const shop = stampBuilding(state, { kind: 'C', x: 5, y: 20, level: 2 });
     const ruin = stampBuilding(state, { kind: 'R', x: 6, y: 20, state: 'abandoned' });
     const before = snapshotBase(state);
     const { result, spent, ctx } = run(state, { type: 'bulldoze', rect: { x: 3, y: 20, w: 4, h: 1 } });
-    expect(result.cost).toBe(1000 + 20 + costs.bulldozeAbandonedPerTile);
+    expect(result.cost).toBe(coal.demolishCost + 20 + costs.bulldozeAbandonedPerTile);
     expect(spent).toBe(result.cost);
-    expect(result.affected).toHaveLength(6);
+    expect(result.affected).toHaveLength(coal.w * coal.h + 2);
     expect(result.affected).toEqual(changedTiles(before, state));
     expect(ctx.changes.buildingsRemoved).toEqual([plant.id, shop.id, ruin.id]);
     expect(state.buildings).toEqual([]);

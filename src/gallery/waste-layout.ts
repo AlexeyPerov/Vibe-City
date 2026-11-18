@@ -1,9 +1,10 @@
 // Waste section of the gallery (P2-08, pure, no Babylon): landfill sites of 2×2 tiles at every fill
-// stage, litter of every level at buildings, street piles, and burnt-out buildings next to abandoned
-// ones. Bands go into the screen like the building gallery; screen coordinates as in decor-layout.ts:
-// s to the screen right, d into the screen, a world point (x, z) = (s − d, s + d).
+// stage, litter of every level at buildings, street piles, burnt-out buildings next to abandoned
+// ones, and the waste plants of proto-3 (recycling 3×2, waste-to-energy 4×4) finished and under
+// construction. Bands go into the screen like the building gallery; screen coordinates as in
+// decor-layout.ts: s to the screen right, d into the screen, a world point (x, z) = (s − d, s + d).
 
-import { zoneKey, type BuildingKey } from '../procgen/buildings/index.ts';
+import { describeBuilding, generateBuilding, placedKey, triangleBudget, zoneKey, type BuildingKey } from '../procgen/buildings/index.ts';
 import { meshBounds, triangleCount, type MeshData } from '../procgen/mesh-data.ts';
 import {
   FENCE,
@@ -14,7 +15,7 @@ import {
   WASTE_LEVELS,
   type LandfillStage,
 } from '../procgen/waste/index.ts';
-import type { Caption } from './layout.ts';
+import { civicKindsOf, PLACED_NAMES, type Caption } from './layout.ts';
 
 export type WasteTileKind = 'landfill' | 'lot' | 'grass' | 'road';
 
@@ -152,12 +153,31 @@ function burnt(out: WasteLayout, seed: number, d: number): void {
   out.captions.push({ kind: 'band', text: 'Fire', detail: 'abandoned vs burnt out', x: left.x, z: left.z });
 }
 
+/** Back band: the waste plants at their catalog footprints, finished and under construction. */
+function plants(out: WasteLayout, seed: number, d: number): void {
+  let s = 0;
+  for (const kind of civicKindsOf('waste')) {
+    for (const state of ['active', 'construction'] as const) {
+      const key = placedKey(kind, seed + 1, state);
+      const { x, z } = at(s, d);
+      out.buildings.push({ key, x, z });
+      for (let v = 0; v < key.h; v++) for (let u = 0; u < key.w; u++) out.tiles.push({ kind: 'lot', x: x + u, z: z + v });
+      const tris = triangleCount(generateBuilding(key));
+      label(out, s + key.w, d, state === 'active' ? PLACED_NAMES[kind] : `${PLACED_NAMES[kind]} · ${describeBuilding(key)}`, tris, triangleBudget(key));
+      s += Math.max(key.w, key.h) + 1.2;
+    }
+  }
+  const left = at(-0.35, d);
+  out.captions.push({ kind: 'band', text: 'Waste plants', detail: 'recycling and waste-to-energy', x: left.x, z: left.z });
+}
+
 /** The whole waste section; `seed` (the gallery's seed offset) reseeds heaps and buildings. */
 export function layoutWaste(seed: number): WasteLayout {
   const out: WasteLayout = { tiles: [], parts: [], buildings: [], labels: [], captions: [], overBudget: 0 };
   landfills(out, seed);
   litter(out, seed, 4);
   burnt(out, seed, 9);
+  plants(out, seed, 14);
   return out;
 }
 

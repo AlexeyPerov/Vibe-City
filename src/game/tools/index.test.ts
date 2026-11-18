@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BALANCE } from '../../core/config/balance.ts';
+import { placeableSpec } from '../../core/config/civic.ts';
 import { blankGame, HIGHWAY_ROW, stampBuilding } from '../../core/rules/test-helpers.ts';
 import { DensityCode, RoadType, ZoneType, type TileRect } from '../../core/types.ts';
 import { createEmitter, type InputEvents, type TilePointerEvent } from '../input-events.ts';
 import { GameSession } from '../session.ts';
 import { MEMO_MAX_AGE_MS, NOTICE_MS, ToolController, type ToolUiState, type ToolView } from './index.ts';
+import { PLACED_KIND } from './place.ts';
 import type { PreviewTiles } from './preview-model.ts';
 
 const W = 32;
@@ -155,7 +157,9 @@ describe('ToolController', () => {
     t.emit('tileHover', pointer(8, 8));
     t.frame();
     expect(t.view.hoverFrame).toBeNull(); // the yellow footprint outline replaces it
-    expect(t.view.shown?.outline).toEqual({ x: 8, y: 8, w: 2, h: 2 });
+    const plant = placeableSpec(PLACED_KIND['place-power']!);
+    expect(t.view.shown?.outline).toEqual({ x: 8, y: 8, w: plant.w, h: plant.h });
+    expect(plant).toMatchObject({ kind: 'coal_plant', w: 4, h: 4 });
   });
 
   it('zone over the highway: red tiles match the issues; only the rest is zoned', () => {
@@ -423,7 +427,7 @@ describe('ToolController', () => {
     t.emit('tileDown', pointer(10, HIGHWAY_ROW + 1));
     t.emit('tileUp', pointer(10, HIGHWAY_ROW + 1));
     expect(before - t.session.state.economy.funds).toBe(p.result.cost);
-    expect(p.result.cost).toBe(BALANCE.civic.fire_station.cost);
+    expect(p.result.cost).toBe(placeableSpec('fire_station').cost);
     expect(t.session.state.buildings.at(-1)).toMatchObject({ kind: 'fire_station', state: 'construction' });
   });
 
@@ -436,6 +440,8 @@ describe('ToolController', () => {
     stampBuilding(state, { x: 11, y: 11, level: 2 });
     t.tools.selectFamily('services');
     t.press('KeyE'); // fire station
+    t.press('KeyE'); // primary school: 2×2 over the four lots
+    expect(t.tools.tool).toBe('place-school');
     t.emit('tileHover', pointer(10, 10));
     t.frame();
     expect(t.tools.state.preview).toMatchObject({ issue: 'buildings_in_way', severity: 'blocked', demolishTiles: [] });
@@ -452,21 +458,22 @@ describe('ToolController', () => {
     t.emit('tileHover', pointer(10, 10, { shift: true }));
     t.frame();
     const p = t.tools.state.preview!;
-    expect(p.cmd).toEqual({ type: 'placeBuilding', kind: 'fire_station', x: 10, y: 10, replace: true });
+    expect(p.cmd).toEqual({ type: 'placeBuilding', kind: 'primary_school', x: 10, y: 10, replace: true });
     expect(p).toMatchObject({ severity: 'ok', issue: null });
-    expect(p.result.cost).toBe(BALANCE.civic.fire_station.cost + 10 + 20);
+    expect(p.result.cost).toBe(placeableSpec('primary_school').cost + 10 + 20);
     expect(t.view.shown?.demolish).toEqual([at(10, 10), at(11, 11)]);
     expect(t.view.shown?.ok).toEqual([at(11, 10), at(10, 11)]);
     const before = state.economy.funds;
     t.emit('tileDown', pointer(10, 10, { shift: true }));
     t.emit('tileUp', pointer(10, 10, { shift: true }));
     expect(before - state.economy.funds).toBe(p.result.cost);
-    expect(state.buildings.map((b) => b.kind)).toEqual(['fire_station']);
+    expect(state.buildings.map((b) => b.kind)).toEqual(['primary_school']);
   });
 
   it('hovering, previewing and cancelling never charge; without money the tool is chosen, the click refused with its reason', () => {
     vi.useFakeTimers();
-    const t = setup(1000);
+    const funds = placeableSpec('clinic').cost - 1; // short of the clinic, enough for the landfill drag
+    const t = setup(funds);
     t.tools.selectFamily('services');
     t.press('KeyE');
     t.press('KeyE');
@@ -483,7 +490,7 @@ describe('ToolController', () => {
     t.emit('tileDown', pointer(10, HIGHWAY_ROW + 1));
     t.emit('tileUp', pointer(10, HIGHWAY_ROW + 1));
     expect(t.tools.lastAction?.result.ok).toBe(false);
-    expect(t.session.state.economy.funds).toBe(1000);
+    expect(t.session.state.economy.funds).toBe(funds);
     expect(t.session.state.buildings).toHaveLength(0);
     t.frame();
     expect(t.tools.state.notice).toMatchObject({ issue: 'insufficient_funds' });
@@ -495,7 +502,7 @@ describe('ToolController', () => {
     t.press('Escape');
     t.emit('tileUp', pointer(12, 14));
     expect(t.session.state.world.zone[at(11, 13)]).toBe(ZoneType.None);
-    expect(t.session.state.economy.funds).toBe(1000);
+    expect(t.session.state.economy.funds).toBe(funds);
   });
 
   it('the density brush paints the chosen density over a built lot; its preview names the change', () => {

@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { deserialize, parseSaveText } from '../../persistence/format.ts';
 import { BALANCE } from '../config/balance.ts';
+import { placeableSpec } from '../config/civic.ts';
 import { emptyExpenses } from '../contracts.ts';
 import type { SimEvent } from '../events.ts';
 import type { Command } from '../rules/commands.ts';
-import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
 import { nextFloat, nextInt, seedRng } from '../rng.ts';
 import { validateCommand } from '../rules/validate.ts';
 import type { GameState } from '../state.ts';
@@ -33,7 +34,6 @@ import { stepTick, SYSTEMS } from './tick.ts';
 
 const { incomePerUnit, roadUpkeep } = BALANCE.economy;
 const { historyMonths } = BALANCE.finance;
-const { utilities } = BALANCE;
 
 /**
  * Stamped cities here are fixtures for the formulas, not lots that obey the growth rules (no road
@@ -79,7 +79,7 @@ describe('computeStats', () => {
     stampBuilding(state, { x: 15, y: 10, kind: 'R', level: 2, state: 'abandoned' });
     stampBuilding(state, { x: 16, y: 10, kind: 'C', level: 2 });
     stampBuilding(state, { x: 17, y: 10, kind: 'I', level: 3, w: 2, h: 2 });
-    stampBuilding(state, { x: 20, y: 10, kind: 'power_plant', w: 2, h: 2 });
+    stampPlaceable(state, 'coal_plant', 24, 10);
     stampBuilding(state, { x: 22, y: 10, kind: 'R', level: 3, w: 2, h: 2 });
 
     const stats = computeStats(state);
@@ -307,7 +307,7 @@ describe('explainDemand', () => {
   it('jobs for every worker: homes want to grow; too many shops want customers', () => {
     const state = blankGame();
     connectedRoad(state);
-    place(state, 'power_plant', 28, 5);
+    place(state, 'coal_plant', 28, 5);
     stampRow(state, 10, 8, 5, { kind: 'R' }); // P = 40 → shops wanted 20
     stampRow(state, 12, 8, 5, { kind: 'C', level: 3 }); // Jc = 110
     closeMonth(state);
@@ -331,7 +331,7 @@ describe('explainDemand', () => {
     expect(why.noPowerCap).toBe(noPowerCap(600));
     expect(R.target).toBe(noPowerCap(600));
     expect(term(why, 'R', 'no_power')).toBeLessThan(-DRIVER_MIN);
-    expect(R.driver).toEqual({ term: 'no_power', sign: -1, fix: 'power_plant' });
+    expect(R.driver).toEqual({ term: 'no_power', sign: -1, fix: 'power' });
     expect(term(why, 'C', 'no_power')).toBeUndefined();
   });
 
@@ -352,7 +352,7 @@ describe('explainDemand', () => {
     // Nothing else moves industry much here: the shortage is its driver.
     const quiet = blankGame();
     quiet.stats = { ...quiet.stats, waterSupply: 0, waterDemand: 30 };
-    expect(explainDemand(quiet).zones.I.driver).toEqual({ term: 'shortage', sign: -1, fix: 'water_pump' });
+    expect(explainDemand(quiet).zones.I.driver).toEqual({ term: 'shortage', sign: -1, fix: 'water' });
   });
 
   it('the tax term uses the rate the next close takes effect at; a lowered rate catching up asks for nothing', () => {
@@ -379,7 +379,7 @@ describe('explainDemand', () => {
 
   it('desirability of homes: its term, and the desirability map when it holds homes back', () => {
     const state = blankGame();
-    place(state, 'power_plant', 28, 5);
+    place(state, 'coal_plant', 28, 5);
     for (let x = 8; x < 18; x++) zoneRect(state, 'R', x, 10);
     setDesirability(state, 0, 8, 10, 10, 1);
     const ugly = explainDemand(state);
@@ -442,7 +442,7 @@ describe('explainDemand', () => {
       const rng = seedRng(seed);
       const state = blankGame();
       if (nextFloat(rng) < 0.7) connectedRoad(state);
-      if (nextFloat(rng) < 0.5) place(state, 'power_plant', 28, 5);
+      if (nextFloat(rng) < 0.5) place(state, 'coal_plant', 28, 5);
       for (const z of ZONE_KEYS) {
         state.economy.taxRates[z] = nextInt(rng, 21);
         state.economy.effectiveTaxRates[z] = nextFloat(rng) * 20;
@@ -524,9 +524,9 @@ describe('monthly budget', () => {
     stampRow(state, 10, 8, 7, { kind: 'R', level: 2 }); // P = 140, W = round(0.38 · 140) = 53
     stampRow(state, 12, 8, 3, { kind: 'C', level: 3 }); // Jc = 66
     stampRow(state, 13, 8, 2, { kind: 'I', level: 3 }); // Ji = 52 → J = 118, jobFill = 53/118
-    stampBuilding(state, { kind: 'power_plant', x: 20, y: 20, w: 2, h: 2 });
-    stampBuilding(state, { kind: 'water_pump', x: 23, y: 20 });
-    stampBuilding(state, { kind: 'water_pump', x: 24, y: 20 });
+    stampPlaceable(state, 'coal_plant', 20, 20); // 4×4: tiles 20..23
+    stampPlaceable(state, 'water_pump', 24, 20);
+    stampPlaceable(state, 'water_pump', 25, 20);
     for (const [zone, rate] of [['R', 9], ['C', 11], ['I', 13]] as [ZoneKey, number][]) {
       run(state, { type: 'setTaxRate', zone, rate });
     }
@@ -545,8 +545,8 @@ describe('monthly budget', () => {
     expect(report?.expenses).toEqual({
       ...emptyExpenses(),
       roads: 6 * roadUpkeep,
-      power: utilities.power_plant.upkeep,
-      water: 2 * utilities.water_pump.upkeep,
+      power: placeableSpec('coal_plant').upkeep,
+      water: 2 * placeableSpec('water_pump').upkeep,
     });
     expect(state.economy.funds).toBe(funds + monthNet(report!));
     expect(report).toMatchObject({ monthStartTick: 0, funds: state.economy.funds, population: 140 });

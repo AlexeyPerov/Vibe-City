@@ -9,8 +9,8 @@ describe('demandFixAction', () => {
       zone_C: { kind: 'tool', tool: 'zone-c', map: null },
       zone_I: { kind: 'tool', tool: 'zone-i', map: null },
       road: { kind: 'tool', tool: 'road', map: 'access' },
-      power_plant: { kind: 'tool', tool: 'place-power', map: 'power' },
-      water_pump: { kind: 'tool', tool: 'place-water', map: 'water' },
+      power: { kind: 'tool', tool: 'place-power', map: 'power' },
+      water: { kind: 'tool', tool: 'place-water', map: 'water' },
       taxes: { kind: 'budget', tab: 'overview' },
       desirability: { kind: 'map', map: 'desirability' },
     };

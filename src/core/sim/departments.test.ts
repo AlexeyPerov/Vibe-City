@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { placeableSpec } from '../config/civic.ts';
 import { hashState } from '../hash.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlant } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { DEPARTMENTS, SERVICE_KINDS, type CivicKind, type Department } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
@@ -21,22 +21,22 @@ function civic(state: GameState, kind: CivicKind, x: number, y: number, extra: P
 
 /**
  * Every department has something: two police stations (one cut off from the roads), a fire station
- * under construction, a school, a hospital, a park and a plaza, a recycling center, an incinerator and
- * a landfill strip, with houses around them. Power and water reach the buildings by the highway.
+ * under construction, a school, a clinic, a park and a plaza, a recycling center, a waste-to-energy
+ * plant and a landfill strip, with houses around them. Power and water reach the buildings by the highway.
  */
 function city(): GameState {
   const state = blankGame({ funds: 1_000_000 });
-  stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+  stampPlant(state);
   stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
-  civic(state, 'police_station', 0, ROW);
+  civic(state, 'police_station', 0, ROW); // 3×2: tiles 0..2
   civic(state, 'police_station', 2, 20); // far from the highway: no road
-  civic(state, 'fire_station', 4, ROW, { state: 'construction', readyAt: 40 });
-  civic(state, 'school', 6, ROW);
-  civic(state, 'hospital', 8, ROW);
-  civic(state, 'park', 10, ROW);
-  civic(state, 'plaza', 11, ROW);
-  civic(state, 'recycling_center', 0, HIGHWAY_ROW - 2);
-  civic(state, 'incinerator', 2, HIGHWAY_ROW - 2);
+  civic(state, 'fire_station', 3, ROW, { state: 'construction', readyAt: 40 }); // 1×2
+  civic(state, 'primary_school', 4, ROW);
+  civic(state, 'clinic', 6, ROW);
+  civic(state, 'park', 8, ROW);
+  civic(state, 'plaza', 9, ROW);
+  civic(state, 'recycling_center', 0, HIGHWAY_ROW - 2); // 3×2 above the highway
+  civic(state, 'waste_to_energy', 3, HIGHWAY_ROW - 4); // 4×4: tiles 3..6, 0..3
   for (let x = 13; x < 20; x++) stampBuilding(state, { kind: 'R', x, y: ROW, level: 2 });
   recomputeUtilities(state);
   expect(run(state, { type: 'zoneLandfill', rect: { x: 20, y: ROW, w: 4, h: 1 } }).result.ok).toBe(true);
@@ -79,14 +79,14 @@ describe('departmentEffect (P2-10 funding preview)', () => {
     expect(departmentEffect(state, 'parks')).toMatchObject({ buildings: 2, working: 2, capacity: null });
     const waste = departmentEffect(state, 'waste');
     expect(waste.buildings).toBe(2);
-    expect(waste.capacity).toBeGreaterThan(placeableSpec('recycling_center').capacity + placeableSpec('incinerator').capacity);
+    expect(waste.capacity).toBeGreaterThan(placeableSpec('recycling_center').capacity + placeableSpec('waste_to_energy').capacity);
   });
 
   it('a department unfunded now works again in the preview of a level above 0', () => {
     const state = city();
     run(state, { type: 'setFunding', department: 'education', level: 0 });
     expect(departmentEffect(state, 'education')).toMatchObject({ working: 0, capacity: 0 });
-    expect(departmentEffect(state, 'education', 50)).toMatchObject({ working: 1, capacity: placeableSpec('school').capacity / 2 });
+    expect(departmentEffect(state, 'education', 50)).toMatchObject({ working: 1, capacity: placeableSpec('primary_school').capacity / 2 });
   });
 
   it('changes nothing: same hash, same funding table, invalid levels refused', () => {

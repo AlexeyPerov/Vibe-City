@@ -4,7 +4,7 @@ import { recomputeRoadNetwork } from '../../core/rules/roads.ts';
 import { validateCommand } from '../../core/rules/validate.ts';
 import { blankGame, HIGHWAY_ROW, stampBuilding } from '../../core/rules/test-helpers.ts';
 import { RoadType } from '../../core/types.ts';
-import { PLACEABLE_KINDS } from '../../core/config/civic.ts';
+import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, defaultKindOf, KIND_ROLES, PLACEABLE_KINDS, placeableSpec } from '../../core/config/civic.ts';
 import { selectionOutline } from './inspect.ts';
 import { PLACED_KIND } from './place.ts';
 import { describePreview } from './preview-model.ts';
@@ -64,8 +64,23 @@ describe('tool registry', () => {
     expect(TOOL_IDS.filter((id) => TOOLS[id].build)).toHaveLength(TOOL_IDS.length - 1);
   });
 
-  it('every civic kind and both utilities have a placement tool', () => {
-    expect(Object.values(PLACED_KIND).sort()).toEqual([...PLACEABLE_KINDS].sort());
+  it('each placement tool places the successor of its proto-2 building; every role of the catalog has a tool (until P3-13)', () => {
+    expect(PLACED_KIND).toEqual({
+      'place-power': DEFAULT_POWER_KIND,
+      'place-water': DEFAULT_WATER_KIND,
+      'place-park': 'park',
+      'place-plaza': 'plaza',
+      'place-police': defaultKindOf('police'),
+      'place-fire': defaultKindOf('fire'),
+      'place-school': defaultKindOf('education'),
+      'place-hospital': defaultKindOf('health'),
+      'place-recycling': 'recycling_center',
+      'place-incinerator': 'waste_to_energy',
+    });
+    const kinds = Object.values(PLACED_KIND);
+    expect(new Set(kinds).size).toBe(kinds.length);
+    for (const kind of kinds) expect(PLACEABLE_KINDS, kind).toContain(kind);
+    expect(new Set(kinds.map((k) => placeableSpec(k).role))).toEqual(new Set(KIND_ROLES));
   });
 });
 
@@ -109,13 +124,15 @@ describe('tool commands', () => {
   });
 
   it('place: footprint anchored at the cursor tile; free footprint green, a road under it red', () => {
+    const plant = placeableSpec(DEFAULT_POWER_KIND);
     const power = TOOLS['place-power'].target(state, drag(1, 1, 10, 12));
-    expect(power.cmd).toEqual({ type: 'placeBuilding', kind: 'power_plant', x: 10, y: 12 });
-    expect(power.outline).toEqual({ x: 10, y: 12, w: BALANCE.utilities.power_plant.w, h: BALANCE.utilities.power_plant.h });
+    expect(power.cmd).toEqual({ type: 'placeBuilding', kind: 'coal_plant', x: 10, y: 12 });
+    expect(power.outline).toEqual({ x: 10, y: 12, w: plant.w, h: plant.h });
     const water = TOOLS['place-water'].target(state, drag(10, 12, 10, 12));
     expect(water.outline).toEqual({ x: 10, y: 12, w: 1, h: 1 });
 
-    const footprint = [12 * 32 + 10, 12 * 32 + 11, 13 * 32 + 10, 13 * 32 + 11];
+    // The 4×4 coal plant: rows 12..15, columns 10..13.
+    const footprint = [12, 13, 14, 15].flatMap((y) => [10, 11, 12, 13].map((x) => y * 32 + x));
     const result = validateCommand(state, power.cmd!);
     const preview = describePreview(state.world, 'place-power', 'hover', { ...power, cmd: power.cmd! }, result);
     expect(preview.issue).toBeNull();
@@ -129,7 +146,7 @@ describe('tool commands', () => {
     expect(blocked.issue).toBe('occupied');
     expect(blocked.severity).toBe('blocked');
     expect(blocked.okTiles).toEqual([]);
-    expect(blocked.badTiles).toEqual([HIGHWAY_ROW * 32 + 10, HIGHWAY_ROW * 32 + 11]);
+    expect(blocked.badTiles).toEqual([10, 11, 12, 13].map((x) => HIGHWAY_ROW * 32 + x));
   });
 
   it('place: warns (without blocking) when the footprint is out of reach of the road network', () => {
@@ -143,7 +160,8 @@ describe('tool commands', () => {
     expect(near).toMatchObject({ severity: 'ok', issue: null, warnings: [] });
     const far = preview(10, HIGHWAY_ROW + 1 + radius);
     expect(far).toMatchObject({ severity: 'ok', issue: null, warnings: ['no_road'] });
-    expect(preview(10, 25).okTiles).toHaveLength(4); // still placeable: the warning is advice
+    const plant = placeableSpec(DEFAULT_POWER_KIND);
+    expect(preview(10, 25).okTiles).toHaveLength(plant.w * plant.h); // still placeable: the warning is advice
     // A pump needs power too (and there is no plant on the blank map).
     expect(TOOLS['place-water'].target(state, drag(10, 25, 10, 25)).warnings).toEqual(['no_road', 'no_power']);
     // A road connected to the highway brings it into reach; a blocked footprint shows its issue only.

@@ -4,7 +4,7 @@
 // (fixtures/saves/*.json are made this way, see its README). `--targets` measures the PLAN §6
 // balance targets of proto-2 seed by seed with their paired scenarios (tools/balance-targets.ts).
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { BALANCE } from '../src/core/config/balance.ts';
@@ -17,7 +17,7 @@ import { DEPARTMENTS, SERVICE_KINDS, ZONE_KEYS, zoneKeyOf } from '../src/core/ty
 import { getBuildingAt } from '../src/core/world/buildings.ts';
 import { saveFileText, serialize } from '../src/persistence/format.ts';
 import { Autoplayer, type MonthRecord } from './autoplayer.ts';
-import { formatReport, reasonableRun, seedOk, seedReport, TARGET_SEEDS, TARGET_YEARS, v1Transition } from './balance-targets.ts';
+import { formatReport, reasonableRun, seedOk, seedReport, TARGET_SEEDS, TARGET_YEARS } from './balance-targets.ts';
 import { createStrategy, isStrategyName, STRATEGY_NAMES, strategyDescription } from './strategies/index.ts';
 
 const HELP = `Usage: npm run sim -- [options]
@@ -35,8 +35,8 @@ const HELP = `Usage: npm run sim -- [options]
   --why               what holds the zoned tiles back at the end (the inspector's reasons)
   --quiet             only the final line
   --targets           PLAN §6 balance targets of proto-2 instead of one run: the reasonable city on 64×64,
-                      taxes 7%, 15 years, and its paired scenarios, per seed; the v1 transition of the golden
-                      saves. Writes targets.md, targets.json and a monthly CSV per seed to --out
+                      taxes 7%, 15 years, and its paired scenarios, per seed. Writes targets.md,
+                      targets.json and a monthly CSV per seed to --out
   --seeds <list>      seeds for --targets: 1-5 or 1,3,4 (default: ${TARGET_SEEDS.join(',')})
   --out <dir>         directory of the --targets files (default: test-results/proto-2)
   --help              this text`;
@@ -209,15 +209,12 @@ function targets(seeds: readonly number[], out: string): void {
     console.error(`seed ${seed}: ${seedOk(report) ? 'all targets hold' : 'a target fails'} (hash ${hashState(player.state)})`);
     return report;
   });
-  const golden = ['golden-v1.json', 'golden-v1-midmonth.json'].map((f) =>
-    v1Transition(f, readFileSync(new URL(`../fixtures/saves/legacy/${f}`, import.meta.url), 'utf8')),
-  );
   const title = `# PLAN §6 targets: reasonable, 64×64, taxes 7%, ${TARGET_YEARS} years\n\n`;
-  const table = formatReport(reports, golden);
+  const table = formatReport(reports);
   writeFileSync(join(out, 'targets.md'), `${title}${table}\n`);
-  writeFileSync(join(out, 'targets.json'), `${JSON.stringify({ seeds: reports, v1: golden }, null, 2)}\n`);
+  writeFileSync(join(out, 'targets.json'), `${JSON.stringify({ seeds: reports }, null, 2)}\n`);
   console.log(table);
-  const ok = reports.every(seedOk) && golden.every((v) => v.ok);
+  const ok = reports.every(seedOk);
   console.log(`\n${ok ? 'all targets hold' : 'TARGETS FAIL'} on seeds ${seeds.join(', ')}; files in ${out} (${((performance.now() - started) / 1000).toFixed(1)} s)`);
   if (!ok) process.exitCode = 1;
 }

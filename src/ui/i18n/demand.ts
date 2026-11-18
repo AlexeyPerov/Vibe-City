@@ -96,7 +96,7 @@ function hint(why: DemandWhy, zone: ZoneKey): string {
     case 'no_power':
       return `Without power, homes stop near ${formatCount(CAP_ZERO)} residents: build a power plant.`;
     case 'shortage':
-      return d.fix === 'power_plant'
+      return d.fix === 'power'
         ? 'A power shortage holds every zone back: build a power plant.'
         : 'A water shortage holds every zone back: build a water pump.';
     case 'balance':
@@ -127,8 +127,8 @@ const FIX_LABELS: Record<DemandFix, string> = {
   zone_C: 'Zone commercial',
   zone_I: 'Zone industrial',
   road: 'Build a road',
-  power_plant: 'Build a power plant',
-  water_pump: 'Build a water pump',
+  power: 'Build a power plant',
+  water: 'Build a water pump',
   taxes: 'Open the budget',
   desirability: 'Show desirability',
 };

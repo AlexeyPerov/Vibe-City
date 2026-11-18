@@ -16,11 +16,11 @@ describe('Undo button texts (P2-D52)', () => {
     const s = paused();
     s.step(10);
     s.dispatch({ type: 'buildRoad', path: [{ x: 3, y: ROW }] });
-    s.dispatch({ type: 'placeBuilding', kind: 'power_plant', x: 10, y: ROW });
+    s.dispatch({ type: 'placeBuilding', kind: 'coal_plant', x: 10, y: ROW });
     const model = undoButtonModel(undoView(s)!, s.state.tick, false);
-    expect(model).toMatchObject({ short: 'power plant', amount: '+$5,000', blocked: false });
+    expect(model).toMatchObject({ short: 'coal power plant', amount: '+$10,000', blocked: false });
     expect(model.tip).toBe(
-      'Undo the power plant at 10, 5. Refunds $5,000, all it cost. Possible until the month closes (Feb 1, 2000, in 20 days of game time). ' +
+      'Undo the coal power plant at 10, 5. Refunds $10,000, all it cost. Possible until the month closes (Feb 1, 2000, in 20 days of game time). ' +
         'Then 1 earlier action, latest first. (Ctrl+Z)',
     );
     expect(undoButtonModel(undoView(s)!, s.state.tick, true).tip).toMatch(/\(⌘Z\)$/);
@@ -72,7 +72,7 @@ describe('Undo button texts (P2-D52)', () => {
     expect(undoFlash(32, s.undo())).toEqual({ text: 'Nothing to undo', detail: '', ok: false });
     s.dispatch({ type: 'zone', rect: { x: 5, y: ROW, w: 2, h: 1 }, zone: 'R' });
     s.dispatch({ type: 'placeBuilding', kind: 'water_pump', x: 10, y: ROW });
-    expect(undoFlash(32, s.undo())).toEqual({ text: 'Undone: water pump', detail: '+$1,500', ok: true });
+    expect(undoFlash(32, s.undo())).toEqual({ text: 'Undone: water pump', detail: '+$1,400', ok: true });
     stampBuilding(s.state, { x: 5, y: ROW });
     expect(undoFlash(32, s.undo())).toEqual({ text: "Can't undo", detail: 'built on since', ok: false });
 

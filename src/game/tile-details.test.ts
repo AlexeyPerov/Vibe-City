@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../core/config/balance.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../core/rules/test-helpers.ts';
+import { placeableSpec } from '../core/config/civic.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant } from '../core/rules/test-helpers.ts';
 import { lot, pinDemand, place, roadColumn, setDesirability, zoneRect } from '../core/sim/growth-fixtures.ts';
 import { desirabilityTermsAt, recomputeFields } from '../core/sim/fields.ts';
 import { shortageView } from '../core/sim/diagnostics.ts';
@@ -58,14 +59,33 @@ describe('describeTile', () => {
 
   it('describes utilities: output, whether they work, upkeep', () => {
     const state = blankGame();
-    place(state, 'power_plant', 3, HIGHWAY_ROW + 1);
+    const COAL = placeableSpec('coal_plant');
+    const PUMP = placeableSpec('water_pump');
+    place(state, 'coal_plant', 3, HIGHWAY_ROW + 1); // 4×4: tiles 3..6 × 5..8
     const plant = describeTile(state, 4, HIGHWAY_ROW + 2)?.building;
-    expect(plant).toMatchObject({ kind: 'power_plant', output: { resource: 'power', capacity: 500, working: true }, upkeep: BALANCE.utilities.power_plant.upkeep, capacityUnit: null });
-    expect(plant?.upkeep).toBe(300);
+    expect(plant).toMatchObject({
+      kind: 'coal_plant',
+      w: COAL.w,
+      h: COAL.h,
+      output: { resource: 'power', capacity: COAL.capacity, working: true },
+      upkeep: COAL.upkeep,
+      upkeepFull: COAL.upkeep,
+      capacityUnit: null,
+    });
+    // The proto-2 plant's 500 network units through the proto-3 bridge.
+    expect(plant?.output?.capacity).toBe(500);
 
     place(state, 'water_pump', 20, 20); // far from roads: no access, no power
-    expect(describeTile(state, 20, 20)?.building).toMatchObject({ output: { resource: 'water', capacity: 250, working: false }, upkeep: 100 });
-    expect(describeTile(state, 5, HIGHWAY_ROW + 1)).toMatchObject({ power: true });
+    expect(describeTile(state, 20, 20)?.building).toMatchObject({
+      output: { resource: 'water', capacity: PUMP.capacity, working: false },
+      upkeep: PUMP.upkeep,
+    });
+    expect(describeTile(state, 7, HIGHWAY_ROW + 1)).toMatchObject({ power: true });
+    // Every utility kind tells what it produces.
+    place(state, 'wind_turbine', 12, HIGHWAY_ROW + 1);
+    place(state, 'water_tower', 15, HIGHWAY_ROW + 1);
+    expect(describeTile(state, 13, HIGHWAY_ROW + 1)?.building?.output).toMatchObject({ resource: 'power', capacity: placeableSpec('wind_turbine').capacity });
+    expect(describeTile(state, 15, HIGHWAY_ROW + 1)?.building?.output).toMatchObject({ resource: 'water', capacity: placeableSpec('water_tower').capacity });
   });
 
   it('says why the tile does not grow (T15, P2-D51): status, the checklist, the chance when nothing blocks, what drags desirability', () => {
@@ -80,7 +100,7 @@ describe('describeTile', () => {
 
     // A house next to a power plant: the plant's pollution keeps it at stage 1.
     state.tick = 24 * 30;
-    place(state, 'power_plant', 6, HIGHWAY_ROW + 1);
+    place(state, 'coal_plant', 6, HIGHWAY_ROW + 1);
     lot(state, 5, HIGHWAY_ROW + 2);
     recomputeFields(state);
     const house = describeTile(state, 5, HIGHWAY_ROW + 2)?.growth;
@@ -97,18 +117,19 @@ describe('describeTile', () => {
 
   it('describes a civic building by its class: no stage, no capacity, catalog upkeep, no growth (P2-00)', () => {
     const state = blankGame();
-    stampBuilding(state, { x: 12, y: 12, kind: 'school', w: 2, h: 2 });
+    stampPlaceable(state, 'primary_school', 12, 12);
+    const school = placeableSpec('primary_school');
     const tile = describeTile(state, 13, 13);
     expect(tile?.building).toMatchObject({
-      kind: 'school',
+      kind: 'primary_school',
       class: 'civic',
       stage: null,
       capacity: 0,
       capacityUnit: null,
       output: null,
-      upkeep: BALANCE.civic.school.upkeep,
-      powerUse: BALANCE.civic.school.powerUse,
-      waterUse: BALANCE.civic.school.waterUse,
+      upkeep: school.upkeep,
+      powerUse: school.powerUse,
+      waterUse: school.waterUse,
     });
     expect(tile?.growth).toBeNull();
     stampBuilding(state, { x: 2, y: 12, kind: 'R', w: 2, h: 2, level: 3 });
@@ -119,11 +140,11 @@ describe('describeTile', () => {
     const state = blankGame();
     stampBuilding(state, { x: 10, y: HIGHWAY_ROW + 2, kind: 'park', state: 'construction', readyAt: 10 });
     stampBuilding(state, { x: 12, y: HIGHWAY_ROW + 2, kind: 'park' });
-    stampBuilding(state, { x: 12, y: 20, kind: 'plaza', w: 2, h: 2 });
-    const upkeep = BALANCE.civic.park.upkeep;
+    stampPlaceable(state, 'plaza', 12, 20);
+    const upkeep = placeableSpec('park').upkeep;
     expect(describeTile(state, 10, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'construction', upkeep, readyInDays: 10 });
     expect(describeTile(state, 12, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'working', upkeep, class: 'civic' });
-    expect(describeTile(state, 13, 21)?.building).toMatchObject({ status: 'no_road', upkeep: BALANCE.civic.plaza.upkeep });
+    expect(describeTile(state, 13, 21)?.building).toMatchObject({ status: 'no_road', upkeep: placeableSpec('plaza').upkeep });
     expect(describeTile(state, 13, 21)?.growth).toBeNull();
     state.economy.funding.parks = 0;
     expect(describeTile(state, 12, HIGHWAY_ROW + 2)?.building?.status).toBe('unfunded');
@@ -133,16 +154,16 @@ describe('describeTile', () => {
 
   it('a service facility says whether it works and why not: power, water, funding (P2-04)', () => {
     const state = blankGame();
-    stampBuilding(state, { x: 2, y: HIGHWAY_ROW + 1, kind: 'police_station', w: 2, h: 2 });
+    stampPlaceable(state, 'police_station', 2, HIGHWAY_ROW + 1); // 3×2: tiles 2..4 × 5..6
     recomputeUtilities(state);
     const status = (): unknown => describeTile(state, 3, HIGHWAY_ROW + 2)?.building?.status;
     expect(status()).toBe('no_power');
-    stampBuilding(state, { x: 28, y: HIGHWAY_ROW - 2, kind: 'power_plant', w: 2, h: 2 });
+    stampPlant(state);
     recomputeUtilities(state);
     expect(status()).toBe('no_water');
-    stampBuilding(state, { x: 30, y: HIGHWAY_ROW - 1, kind: 'water_pump' });
+    stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
     recomputeUtilities(state);
-    expect(describeTile(state, 3, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'working', upkeep: BALANCE.civic.police_station.upkeep });
+    expect(describeTile(state, 3, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'working', upkeep: placeableSpec('police_station').upkeep });
     state.economy.funding.police = 0;
     expect(status()).toBe('unfunded');
   });
@@ -192,8 +213,8 @@ describe('describeTile: proto-2 diagnostics (P2-11)', () => {
     const { state, police, school, hospital } = troubleTown();
     const p = describeTile(state, police.x, police.y)!.building!;
     expect(p.facility).toMatchObject({ status: 'working', funding: 10, overloaded: true });
-    expect(p.upkeep).toBe(upkeepAtFunding(BALANCE.civic.police_station.upkeep, 10));
-    expect(p.upkeepFull).toBe(BALANCE.civic.police_station.upkeep);
+    expect(p.upkeep).toBe(upkeepAtFunding(placeableSpec('police_station').upkeep, 10));
+    expect(p.upkeepFull).toBe(placeableSpec('police_station').upkeep);
     expect(describeTile(state, school.x, school.y)!.building!.facility!.status).toBe('no_road');
     expect(describeTile(state, hospital.x + 1, hospital.y + 1)!.building!.facility!.status).toBe('unfunded');
     expect(describeTile(state, police.x, police.y)!.breakdown).toBeNull();

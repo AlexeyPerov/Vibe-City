@@ -37,7 +37,6 @@
       <dt>{t.generation}</dt>
       <dd class="num" data-testid="waste-generation">
         {t.units(formatCount(Math.round(waste.generation)))}
-        {#if waste.generationScale < 1}<small>{t.generationRamp(waste.generationScale)}</small>{/if}
       </dd>
       <dt>{t.handling}</dt>
       <dd>
@@ -48,7 +47,7 @@
           </li>
           <li>
             {t.incineration} <span class="num">{formatCount(caps.incineration)}</span>
-            <small>{t.plants(waste.incinerators.buildings, ...t.incinerators)}{#if waste.incinerators.buildings > 0}: {statusText(waste.incinerators.statuses)}{/if}</small>
+            <small>{t.plants(waste.wasteToEnergy.buildings, ...t.wasteToEnergy)}{#if waste.wasteToEnergy.buildings > 0}: {statusText(waste.wasteToEnergy.statuses)}{/if}</small>
           </li>
           <li>{t.intake} <span class="num" data-testid="waste-intake">{formatCount(caps.intake)}</span></li>
         </ul>

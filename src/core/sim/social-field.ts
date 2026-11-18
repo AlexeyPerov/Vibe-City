@@ -11,7 +11,7 @@
 // - socialCap: bonuses together at most `maxBonus`, penalties together at least `maxPenalty`;
 // - landfill: the nuisance of the nearest landfill tile within its radius, falling linearly (R and C).
 // Shortage penalties (negative health, education, crime and fire terms) are scaled by the population
-// ramp (0 up to 1 000 residents, full from 5 000) and the v1 adaptation; bonuses always apply.
+// ramp (0 up to 1 000 residents, full from 5 000); bonuses always apply.
 //
 // Derived (ARCHITECTURE §2): a pure function of buildings, layers, funding, stats and the waste store.
 // Desirability (saved) is what growth reads, so recomputing after a load changes nothing.
@@ -21,7 +21,6 @@ import type { GameState } from '../state.ts';
 import { isZoneKey, ZoneType, type ZoneKey } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { squareSum, summedArea, type SummedArea } from '../world/summed-area.ts';
-import { adaptationScale } from './adaptation.ts';
 import { coverageMap } from './service-allocation.ts';
 import type { CityServices } from './services.ts';
 import { crimeOf, fireRiskOf } from './social.ts';
@@ -41,9 +40,9 @@ export function penaltyRamp(population: number): number {
   return clamp((population - from) / (to - from), 0, 1);
 }
 
-/** Factor of shortage penalties now: the population ramp times the v1 adaptation ramp. */
-export function shortageFactor(state: Pick<GameState, 'stats' | 'adaptation' | 'tick'>): number {
-  return penaltyRamp(state.stats.population) * adaptationScale(state);
+/** Factor of shortage penalties now: the population ramp. */
+export function shortageFactor(state: Pick<GameState, 'stats'>): number {
+  return penaltyRamp(state.stats.population);
 }
 
 /**
@@ -262,7 +261,7 @@ export function socialTermsAt(inp: SocialInputs, x: number, y: number, zone: Zon
       crime = riskTerm(windowSum(risks.values[0]!) / m, effectOf(E.crime, zone));
       fireRisk = riskTerm(windowSum(risks.values[1]!) / m, effectOf(E.fireRisk, zone));
     }
-    // Shortage penalties follow the population ramp and the adaptation; bonuses do not.
+    // Shortage penalties follow the population ramp; bonuses do not.
     if (health < 0) health = f === 0 ? 0 : health * f;
     if (education < 0) education = f === 0 ? 0 : education * f;
     if (crime < 0) crime = f === 0 ? 0 : crime * f;

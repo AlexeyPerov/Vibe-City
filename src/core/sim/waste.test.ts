@@ -4,7 +4,7 @@ import { placeableSpec } from '../config/civic.ts';
 import { massReportIssue, type WasteMassReport } from '../contracts.ts';
 import { hashState } from '../hash.ts';
 import type { Command } from '../rules/commands.ts';
-import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding, stampPlant } from '../rules/test-helpers.ts';
 import { validateCommand } from '../rules/validate.ts';
 import type { GameState } from '../state.ts';
 import type { CivicKind } from '../types.ts';
@@ -36,19 +36,23 @@ const LANDFILL_ROW = HIGHWAY_ROW + 3;
 /** A big I (120 jobs · 120 milli) makes 14.4 units a month. */
 const BIG_I_MILLI = 14_400;
 
-/** 32×32 with a power plant and a water pump on the highway at the right edge. */
+/** 32×32 with a power plant (tiles 26..29, 0..3) and a water pump on the highway at the right edge. */
 function poweredTown(): GameState {
   const state = blankGame({ funds: 1_000_000 });
-  stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
+  stampPlant(state);
   stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
   recomputeUtilities(state);
   return state;
 }
 
-/** A working (active) waste plant on the highway's north side, next to the producers. */
+/** Left edge of the waste plants north of the highway, west of the power plant (recycling 3×2, waste-to-energy 4×4). */
+const RECYCLING_X = 22;
+const BURNER_X = 18;
+
+/** A working (active) waste plant on the highway's north side, right above it, next to the producers. */
 function plant(state: GameState, kind: CivicKind, x: number, extra: Partial<Building> = {}): Building {
   const { w, h } = placeableSpec(kind);
-  const b = stampBuilding(state, { kind, x, y: HIGHWAY_ROW - 2, w, h, ...extra });
+  const b = stampBuilding(state, { kind, x, y: HIGHWAY_ROW - h, w, h, ...extra });
   recomputeUtilities(state);
   return b;
 }
@@ -83,7 +87,7 @@ describe('generation (GAME_DESIGN §5.1)', () => {
     expect(generationMilliOf(at('I', 3, true))).toBe(BIG_I_MILLI);
     expect(generationMilliOf(at('R', 3, false, 'construction'))).toBe(0);
     expect(generationMilliOf(at('R', 3, false, 'abandoned'))).toBe(0);
-    expect(generationMilliOf({ kind: 'school', level: 1, w: 2, h: 2, state: 'active' })).toBe(0);
+    expect(generationMilliOf({ kind: 'primary_school', level: 1, w: 2, h: 2, state: 'active' })).toBe(0);
   });
 
   it('small sources keep a fixed-point remainder: a stage-1 house makes a unit every few months', () => {
@@ -99,11 +103,10 @@ describe('generation (GAME_DESIGN §5.1)', () => {
     expect(house.waste).toBe(8 + 384); // 100 years: nothing lost to rounding
   });
 
-  it('the adaptation scale ramps generation (P2-06 hook) and masses never wrap', () => {
+  it('masses never wrap', () => {
     const state = blankGame();
     const b = bigI(state, 4);
-    expect(generateWaste(b, 0)).toBe(0);
-    expect(generateWaste(b, 0.5)).toBe(7); // 7 200 milli
+    expect(generateWaste(b)).toBe(14); // 14 400 milli
     b.waste = MAX_STORED_MASS;
     expect(() => generateWaste(b)).toThrow(RangeError);
   });
@@ -124,7 +127,7 @@ describe('the month: mass balance and queues (GAME_DESIGN §5.2)', () => {
 
   it('recycling takes only new waste, at most 40% of it and its capacity × funding', () => {
     const state = poweredTown();
-    plant(state, 'recycling_center', 26);
+    plant(state, 'recycling_center', RECYCLING_X);
     const sources = [0, 2, 4, 6, 8].map((x) => bigI(state, x));
     sources[0]!.waste = 1000; // old backlog: recycling never touches it
     const r = month(state);
@@ -144,7 +147,7 @@ describe('the month: mass balance and queues (GAME_DESIGN §5.2)', () => {
 
   it('recycling of old backlog alone is zero: a city that stopped producing gets no help from it', () => {
     const state = poweredTown();
-    plant(state, 'recycling_center', 26);
+    plant(state, 'recycling_center', RECYCLING_X);
     const b = bigI(state, 4);
     b.state = 'abandoned';
     b.abandonCause = 'decline';
@@ -152,10 +155,10 @@ describe('the month: mass balance and queues (GAME_DESIGN §5.2)', () => {
     expect(month(state)).toMatchObject({ generated: 0, recycled: 0, storedEnd: 500 });
   });
 
-  it('an incinerator burns old backlog first, up to its capacity × funding; it makes no power', () => {
+  it('the waste-to-energy plant burns old backlog first, up to its capacity × funding; it makes no power yet', () => {
     const state = poweredTown();
     const supply = state.stats.powerSupply;
-    const inc = plant(state, 'incinerator', 24);
+    const inc = plant(state, 'waste_to_energy', BURNER_X);
     expect(state.stats.powerSupply).toBe(supply); // a consumer, not a producer
     const a = bigI(state, 0);
     const b = bigI(state, 2);
@@ -429,8 +432,8 @@ describe('determinism, preview and the month system', () => {
   /** A town with every kind of handling and a few months of history. */
   function mixedTown(): GameState {
     const state = poweredTown();
-    plant(state, 'recycling_center', 26);
-    plant(state, 'incinerator', 24);
+    plant(state, 'recycling_center', RECYCLING_X);
+    plant(state, 'waste_to_energy', BURNER_X);
     [0, 2, 4, 6].map((x) => bigI(state, x));
     stampBuilding(state, { x: 9, y: 20, waste: 40 }); // unreachable
     zoneLandfill(state, 10, LANDFILL_ROW, 4);
@@ -450,7 +453,7 @@ describe('determinism, preview and the month system', () => {
       { type: 'bulldoze', rect: { x: 0, y: ROW, w: 8, h: 2 } },
       { type: 'dezone', rect: { x: 10, y: LANDFILL_ROW, w: 4, h: 1 } },
       { type: 'zoneLandfill', rect: { x: 0, y: 12, w: 4, h: 4 } },
-      { type: 'placeBuilding', kind: 'incinerator', x: 20, y: 20 },
+      { type: 'placeBuilding', kind: 'waste_to_energy', x: 20, y: 20 },
     ];
     for (const cmd of previews) validateCommand(a, cmd);
     wasteCapacities(a);
@@ -465,7 +468,7 @@ describe('determinism, preview and the month system', () => {
       [{ type: 'setFunding', department: 'waste', level: 0 }],
       [{ type: 'dezone', rect: { x: 10, y: LANDFILL_ROW, w: 4, h: 1 } }],
       [{ type: 'setFunding', department: 'waste', level: 55 }],
-      [{ type: 'bulldoze', rect: { x: 24, y: HIGHWAY_ROW - 2, w: 1, h: 1 } }],
+      [{ type: 'bulldoze', rect: { x: BURNER_X, y: HIGHWAY_ROW - 2, w: 1, h: 1 } }],
       [{ type: 'zoneLandfill', rect: { x: 14, y: LANDFILL_ROW, w: 2, h: 1 } }],
       [{ type: 'bulldoze', rect: { x: 0, y: 0, w: 32, h: 32 } }],
     ];
@@ -482,28 +485,27 @@ describe('determinism, preview and the month system', () => {
   it('as a system the step runs at the month close; placed plants work once built', () => {
     const state = poweredTown();
     const systems: SimSystem[] = [{ name: 'construction', daily: completeConstructions }, utilitiesSystem, wasteSystem];
-    expect(run(state, { type: 'placeBuilding', kind: 'incinerator', x: 24, y: HIGHWAY_ROW - 2 }).result.ok).toBe(true);
+    const { h } = placeableSpec('waste_to_energy');
+    expect(run(state, { type: 'placeBuilding', kind: 'waste_to_energy', x: BURNER_X, y: HIGHWAY_ROW - h }).result.ok).toBe(true);
     const b = bigI(state, 0);
     b.waste = 100;
     const days = BALANCE.time.daysPerMonth;
     for (let d = 0; d < days; d++) stepTick(state, [], systems); // the first month closes: still a site
     expect(b.waste).toBe(114);
     for (let d = 0; d < days; d++) stepTick(state, [], systems); // built on day 45: the second month burns
-    expect(state.buildings.find((x) => x.kind === 'incinerator')!.state).toBe('active');
+    expect(state.buildings.find((x) => x.kind === 'waste_to_energy')!.state).toBe('active');
     expect(b.waste).toBe(0);
   });
 });
 
 describe('summaries of the services window (P2-10)', () => {
-  it('city generation is the sum of what the next month adds before remainders, at the adaptation ramp', () => {
+  it('city generation is the sum of what the next month adds before remainders', () => {
     const state = poweredTown();
     bigI(state, 0);
     stampBuilding(state, { kind: 'R', x: 4, y: ROW });
     stampBuilding(state, { kind: 'C', x: 6, y: ROW, state: 'construction', readyAt: 99 });
     const r1 = generationMilliOf(state.buildings.find((b) => b.kind === 'R')!);
     expect(cityGenerationMilli(state)).toBe(BIG_I_MILLI + r1);
-    expect(cityGenerationMilli(state, 0.5)).toBe(Math.round(BIG_I_MILLI * 0.5) + Math.round(r1 * 0.5));
-    expect(cityGenerationMilli(state, 0)).toBe(0);
     // Whole units of a month equal the generated mass when no remainder carries over.
     for (const b of state.buildings) b.wasteRemainder = 0;
     const report = month(state);

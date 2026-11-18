@@ -117,8 +117,8 @@ function spawnShowcase(): boolean[] {
   ok.push(city.debugSpawn({ kind: 'I', x: 25, y: 32, w: 2 }).ok);
   ok.push(city.debugSpawn({ kind: 'C', x: 27, y: 32, w: 2, state: 'construction' }).ok);
   ok.push(city.debugSpawn({ kind: 'R', x: 29, y: 32, w: 2, state: 'abandoned' }).ok);
-  ok.push(city.debugSpawn({ kind: 'power_plant', x: 31, y: 32 }).ok);
-  ok.push(city.debugSpawn({ kind: 'water_pump', x: 33, y: 32 }).ok);
+  ok.push(city.debugSpawn({ kind: 'coal_plant', x: 31, y: 32 }).ok);
+  ok.push(city.debugSpawn({ kind: 'water_pump', x: 35, y: 32 }).ok);
   return ok;
 }
 

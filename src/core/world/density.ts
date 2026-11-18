@@ -18,8 +18,6 @@ import type { World } from './world.ts';
 
 /** Density of new R/C/I zoning when a command names none (GAME_DESIGN §1: low). */
 export const DEFAULT_ZONE_DENSITY: ZoneDensity = BALANCE.density.zoneDefault;
-/** Density of the R/C/I tiles of a v1 save (GAME_DESIGN §6: high keeps old stages and merges legal). */
-export const LEGACY_ZONE_DENSITY: ZoneDensity = BALANCE.density.legacy;
 
 export function densityAt(world: World, i: TileIndex): Density {
   return densityOf(world.density[i] ?? 0) ?? 'none';
@@ -36,14 +34,6 @@ export function setZone(world: World, i: TileIndex, zone: ZoneType, density: Zon
   world.zone[i] = zone;
   world.density[i] = code;
   return changed;
-}
-
-/** Density layer of a v1 world: `LEGACY_ZONE_DENSITY` on R/C/I tiles, `none` elsewhere (v1 has no landfill). */
-export function legacyDensityLayer(zone: ArrayLike<number>): Uint8Array {
-  const out = new Uint8Array(zone.length);
-  const legacy = DensityCode[LEGACY_ZONE_DENSITY];
-  for (let i = 0; i < zone.length; i++) out[i] = isRciZone(zone[i] ?? 0) ? legacy : DensityCode.none;
-  return out;
 }
 
 /**

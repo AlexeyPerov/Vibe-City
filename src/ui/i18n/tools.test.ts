@@ -21,10 +21,11 @@ describe('build tool texts (P2-09)', () => {
 
   it('the placement lines name the upkeep at the funding and the capacity at it', () => {
     const police = placeableTerms('police_station', { ...full, police: 50 });
-    expect(en.tools.placementUpkeep(police)).toBe('+$120/month upkeep at 50% police funding');
+    // The police station's SC4 upkeep, $125 a month at 100 % (P3-00), at 50 % funding.
+    expect(en.tools.placementUpkeep(police)).toBe('+$75/month upkeep at 50% police funding');
     expect(en.tools.placementEffect(police)).toBe('Protects 1,250 residents within 12 tiles (2,500 at 100%)');
     expect(en.tools.placementEffect(placeableTerms('park', full))).toBe('Lifts nearby homes and shops within 4 tiles');
-    expect(en.tools.placementUpkeep(placeableTerms('power_plant', full))).toBe('+$300/month upkeep');
+    expect(en.tools.placementUpkeep(placeableTerms('coal_plant', full))).toBe('+$250/month upkeep');
     expect(en.tools.buildTime(45)).toBe('Ready 45 days after placing');
     expect(en.tools.buildTime(0)).toBeNull();
   });
@@ -121,7 +122,7 @@ describe('placement effects (UX review, Medium 2, P2-D55)', () => {
     expect(en.tools.serves({ ...gain, service: 'education', gain: 320, unservedInReach: 320 })?.text).toBe('Would teach 320 more pupils');
     expect(en.tools.serves({ ...gain, service: 'fire', gain: 50, unservedInReach: 40 })?.text).toBe('Would cover 50 more risk points');
     expect(en.tools.serves({ ...gain, service: 'health', gain: 10, unservedInReach: 30 })?.text).toBe(
-      'Would treat 10 more residents of 30 in its reach without hospital care now',
+      'Would treat 10 more residents of 30 in its reach without health care now',
     );
     expect(en.tools.serves({ ...gain, gain: 0, unservedInReach: 0 })).toEqual({
       text: 'Everyone within 12 tiles already has police: it would serve nobody new',

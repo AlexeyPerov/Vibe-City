@@ -1,10 +1,11 @@
 // Fixtures for map command tests (not used by the game): a blank map with a known highway,
 // buildings stamped directly, and a diff of base layers to check `affected`.
 
+import { placeableSpec } from '../config/civic.ts';
 import { createWorldChange } from '../events.ts';
 import { recomputeFields } from '../sim/fields.ts';
 import { createNewGame, type GameState } from '../state.ts';
-import { RoadType, type TileIndex } from '../types.ts';
+import { RoadType, type PlaceableKind, type TileIndex } from '../types.ts';
 import { addBuilding, type Building, type NewBuilding } from '../world/buildings.ts';
 import { applyCommand } from './apply.ts';
 import type { Command, ValidationResult } from './commands.ts';
@@ -63,6 +64,27 @@ export function stampBuilding(state: GameState, spec: Partial<NewBuilding> & Pic
     troubleMonths: 0,
     ...spec,
   });
+}
+
+/** Stamps an active building of a placeable kind with its catalog footprint (`extra` overrides fields). */
+export function stampPlaceable(
+  state: GameState,
+  kind: PlaceableKind,
+  x: number,
+  y: number,
+  extra: Partial<NewBuilding> = {},
+): Building {
+  const { w, h } = placeableSpec(kind);
+  return stampBuilding(state, { kind, x, y, w, h, ...extra });
+}
+
+/**
+ * The power plant of the test towns: a coal plant (4×4, the successor of the proto-2 2×2 plant; 500
+ * network units through the proto-3 bridge) in the top-right corner of a `blankGame`, right above the
+ * highway: tiles (26..29, 0..3). Leaves (30, `HIGHWAY_ROW` − 1) free for a pump.
+ */
+export function stampPlant(state: GameState, x = 26, y = HIGHWAY_ROW - 4): Building {
+  return stampPlaceable(state, 'coal_plant', x, y);
 }
 
 const BASE_LAYERS = ['zone', 'road', 'building', 'tree'] as const;

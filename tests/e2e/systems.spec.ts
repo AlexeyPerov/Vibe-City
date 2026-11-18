@@ -30,7 +30,7 @@ import {
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-const CIVIC = ['police_station', 'fire_station', 'school', 'hospital'] as const;
+const CIVIC = ['police_station', 'fire_station', 'primary_school', 'clinic'] as const; // the kinds demo-64 has (P3-00)
 const count = (n: number): string => n.toLocaleString('en-US');
 
 async function boot(page: Page, fixture: string): Promise<string[]> {
@@ -160,49 +160,56 @@ test('resource outage: bulldozed water pumps stop civic buildings; the summary l
   expect(errors).toEqual([]);
 });
 
-test('service overload: hospitals at 50% funding run out of places; full funding gives them back', async ({ page }) => {
+test('service overload: clinics at 50% funding run out of places; full funding gives them back', async ({ page }) => {
   const errors = await boot(page, 'demo-64');
   const health = async () => (await snapshot(page)).services!.services.find((s) => s.service === 'health')!;
 
-  // demo-64 starts a little short of hospital places: City issues points there, and its fix — a third
-  // hospital by the worst place, for the previewed price — gives the city room to spare. The city then
-  // grows into it for nine months, past the alerts' cooldown, so that a new overload is news again.
+  // demo-64 starts short of clinic places: City issues points there, and its fix — clinics by the worst
+  // place, for the previewed price — gives the city room to spare. Three clinics since P3-00, each by the
+  // worst place the core names at that moment: the regrown demo city (~12 000 residents) is short in more
+  // than one district and outgrows one clinic within the months below. The city then grows into them for
+  // nine months, past the alerts' cooldown, so that a new overload is news again.
   expect((await health()).unserved.over_capacity).toBeGreaterThan(0);
   await page.getByTestId('open-issues').click();
   const short = page.locator('[data-testid="issue"][data-code="service_over_capacity"][data-service="health"]');
-  await expect(short).toContainText('Hospitals: no places left');
-  const worst = (await snapshot(page)).issues!.find((p) => p.code === 'service_over_capacity' && p.service === 'health')!.exampleTile!;
+  await expect(short).toContainText('Health care: no places left');
+  const worstNow = async (): Promise<number | null> =>
+    (await snapshot(page)).issues?.find((p) => p.code === 'service_over_capacity' && p.service === 'health')?.exampleTile ?? null;
+  let worst = (await worstNow())!;
   await short.getByTestId('issue-action').last().click();
   expect(await snapshot(page)).toMatchObject({ tool: 'place-hospital', overlay: 'health', overlayView: 'coverage' });
-  // The nearest free, unzoned 2×2 with a road in reach (reading the map only to aim the mouse).
-  const spot = await page.evaluate((tile) => {
-    const c = window.__city!;
-    const n = c.getSnapshot().mapSize;
-    const ex = { x: tile % n, y: Math.floor(tile / n) };
-    let best: { x: number; y: number; d: number } | null = null;
-    for (let y = 0; y < n - 1; y++) {
-      for (let x = 0; x < n - 1; x++) {
-        let free = true;
-        let road = false;
-        for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
-          const t = c.getTile(x + dx, y + dy)!;
-          if (t.zone !== 0 || t.road !== 0 || t.building !== 0) free = false;
-          if (t.access === 1) road = true;
+  for (let k = 0; k < 3; k++) {
+    // The nearest free, unzoned 2×2 with a road in reach (reading the map only to aim the mouse).
+    const spot = await page.evaluate((tile) => {
+      const c = window.__city!;
+      const n = c.getSnapshot().mapSize;
+      const ex = { x: tile % n, y: Math.floor(tile / n) };
+      let best: { x: number; y: number; d: number } | null = null;
+      for (let y = 0; y < n - 1; y++) {
+        for (let x = 0; x < n - 1; x++) {
+          let free = true;
+          let road = false;
+          for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+            const t = c.getTile(x + dx, y + dy)!;
+            if (t.zone !== 0 || t.road !== 0 || t.building !== 0) free = false;
+            if (t.access === 1) road = true;
+          }
+          const d = Math.max(Math.abs(x - ex.x), Math.abs(y - ex.y));
+          if (free && road && (!best || d < best.d)) best = { x, y, d };
         }
-        const d = Math.max(Math.abs(x - ex.x), Math.abs(y - ex.y));
-        if (free && road && (!best || d < best.d)) best = { x, y, d };
       }
-    }
-    return best;
-  }, worst);
-  expect(spot, 'room for a hospital near the overloaded one').not.toBeNull();
-  const site: Tile = { x: spot!.x, y: spot!.y };
-  await aimAt(page, site);
-  await hoverTile(page, site);
-  await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'hospital', x: site.x, y: site.y });
-  expect((await preview(page))!.warnings).toEqual([]);
-  const hospitalCost = await tooltipCost(page);
-  expect(await applyAt(page, site)).toBe(hospitalCost);
+      return best;
+    }, worst);
+    expect(spot, 'room for a clinic near the overloaded one').not.toBeNull();
+    const site: Tile = { x: spot!.x, y: spot!.y };
+    await aimAt(page, site);
+    await hoverTile(page, site);
+    await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'clinic', x: site.x, y: site.y });
+    expect((await preview(page))!.warnings).toEqual([]);
+    const clinicCost = await tooltipCost(page);
+    expect(await applyAt(page, site)).toBe(clinicCost);
+    worst = (await worstNow()) ?? worst;
+  }
   // Month by month: the alerts look at the city once per batch of time, and the cooldown counts months.
   for (let m = 0; m < 9; m++) await advance(page, 30);
 
@@ -210,16 +217,16 @@ test('service overload: hospitals at 50% funding run out of places; full funding
   expect(base.capacity).toBe(base.nominal);
   expect(base.unserved.over_capacity).toBeLessThan(0.02 * base.demand); // no overload alert now
 
-  // A hospital that has places to spare now (the inspector's overload marker is the core's rule).
+  // A clinic that has places to spare now (the inspector's overload marker is the core's rule).
   let calm: Placed | null = null;
-  for (const h of await buildingsOfKind(page, 'hospital')) {
+  for (const h of await buildingsOfKind(page, 'clinic')) {
     await inspect(page, h);
     if (!(await snapshot(page)).selected!.building!.facility!.overloaded) {
       calm = h;
       break;
     }
   }
-  expect(calm, 'a hospital with places to spare').not.toBeNull();
+  expect(calm, 'a clinic with places to spare').not.toBeNull();
   await expect(page.getByTestId('info-overloaded')).toHaveCount(0);
 
   // Funding to 50% in the budget window: half the capacity, the rest of the need goes unserved.
@@ -408,16 +415,16 @@ test('a 2×2 under a lowered density: the brush takes its footprint, the buildin
   expect(errors).toEqual([]);
 });
 
-test('a local fire (e2e-fire): fires on, one month on the log reports the loss, its button finds the burnt house', async ({ page }) => {
+test('a local fire (e2e-fire): fires on, one month on the log reports the loss, its button finds the burnt factory', async ({ page }) => {
   const errors = await boot(page, 'e2e-fire');
   // The fixture is a city of these rules with fires on (the New City default, P2-09), past the start
-  // of the population ramp that fires follow with the service penalties (P2-D56): ~1 900 residents.
+  // of the population ramp that fires follow with the service penalties (P2-D56): ~1 300 residents.
   const sim = await page.evaluate(() => window.__city!.getSim());
-  expect(sim).toMatchObject({ options: { localFires: true }, firesAllowed: true, adaptation: null });
+  expect(sim).toMatchObject({ options: { localFires: true }, firesAllowed: true });
   expect(sim.shortageFactor).toBeGreaterThan(0);
-  const house: Tile = { x: 12, y: 30 }; // pinned by tools/fixtures.test.ts
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 69, kind: 'R', state: 'active' });
-  await inspect(page, house);
+  const factory: Tile = { x: 11, y: 8 }; // pinned by tools/fixtures.test.ts
+  expect((await tileInfo(page, factory)).buildingInfo).toMatchObject({ id: 134, kind: 'I', state: 'active' });
+  await inspect(page, factory);
   await expect(page.getByTestId('info-building')).toContainText('Active');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('info-panel')).toHaveCount(0);
@@ -426,23 +433,23 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   await advance(page, 30);
   const fire = await notificationsOf(page, 'fire_damaged');
   expect(fire).toHaveLength(1);
-  expect(fire[0]!.tile).toEqual(house);
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 69, state: 'abandoned', abandonCause: 'fire' });
+  expect(fire[0]!.tile).toEqual(factory);
+  expect((await tileInfo(page, factory)).buildingInfo).toMatchObject({ id: 134, state: 'abandoned', abandonCause: 'fire' });
 
-  // The log keeps it (a toast would be gone after 6 s): its button takes the camera to the house.
+  // The log keeps it (a toast would be gone after 6 s): its button takes the camera to the factory.
   await aimAt(page, { x: 4, y: 4 }, 30);
   await page.getByTestId('open-log').click();
   const entry = page.getByTestId('notification-entry').filter({ hasText: 'Fire: a building is lost' });
   await expect(entry).toHaveCount(1);
   await expect(entry).toContainText('Fire stations lower the risk and the damage');
   await entry.getByRole('button', { name: 'Show on the map' }).click();
-  await expect.poll(async () => (await view(page)).target).toEqual({ x: house.x + 0.5, y: house.y + 0.5 });
+  await expect.poll(async () => (await view(page)).target).toEqual({ x: factory.x + 0.5, y: factory.y + 0.5 });
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('notification-log')).toHaveCount(0);
 
-  // The inspector of the house: burnt out, abandoned, nobody lives there.
-  await clickTile(page, house);
-  await expect(page.getByTestId('info-coords')).toHaveText(`Tile ${house.x}, ${house.y}`);
+  // The inspector of the factory: burnt out, abandoned, nobody works there.
+  await clickTile(page, factory);
+  await expect(page.getByTestId('info-coords')).toHaveText(`Tile ${factory.x}, ${factory.y}`);
   const info = page.getByTestId('info-building');
   await expect(info).toContainText('Burnt out in a local fire');
   await expect(info).toContainText('Abandoned');

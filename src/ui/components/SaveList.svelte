@@ -57,6 +57,9 @@
             </div>
             {#if meta.broken}
               <small class="error">{t.unreadable}</small>
+            {:else if meta.outdated}
+              <small class="error" title={t.outdatedHint} data-testid={`save-outdated-${meta.name}`}>{t.outdated}</small>
+              {#if meta.savedAt}<small class="when">{t.savedAt(formatSavedAt(meta.savedAt))}</small>{/if}
             {:else}
               <small class="num">{describe(meta)}</small>
               {#if meta.savedAt}<small class="when">{t.savedAt(formatSavedAt(meta.savedAt))}</small>{/if}
@@ -74,7 +77,7 @@
               >{t.yes}</button>
               <button type="button" class="secondary" onclick={() => (deleting = null)}>{t.no}</button>
             {:else}
-              {#if !meta.broken}
+              {#if !meta.broken && !meta.outdated}
                 <button
                   type="button"
                   class="secondary"

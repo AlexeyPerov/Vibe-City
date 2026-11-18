@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../core/config/balance.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../core/rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampPlaceable } from '../core/rules/test-helpers.ts';
 import { createNewGame, type GameState } from '../core/state.ts';
 import { deserialize, parseSaveText } from '../persistence/format.ts';
 import {
@@ -75,12 +75,21 @@ describe('firstStepsProgress (P2-D49)', () => {
     const state = blankGame();
     street(state);
     // Off the network: built, but not working.
-    stampBuilding(state, { kind: 'power_plant', x: 24, y: 24, w: 2, h: 2 });
-    stampBuilding(state, { kind: 'water_pump', x: 28, y: 28 });
+    stampPlaceable(state, 'coal_plant', 24, 24);
+    stampPlaceable(state, 'water_pump', 28, 28);
     expect(firstStepsProgress(state, 0)).toMatchObject({ power: false, water: false });
-    ok(state, { type: 'placeBuilding', kind: 'power_plant', x: 11, y: 10 });
+    ok(state, { type: 'placeBuilding', kind: 'coal_plant', x: 11, y: 10 });
     expect(firstStepsProgress(state, 0)).toMatchObject({ power: true, water: false });
     ok(state, { type: 'placeBuilding', kind: 'water_pump', x: 9, y: 10 });
+    expect(firstStepsProgress(state, 0)).toMatchObject({ power: true, water: true });
+  });
+
+  it('any power plant and any water building count, not just the toolbar ones (P3-00)', () => {
+    const state = blankGame();
+    street(state);
+    ok(state, { type: 'placeBuilding', kind: 'wind_turbine', x: 11, y: 10 });
+    expect(firstStepsProgress(state, 0)).toMatchObject({ power: true, water: false });
+    ok(state, { type: 'placeBuilding', kind: 'water_tower', x: 9, y: 10 });
     expect(firstStepsProgress(state, 0)).toMatchObject({ power: true, water: true });
   });
 

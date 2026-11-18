@@ -11,7 +11,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import type { SimEvent, WorldChange } from '../core/events.ts';
 import { hash32 } from '../core/rng.ts';
-import type { TileRect } from '../core/types.ts';
+import { MAX_FOOTPRINT_SIDE, type TileRect } from '../core/types.ts';
 import type { GameSession, Unsubscribe } from '../game/session.ts';
 import type { Rgb } from '../procgen/mesh-data.ts';
 import { DiscBatch } from './discs.ts';
@@ -44,7 +44,8 @@ export const EFFECT_STYLES: Readonly<Record<EffectKind, EffectStyle>> = {
 
 /** Effects alive at once; the oldest goes first (3× speed in a big city). */
 export const MAX_EFFECTS = 48;
-const MAX_PUFFS = 2 * Math.max(...Object.values(EFFECT_STYLES).map((s) => s.puffs));
+/** Puffs of the largest effect: puffs scale with the footprint's longer side (up to 4×4 since proto-3). */
+const MAX_PUFFS = MAX_FOOTPRINT_SIDE * Math.max(...Object.values(EFFECT_STYLES).map((s) => s.puffs));
 const SALT = 0xd057;
 
 export interface Effect {

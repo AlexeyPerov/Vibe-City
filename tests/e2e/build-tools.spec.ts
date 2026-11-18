@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
+  aimAt,
   clickTile,
   collectConsoleErrors,
   funds,
@@ -42,18 +43,18 @@ test('services, parks and waste plants: palettes and keys, the preview at the cu
   // The services family: one toolbar button, its kinds with price and upkeep in a palette above.
   await expect(page.getByTestId('tool-palette-services')).toHaveCount(0);
   await selectFamilyTool(page, 'services', 'place-school');
-  await expect(page.getByTestId('tool-place-school')).toContainText('$3,000');
-  await expect(page.getByTestId('tool-place-school')).toContainText('+$270/mo');
+  await expect(page.getByTestId('tool-place-school')).toContainText('$300');
+  await expect(page.getByTestId('tool-place-school')).toContainText('+$400/mo');
   const school = at(12, 2);
   await hoverTile(page, school);
-  await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'school', x: school.x, y: school.y });
+  await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'primary_school', x: school.x, y: school.y });
   const p = (await preview(page))!;
   expect(p).toMatchObject({ severity: 'ok', issue: null, warnings: ['no_power', 'no_water'] });
-  expect(p.result.cost).toBe(3000);
+  expect(p.result.cost).toBe(300);
   expect(p.reach).not.toBeNull();
   const tooltip = page.getByTestId('tool-tooltip');
   await expect(tooltip).toHaveAttribute('data-tone', 'partial'); // it applies, with warnings
-  await expect(tooltip).toContainText('+$270/month upkeep at 100% education funding');
+  await expect(tooltip).toContainText('+$400/month upkeep at 100% education funding');
   await expect(tooltip).toContainText('Teaches 500 pupils within 14 tiles');
   await expect(tooltip).toContainText('No spare power here now');
   await expect(tooltip).toContainText('No spare water here now');
@@ -63,7 +64,7 @@ test('services, parks and waste plants: palettes and keys, the preview at the cu
   await page.mouse.down();
   await page.mouse.up();
   expect(before - (await funds(page))).toBe(cost);
-  expect((await tileInfo(page, school)).buildingInfo).toMatchObject({ kind: 'school', w: 2, h: 2, state: 'construction' });
+  expect((await tileInfo(page, school)).buildingInfo).toMatchObject({ kind: 'primary_school', w: 2, h: 2, state: 'construction' });
 
   // Parks by key: K picks the family's tool, K again the next one; a plaza needs only a road.
   await page.keyboard.press('k');
@@ -82,7 +83,7 @@ test('services, parks and waste plants: palettes and keys, the preview at the cu
   await page.mouse.down();
   await page.mouse.up();
   expect(beforePlaza - (await funds(page))).toBe(plazaCost);
-  expect(plazaCost).toBe(1600);
+  expect(plazaCost).toBe(210);
 
   // Waste by key: B — landfill first, then the recycling center; the services family remembers the school.
   await page.keyboard.press('b');
@@ -122,6 +123,45 @@ test('services, parks and waste plants: palettes and keys, the preview at the cu
   expect(errors).toEqual([]);
 });
 
+test('a building dearer than the funds: the price in red at the cursor, the click builds nothing (demo-64)', async ({ page }) => {
+  // The demo city has spent most of its money (~$17,500): the waste-to-energy plant ($25,000) is more than
+  // it has. (A new city starts with $100,000 since P3-00, so the player scenario no longer shows this.)
+  const errors = collectConsoleErrors(page);
+  await gotoGame(page, { load: 'fixture:demo-64', speed: 0, autosave: 0 });
+  const before = await funds(page);
+  // A free, unzoned 4×4 with a road in reach (reading the map only to aim the mouse).
+  const site = await page.evaluate(() => {
+    const c = window.__city!;
+    const n = c.getSnapshot().mapSize;
+    for (let y = 2; y < n - 6; y++) {
+      for (let x = 2; x < n - 6; x++) {
+        const cells = [];
+        for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) cells.push(c.getTile(x + dx, y + dy)!);
+        if (cells.every((t) => t.building === 0 && t.road === 0 && t.zone === 0) && cells.some((t) => t.access === 1)) return { x, y };
+      }
+    }
+    return null;
+  });
+  expect(site, 'a free 4×4 in demo-64').not.toBeNull();
+  await selectFamilyTool(page, 'waste', 'place-incinerator');
+  await aimAt(page, site!);
+  await hoverTile(page, site!);
+  await expect.poll(async () => (await preview(page))?.cmd).toMatchObject({ type: 'placeBuilding', kind: 'waste_to_energy', ...site });
+  await expect.poll(async () => (await preview(page))?.issue).toBe('insufficient_funds');
+  const cost = (await preview(page))!.result.cost;
+  expect(cost).toBe(25_000);
+  expect(before).toBeLessThan(cost);
+  const tooltip = page.getByTestId('tool-tooltip');
+  await expect(tooltip).toHaveAttribute('data-tone', 'error');
+  await expect(tooltip).toContainText('Not enough money');
+  await expect(page.getByTestId('tool-cost')).toHaveText('$25,000');
+  await page.mouse.down();
+  await page.mouse.up();
+  expect(await funds(page)).toBe(before);
+  expect((await tileInfo(page, site!)).buildingInfo).toBeNull();
+  expect(errors).toEqual([]);
+});
+
 test('landfill zoning: price, upkeep and room before the release; too big for the funds is refused, nothing paid', async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await gotoGame(page, { seed: 7, speed: 0, autosave: 0 });
@@ -140,9 +180,14 @@ test('landfill zoning: price, upkeep and room before the release; too big for th
   expect(before - (await funds(page))).toBe(240);
   expect((await tileInfo(page, at(41, 2))).zone).toBe(4);
 
-  // Choosing the tool is free with any funds; a rectangle costing more than the funds is refused whole.
+  // Choosing the tool is free with any funds; a rectangle costing more than the funds is refused whole:
+  // the whole map, corner to corner (~4,000 tiles at $40 is more than the $100,000 start). Few steps: every
+  // one re-validates thousands of tiles.
   const rich = await funds(page);
-  await startDrag(page, at(5, 4), at(60, 30), 3);
+  // The waste map the tool opened covers the map's west corner: close its legend, as a player would.
+  await page.getByTestId('overlay-legend').getByRole('button', { name: 'Hide the overlay' }).click();
+  await expect(page.getByTestId('overlay-legend')).toHaveCount(0);
+  await startDrag(page, { x: 0, y: 0 }, { x: 63, y: 63 }, 3);
   await expect.poll(async () => (await preview(page))?.issue).toBe('insufficient_funds');
   expect((await preview(page))!.result.cost).toBeGreaterThan(rich);
   await expect(tooltip).toHaveAttribute('data-tone', 'error');

@@ -22,8 +22,9 @@ export interface Building {
   /** Top-left tile of the footprint. */
   x: number;
   y: number;
-  w: 1 | 2;
-  h: 1 | 2;
+  /** Footprint in tiles: 1×1 or a merged 2×2 for R/C/I, the catalog size for the rest (up to `MAX_FOOTPRINT_SIDE`). */
+  w: number;
+  h: number;
   /** Stage for R/C/I; always 1 for utilities and civic buildings. */
   level: BuildingLevel;
   /** Appearance seed, drawn from the simulation RNG when the building appears. */
@@ -46,28 +47,53 @@ export interface Building {
   wasteRemainder: number;
   /** `none` unless `abandoned`; then `decline` (growth) or `fire` (local fire, P2-06). */
   abandonCause: AbandonCause;
+  // Proto-3 fields (P3-00 storage, ARCHITECTURE proto-3 §2): every record has them; kinds they mean
+  // nothing to keep the neutral value (state-check.ts `buildingIssue` enforces it).
+  /**
+   * Funding of this building, whole percent `buildingFunding.min..max` in steps of `step`, for kinds with
+   * `buildingFunding` (police, fire, schools, health, power plants); `buildingFunding.default` for the rest.
+   * Owner: P3-02.
+   */
+  funding: number;
+  /** Funding of the buses or ambulances of a school or health building (same range); the default for the rest. Owner: P3-02. */
+  fleetFunding: number;
+  /** The waste-to-energy plant: power (MWh) it gives next month from the waste burnt in this one; 0 for the rest. Owner: P3-09. */
+  output: number;
 }
 
-/** Fields proto-2 added to the record; a v1 save has none of them (filled with neutral values on load). */
-export const PROTO2_BUILDING_FIELDS = ['education', 'health', 'waste', 'wasteRemainder', 'abandonCause'] as const;
-export type Proto2BuildingField = (typeof PROTO2_BUILDING_FIELDS)[number];
+/** Fields a new record may leave out: `neutralBuildingFields` fills them in. */
+export const DEFAULTED_BUILDING_FIELDS = [
+  'education',
+  'health',
+  'waste',
+  'wasteRemainder',
+  'abandonCause',
+  'funding',
+  'fleetFunding',
+  'output',
+] as const;
+export type DefaultedBuildingField = (typeof DEFAULTED_BUILDING_FIELDS)[number];
 
-/** A record to add: proto-2 fields default to neutral values (`neutralBuildingFields`). */
-export type NewBuilding = Omit<Building, 'id' | Proto2BuildingField> & Partial<Pick<Building, Proto2BuildingField>>;
+/** A record to add: the defaulted fields take neutral values (`neutralBuildingFields`). */
+export type NewBuilding = Omit<Building, 'id' | DefaultedBuildingField> & Partial<Pick<Building, DefaultedBuildingField>>;
 
 /**
- * Neutral proto-2 fields of a building in `state`: social indicators at their neutral start, no
- * waste, and the cause of abandonment `decline` for an abandoned one (growth and v1 saves only know
- * that cause). Neutral values create no service demand, waste or expense by themselves.
+ * Neutral defaulted fields of a building in `state`: social indicators at their neutral start, no
+ * waste, the cause of abandonment `decline` for an abandoned one (growth only knows that cause), funding
+ * at the default and no output. Neutral values create no service demand, waste or expense by themselves.
  */
-export function neutralBuildingFields(state: BuildingState): Pick<Building, Proto2BuildingField> {
+export function neutralBuildingFields(state: BuildingState): Pick<Building, DefaultedBuildingField> {
   const { neutral } = BALANCE.social;
+  const funding = BALANCE.buildingFunding.default;
   return {
     education: neutral.education,
     health: neutral.health,
     waste: 0,
     wasteRemainder: 0,
     abandonCause: state === 'abandoned' ? 'decline' : 'none',
+    funding,
+    fleetFunding: funding,
+    output: 0,
   };
 }
 
@@ -81,7 +107,7 @@ export interface BuildingStore {
 
 /**
  * Which row of the per-stage balance tables (capacity, consumption) applies to an R/C/I building:
- * its stage, or `big` for a merged 2×2. Only zone buildings have a stage — a 2×2 school or power
+ * its stage, or `big` for a merged 2×2. Only zone buildings have a stage — a 2×2 school or a 4×4 power
  * plant is not `big` — so any other kind throws: callers branch on `buildingClassOf` first.
  */
 export function stageKeyOf(b: Pick<Building, 'kind' | 'w' | 'h' | 'level'>): StageKey {
@@ -150,12 +176,20 @@ function isWholeIn(value: unknown, min: number, max: number): boolean {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 }
 
+/** A funding level a building may hold: a whole percent in `buildingFunding` range, a multiple of its step. */
+export function isBuildingFundingLevel(value: unknown): value is number {
+  const { min, max, step } = BALANCE.buildingFunding;
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max && value % step === 0;
+}
+
 /**
- * Bounds of the proto-2 fields of a record (loaders and tests): what is wrong, or `null`. Indicators
- * are whole points 0..`social.max`, waste a whole number within `MAX_STORED_MASS`, the remainder
- * below one unit, the cause one of `ABANDON_CAUSES` and `none` exactly when the building is not abandoned.
+ * Bounds of the defaulted fields of a record that do not depend on its kind (loaders and tests): what
+ * is wrong, or `null`. Indicators are whole points 0..`social.max`, waste a whole number within
+ * `MAX_STORED_MASS`, the remainder below one unit, the cause one of `ABANDON_CAUSES` and `none` exactly
+ * when the building is not abandoned, funding levels in range, output a whole number ≥ 0. What a kind
+ * allows (its own funding, an output) is `buildingIssue`'s (state-check.ts).
  */
-export function proto2FieldsIssue(b: Pick<Building, Proto2BuildingField | 'state'>): string | null {
+export function buildingFieldsIssue(b: Pick<Building, DefaultedBuildingField | 'state'>): string | null {
   const top = BALANCE.social.max;
   for (const field of ['education', 'health'] as const) {
     if (!isWholeIn(b[field], 0, top)) return `${field}: expected a whole number in 0..${top}`;
@@ -167,5 +201,10 @@ export function proto2FieldsIssue(b: Pick<Building, Proto2BuildingField | 'state
   if ((b.abandonCause === 'none') !== (b.state !== 'abandoned')) {
     return `abandonCause: ${b.abandonCause} does not match state ${b.state}`;
   }
+  const { min, max, step } = BALANCE.buildingFunding;
+  for (const field of ['funding', 'fleetFunding'] as const) {
+    if (!isBuildingFundingLevel(b[field])) return `${field}: expected ${min}..${max} in steps of ${step}`;
+  }
+  if (!isWholeIn(b.output, 0, 0xffff_ffff)) return 'output: expected a whole number ≥ 0';
   return null;
 }

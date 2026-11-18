@@ -18,7 +18,7 @@ const clickTile = (page: Page, x: number, y: number) => clickAt(page, { x, y });
 test('top bar, toolbar and speed buttons show and drive the real game', async ({ page }) => {
   const errors = await boot(page);
   await expect(page.getByTestId('hud-date')).toHaveText('Jan 1, 2000');
-  await expect(page.getByTestId('hud-funds')).toHaveText('$20,000');
+  await expect(page.getByTestId('hud-funds')).toHaveText('$100,000');
   await expect(page.getByTestId('hud-population')).toHaveText('0');
   await expect(page.getByTestId('city-name')).toHaveText('New City');
 
@@ -32,11 +32,11 @@ test('top bar, toolbar and speed buttons show and drive the real game', async ({
   await expect(page.getByTestId('tool-road')).toHaveAttribute('aria-pressed', 'false');
   await page.getByTestId('tool-place-power').hover();
   await expect(page.locator('#tool-tip-place-power')).toBeVisible();
-  await expect(page.locator('#tool-tip-place-power')).toContainText('$5,000 + $300/month');
+  await expect(page.locator('#tool-tip-place-power')).toContainText('$10,000 + $250/month');
 
   // A command from a tool shows in the top bar right away.
   await page.evaluate(() => window.__city!.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' }));
-  await expect(page.getByTestId('hud-funds')).toHaveText('$19,980');
+  await expect(page.getByTestId('hud-funds')).toHaveText('$99,980');
 
   // Speed buttons.
   await page.getByTestId('speed-3').click();
@@ -240,7 +240,7 @@ test('new city dialog and renaming in the top bar', async ({ page }) => {
   await page.getByTestId('new-city-create').click();
   await expect(dialog).toHaveCount(0);
   const s = await snapshot(page);
-  expect(s).toMatchObject({ name: 'Lakeside', seed: 4242, mapSize: 32, tick: 0, funds: 20_000, notifications: [] });
+  expect(s).toMatchObject({ name: 'Lakeside', seed: 4242, mapSize: 32, tick: 0, funds: 100_000, notifications: [] });
   await expect(page.getByTestId('city-name')).toHaveText('Lakeside');
   await expect.poll(() => page.evaluate(() => window.__city!.perf().chunksPending)).toBe(0);
   expect(errors).toEqual([]);

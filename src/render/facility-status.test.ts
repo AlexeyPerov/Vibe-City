@@ -11,11 +11,11 @@ import { facilityVisuals, markerOf, overloadedServices, overloadedWastePlants } 
 
 const ROW = HIGHWAY_ROW + 1;
 
-/** 32×32 town: highway on row 4, a power plant and a water pump on it (services.test.ts). */
+/** 32×32 town: highway on row 4, a coal plant and a water pump on it (services.test.ts). */
 function poweredTown(): GameState {
   const state = blankGame();
-  stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
-  stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+  stampBuilding(state, { kind: 'coal_plant', x: 28, y: HIGHWAY_ROW - 4, w: 4, h: 4 });
+  stampBuilding(state, { kind: 'water_pump', x: 26, y: HIGHWAY_ROW - 1 });
   recomputeUtilities(state);
   return state;
 }
@@ -63,10 +63,10 @@ describe('markerOf', () => {
 describe('facilityVisuals', () => {
   it('reads the status the simulation uses: working, unfunded, cut off, under construction', () => {
     const state = poweredTown();
-    const school = civic(state, 'school', 2, ROW);
-    const cutOff = civic(state, 'hospital', 10, 20);
+    const school = civic(state, 'primary_school', 2, ROW);
+    const cutOff = civic(state, 'clinic', 10, 20);
     const site = civic(state, 'police_station', 14, ROW, { state: 'construction' });
-    const plant = civic(state, 'incinerator', 18, ROW);
+    const plant = civic(state, 'waste_to_energy', 18, ROW);
     const marks = (): Record<number, string | null> => Object.fromEntries(facilityVisuals(state, new Set()).map((v) => [v.id, v.marker]));
     expect(marks()).toEqual({ [school.id]: null, [cutOff.id]: 'no_road', [site.id]: null, [plant.id]: null });
     expect(facilityVisuals(state, new Set()).find((v) => v.id === plant.id)?.smoking).toBe(true);
@@ -74,7 +74,7 @@ describe('facilityVisuals', () => {
     expect(run(state, { type: 'setFunding', department: 'education', level: 0 }).result.ok).toBe(true);
     expect(run(state, { type: 'setFunding', department: 'waste', level: 0 }).result.ok).toBe(true);
     expect(marks()[school.id]).toBe('unfunded');
-    // A stopped incinerator does not smoke.
+    // A stopped waste-to-energy plant does not smoke.
     expect(facilityVisuals(state, new Set()).find((v) => v.id === plant.id)).toMatchObject({ marker: 'unfunded', smoking: false });
     expect(facilityVisuals(state, new Set([school.id]))[0]?.marker).toBe('unfunded');
   });
@@ -83,7 +83,7 @@ describe('facilityVisuals', () => {
 describe('overload', () => {
   it('flags a service facility at its limit while consumers in its reach go short', () => {
     const state = poweredTown();
-    const school = civic(state, 'school', 2, ROW);
+    const school = civic(state, 'primary_school', 2, ROW);
     for (const x of [4, 6, 8, 10, 12, 14, 16]) stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, level: 3 });
     recomputeUtilities(state);
     // 280 pupils, the school takes 500 at full funding: enough.
@@ -97,7 +97,7 @@ describe('overload', () => {
   it('flags waste plants that ran at capacity while waste stayed on the streets', () => {
     const state = poweredTown();
     const recycling = civic(state, 'recycling_center', 2, ROW);
-    const burner = civic(state, 'incinerator', 6, ROW);
+    const burner = civic(state, 'waste_to_energy', 6, ROW);
     expect(overloadedWastePlants(state, null).size).toBe(0);
     const full = report({ recycled: 100, recyclingCapacity: 100, burned: 300, incinerationCapacity: 300, unprocessed: 40 });
     expect([...overloadedWastePlants(state, full)].sort()).toEqual([recycling.id, burner.id].sort());

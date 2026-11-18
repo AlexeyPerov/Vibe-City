@@ -1,16 +1,17 @@
-// Parks and plazas (GAME_DESIGN proto-2 §2): a working park raises the desirability of the R/C tiles
-// around it. The effect is derived (ARCHITECTURE proto-2 §2): a pure function of the buildings, road
+// Parks (GAME_DESIGN proto-2 §2; the eight park kinds of proto-3, GAME_DESIGN proto-3 §2): a working park
+// raises the desirability of the R/C tiles around it. Until P3-08 brings the SC4 Res / Com effects, each
+// kind has a proto-2 bonus and reach (`bridge.parkBonus`, catalog `reach`; DECISIONS P3-D09). The effect is derived (ARCHITECTURE proto-2 §2): a pure function of the buildings, road
 // access and parks funding, never saved and never touching the RNG. fields.ts adds it to desirability
 // as the `parks` term; `refreshParkEffect` (fields.ts) applies a change at once — a park finished,
 // bulldozed, cut off from the roads or unfunded — without the rest of the month close.
 //
-// Per tile: Σ over working parks of `bonus · min(1, (radius + 1 − d) / radius)` for `d ≤ radius`, where
+// Per tile: Σ over working parks of `bonus · min(1, (reach + 1 − d) / reach)` for `d ≤ reach`, where
 // `d` is the Chebyshev distance from the nearest footprint tile, so every park counts once, a 2×2 too.
 // The sum is capped at `parks.cap`, then scaled by parks funding and by the share of the tile's zone
 // (industry gets none). Upkeep does not depend on any of this: a park costs while it stands (P2-03).
 
 import { BALANCE } from '../config/balance.ts';
-import { placeableSpec } from '../config/civic.ts';
+import { kindsOfRole, placeableSpec } from '../config/civic.ts';
 import type { FacilityStatus } from '../contracts.ts';
 import type { GameState } from '../state.ts';
 import type { CivicKind, ZoneKey } from '../types.ts';
@@ -19,11 +20,17 @@ import { hasRoadAccess } from './growth-rules.ts';
 
 const PK = BALANCE.parks;
 
-export type ParkKind = Extract<CivicKind, 'park' | 'plaza'>;
-export const PARK_KINDS: readonly ParkKind[] = ['park', 'plaza'];
+export type ParkKind = Extract<CivicKind, 'lawn' | 'park' | 'playground' | 'square' | 'green' | 'plaza' | 'large_park' | 'large_plaza'>;
+/** The park kinds in catalog order (the `parks` role). */
+export const PARK_KINDS: readonly ParkKind[] = kindsOfRole('parks') as ParkKind[];
 
 export function isParkKind(kind: string): kind is ParkKind {
-  return kind === 'park' || kind === 'plaza';
+  return (PARK_KINDS as readonly string[]).includes(kind);
+}
+
+/** Proto-2 bonus of a park kind next to its footprint (desirability points; the bridge until P3-08). */
+export function parkBonusOf(kind: ParkKind): number {
+  return BALANCE.bridge.parkBonus[kind];
 }
 
 export type ParkBuilding = Building & { kind: ParkKind };
@@ -80,9 +87,9 @@ export function footprintDistance(b: Pick<Building, 'x' | 'y' | 'w' | 'h'>, x: n
  * bonus next to it, falling linearly to 0 just past the radius (one step of `bonus / radius` a tile).
  */
 export function parkBonusAt(kind: ParkKind, d: number): number {
-  const { radius } = placeableSpec(kind);
+  const { reach: radius } = placeableSpec(kind);
   if (d > radius) return 0;
-  const bonus = PK.bonus[kind];
+  const bonus = parkBonusOf(kind);
   // Multiply first: whole balance numbers give exact steps (8, 6, 4, 2 for a park).
   return radius === 0 ? bonus : Math.min(bonus, (bonus * (radius + 1 - d)) / radius);
 }
@@ -94,7 +101,7 @@ export function parkShare(zone: ZoneKey): number {
 
 /** Adds the bonus of one park to every tile it reaches (clipped to the map). */
 function stampPark(field: Float64Array, width: number, height: number, b: ParkBuilding): void {
-  const { radius } = placeableSpec(b.kind);
+  const { reach: radius } = placeableSpec(b.kind);
   for (let y = Math.max(0, b.y - radius); y <= Math.min(height - 1, b.y + b.h - 1 + radius); y++) {
     for (let x = Math.max(0, b.x - radius); x <= Math.min(width - 1, b.x + b.w - 1 + radius); x++) {
       const i = y * width + x;

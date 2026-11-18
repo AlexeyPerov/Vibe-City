@@ -6,7 +6,7 @@ import { openLedger, type CashLedger, type LoanState, type MonthReportProto2 } f
 import { fork, seedRng, type RngState } from './rng.ts';
 import { recomputeRoadNetwork } from './rules/roads.ts';
 import { recomputeFields } from './sim/fields.ts';
-import { DEPARTMENTS, type Department, type MapSize, type StageKey, type ZoneKey } from './types.ts';
+import { DEPARTMENTS, SERVICE_KINDS, type Department, type MapSize, type OrdinanceId, type ServiceKind, type StageKey, type ZoneKey } from './types.ts';
 import type { Building } from './world/buildings.ts';
 import { generateMap, MAPGEN_SALT } from './world/mapgen.ts';
 import { emptyWasteStore, type WasteStore } from './world/waste-store.ts';
@@ -17,13 +17,10 @@ export type PerZone<T> = Record<ZoneKey, T>;
 /** Budget lines of the monthly expenses: roads, power, water, six departments, loan interest (proto-2 §4.2). */
 export type ExpenseItem = ExpenseLine;
 
-/** The lines a first-prototype report had (v1 rows and the v1 projection keep only these). */
-export const V1_EXPENSE_LINES = ['roads', 'power', 'water'] as const satisfies readonly ExpenseLine[];
-
 /**
  * One closed month of the budget (GAME_DESIGN §9.4, proto-2 §4.2). Written by the economy system
  * (sim/economy.ts). The proto-2 part (P2-03): taxed and final population, the operating result and the
- * cash flow of the month from its ledger; rows of older saves are `legacy` without an invented cash flow.
+ * cash flow of the month from its ledger.
  */
 export interface MonthReport extends MonthReportProto2 {
   /** Tick of the first day of the month this report covers. */
@@ -57,6 +54,34 @@ export function isFundingLevel(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max && value % step === 0;
 }
 
+/**
+ * A strike of a department (GAME_DESIGN proto-3 §3): it lasts until `untilTick` at most (P3-02 ends it
+ * earlier when funding or the places grade recover). `null` while the department works normally.
+ */
+export interface StrikeState {
+  untilTick: number;
+}
+
+/** Strikes by department: the four services can strike (police, fire, education, health). Owner: P3-02. */
+export type StrikeLevels = Record<ServiceKind, StrikeState | null>;
+
+export function noStrikes(): StrikeLevels {
+  return Object.fromEntries(SERVICE_KINDS.map((s) => [s, null])) as StrikeLevels;
+}
+
+/**
+ * The tax memory of a zone (GAME_DESIGN proto-3 §5): demand reads the highest rate of the last 90 days,
+ * `rate`, until `untilTick`; after it the current rate. Owner: P3-03.
+ */
+export interface TaxPeak {
+  rate: number;
+  untilTick: number;
+}
+
+export function defaultTaxPeaks(rate: number = BALANCE.economy.tax.default): PerZone<TaxPeak> {
+  return perZone(() => ({ rate, untilTick: 0 }));
+}
+
 export interface EconomyState {
   funds: number;
   /** Proto-2 department funding (P2-00 storage, P2-03 command and expenses). */
@@ -73,10 +98,19 @@ export interface EconomyState {
   history: MonthReport[];
   /** Consecutive closed months whose operating result (taxes − operating expenses) is negative. */
   deficitStreak: number;
-  /** P2-03: the one loan while it is outstanding (`takeLoan`), `null` otherwise. */
-  loan: LoanState | null;
+  /**
+   * Outstanding loans in the order they were taken, at most `loans.maxCount` (proto-3: was the one
+   * `loan` of P2-03); a loan leaves the list with its last payment. Owner: P3-03.
+   */
+  loans: LoanState[];
   /** P2-03: every movement of funds in the open month; `ledgerClosing(ledger) === funds` at all times. */
   ledger: CashLedger;
+  /** Strikes by department (P3-02). */
+  strikes: StrikeLevels;
+  /** Tax memory by zone (P3-03). */
+  taxPeak: PerZone<TaxPeak>;
+  /** Enacted ordinances, sorted and without repeats (`ORDINANCE_IDS` order). Owner: P3-04. */
+  ordinances: OrdinanceId[];
 }
 
 /** Growth bookkeeping that spans the days of a month (sim/growth.ts). */
@@ -141,56 +175,10 @@ export interface IncidentState {
 }
 
 /**
- * The transition of a city loaded from a v1 save (GAME_DESIGN §6): new penalties and waste
- * generation ramp from 0 at `startTick` to full at `endTick` (24 months later), no fires before it.
- * Set once by the v1 → v2 migration (P2-07, `persistence/v1-to-v2.ts`), saved, never restarted;
- * cities started under proto-2 rules have `null`. Hooks: P2-06 (`sim/adaptation.ts`).
+ * Version of the state and of the save format that holds it: 3 since proto-3 (P3-00). The loader reads
+ * only this version (DECISIONS P3-D02): older files are `outdated_format`, there are no migrations.
  */
-export interface AdaptationState {
-  startTick: number;
-  endTick: number;
-}
-
-/**
- * Parts of the state proto-2 added, by path, with their neutral values: what a v1 save lacks and the
- * v1 → v2 migration fills in (P2-07, `persistence/v1-to-v2.ts`), and what the v1 projection removes.
- * Neutral values create no service, waste or expense by themselves. A field added after v2 needs a
- * v2 → v3 migration instead.
- */
-export const PROTO2_STATE_PATHS = [
-  ['economy', 'funding'],
-  ['economy', 'loan'],
-  ['economy', 'ledger'],
-  ['options'],
-  ['incidents'],
-  ['adaptation'],
-  ['waste'],
-] as const;
-export type Proto2StatePath = (typeof PROTO2_STATE_PATHS)[number];
-
-/**
- * The neutral value of `path` for a city with `seed` and `funds` (fresh objects). A ledger opens with
- * the funds of the moment it starts (for an older save: the funds at loading, GAME_DESIGN §6).
- */
-export function proto2StateDefault(path: Proto2StatePath, seed: number, funds = 0): unknown {
-  switch (path[0]) {
-    case 'economy':
-      if (path[1] === 'loan') return null;
-      if (path[1] === 'ledger') return openLedger(funds);
-      return defaultFunding();
-    case 'options':
-      return defaultCityOptions();
-    case 'incidents':
-      return { rng: fork(seed, INCIDENT_SALT) } satisfies IncidentState;
-    case 'adaptation':
-      return null;
-    case 'waste':
-      return emptyWasteStore();
-  }
-}
-
-/** Version of the state (and of the save format that holds it): 2 since proto-2 (P2-07). */
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 
 export interface GameState {
   version: typeof STATE_VERSION;
@@ -213,11 +201,9 @@ export interface GameState {
   flags: Record<string, boolean>;
   /** Notification slot → month index (`monthIndexOf`) it last fired in, for cooldowns (sim/notifications.ts). */
   cooldowns: Record<string, number>;
-  // Proto-2 (P2-00 storage, neutral until the owner tasks; table in specs/proto-2/ARCHITECTURE.md §2).
+  // Proto-2 (P2-00 storage; table in specs/proto-2/ARCHITECTURE.md §2).
   options: CityOptions;
   incidents: IncidentState;
-  /** `null` unless the city came from a v1 save (the v1 → v2 migration, P2-07). */
-  adaptation: AdaptationState | null;
   /** Street waste of demolished sources and landfill contents (P2-05); building backlogs are on the records. */
   waste: WasteStore;
 }
@@ -305,8 +291,11 @@ export function createNewGame(options: NewGameOptions): GameState {
       lastMonth: null,
       history: [],
       deficitStreak: 0,
-      loan: null,
+      loans: [],
       ledger: openLedger(BALANCE.economy.startingFunds),
+      strikes: noStrikes(),
+      taxPeak: defaultTaxPeaks(tax),
+      ordinances: [],
     },
     growth: emptyGrowthState(),
     stats: emptyStats(),
@@ -314,7 +303,6 @@ export function createNewGame(options: NewGameOptions): GameState {
     cooldowns: {},
     options: { ...defaultCityOptions(), ...(options.localFires === undefined ? {} : { localFires: options.localFires }) },
     incidents: { rng: fork(seed, INCIDENT_SALT) },
-    adaptation: null,
     waste: emptyWasteStore(),
   };
   recomputeFields(state);

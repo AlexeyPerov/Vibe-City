@@ -1,18 +1,19 @@
-// Save format (ARCHITECTURE §9, D-13; proto-2 ARCHITECTURE §6): the whole GameState as JSON. World
-// layers are typed arrays in base64 with their type, the building list and the budget history are
-// column tables (table.ts, history-table.ts), everything else is plain JSON copied field by field — so
-// state fields added later are saved without changes here, and one that JSON cannot hold fails
-// `serialize` at once (the round-trip test catches it).
-// Version 2 (P2-07) holds the proto-2 state and is strict: every layer, building column and state part
-// must be there and pass its check (core/state-check.ts). Version 1 files — the first prototype's and
-// the interim ones of proto-2 builds before v2 — go through the one migration (v1-to-v2.ts) first.
+// Save format (ARCHITECTURE §9, D-13; proto-2 ARCHITECTURE §6, proto-3 ARCHITECTURE §6): the whole
+// GameState as JSON. World layers are typed arrays in base64 with their type, the building list and the
+// budget history are column tables (table.ts, history-table.ts), everything else is plain JSON copied
+// field by field — so state fields added later are saved without changes here, and one that JSON cannot
+// hold fails `serialize` at once (the round-trip test catches it).
+// Version 3 (P3-00) holds the proto-3 state and is strict: every layer, building column and state part
+// must be there and pass its check (core/state-check.ts). It is the only version this build reads: there
+// are no migrations while the game is in active development (DECISIONS proto-3 P3-D02, P3-D10) — a v1
+// or v2 file is `outdated_format`, a newer one `future_version`.
 // Only the building index is derived and rebuilt here; whatever else the game needs from a state
 // (allocations, risks, forecast, maps) is computed from it on demand — loading closes no month, charges
 // nothing and draws no random number.
 
 import { computeStats } from '../core/sim/economy.ts';
 import { stepTick } from '../core/sim/tick.ts';
-import { proto2StateIssue } from '../core/state-check.ts';
+import { stateIssue } from '../core/state-check.ts';
 import { createNewGame, STATE_VERSION, type EconomyState, type GameState } from '../core/state.ts';
 import { rebuildBuildingIndex } from '../core/world/buildings.ts';
 import { createWorld, LAYER_NAMES, LAYER_TYPES, MAX_WORLD_SIDE, type LayerName, type World } from '../core/world/world.ts';
@@ -20,13 +21,15 @@ import { checkBuildings } from './buildings-check.ts';
 import { corrupted, SaveError } from './errors.ts';
 import { decodeHistory, encodeHistory } from './history-table.ts';
 import { checkShape, copyJson, isPlainObject, sameJson, type JsonObject } from './json.ts';
-import { migrate, type MigrationTable, type VersionedFile } from './migrations.ts';
 import { decodeTable, encodeTable, type RecordTable } from './table.ts';
 import { decodeTyped, encodeTyped, typedArrayName, type TypedBlob } from './typed.ts';
 
 export const SAVE_FORMAT = 'city-builder-save';
-/** The version this build writes (the state version); older files are migrated up to it (migrations.ts). */
+/** The version this build writes and the only one it reads (the state version). */
 export const SAVE_VERSION: typeof STATE_VERSION = STATE_VERSION;
+
+/** Message of `outdated_format` (proto-3 ARCHITECTURE §6); the UI shows its own text by the code. */
+export const OUTDATED_MESSAGE = 'Saved by an older version; this build cannot read it';
 
 /** What a list of saves shows without decoding the state (live figures as of the save). */
 export interface SaveSummary {
@@ -54,7 +57,7 @@ export type SerializedState = Omit<GameState, 'world' | 'buildings' | 'buildingI
   world: SerializedWorld;
 };
 
-export interface SaveFileV2 {
+export interface SaveFileV3 {
   format: typeof SAVE_FORMAT;
   version: typeof SAVE_VERSION;
   /** ISO time of saving, set outside the core. */
@@ -67,7 +70,7 @@ export interface SaveFileV2 {
 }
 
 /** The current format. */
-export type SaveFile = SaveFileV2;
+export type SaveFile = SaveFileV3;
 
 export function summarize(state: GameState): SaveSummary {
   return {
@@ -91,7 +94,7 @@ function serializeWorld(world: World): SerializedWorld {
 }
 
 /** A save of `state` (not aliased: later changes of the state do not reach the file). */
-export function serialize(state: GameState, savedAt: string): SaveFileV2 {
+export function serialize(state: GameState, savedAt: string): SaveFileV3 {
   const { world, buildings, buildingIndex: _derived, ...rest } = state;
   const json = copyJson(rest, '') as unknown as Omit<SerializedState, 'world' | 'buildings'>;
   json.economy.history = encodeHistory(state.economy.history, 'state.economy.history');
@@ -144,9 +147,6 @@ function stateTemplate(): Template {
     const { world: _w, buildings: _b, buildingIndex: _i, ...rest } = game;
     const state = copyJson(rest, '') as JsonObject;
     const reportShape = copyJson(report, '') as JsonObject;
-    // A row's cash flow is an object, or `null` on legacy rows: `null` in the template accepts both;
-    // `monthReportIssue` (proto2StateIssue) checks the numbers.
-    reportShape.cashflow = null;
     const history = (state.economy as JsonObject).history as JsonObject[];
     history[0] = reportShape;
     template = { state, report: reportShape };
@@ -199,18 +199,11 @@ function deserializeWorld(data: unknown): World {
   return world;
 }
 
-export interface DeserializeOptions {
-  /** Migration chain (tests pass artificial ones). */
-  migrations?: MigrationTable;
-}
-
 /**
- * A GameState from save data (parsed JSON, IndexedDB record, …): checks the format and version,
- * migrates old versions (on a copy: `data` is never changed), checks the shape and consistency of
- * everything, restores derived indexes. Errors are `SaveError` with `unknown_format`, `future_version`
- * or `corrupted`; nothing is returned then, so a caller's current game stays as it was.
+ * The version of save data, checked: a whole number ≥ 0. Not a City Builder save is `unknown_format`.
+ * The save list and the loader share it, so they agree on what is outdated.
  */
-export function deserialize(data: unknown, options: DeserializeOptions = {}): GameState {
+export function saveVersionOf(data: unknown): number {
   if (!isPlainObject(data) || data.format !== SAVE_FORMAT) {
     throw new SaveError('unknown_format', 'Not a City Builder save');
   }
@@ -218,11 +211,22 @@ export function deserialize(data: unknown, options: DeserializeOptions = {}): Ga
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 0) {
     throw corrupted('version: expected a whole number');
   }
+  return version;
+}
+
+/**
+ * A GameState from save data (parsed JSON, IndexedDB record, …): checks the format and version, the
+ * shape and consistency of everything, restores derived indexes; `data` is never changed. Errors are
+ * `SaveError` with `unknown_format`, `outdated_format` (an older version: no migrations, P3-D02),
+ * `future_version` or `corrupted`; nothing is returned then, so a caller's current game stays as it was.
+ */
+export function deserialize(data: unknown): GameState {
+  const version = saveVersionOf(data);
   if (version > SAVE_VERSION) {
     throw new SaveError('future_version', `Save version ${version} is newer than this build reads (${SAVE_VERSION})`);
   }
-  const file = migrate(data as VersionedFile, SAVE_VERSION, options.migrations);
-  const source = file.state;
+  if (version < SAVE_VERSION) throw new SaveError('outdated_format', `${OUTDATED_MESSAGE} (version ${version}, this build reads ${SAVE_VERSION})`);
+  const source = (data as JsonObject).state;
   if (!isPlainObject(source)) throw corrupted('state: expected an object');
 
   const { world: worldData, buildings: table, ...encoded } = source;
@@ -241,7 +245,7 @@ export function deserialize(data: unknown, options: DeserializeOptions = {}): Ga
   }
 
   const state: GameState = { ...rest, world, buildings, buildingIndex: new Map() };
-  const issue = proto2StateIssue(state);
+  const issue = stateIssue(state);
   if (issue) throw corrupted(issue);
   rebuildBuildingIndex(state);
   // `lastMonth` is the same record as the newest history entry (economy.ts): keep it one object.

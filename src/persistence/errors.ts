@@ -1,8 +1,13 @@
 // Errors of reading and writing saves, with a code the UI turns into a message (en.saves.errors).
 
 export type SaveErrorCode =
-  /** Not a City Builder save at all (another JSON file), or a version no migration starts from. */
+  /** Not a City Builder save at all (another JSON file). */
   | 'unknown_format'
+  /**
+   * Written by an older build (version below `SAVE_VERSION`): this one does not read old formats while
+   * the game is in active development (DECISIONS proto-3 P3-D02) — the slot can only be deleted.
+   */
+  | 'outdated_format'
   /** Written by a newer build: this one cannot read it. */
   | 'future_version'
   /** Looks like a save, but its data is broken: bad JSON or base64, missing fields, inconsistent layers. */

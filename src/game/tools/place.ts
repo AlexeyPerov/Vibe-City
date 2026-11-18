@@ -1,6 +1,6 @@
 // Placement tools: the utilities place-power (P) / place-water (U) and, with P2-09, every civic kind —
-// park and plaza, police, fire station, school, hospital, recycling center and incinerator. The
-// footprint follows the cursor (anchor = its top-left tile = the tile under the cursor); releasing LMB
+// park and plaza, police, fire station, school, clinic, recycling center and waste-to-energy plant (proto-3
+// successors of the proto-2 buildings, `PLACED_KIND`). The footprint follows the cursor (anchor = its top-left tile = the tile under the cursor); releasing LMB
 // places it with `placeBuilding`. The preview shows what the building would have there now
 // (`placementOutlook`, core/sim/placement.ts): upkeep at the current funding, capacity, the reach as a
 // dashed frame, and warnings for a missing road, power, water or funding — they never block placing:
@@ -9,12 +9,12 @@
 // the way are replaced only while Shift is held (`replace`, DECISIONS P2-D53): without it they are red
 // and the tooltip says how to replace them; with it they turn the demolition colour and the price adds
 // their demolition (`PlacementOutlook.clearance`).
-// What it would do around it (P2-D55, `placementEffect`): a power plant's or an incinerator's pollution
+// What it would do around it (P2-D55, `placementEffect`): a power plant's or a waste-to-energy plant's pollution
 // footprint and the homes, shops and lots it would cost desirability; how many more people a service
 // building would serve now; the home and shop lots a park would lift. Kept in the controller's memo per
 // anchor and moment (the service allocation of the moment once for every anchor).
 
-import { placeableSpec } from '../../core/config/civic.ts';
+import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, defaultKindOf, placeableSpec } from '../../core/config/civic.ts';
 import type { Command, CommandOf } from '../../core/rules/commands.ts';
 import { workingParks } from '../../core/sim/parks.ts';
 import { placementEffect, serviceBase, type EffectContext, type PlacementEffect } from '../../core/sim/placement-effects.ts';
@@ -68,27 +68,38 @@ function placeTool(id: ToolId, kind: PlaceableKind): Tool {
   };
 }
 
-export const placePowerTool = placeTool('place-power', 'power_plant');
-export const placeWaterTool = placeTool('place-water', 'water_pump');
-export const placeParkTool = placeTool('place-park', 'park');
-export const placePlazaTool = placeTool('place-plaza', 'plaza');
-export const placePoliceTool = placeTool('place-police', 'police_station');
-export const placeFireTool = placeTool('place-fire', 'fire_station');
-export const placeSchoolTool = placeTool('place-school', 'school');
-export const placeHospitalTool = placeTool('place-hospital', 'hospital');
-export const placeRecyclingTool = placeTool('place-recycling', 'recycling_center');
-export const placeIncineratorTool = placeTool('place-incinerator', 'incinerator');
-
-/** The kind each placement tool places. */
+/**
+ * The kind each placement tool places. Until P3-13 brings palettes with every kind of a family, each
+ * proto-2 tool places the successor of its proto-2 building (the tool ids stay): the coal plant, the
+ * pump, the small park and the medium plaza, the police station, the fire station, the primary school,
+ * the clinic, recycling and the waste-to-energy plant.
+ */
 export const PLACED_KIND: Readonly<Partial<Record<ToolId, PlaceableKind>>> = {
-  'place-power': 'power_plant',
-  'place-water': 'water_pump',
+  'place-power': DEFAULT_POWER_KIND,
+  'place-water': DEFAULT_WATER_KIND,
   'place-park': 'park',
   'place-plaza': 'plaza',
-  'place-police': 'police_station',
-  'place-fire': 'fire_station',
-  'place-school': 'school',
-  'place-hospital': 'hospital',
+  'place-police': defaultKindOf('police'),
+  'place-fire': defaultKindOf('fire'),
+  'place-school': defaultKindOf('education'),
+  'place-hospital': defaultKindOf('health'),
   'place-recycling': 'recycling_center',
-  'place-incinerator': 'incinerator',
+  'place-incinerator': 'waste_to_energy',
 };
+
+function placedKind(id: ToolId): PlaceableKind {
+  const kind = PLACED_KIND[id];
+  if (!kind) throw new RangeError(`${id} places nothing`);
+  return kind;
+}
+
+export const placePowerTool = placeTool('place-power', placedKind('place-power'));
+export const placeWaterTool = placeTool('place-water', placedKind('place-water'));
+export const placeParkTool = placeTool('place-park', placedKind('place-park'));
+export const placePlazaTool = placeTool('place-plaza', placedKind('place-plaza'));
+export const placePoliceTool = placeTool('place-police', placedKind('place-police'));
+export const placeFireTool = placeTool('place-fire', placedKind('place-fire'));
+export const placeSchoolTool = placeTool('place-school', placedKind('place-school'));
+export const placeHospitalTool = placeTool('place-hospital', placedKind('place-hospital'));
+export const placeRecyclingTool = placeTool('place-recycling', placedKind('place-recycling'));
+export const placeIncineratorTool = placeTool('place-incinerator', placedKind('place-incinerator'));

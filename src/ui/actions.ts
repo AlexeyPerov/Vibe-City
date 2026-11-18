@@ -2,6 +2,7 @@
 // build tool that fixes something together with the map that shows it, or just show a map. One table
 // of build targets → tools, and one of tools → the map that goes with them (the context map).
 
+import { PLACEABLE_KINDS, placeableSpec, type KindRole } from '../core/config/civic.ts';
 import type { BuildTarget } from '../core/contracts.ts';
 import type { ServiceKind } from '../core/types.ts';
 import type { ToolId } from '../game/tools/index.ts';
@@ -9,18 +10,27 @@ import type { UiBridge } from '../game/ui-bridge.ts';
 import type { OverlayMode } from '../render/overlay-modes.ts';
 import type { HudContext } from './session-context.ts';
 
+/** The toolbar tool of each role until P3-13's palettes offer every kind (parks: by size, see below). */
+const ROLE_TOOL: Record<Exclude<KindRole, 'parks' | 'waste'>, ToolId> = {
+  police: 'place-police',
+  fire: 'place-fire',
+  education: 'place-school',
+  health: 'place-hospital',
+  power: 'place-power',
+  water: 'place-water',
+};
+
+/** The tool that places a kind or, until P3-13, the one that places another kind of the same role. */
+function toolOfKind(kind: (typeof PLACEABLE_KINDS)[number]): ToolId {
+  const spec = placeableSpec(kind);
+  if (spec.role === 'parks') return spec.w * spec.h === 1 ? 'place-park' : 'place-plaza';
+  if (spec.role === 'waste') return spec.pollution === null ? 'place-recycling' : 'place-incinerator';
+  return ROLE_TOOL[spec.role];
+}
+
 /** The tool that builds a fix (`ProblemAction.target`). */
 export const BUILD_TOOL: Record<BuildTarget, ToolId> = {
-  power_plant: 'place-power',
-  water_pump: 'place-water',
-  park: 'place-park',
-  plaza: 'place-plaza',
-  police_station: 'place-police',
-  fire_station: 'place-fire',
-  school: 'place-school',
-  hospital: 'place-hospital',
-  recycling_center: 'place-recycling',
-  incinerator: 'place-incinerator',
+  ...(Object.fromEntries(PLACEABLE_KINDS.map((k) => [k, toolOfKind(k)])) as Record<(typeof PLACEABLE_KINDS)[number], ToolId>),
   landfill: 'landfill',
   road: 'road',
   density: 'density',

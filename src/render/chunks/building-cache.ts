@@ -3,9 +3,9 @@
 // (`PackedMeshData`: byte normals and colours) and kept in LRU order.
 //
 // Zone buildings have 16 variants (D-36): 3 zones × 4 tiers × 16 × 3 states = 576 keys at most, plus
-// burnt-out ones (192 more, only after fires) and a handful of utilities (their variant is a full
-// uint32); civic buildings (P2-08) add 8 kinds × 16 variants × 2 states = 256. The default limit holds
-// all of them, so a city never thrashes; the limit only bounds memory if variants ever grow.
+// burnt-out ones (192 more, only after fires). Placed buildings (utilities and civic, 25 kinds since
+// proto-3) draw a full uint32 variant, so each one has its own key, finished and under construction:
+// the default limit leaves room for a few hundred of them before the least used are regenerated.
 
 import { generateBuilding, type BuildingKey } from '../../procgen/buildings/index.ts';
 import type { MeshData } from '../../procgen/mesh-data.ts';

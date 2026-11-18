@@ -14,6 +14,7 @@ import { ALERT_RULES, type AlertKey } from '../../game/city-alerts.ts';
 import type { MapLegendKey, ScaleKey } from '../../render/overlay-modes.ts';
 import { formatCount, formatMoney, formatShare, formatSigned } from '../format.ts';
 import type { FixMetric } from '../issue-fix.ts';
+import { byKind, kindWithArticle } from './kinds.ts';
 import type { NotificationText } from './notifications.ts';
 
 const plural = (n: number, one: string, many: string): string => `${formatCount(n)} ${n === 1 ? one : many}`;
@@ -24,12 +25,12 @@ const RAMP = BALANCE.social.effects.penaltyRamp;
 /** Crime / fire risk level the risk alert counts from. */
 const ALERT_LEVEL = ALERT_RULES.risk.level;
 
-const serviceNames: Record<ServiceKind, string> = { police: 'Police', fire: 'Fire protection', education: 'Schools', health: 'Hospitals' };
+const serviceNames: Record<ServiceKind, string> = { police: 'Police', fire: 'Fire protection', education: 'Schools', health: 'Health care' };
 const serviceBuilding: Record<ServiceKind, [string, string]> = {
   police: ['police station', 'police stations'],
   fire: ['fire station', 'fire stations'],
   education: ['school', 'schools'],
-  health: ['hospital', 'hospitals'],
+  health: ['clinic', 'clinics'],
 };
 /** What a service's demand counts. */
 const serviceUnits: Record<ServiceKind, string> = { police: 'residents', fire: 'risk points', education: 'pupils', health: 'residents' };
@@ -39,16 +40,7 @@ const kindNames: Record<BuildingKind, string> = {
   R: 'a home',
   C: 'a shop',
   I: 'a factory',
-  power_plant: 'a power plant',
-  water_pump: 'a water pump',
-  park: 'a park',
-  plaza: 'a plaza',
-  police_station: 'a police station',
-  fire_station: 'a fire station',
-  school: 'a school',
-  hospital: 'a hospital',
-  recycling_center: 'a recycling center',
-  incinerator: 'an incinerator',
+  ...byKind(kindWithArticle),
 };
 
 // ---------------------------------------------------------------- maps
@@ -58,7 +50,7 @@ const mapNames: Record<MapKind, string> = {
   police: 'Police and crime',
   fire: 'Fire protection and risk',
   education: 'Schools and education',
-  health: 'Hospitals and health',
+  health: 'Clinics and health',
   waste: 'Waste',
 };
 
@@ -67,7 +59,7 @@ const mapHints: Record<MapKind, string> = {
   police: 'Coverage: who the police stations really serve, not just who is in range. Result: crime 0–100',
   fire: 'Coverage: who the fire stations really cover. Result: fire risk 0–100 (street waste raises it)',
   education: `Coverage: who has a school place. Result: education 0–100 of homes (new homes start at ${BALANCE.social.neutral.education})`,
-  health: `Coverage: who a hospital treats. Result: health 0–100 of homes (new homes start at ${BALANCE.social.neutral.health})`,
+  health: `Coverage: who a clinic treats. Result: health 0–100 of homes (new homes start at ${BALANCE.social.neutral.health})`,
   waste: `Street waste above ${FREE} units a building lowers the block's desirability and health; landfills by fill`,
 };
 
@@ -76,8 +68,8 @@ const facilityWords: Record<MapKind, string> = {
   police: 'Police station',
   fire: 'Fire station',
   education: 'School',
-  health: 'Hospital',
-  waste: 'Recycling center or incinerator',
+  health: 'Clinic',
+  waste: 'Recycling center or waste-to-energy plant',
 };
 
 const coverageLabels: Record<Exclude<MapLegendKey, 'facility' | 'facility_down' | 'clean'>, string> = {
@@ -190,11 +182,8 @@ export const inspectorTexts = {
   serviceNames,
   serviceLine,
   serviceGood: (s: BuildingService): boolean => s.gap === 'none' || (s.gap === 'not_needed' && s.reached),
-  /** Under the services while a missing one costs nothing (below the penalty ramp, early in the transition). */
-  servicesLater: (s: ShortageView): string =>
-    s.ramp === 0
-      ? `No penalty and no fires yet: services start to count from ${formatCount(RAMP.from)} residents`
-      : 'No penalty yet: service shortages are off while the city adapts to the new rules',
+  /** Under the services while a missing one costs nothing (below the penalty ramp). */
+  servicesLater: (_s: ShortageView): string => `No penalty and no fires yet: services start to count from ${formatCount(RAMP.from)} residents`,
   indicators: 'Indicators',
   crime: 'Crime',
   fireRisk: 'Fire risk',
@@ -308,24 +297,14 @@ export const inspectorTexts = {
   layer: (layer: number, now: number): string =>
     layer === now ? 'Growth reads this value; it is updated at the end of each month' : `Growth reads ${layer} until the end of the month`,
   shortage: (s: ShortageView): string =>
-    `Shortage penalties at ${formatShare(s.factor)}: ${formatShare(s.ramp)} by population (0 below ${formatCount(RAMP.from)}, full from ${formatCount(RAMP.to)})` +
-    (s.adaptation < 1 ? ` × ${formatShare(s.adaptation)} while the city adapts to the new rules` : ''),
+    `Shortage penalties at ${formatShare(s.factor)}: ${formatShare(s.ramp)} by population (0 below ${formatCount(RAMP.from)}, full from ${formatCount(RAMP.to)})`,
   abandonedFire: 'Burnt out in a local fire',
 };
 
 // ---------------------------------------------------------------- city summary
 
 const buildTargets: Record<BuildTarget, string> = {
-  power_plant: 'Build a power plant',
-  water_pump: 'Build a water pump',
-  park: 'Build a park',
-  plaza: 'Build a plaza',
-  police_station: 'Build a police station',
-  fire_station: 'Build a fire station',
-  school: 'Build a school',
-  hospital: 'Build a hospital',
-  recycling_center: 'Build a recycling center',
-  incinerator: 'Build an incinerator',
+  ...byKind((kind) => `Build ${kindWithArticle(kind)}`),
   landfill: 'Zone a landfill',
   road: 'Build a road',
   density: 'Raise the density',
@@ -390,8 +369,6 @@ function problemTitle(p: CityProblem): string {
       return 'The city is in debt';
     case 'forecast_deficit':
       return `Funds go below zero in ${months(d.month ?? 0)}`;
-    case 'adaptation':
-      return `Transition to the new rules: ${months(d.monthsLeft ?? 0)} left`;
     case 'service_over_capacity':
       return `${serviceNames[p.service ?? 'police']}: no places left`;
     case 'service_out_of_range':
@@ -432,8 +409,6 @@ function problemBody(p: CityProblem): string {
       return `Funds are ${formatMoney(d.funds ?? 0)}: nothing can be built. Raise taxes, cut funding or take the loan.`;
     case 'forecast_deficit':
       return `With today’s taxes, funding and buildings, funds reach ${formatMoney(d.funds ?? 0)} then. A forecast, not a promise.`;
-    case 'adaptation':
-      return `This city was saved by an earlier version. Service shortage penalties and waste run at ${formatShare(d.scale ?? 0)} of full strength and rise every month; no local fires until the end.`;
     case 'service_over_capacity':
       return `${formatCount(p.amount)} ${unit} go unserved within reach of a working ${one}: nearer buildings took all its places. ${
         p.actions.some((a) => a.kind === 'funding') ? `More funding or another ${one} adds places.` : `Funding is at 100%: another ${one} adds places.`
@@ -455,7 +430,7 @@ function problemBody(p: CityProblem): string {
     case 'waste_unfunded':
       return 'Waste funding is 0%: landfills take nothing and plants stand still. Waste piles up by homes and shops.';
     case 'waste_no_handling':
-      return 'There is no landfill and no working recycling center or incinerator. Zone a landfill next to a road.';
+      return 'There is no landfill and no working recycling center or waste-to-energy plant. Zone a landfill next to a road.';
     case 'waste_landfill_full':
       return `All ${plural(d.tiles ?? 0, 'landfill tile is', 'landfill tiles are')} full. Zone more landfill or burn waste.`;
     case 'waste_capacity': {
@@ -487,12 +462,10 @@ export const problemTexts = {
   title: 'City issues',
   open: (count: number): string => (count > 0 ? `City issues (${formatCount(count)})` : 'City issues: none'),
   intro: 'Causes that hold the city back: the most urgent first, then the most people affected.',
-  /** The group of service gaps that cost nothing yet (below the penalty ramp or early in the transition). */
+  /** The group of service gaps that cost nothing yet (below the penalty ramp). */
   later: (n: number): string => `Not needed yet (${formatCount(n)})`,
-  laterHint: (s: ShortageView): string =>
-    s.ramp === 0
-      ? `Services start to count from ${formatCount(RAMP.from)} residents; until then a missing one costs nothing and no building catches fire.`
-      : 'Service shortage penalties are off while the city adapts to the new rules.',
+  laterHint: (_s: ShortageView): string =>
+    `Services start to count from ${formatCount(RAMP.from)} residents; until then a missing one costs nothing and no building catches fire.`,
   cityWide: 'Whole city',
   districts: 'Districts',
   none: 'No problems right now: services, waste and money are in order.',
@@ -507,7 +480,7 @@ export const problemTexts = {
           ? plural(p.count, 'landfill tile', 'landfill tiles')
           : `${formatCount(p.affected)} residents and jobs · ${plural(p.count, 'building', 'buildings')}`,
   shortage: (s: ShortageView): string | null =>
-    s.factor >= 1 ? null : `Service shortage penalties now at ${formatShare(s.factor)}${s.adaptation < 1 ? ` (transition ${formatShare(s.adaptation)})` : ''}`,
+    s.factor >= 1 ? null : `Service shortage penalties now at ${formatShare(s.factor)}`,
   show: 'Show',
   showHint: 'Go to the worst place and inspect it',
   actionLabel,
@@ -583,8 +556,8 @@ export const alertTexts: Record<AlertKey, (p: NotificationParams) => Notificatio
   }),
   landfill_filling: (p) =>
     num(p, 'months') > 0
-      ? { title: `Landfills full in ~${months(num(p, 'months'))}`, body: 'Zone more landfill or build an incinerator before waste piles up.' }
-      : { title: 'Landfills are full', body: 'Zone more landfill or build an incinerator.' },
+      ? { title: `Landfills full in ~${months(num(p, 'months'))}`, body: 'Zone more landfill or build a waste-to-energy plant before waste piles up.' }
+      : { title: 'Landfills are full', body: 'Zone more landfill or build a waste-to-energy plant.' },
   high_risk: (p) =>
     str(p, 'risk') === 'fire'
       ? { title: 'High fire risk', body: `${formatCount(num(p, 'percent'))}% of residents and jobs are in buildings at fire risk ${ALERT_LEVEL} or more. Fire stations and waste collection lower it.` }
@@ -607,12 +580,4 @@ export const alertTexts: Record<AlertKey, (p: NotificationParams) => Notificatio
   }),
   funds_recovered: (p) => ({ title: 'Funds back above zero', body: `Funds: ${formatMoney(num(p, 'funds'))}. Building is possible again.` }),
   loan_repaid: () => ({ title: 'Loan repaid', body: 'The loan is paid off; a new one can be taken.' }),
-  adaptation_ending: (p) => ({
-    title: 'Transition ends next month',
-    body: `Service shortage penalties and waste (now ${formatCount(num(p, 'percent'))}%) reach full strength after next month, and local fires can start.`,
-  }),
-  adaptation_ended: () => ({
-    title: 'New rules in full',
-    body: 'The transition is over: service shortage penalties and waste at full strength; local fires can happen.',
-  }),
 };

@@ -1,26 +1,35 @@
-// Catalog of the buildings the player places (ARCHITECTURE proto-2 §1): the two utilities of the first
-// prototype and the civic buildings of proto-2. One record per kind — footprint, price, upkeep and the
-// budget line that pays it, department, construction time, resource use and requirements, nominal
-// capacity and radius — built from BALANCE. Commands, preview, inspector, upkeep and the forecast all
-// read it, so they cannot disagree. Pure data: no procgen or render imports. R/C/I are not here: they
-// grow, and their numbers are the stage tables of `BALANCE.buildings`.
+// Catalog of the buildings the player places (ARCHITECTURE proto-3 §1, GAME_DESIGN proto-3 §2): six
+// utilities (four power plants, the water tower and the pump) and nineteen civic kinds (three police
+// buildings, two fire stations, two schools, two health buildings, eight parks, recycling and the
+// waste-to-energy plant). One record per kind — footprint, price, upkeep and its budget line, department,
+// the SC4 numbers of its role (strength and radius, places, output, air, park effect, flammability) — built
+// from `BALANCE.catalog` (balance-proto3.ts). Commands, preview, inspector, upkeep and the forecast all read
+// it, so they cannot disagree. Several kinds share a service: ask `kindsOf(service)`, never "the" kind.
+//
+// Until their proto-3 owners rewrite the systems, the proto-2 rules read the record's bridge fields
+// (`buildDays`, `needs`, `powerUse`, `waterUse`, `capacity`, `reach`, `pollution`, DECISIONS P3-D09),
+// derived here from the SC4 numbers through `BALANCE.bridge`. Pure data: no procgen or render imports.
+// R/C/I are not here: they grow, and their numbers are the stage tables of `BALANCE.buildings`.
 
+import type { AirSource, CoverageNumbers, ParkEffect, ParkNumbers, PlacesNumbers, StationNumbers } from './balance-proto3.ts';
 import {
   CIVIC_KINDS,
   isCivicKind,
   isUtilityKind,
+  SERVICE_KINDS,
   UTILITY_KINDS,
+  type BuildingKind,
   type CivicKind,
   type Department,
   type PlaceableKind,
   type ServiceKind,
+  type UtilityKind,
 } from '../types.ts';
 import { BALANCE } from './balance.ts';
 
 /**
- * Lines of the monthly expenses (GAME_DESIGN proto-2 §4.2): roads, power and water of the first
- * prototype, the six departments, and loan interest. Loan principal is not an expense (it is a cash
- * outflow of its own, P2-03).
+ * Lines of the monthly expenses (GAME_DESIGN proto-2 §4.2): roads, power and water, the six departments,
+ * and loan interest. Loan principal is not an expense (it is a cash outflow of its own, P2-03).
  */
 export type ExpenseLine = 'roads' | 'power' | 'water' | Department | 'loanInterest';
 export const EXPENSE_LINES: readonly ExpenseLine[] = [
@@ -36,100 +45,256 @@ export const EXPENSE_LINES: readonly ExpenseLine[] = [
   'loanInterest',
 ];
 
+/** What a kind does: one of the four services, parks, power, water or waste. */
+export type KindRole = ServiceKind | 'parks' | 'power' | 'water' | 'waste';
+export const KIND_ROLES: readonly KindRole[] = ['police', 'fire', 'education', 'health', 'parks', 'power', 'water', 'waste'];
+
+/** What a station produces a month at 100 %: power in MWh or water in m³ (SC4 units). */
+export interface StationOutput {
+  resource: 'power' | 'water';
+  amount: number;
+}
+
+/** A source of the proto-2 pollution field (0–100, Euclidean from the footprint centre): bridge until P3-08. */
+export interface PollutionSource {
+  strength: number;
+  radius: number;
+}
+
 export interface PlaceableSpec {
   kind: PlaceableKind;
   class: 'utility' | 'civic';
-  w: 1 | 2;
-  h: 1 | 2;
+  role: KindRole;
+  /** Footprint in tiles, SC4 1 : 1; the long side runs along X. */
+  w: number;
+  h: number;
   cost: number;
-  /** Full monthly upkeep: fixed for utilities, at 100% funding for civic kinds (P2-03 scales it). */
+  /** Full monthly upkeep at 100 % (P2-03 scales it by department funding). */
   upkeep: number;
+  /** Price of bulldozing it (no refund of the build cost). */
+  demolishCost: number;
   /** Budget line that pays the upkeep. */
   expenseLine: ExpenseLine;
   /** Department whose funding scales upkeep and capacity; `null` for utilities. */
   department: Department | null;
-  /** Days of construction after placing; 0: active at once (utilities, as in the first prototype). */
-  buildDays: number;
-  /** Power and water an active building draws (`consumptionOf`). */
-  powerUse: number;
-  waterUse: number;
-  /** What it needs to work. A missing need allows placing with a warning (ARCHITECTURE §3), it does not block. */
-  needs: { road: boolean; power: boolean; water: boolean };
-  /** Output at 100% funding: power or water of a utility, the kind's units of a civic building (balance-proto2). */
-  capacity: number;
-  /** Chebyshev reach from the nearest footprint tile; 0 — the whole connected road network. */
+  /** Has its own funding 0–120 % (`Building.funding`): police, fire, schools, health and power plants (GAME_DESIGN §3). */
+  buildingFunding: boolean;
+  /** Share of `upkeep` that pays buses or ambulances (`Building.fleetFunding`); 0 for other kinds. */
+  fleetShare: number;
+  /** SC4 flammability 0–255 (owner of the rule: P3-06). */
+  flammability: number;
+  /** Police and fire: SC4 strength at the centre of the footprint and at the edge of `radius`; 0 for other kinds. */
+  strength: number;
+  strengthEdge: number;
+  /** SC4 radius in tiles (Euclidean from the footprint centre) of police, fire, schools and health; 0 for other kinds. */
   radius: number;
-  /** Price of bulldozing it (no refund of the build cost). */
-  demolishCost: number;
+  /** Schools and health: SC4 places (pupils, patients) at 100 %; 0 for other kinds. */
+  places: number;
+  /** Stations: power or water a month at 100 % (the waste plant: the most its burning can give); `null` otherwise. */
+  output: StationOutput | null;
+  /** SC4 air pollution (negative: parks clean the air); `null` when SC4 gives none. */
+  air: AirSource | null;
+  /** Parks: SC4 effect on R (`res`) and C (`com`); `null` for other kinds. */
+  parkEffect: { res: ParkEffect; com: ParkEffect } | null;
+  /** SC4 power (MWh) and water (m³) it consumes a month. */
+  consumption: { power: number; water: number };
   /** The service it provides (police, fire, education, health), if any. */
   service: ServiceKind | null;
+
+  // Bridge fields (DECISIONS P3-D09): what the proto-2 rules read until the proto-3 owners rewrite them.
+  /** Days of construction after placing; 0: active at once (utilities). */
+  buildDays: number;
+  /** What it needs to work. A missing need allows placing with a warning (ARCHITECTURE §3), it does not block. */
+  needs: { road: boolean; power: boolean; water: boolean };
+  /** Power and water an active building draws in proto-2 network units (`consumptionOf`). */
+  powerUse: number;
+  waterUse: number;
+  /**
+   * Output at 100 % in proto-2 units: power or water of a utility (network units), places of a service
+   * in the proto-2 allocation, waste units a month of a waste plant; 0 for parks.
+   */
+  capacity: number;
+  /** Proto-2 reach of a service or park: Chebyshev tiles from the nearest footprint tile; 0 — the whole road network. */
+  reach: number;
+  /** Source of the proto-2 pollution field while active (power plants, the burning waste plant); `null` otherwise. */
+  pollution: PollutionSource | null;
 }
 
-const SERVICE_OF: Readonly<Record<CivicKind, ServiceKind | null>> = {
-  park: null,
-  plaza: null,
-  police_station: 'police',
-  fire_station: 'fire',
-  school: 'education',
-  hospital: 'health',
-  recycling_center: null,
-  incinerator: null,
-};
+const CAT = BALANCE.catalog;
+const BR = BALANCE.bridge;
 
-function utilitySpec(kind: (typeof UTILITY_KINDS)[number]): PlaceableSpec {
-  const u = BALANCE.utilities[kind];
+/** The rows of a catalog table with their kinds (the tables are keyed by kind). */
+function rows<T>(table: Readonly<Record<string, T>>): [PlaceableKind, T][] {
+  return Object.entries(table) as [PlaceableKind, T][];
+}
+
+/** Proto-2 network units of `amount` SC4 units: at least 1 when the building needs the resource, 0 when it does not. */
+function networkUse(needed: boolean, amount: number, unitsPer: number): number {
+  return needed ? Math.max(1, Math.ceil(amount * unitsPer)) : 0;
+}
+
+function bridgePollution(air: AirSource): PollutionSource | null {
+  const strength = Math.round(air.strength * BR.pollutionStrength);
+  return strength > 0 ? { strength, radius: Math.round(air.radius * BR.pollutionReach) } : null;
+}
+
+function nonzeroAir(air: AirSource): AirSource | null {
+  return air.strength === 0 ? null : { strength: air.strength, radius: air.radius };
+}
+
+interface Common {
+  kind: PlaceableKind;
+  role: KindRole;
+  w: number;
+  h: number;
+  cost: number;
+  upkeep: number;
+  demolish: number;
+  flammability: number;
+  power: number;
+  water: number;
+}
+
+/** The fields every kind has, plus neutral values of the role-specific ones. */
+function base(n: Common, needs: PlaceableSpec['needs'], buildDays: number): PlaceableSpec {
+  const department: Department | null = n.role === 'power' || n.role === 'water' ? null : n.role;
   return {
-    kind,
-    class: 'utility',
-    w: u.w,
-    h: u.h,
-    cost: u.cost,
-    upkeep: u.upkeep,
-    expenseLine: kind === 'power_plant' ? 'power' : 'water',
-    department: null,
-    buildDays: 0,
-    powerUse: u.powerUse,
-    waterUse: 0,
-    // A plant feeds the network it touches; a pump also needs power (D-34).
-    needs: { road: true, power: kind === 'water_pump', water: false },
-    capacity: u.capacity,
+    kind: n.kind,
+    class: isUtilityKind(n.kind) ? 'utility' : 'civic',
+    role: n.role,
+    w: n.w,
+    h: n.h,
+    cost: n.cost,
+    upkeep: n.upkeep,
+    demolishCost: n.demolish,
+    expenseLine: department ?? (n.role === 'power' ? 'power' : 'water'),
+    department,
+    buildingFunding: false,
+    fleetShare: 0,
+    flammability: n.flammability,
+    strength: 0,
+    strengthEdge: 0,
     radius: 0,
-    demolishCost: Math.round(u.cost * BALANCE.costs.utilityDemolishShare),
+    places: 0,
+    output: null,
+    air: null,
+    parkEffect: null,
+    consumption: { power: n.power, water: n.water },
     service: null,
+    buildDays,
+    needs,
+    powerUse: networkUse(needs.power, n.power, BR.powerUnitsPerMWh),
+    waterUse: networkUse(needs.water, n.water, BR.waterUnitsPerM3),
+    capacity: 0,
+    reach: 0,
+    pollution: null,
   };
 }
 
-function civicSpec(kind: CivicKind): PlaceableSpec {
-  const c = BALANCE.civic[kind];
-  return {
-    kind,
-    class: 'civic',
-    w: c.w,
-    h: c.h,
-    cost: c.cost,
-    upkeep: c.upkeep,
-    expenseLine: c.department,
-    department: c.department,
-    buildDays: c.buildDays,
-    powerUse: c.powerUse,
-    waterUse: c.waterUse,
-    needs: { road: true, power: c.needsPower, water: c.needsWater },
-    capacity: c.capacity,
-    radius: c.radius,
-    demolishCost: Math.round(c.cost * BALANCE.civicDemolishShare),
-    service: SERVICE_OF[kind],
-  };
+/** Proto-2 services, recycling and the incinerator needed a road, power and water (bridge until P3-05–P3-07, P3-09). */
+const NEEDS_ALL = { road: true, power: true, water: true } as const;
+/** Parks and power plants needed a road (to the network they feed or that reaches them). */
+const NEEDS_ROAD = { road: true, power: false, water: false } as const;
+/** A water building pumps only while it gets power (D-34). */
+const NEEDS_POWER = { road: true, power: true, water: false } as const;
+
+function serviceSpecs(): PlaceableSpec[] {
+  const out: PlaceableSpec[] = [];
+  const coverage: [ServiceKind & ('police' | 'fire'), Readonly<Record<string, CoverageNumbers>>][] = [
+    ['police', CAT.police],
+    ['fire', CAT.fire],
+  ];
+  for (const [service, table] of coverage) {
+    for (const [kind, n] of rows(table)) {
+      out.push({
+        ...base({ ...n, kind, role: service }, NEEDS_ALL, BR.buildDays[service]),
+        buildingFunding: true,
+        strength: n.strength,
+        strengthEdge: n.strengthEdge,
+        radius: n.radius,
+        service,
+        capacity: Math.round(n.strength * BR.serviceCapacity[service]),
+        reach: Math.round(n.radius * BR.serviceReach[service]),
+      });
+    }
+  }
+  const places: [ServiceKind & ('education' | 'health'), Readonly<Record<string, PlacesNumbers>>][] = [
+    ['education', CAT.education],
+    ['health', CAT.health],
+  ];
+  for (const [service, table] of places) {
+    for (const [kind, n] of rows(table)) {
+      out.push({
+        ...base({ ...n, kind, role: service }, NEEDS_ALL, BR.buildDays[service]),
+        buildingFunding: true,
+        fleetShare: n.fleetUpkeep / n.upkeep,
+        radius: n.radius,
+        places: n.places,
+        service,
+        capacity: Math.round(n.places * BR.serviceCapacity[service]),
+        reach: Math.round(n.radius * BR.serviceReach[service]),
+      });
+    }
+  }
+  return out;
 }
+
+function parkSpecs(): PlaceableSpec[] {
+  const reach: Readonly<Record<string, number>> = BR.parkReach;
+  return rows<ParkNumbers>(CAT.parks).map(([kind, n]) => ({
+    ...base({ ...n, kind, role: 'parks' }, NEEDS_ROAD, n.w * n.h === 1 ? BR.buildDays.parksSmall : BR.buildDays.parksLarge),
+    air: nonzeroAir(n.air),
+    parkEffect: { res: { ...n.res }, com: { ...n.com } },
+    reach: reach[kind] ?? 0,
+  }));
+}
+
+function stationSpecs(): PlaceableSpec[] {
+  const out: PlaceableSpec[] = [];
+  for (const [kind, n] of rows<StationNumbers>(CAT.power)) {
+    out.push({
+      ...base({ ...n, kind, role: 'power' }, NEEDS_ROAD, BR.buildDays.power),
+      buildingFunding: true,
+      output: { resource: 'power', amount: n.output },
+      air: nonzeroAir(n.air),
+      capacity: Math.round(n.output * BR.powerUnitsPerMWh),
+      pollution: bridgePollution(n.air),
+    });
+  }
+  for (const [kind, n] of rows<StationNumbers>(CAT.water)) {
+    out.push({
+      ...base({ ...n, kind, role: 'water' }, NEEDS_POWER, BR.buildDays.water),
+      output: { resource: 'water', amount: n.output },
+      air: nonzeroAir(n.air),
+      capacity: Math.round(n.output * BR.waterUnitsPerM3),
+    });
+  }
+  const { recycling_center: recycling, waste_to_energy: wte } = CAT.waste;
+  out.push({
+    ...base({ ...recycling, kind: 'recycling_center', role: 'waste' }, NEEDS_ALL, BR.buildDays.waste),
+    air: nonzeroAir(recycling.air),
+    capacity: BR.recyclingCapacity,
+  });
+  out.push({
+    ...base({ ...wte, kind: 'waste_to_energy', role: 'waste' }, NEEDS_ALL, BR.buildDays.waste),
+    // A power plant (GAME_DESIGN §3): its funding scales the waste it burns and the power it gives (P3-09, P3-10).
+    buildingFunding: true,
+    output: { resource: 'power', amount: wte.output },
+    air: nonzeroAir(wte.air),
+    capacity: BR.burnCapacity,
+    pollution: bridgePollution(wte.air),
+  });
+  return out;
+}
+
+const SPECS: readonly PlaceableSpec[] = [...serviceSpecs(), ...parkSpecs(), ...stationSpecs()];
 
 const CATALOG: Readonly<Record<PlaceableKind, PlaceableSpec>> = Object.freeze(
-  Object.fromEntries([
-    ...UTILITY_KINDS.map((k) => [k, Object.freeze(utilitySpec(k))]),
-    ...CIVIC_KINDS.map((k) => [k, Object.freeze(civicSpec(k))]),
-  ]) as Record<PlaceableKind, PlaceableSpec>,
+  Object.fromEntries(SPECS.map((s) => [s.kind, Object.freeze(s)])) as Record<PlaceableKind, PlaceableSpec>,
 );
 
-/** Every placeable kind in catalog order: utilities, then civic kinds. */
-export const PLACEABLE_KINDS: readonly PlaceableKind[] = [...UTILITY_KINDS, ...CIVIC_KINDS];
+/** Every placeable kind in catalog order (GAME_DESIGN §2): services, parks, power, water, waste. */
+export const PLACEABLE_KINDS: readonly PlaceableKind[] = SPECS.map((s) => s.kind);
 
 /** The catalog record of a placeable kind (frozen: copy before changing). */
 export function placeableSpec(kind: PlaceableKind): PlaceableSpec {
@@ -137,8 +302,18 @@ export function placeableSpec(kind: PlaceableKind): PlaceableSpec {
 }
 
 /** Catalog record of any building kind; `null` for R/C/I (they follow the stage tables). */
-export function catalogSpec(kind: string): PlaceableSpec | null {
+export function catalogSpec(kind: BuildingKind | string): PlaceableSpec | null {
   return isUtilityKind(kind) || isCivicKind(kind) ? CATALOG[kind] : null;
+}
+
+/** Kinds of `role` in catalog order. */
+export function kindsOfRole(role: KindRole): PlaceableKind[] {
+  return PLACEABLE_KINDS.filter((k) => CATALOG[k].role === role);
+}
+
+/** The building kinds that provide `service`, in catalog order (several per service since proto-3). */
+export function kindsOf(service: ServiceKind): CivicKind[] {
+  return CIVIC_KINDS.filter((k) => CATALOG[k].service === service);
 }
 
 /** Civic kinds whose upkeep and capacity follow `department`'s funding, in catalog order. */
@@ -146,9 +321,44 @@ export function kindsOfDepartment(department: Department): CivicKind[] {
   return CIVIC_KINDS.filter((k) => CATALOG[k].department === department);
 }
 
-/** The building kind that provides `service`. */
-export function serviceBuildingKind(service: ServiceKind): CivicKind {
-  const kind = CIVIC_KINDS.find((k) => SERVICE_OF[k] === service);
-  if (!kind) throw new Error(`No building provides ${service}`);
-  return kind;
+/** The service a kind provides, `null` for parks, waste, utilities and R/C/I. */
+export function serviceOfKind(kind: BuildingKind | string): ServiceKind | null {
+  return catalogSpec(kind)?.service ?? null;
+}
+
+/** Kinds that produce power or water for the road network: utilities with an output. */
+export function producesFor(kind: BuildingKind | string): 'power' | 'water' | null {
+  return isUtilityKind(kind) ? (CATALOG[kind].output?.resource ?? null) : null;
+}
+
+/** Utility kinds by the resource they produce, in catalog order. */
+export function utilityKindsOf(resource: 'power' | 'water'): UtilityKind[] {
+  return UTILITY_KINDS.filter((k) => CATALOG[k].output?.resource === resource);
+}
+
+/**
+ * The kind the services palette places for a service — and that a fix of the city summary builds — until
+ * P3-13's palettes offer every kind of the service: the successor of the proto-2 building.
+ */
+const DEFAULT_KIND: Readonly<Record<ServiceKind, CivicKind>> = {
+  police: 'police_station',
+  fire: 'fire_station',
+  education: 'primary_school',
+  health: 'clinic',
+};
+
+export function defaultKindOf(service: ServiceKind): CivicKind {
+  return DEFAULT_KIND[service];
+}
+
+/** The power plant and the water building the toolbar places (and a fix builds) until P3-13: the proto-2 successors. */
+export const DEFAULT_POWER_KIND: UtilityKind = 'coal_plant';
+export const DEFAULT_WATER_KIND: UtilityKind = 'water_pump';
+
+// Self-check at load: every service has its kinds, every kind of the type lists has a record.
+for (const service of SERVICE_KINDS) {
+  if (kindsOf(service).length === 0) throw new Error(`civic.ts: no kind provides ${service}`);
+}
+for (const kind of [...UTILITY_KINDS, ...CIVIC_KINDS]) {
+  if (!CATALOG[kind]) throw new Error(`civic.ts: ${kind} has no catalog record`);
 }

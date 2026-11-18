@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
-import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding } from '../rules/test-helpers.ts';
+import { placeableSpec } from '../config/civic.ts';
+import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
 import { recomputeRoadNetwork } from '../rules/roads.ts';
 import type { SimEvent } from '../events.ts';
 import { createNewGame, type GameState } from '../state.ts';
-import { RoadType } from '../types.ts';
+import { RoadType, type UtilityKind } from '../types.ts';
 import type { Building, NewBuilding } from '../world/buildings.ts';
 import { createDirtySet } from '../world/chunks.ts';
 import { idx } from '../world/world.ts';
@@ -24,7 +25,9 @@ import {
   utilitiesMonthly,
 } from './utilities.ts';
 
-const { power_plant: PLANT, water_pump: PUMP } = BALANCE.utilities;
+// The coal plant (4×4) is the successor of the proto-2 power plant: 500 network units through the bridge.
+const PLANT = placeableSpec('coal_plant');
+const PUMP = placeableSpec('water_pump');
 const BIG_I_POWER = BALANCE.buildings.power.I.big;
 
 /** A road along column `x` from `y0` to `y1` built with the real command. */
@@ -33,7 +36,7 @@ function roadColumn(state: GameState, x: number, y0: number, y1: number): void {
   expect(run(state, { type: 'buildRoad', path }).result.ok).toBe(true);
 }
 
-function place(state: GameState, kind: 'power_plant' | 'water_pump', x: number, y: number): Building {
+function place(state: GameState, kind: UtilityKind, x: number, y: number): Building {
   expect(run(state, { type: 'placeBuilding', kind, x, y }).result.ok).toBe(true);
   return state.buildings.at(-1)!;
 }
@@ -71,7 +74,7 @@ describe('consumptionOf', () => {
     expect(consumptionOf({ ...b, level: 3, state: 'abandoned' }, 'water')).toBe(0);
     expect(consumptionOf({ ...b, kind: 'water_pump' }, 'power')).toBe(PUMP.powerUse);
     expect(consumptionOf({ ...b, kind: 'water_pump' }, 'water')).toBe(0);
-    expect(consumptionOf({ ...b, kind: 'power_plant', w: 2, h: 2 }, 'power')).toBe(0);
+    expect(consumptionOf({ ...b, kind: 'coal_plant', w: PLANT.w, h: PLANT.h }, 'power')).toBe(0);
   });
 });
 
@@ -79,32 +82,34 @@ describe('distances', () => {
   it('a producer enters the roads in its reach at their offset, then each road tile adds 1', () => {
     const state = blankGame();
     roadColumn(state, 13, 5, 15);
-    const plant = stampBuilding(state, { kind: 'power_plant', x: 10, y: 6, w: 2, h: 2 });
+    // A 4×4 plant on tiles (8..11, 6..9): 2 below the highway, 2 left of the road.
+    const plant = stampPlaceable(state, 'coal_plant', 8, 6);
     const dist = roadDistances(state.world, [plant]);
     const at = (x: number, y: number): number => dist[idx(state.world, x, y)] ?? -1;
-    expect([at(10, HIGHWAY_ROW), at(11, HIGHWAY_ROW), at(12, HIGHWAY_ROW), at(9, HIGHWAY_ROW)]).toEqual([2, 2, 3, 3]);
+    expect([at(8, HIGHWAY_ROW), at(11, HIGHWAY_ROW), at(12, HIGHWAY_ROW), at(7, HIGHWAY_ROW)]).toEqual([2, 2, 3, 3]);
     expect(at(13, HIGHWAY_ROW)).toBe(4);
-    expect(at(0, HIGHWAY_ROW)).toBe(12);
-    expect([at(13, 5), at(13, 6), at(13, 7), at(13, 8), at(13, 10), at(13, 15)]).toEqual([3, 2, 2, 3, 5, 10]);
+    expect(at(6, HIGHWAY_ROW)).toBe(4); // 4 off the footprint: through the highway from (7, 4)
+    expect(at(0, HIGHWAY_ROW)).toBe(10);
+    expect([at(13, 5), at(13, 6), at(13, 9), at(13, 10), at(13, 11), at(13, 15)]).toEqual([3, 2, 2, 3, 4, 8]);
     expect(at(5, 5)).toBe(UNREACHED); // not a road
     expect(roadDistances(state.world, []).every((d) => d === UNREACHED)).toBe(true);
 
-    // A building adds its own walk to the road: from (14, 10) it is 1 to (13, 10), 3 to (13, 8).
+    // A building adds its own walk to the road: from (14, 10) it is 1 to (13, 10), 2 to (13, 9), 3 to (13, 8).
     const house = stampBuilding(state, { x: 14, y: 10, kind: 'R', level: 2 });
-    expect(distanceOf(state.world, house, dist)).toBe(6);
-    // The nearest of several producers counts: (13, 13) is 1 from the second plant, (13, 10) is 4.
-    const second = stampBuilding(state, { kind: 'power_plant', x: 14, y: 13, w: 2, h: 2 });
-    expect(distanceOf(state.world, house, roadDistances(state.world, [plant, second]))).toBe(5);
+    expect(distanceOf(state.world, house, dist)).toBe(4);
+    // The nearest of several producers counts: (13, 11) is 1 from the second plant (14..17, 11..14), (13, 10) is 2.
+    const second = stampPlaceable(state, 'coal_plant', 14, 11);
+    expect(distanceOf(state.world, house, roadDistances(state.world, [plant, second]))).toBe(3);
   });
 
   it('overlapping producers: every road tile keeps its shortest entry', () => {
     const state = blankGame();
     roadColumn(state, 13, 5, 15);
-    const a = stampBuilding(state, { kind: 'power_plant', x: 10, y: 6, w: 2, h: 2 }); // (13, 8) is 3 off
-    const b = stampBuilding(state, { kind: 'power_plant', x: 14, y: 8, w: 2, h: 2 }); // (13, 8) is 1 off
+    const a = stampPlaceable(state, 'coal_plant', 8, 6); // (8..11, 6..9): (13, 10) is 3 off
+    const b = stampPlaceable(state, 'coal_plant', 14, 8); // (14..17, 8..11): (13, 10) is 1 off
     const dist = roadDistances(state.world, [a, b]);
     const at = (x: number, y: number): number => dist[idx(state.world, x, y)] ?? -1;
-    expect([at(13, 6), at(13, 7), at(13, 8), at(13, 9), at(13, 10), at(13, 12)]).toEqual([2, 2, 1, 1, 2, 4]);
+    expect([at(13, 6), at(13, 7), at(13, 8), at(13, 10), at(13, 12), at(13, 14)]).toEqual([2, 2, 1, 1, 2, 4]);
     expect(at(11, HIGHWAY_ROW)).toBe(2);
   });
 });
@@ -115,8 +120,8 @@ describe('tileDistances', () => {
     roadColumn(state, 13, 5, 15);
     roadColumn(state, 20, 2, 12);
     roadColumn(state, 26, 6, 9); // not connected: never reached
-    const plant = stampBuilding(state, { kind: 'power_plant', x: 10, y: 6, w: 2, h: 2 });
-    const second = stampBuilding(state, { kind: 'power_plant', x: 21, y: 3, w: 2, h: 2 });
+    const plant = stampPlaceable(state, 'coal_plant', 8, 6);
+    const second = stampPlaceable(state, 'coal_plant', 21, HIGHWAY_ROW - 4);
     // A building every 3 tiles where it fits: 2×2 R and 1×1 C alternating, near and far from the roads.
     const { world } = state;
     const fits = (x: number, y: number, side: number): boolean => {
@@ -162,7 +167,7 @@ describe('recomputeUtilities', () => {
   it('a plant with access powers the whole network: empty lots, roads, the highway; nothing outside it', () => {
     const state = blankGame();
     roadColumn(state, 5, 5, 12);
-    const plant = place(state, 'power_plant', 6, 6);
+    const plant = place(state, 'coal_plant', 6, 6); // tiles (6..9, 6..9)
     const { world } = state;
     expect(state.stats.powerSupply).toBe(PLANT.capacity);
     expect(tile(state, 'power', 6, 6)).toBe(1); // the plant itself
@@ -170,8 +175,15 @@ describe('recomputeUtilities', () => {
     expect(tile(state, 'power', 25, HIGHWAY_ROW)).toBe(1); // highway, far along it
     expect(tile(state, 'power', 8, 12)).toBe(1); // 3 tiles off the road
     expect(tile(state, 'power', 9, 12)).toBe(0); // 4 tiles off: no access
+    // The working plant shows power on its whole footprint, also on its corner (9, 9) beyond the access radius.
+    expect(world.accessNet[idx(world, 9, 9)]).toBe(0);
+    const onPlant = (i: number): boolean => {
+      const x = i % world.width;
+      const y = (i - x) / world.width;
+      return x >= plant.x && x < plant.x + plant.w && y >= plant.y && y < plant.y + plant.h;
+    };
     for (let i = 0; i < world.power.length; i++) {
-      expect(world.power[i], `tile ${i}`).toBe(world.accessNet[i] === 1 ? 1 : 0);
+      expect(world.power[i], `tile ${i}`).toBe(onPlant(i) || world.accessNet[i] === 1 ? 1 : 0);
     }
     // No pump: water reaches nobody, the plant's tiles included.
     expect(tile(state, 'water', plant.x, plant.y)).toBe(0);
@@ -179,7 +191,7 @@ describe('recomputeUtilities', () => {
 
   it('a producer without road access produces nothing', () => {
     const state = blankGame();
-    const plant = place(state, 'power_plant', 20, 20); // ≥ 4 tiles from the highway
+    const plant = place(state, 'coal_plant', 20, 20); // ≥ 4 tiles from the highway
     expect(state.world.access[idx(state.world, 20, 20)]).toBe(0);
     expect(state.stats.powerSupply).toBe(0);
     expect(tile(state, 'power', plant.x, plant.y)).toBe(0);
@@ -189,7 +201,7 @@ describe('recomputeUtilities', () => {
   it('a consumer not connected to the highway gets nothing, even right next to a plant', () => {
     const state = blankGame();
     roadColumn(state, 12, 5, 7); // connects the plant
-    place(state, 'power_plant', 13, 6);
+    place(state, 'coal_plant', 13, 6); // tiles (13..16, 6..9)
     // An isolated road below, with a stage-2 house on it, a few tiles from the plant.
     state.world.road.fill(RoadType.Road, idx(state.world, 15, 12), idx(state.world, 21, 12));
     recomputeRoadNetwork(state.world);
@@ -203,14 +215,15 @@ describe('recomputeUtilities', () => {
   });
 
   describe('shortage', () => {
-    // Highway on row 4, a plant at its west end, a road down column 20. Big I factories (30 power
-    // each) in pairs on both sides of the road from row 8 on (the highway is out of their reach), so
-    // a pair is equally far from the plant; one more factory right next to the plant goes first.
+    // Highway on row 4, a plant at its west end (tiles 0..3, 5..8), a road down column 20. Big I
+    // factories (30 power each) in pairs on both sides of the road from row 8 on (the highway is out of
+    // their reach), so a pair is equally far from the plant; one more factory right next to the plant
+    // goes first.
     function shortageCity(eastFirstAtRow = -1): { state: GameState; pairs: Map<number, [Building, Building]> } {
       const state = blankGame();
       roadColumn(state, 20, 5, 31);
-      place(state, 'power_plant', 0, 5);
-      stampBuilding(state, bigI(2, 5));
+      place(state, 'coal_plant', 0, 5);
+      stampBuilding(state, bigI(4, 5));
       const pairs = new Map<number, [Building, Building]>();
       for (let y = 8; y <= 30; y += 2) {
         const sides = y === eastFirstAtRow ? [21, 18] : [18, 21];
@@ -229,7 +242,7 @@ describe('recomputeUtilities', () => {
       // id) still fits, its twin does not, and nobody after it is served.
       const shop = BALANCE.buildings.power.C[2];
       expect(report.power).toMatchObject({ supply: 500, demand: 25 * BIG_I_POWER + shop, spare: 0, consumers: 26, served: 16 });
-      expect(tile(state, 'power', 2, 5)).toBe(1);
+      expect(tile(state, 'power', 4, 5)).toBe(1);
       for (const [y, [west, east]] of pairs) {
         expect(tile(state, 'power', west.x, west.y), `west ${y}`).toBe(y <= 22 ? 1 : 0);
         expect(tile(state, 'power', east.x + 1, east.y + 1), `east ${y}`).toBe(y < 22 ? 1 : 0);
@@ -271,7 +284,7 @@ describe('recomputeUtilities', () => {
     expect(tile(state, 'water', pump.x, pump.y)).toBe(0);
     expect(tile(state, 'water', house.x, house.y)).toBe(0);
 
-    place(state, 'power_plant', 6, 5);
+    place(state, 'coal_plant', 6, 5);
     expect(state.stats).toMatchObject({ powerSupply: PLANT.capacity, waterSupply: PUMP.capacity });
     expect(tile(state, 'power', pump.x, pump.y)).toBe(1);
     expect(tile(state, 'water', pump.x, pump.y)).toBe(1);
@@ -283,7 +296,7 @@ describe('recomputeUtilities', () => {
   it('reacts to commands at once: cutting the road link unpowers the street', () => {
     const state = blankGame();
     roadColumn(state, 15, 5, 25);
-    place(state, 'power_plant', 16, 5);
+    place(state, 'coal_plant', 16, 5);
     const house = stampBuilding(state, { x: 16, y: 22, kind: 'R', level: 2 });
     recomputeUtilities(state);
     expect(tile(state, 'power', house.x, house.y)).toBe(1);
@@ -298,7 +311,7 @@ describe('recomputeUtilities', () => {
   it('marks exactly the tiles whose power or water changed on the overlays channel', () => {
     const state = blankGame();
     roadColumn(state, 5, 5, 8);
-    stampBuilding(state, { kind: 'power_plant', x: 6, y: 5, w: 2, h: 2 });
+    stampPlaceable(state, 'coal_plant', 6, 5);
     const dirty = createDirtySet();
     recomputeUtilities(state, dirty);
     const powered = state.world.power.reduce((n, v) => n + v, 0);
@@ -311,7 +324,7 @@ describe('recomputeUtilities', () => {
 
   it('a 2×2 consumer counts from its best footprint tile and shows one value on all four', () => {
     const state = blankGame();
-    place(state, 'power_plant', 0, 5);
+    place(state, 'coal_plant', 0, 5);
     stampBuilding(state, bigI(10, 7)); // row 7 is 3 tiles from the highway, row 8 is out of reach
     recomputeUtilities(state);
     expect(state.world.accessNet[idx(state.world, 10, 8)]).toBe(0);
@@ -325,7 +338,7 @@ describe('spare capacity', () => {
   it('is supply minus demand, never negative, and reservations take from it until the next recompute', () => {
     const state = blankGame();
     roadColumn(state, 5, 5, 12);
-    place(state, 'power_plant', 6, 5);
+    place(state, 'coal_plant', 6, 5);
     stampBuilding(state, { x: 4, y: 10, kind: 'C', level: 2 });
     recomputeUtilities(state);
     const use = BALANCE.buildings.power.C[2];
@@ -344,8 +357,8 @@ describe('monthly system', () => {
   it('runs before the economy: upkeep goes to lastMonth.expenses, stats are fresh', () => {
     const state = blankGame();
     roadColumn(state, 5, 5, 8);
-    place(state, 'power_plant', 6, 5);
-    place(state, 'water_pump', 6, 8);
+    place(state, 'coal_plant', 6, 5); // tiles (6..9, 5..8)
+    place(state, 'water_pump', 4, 8);
     closeMonth(state);
     expect(state.economy.lastMonth?.expenses).toMatchObject({ power: PLANT.upkeep, water: PUMP.upkeep });
     expect(state.stats).toMatchObject({ powerSupply: PLANT.capacity, powerDemand: PUMP.powerUse, waterSupply: PUMP.capacity });
@@ -354,7 +367,7 @@ describe('monthly system', () => {
   it('warns about a shortage with supply, demand and the first consumer left out, then cools down', () => {
     const state = blankGame();
     roadColumn(state, 5, 5, 31);
-    place(state, 'power_plant', 6, 5);
+    place(state, 'coal_plant', 6, HIGHWAY_ROW - 4); // above the highway, clear of the factories
     // 24 big factories: 720 power for 500, and water with no pump at all.
     for (let y = 8; y <= 30; y += 2) for (const x of [3, 6]) stampBuilding(state, bigI(x, y));
     const isShortage = (e: SimEvent): boolean =>
@@ -401,7 +414,7 @@ describe('monthly system', () => {
   it('notifies nothing while supply covers demand', () => {
     const state = blankGame();
     roadColumn(state, 5, 5, 8);
-    place(state, 'power_plant', 6, 5);
+    place(state, 'coal_plant', 6, 5);
     const ctx = newContext();
     utilitiesMonthly(state, ctx);
     expect(ctx.events).toEqual([]);
@@ -421,11 +434,14 @@ describe('recompute cost', () => {
         else if (x % 4 === 0 || y % 4 === 0) world.road[y * size + x] = RoadType.Road;
       }
     }
-    recomputeRoadNetwork(world);
-    // Utilities in a few blocks, then houses, shops and factories of every stage on the free tiles.
-    for (const [x, y] of [[1, 1], [61, 61], [121, 121], [1, 121], [121, 1], [61, 1]] as const) {
-      stampBuilding(state, { kind: 'power_plant', x, y, w: 2, h: 2 });
+    // Utilities in a few blocks, then houses, shops and factories of every stage on the free tiles. A
+    // 4×4 plant does not fit between roads 4 tiles apart: the road under its footprint is left out.
+    const plants = [[1, 1], [61, 61], [121, 121], [1, 121], [121, 1], [61, 1]] as const;
+    for (const [x, y] of plants) {
+      for (let ty = y; ty < y + PLANT.h; ty++) world.road.fill(0, ty * size + x, ty * size + x + PLANT.w);
     }
+    recomputeRoadNetwork(world);
+    for (const [x, y] of plants) stampPlaceable(state, 'coal_plant', x, y);
     for (const [x, y] of [[1, 5], [61, 65], [121, 125], [5, 121], [125, 5]] as const) stampBuilding(state, { kind: 'water_pump', x, y });
     const kinds = ['R', 'R', 'C', 'I'] as const;
     let n = 0;

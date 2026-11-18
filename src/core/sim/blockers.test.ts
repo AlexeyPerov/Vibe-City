@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
+import { placeableSpec } from '../config/civic.ts';
 import { HIGHWAY_ROW, run } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { nextFloat, nextInt, seedRng } from '../rng.ts';
@@ -39,7 +40,7 @@ function looseRoad(state: GameState, x0: number, x1: number, y: number): void {
 /** A powered and watered town by the highway (plant and pump at the east end, out of the way). */
 function servedTown(): GameState {
   const state = blankGame();
-  place(state, 'power_plant', 28, 5);
+  place(state, 'coal_plant', 28, 5);
   place(state, 'water_pump', 27, 5);
   return state;
 }
@@ -120,7 +121,7 @@ describe('getDevelopmentBlockers: buildings', () => {
       { code: 'too_young', value: 4, required: G.minAgeMonths[2], daysLeft: G.minAgeMonths[2] * DAYS - (4 * DAYS + 10), stage: 2 },
     ]);
 
-    place(state, 'power_plant', 24, 5);
+    place(state, 'coal_plant', 24, 5);
     pinDemand(state, { R: 60 });
     setDesirability(state, G.levelThreshold.R[2], 3, 6);
     state.tick = G.minAgeMonths[2] * DAYS;
@@ -135,7 +136,7 @@ describe('getDevelopmentBlockers: buildings', () => {
 
   it('stage 2 → 3 waits for water; a pump short of capacity is a water shortage', () => {
     const state = blankGame();
-    place(state, 'power_plant', 24, 5);
+    place(state, 'coal_plant', 24, 5);
     lot(state, 3, 6, { level: 2 });
     recomputeUtilities(state);
     setDesirability(state, 80, 3, 6);
@@ -280,18 +281,21 @@ describe('housing demand in a town without power (D-43)', () => {
     state.stats.population = BALANCE.demand.noPowerCap.from;
     expect(getDevelopmentBlockers(state, 5, 6).find((b) => b.code === 'low_demand')?.noPower).toBeUndefined();
     state.stats.population = 1200;
-    place(state, 'power_plant', 24, 5);
+    place(state, 'coal_plant', 24, 5);
     expect(state.stats.powerSupply).toBeGreaterThan(0);
     expect(getDevelopmentBlockers(state, 5, 6).find((b) => b.code === 'low_demand')?.noPower).toBeUndefined();
   });
 });
 
 describe('the five situations of the acceptance criteria', () => {
-  /** Town by the highway: a street at x = 10 going south, a plant and a pump on it, demand for all zones. */
+  /**
+   * Town by the highway: a street at x = 10 going south, a plant and a pump on it, demand for all zones.
+   * Funds for a second plant: situation 3 bulldozes the plant, situation 4 builds it again.
+   */
   function town(): GameState {
-    const state = blankGame();
+    const state = blankGame({ funds: BALANCE.economy.startingFunds + placeableSpec('coal_plant').cost });
     roadColumn(state, 10, HIGHWAY_ROW + 1, 30);
-    place(state, 'power_plant', 28, 5);
+    place(state, 'coal_plant', 28, 5);
     place(state, 'water_pump', 27, 5);
     pinDemand(state, { R: 60, C: 40, I: 40 });
     state.tick = 24 * DAYS;
@@ -318,7 +322,7 @@ describe('the five situations of the acceptance criteria', () => {
     expect(codes(state, 11, 20)).toEqual(['no_power']);
 
     // 4. Pollution: industry next to homes drags their desirability below the stage-2 threshold.
-    place(state, 'power_plant', 28, 5);
+    place(state, 'coal_plant', 28, 5);
     lot(state, 11, 12);
     for (const y of [11, 12, 13]) lot(state, 12, y, { kind: 'I', level: 3 });
     lot(state, 13, 12, { kind: 'I', level: 3 });
@@ -374,7 +378,7 @@ describe('growthReport: the checklist of the next step (P2-D51)', () => {
     expect(growthChance(state, 3, 6)).toBeNull();
 
     // A power plant ticks power off; the density is what is left — and the simulation's one reason.
-    place(state, 'power_plant', 24, 5);
+    place(state, 'coal_plant', 24, 5);
     expect(lines(growthReport(state, 3, 6))).toEqual(['road: ✓', 'power: ✓', 'density: ✗ density_limit', 'demand: ✓', 'desirability: ✓', 'age: ✓']);
     expect(canUpgrade(state, getBuildingAt(state, 3, 6)!).map((b) => b.code)).toEqual(['density_limit']);
     // Medium density: all met, only chance stands before stage 2.
@@ -442,7 +446,7 @@ describe('growthReport: the checklist of the next step (P2-D51)', () => {
       const state = blankGame();
       state.tick = nextInt(rng, 30 * DAYS);
       roadColumn(state, 10, HIGHWAY_ROW + 1, 4 + nextInt(rng, 26));
-      if (nextFloat(rng) < 0.6) place(state, 'power_plant', 28, 5);
+      if (nextFloat(rng) < 0.6) place(state, 'coal_plant', 28, 5);
       if (nextFloat(rng) < 0.5) place(state, 'water_pump', 27, 5);
       pinDemand(state, { R: nextInt(rng, 140) - 70, C: nextInt(rng, 140) - 70, I: nextInt(rng, 140) - 70 });
       for (let k = 0; k < 40; k++) {

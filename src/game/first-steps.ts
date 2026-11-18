@@ -3,6 +3,7 @@
 // it already has, the steps can be done in any order, and one that is undone (a road bulldozed, the
 // clock paused) opens again. DOM-free; the UI snapshot carries the result.
 
+import { producesFor } from '../core/config/civic.ts';
 import { HIGHWAY_NET } from '../core/rules/roads.ts';
 import { inNetwork } from '../core/sim/utilities.ts';
 import type { GameState } from '../core/state.ts';
@@ -46,8 +47,9 @@ export function firstStepsProgress(state: GameState, speed: Speed): FirstStepsPr
   let water = false;
   for (const b of state.buildings) {
     if (power && water) break;
-    if (!power && b.kind === 'power_plant') power = inNetwork(world, b);
-    else if (!water && b.kind === 'water_pump') water = inNetwork(world, b);
+    const makes = producesFor(b.kind);
+    if (!power && makes === 'power') power = inNetwork(world, b);
+    else if (!water && makes === 'water') water = inNetwork(world, b);
   }
   return { road: hasRoad, homes, jobs, power, water, clock: speed > 0 };
 }

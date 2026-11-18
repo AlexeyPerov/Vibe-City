@@ -1,13 +1,14 @@
-// Parts shared by the public buildings of proto-2 (parks, services, waste plants): mirrored layouts,
-// signs with simple emblems, benches, flower beds, hedges and the decor templates of the map (trees,
-// bushes, street lamps — T10) merged into the building mesh, so a park uses the same trees as the
-// forest around it (art/README: reuse the existing trees, bushes and lamps).
+// Parts shared by the public buildings (parks, services, waste plants; proto-2, sizes of proto-3):
+// mirrored layouts, signs with simple emblems, benches, flower beds, hedges, railings, a play set and a
+// sports court, a low-poly sphere, and the decor templates of the map (trees, bushes, street lamps —
+// T10) merged into the building mesh, so a park uses the same trees as the forest around it
+// (art/README: reuse the existing trees, bushes and lamps).
 
 import { decorTemplate, type DecorId } from '../decor/templates.ts';
 import { subWall, wallNormal, type Rgb, type Vec3, type Wall } from '../mesh-data.ts';
 import { COMMON, hex, shade } from '../palette.ts';
 import { LOT_TOP, pick, type Ctx } from './context.ts';
-import { boxOnWall } from './parts.ts';
+import { boxOnWall, patch } from './parts.ts';
 
 export const FLOWERS: readonly Rgb[] = [hex(0xe8566b), hex(0xf2c94c), hex(0xf08ab0), hex(0xffffff), hex(0xb07ad8)];
 export const SOIL = hex(0x6b4f36);
@@ -23,7 +24,7 @@ export function mirrored(ctx: Ctx, flip: boolean, fn: () => void): void {
     return;
   }
   ctx.b.group(() => {
-    ctx.b.translate(ctx.size, 0, 0).scale(-1, 1, 1);
+    ctx.b.translate(ctx.w, 0, 0).scale(-1, 1, 1);
     fn();
   });
 }
@@ -152,4 +153,77 @@ export function planter(ctx: Ctx, x: number, z: number, s: number): void {
 export function flagPole(ctx: Ctx, x: number, z: number, h: number, color: Rgb): void {
   ctx.b.box(x - 0.006, LOT_TOP, z - 0.006, x + 0.006, LOT_TOP + h, z + 0.006, COMMON.metal);
   ctx.b.box(x + 0.006, LOT_TOP + h - 0.08, z - 0.002, x + 0.1, LOT_TOP + h - 0.02, z + 0.002, color);
+}
+
+/** Roof railing: posts at the corners and a top rail around [x0, x1] × [z0, z1] at height y. */
+export function railing(ctx: Ctx, x0: number, z0: number, x1: number, z1: number, y: number, h: number, color: Rgb): void {
+  const t = 0.008;
+  for (const [x, z] of [[x0, z0], [x1 - t, z0], [x1 - t, z1 - t], [x0, z1 - t]] as const) ctx.b.box(x, y, z, x + t, y + h, z + t, color);
+  ctx.b.box(x0, y + h - t, z0, x1, y + h, z0 + t, color);
+  ctx.b.box(x0, y + h - t, z1 - t, x1, y + h, z1, color);
+  ctx.b.box(x0, y + h - t, z0 + t, x0 + t, y + h, z1 - t, color);
+  ctx.b.box(x1 - t, y + h - t, z0 + t, x1, y + h, z1 - t, color);
+}
+
+export const COURT = hex(0xb5654a);
+export const SAND = hex(0xe3cc94);
+
+/** Basketball court: a red-brown pad with white lines and a hoop at the back. */
+export function court(ctx: Ctx, x0: number, z0: number, x1: number, z1: number): void {
+  patch(ctx, x0, z0, x1, z1, COURT);
+  const w = 0.008;
+  const y = 0.004;
+  patch(ctx, x0 + 0.03, z0 + 0.03, x1 - 0.03, z0 + 0.03 + w, COMMON.paint, y);
+  patch(ctx, x0 + 0.03, z1 - 0.03 - w, x1 - 0.03, z1 - 0.03, COMMON.paint, y);
+  patch(ctx, x0 + 0.03, z0 + 0.03, x0 + 0.03 + w, z1 - 0.03, COMMON.paint, y);
+  patch(ctx, x1 - 0.03 - w, z0 + 0.03, x1 - 0.03, z1 - 0.03, COMMON.paint, y);
+  const mx = (x0 + x1) / 2;
+  patch(ctx, mx - w / 2, z0 + 0.03, mx + w / 2, z1 - 0.03, COMMON.paint, y);
+  const hz = (z0 + z1) / 2;
+  ctx.b.box(x0 + 0.05, LOT_TOP, hz - 0.006, x0 + 0.062, LOT_TOP + 0.16, hz + 0.006, COMMON.metalDark);
+  ctx.b.box(x0 + 0.062, LOT_TOP + 0.13, hz - 0.04, x0 + 0.07, LOT_TOP + 0.18, hz + 0.04, COMMON.white);
+}
+
+/** Play set on a sand pit: a slide tower and a swing frame (school yards and the playground). */
+export function playSet(ctx: Ctx, x0: number, z0: number, x1: number, z1: number): void {
+  patch(ctx, x0, z0, x1, z1, SAND);
+  const sx = x0 + (x1 - x0) * 0.3;
+  const sz = (z0 + z1) / 2;
+  ctx.b.box(sx - 0.035, LOT_TOP, sz - 0.035, sx + 0.035, LOT_TOP + 0.12, sz + 0.035, hex(0xe0b33a), { top: hex(0xd8473f) });
+  ctx.b.hexahedron(
+    [
+      [sx + 0.035, LOT_TOP + 0.11, sz - 0.025], [sx + 0.2, LOT_TOP, sz - 0.025], [sx + 0.2, LOT_TOP, sz + 0.025], [sx + 0.035, LOT_TOP + 0.11, sz + 0.025],
+      [sx + 0.035, LOT_TOP + 0.125, sz - 0.025], [sx + 0.2, LOT_TOP + 0.015, sz - 0.025], [sx + 0.2, LOT_TOP + 0.015, sz + 0.025], [sx + 0.035, LOT_TOP + 0.125, sz + 0.025],
+    ],
+    hex(0x3f7fbf),
+  );
+  const wx = x0 + (x1 - x0) * 0.78;
+  for (const dz of [-0.09, 0.09]) ctx.b.box(wx - 0.006, LOT_TOP, sz + dz - 0.006, wx + 0.006, LOT_TOP + 0.15, sz + dz + 0.006, hex(0xc4553b));
+  ctx.b.box(wx - 0.006, LOT_TOP + 0.15, sz - 0.096, wx + 0.006, LOT_TOP + 0.162, sz + 0.096, hex(0xc4553b));
+  for (const dz of [-0.04, 0.04]) ctx.b.box(wx - 0.02, LOT_TOP + 0.05, sz + dz - 0.012, wx + 0.02, LOT_TOP + 0.058, sz + dz + 0.012, COMMON.frameDark);
+}
+
+/**
+ * Low-poly sphere centred at (x, y, z): a cone cap at each pole and frustum bands between, `bands`
+ * latitude steps and `segments` around (gas tanks, a water-tower globe).
+ */
+export function sphere(ctx: Ctx, x: number, y: number, z: number, r: number, segments: number, bands: number, color: Rgb, top: Rgb = color): void {
+  const lat = (i: number): number => -Math.PI / 2 + (Math.PI * i) / bands;
+  for (let i = 1; i < bands - 1; i++) {
+    const a = lat(i);
+    const b = lat(i + 1);
+    ctx.b.cylinder(x, z, r * Math.cos(a), y + r * Math.sin(a), y + r * Math.sin(b), segments, i >= bands / 2 ? top : color, { topRadius: r * Math.cos(b), top: null });
+  }
+  const capR = r * Math.cos(lat(1));
+  const capY = r * Math.sin(lat(bands - 1));
+  ctx.b.cone(x, z, capR, y + capY, y + r, segments, top);
+  ctx.b.group(() => {
+    ctx.b.translate(x, y, z).scale(1, -1, 1);
+    ctx.b.cone(0, 0, capR, capY, r, segments, color);
+  });
+}
+
+/** White stripes of a pedestrian crossing across X from `x0`, `n` of them, on the lot. */
+export function crossing(ctx: Ctx, x0: number, z0: number, z1: number, n: number): void {
+  for (let i = 0; i < n; i++) patch(ctx, x0 + i * 0.07, z0, x0 + i * 0.07 + 0.03, z1, COMMON.paint, 0.004);
 }

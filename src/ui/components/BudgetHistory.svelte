@@ -54,12 +54,8 @@
               <td class="num">{formatMoney(totalIncome(m))}</td>
               <td class="num">{formatMoney(-totalExpenses(m))}</td>
               <td class={['num', { good: m.operatingNet > 0, bad: m.operatingNet < 0 }]}>{formatMoneyDelta(m.operatingNet)}</td>
-              {#if m.cashflow}
-                <td class="num">{formatMoney(-m.cashflow.capitalOutflows)}</td>
-                <td class="num">{formatMoney(m.cashflow.loanDraws)} / {formatMoney(-m.cashflow.principalPaid)}</td>
-              {:else}
-                <td class="legacy" colspan="2" data-tip={t.legacyRow}>—</td>
-              {/if}
+              <td class="num">{formatMoney(-m.cashflow.capitalOutflows)}</td>
+              <td class="num">{formatMoney(m.cashflow.loanDraws)} / {formatMoney(-m.cashflow.principalPaid)}</td>
               <td class="num">{formatMoney(m.funds)}</td>
             </tr>
           {/each}
@@ -117,11 +113,6 @@
     padding: 2px 8px;
     text-align: right;
     white-space: nowrap;
-  }
-
-  .legacy {
-    color: var(--hud-faint);
-    text-align: center;
   }
 
   /* In the side panel (P2-D54) the headers wrap and the cells pack closer to fit its width. */

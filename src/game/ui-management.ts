@@ -10,11 +10,10 @@ import type { ExpenseLine } from '../core/config/civic.ts';
 import { COVERAGE_GAPS, type CoverageGap, type FacilityStatus, type Forecast, type LoanState, type WasteMassReport } from '../core/contracts.ts';
 import type { IssueCode } from '../core/rules/commands.ts';
 import { validateCommand } from '../core/rules/validate.ts';
-import { adaptationActive, adaptationMonthsLeft, adaptationScale } from '../core/sim/adaptation.ts';
 import { dateOf, monthIndexOf, type GameDate } from '../core/sim/clock.ts';
 import { departmentEffect, type DepartmentEffect } from '../core/sim/departments.ts';
 import { computeBudget, computeStats } from '../core/sim/economy.ts';
-import { loanPaymentDue, loanSchedule, newLoan, sumExpenses, type LoanPayment, type LoanScheduleRow } from '../core/sim/finance.ts';
+import { loanPaymentDue, loansPaymentDue, loanSchedule, newLoan, sumExpenses, type LoanPayment, type LoanScheduleRow } from '../core/sim/finance.ts';
 import { forecast } from '../core/sim/forecast.ts';
 import { isParkBuilding, parkField, parkShare } from '../core/sim/parks.ts';
 import { allocateServices, cityCoverage, facilityStatus, type CityServices } from '../core/sim/services.ts';
@@ -27,24 +26,6 @@ const DAYS = BALANCE.time.daysPerMonth;
 
 /** Facility statuses in the order of `facilityStatus` (the first reason wins), working last. */
 export const FACILITY_STATUSES: readonly FacilityStatus[] = ['construction', 'no_road', 'no_power', 'no_water', 'unfunded', 'working'];
-
-// ---------------------------------------------------------------- adaptation (HUD)
-
-/** The 24-month transition of a city from a v1 save (GAME_DESIGN §6) while it runs. */
-export interface AdaptationView {
-  /** Whole months left, ≥ 1. */
-  monthsLeft: number;
-  /** Share of the new service penalties and waste generation now, 0..1. */
-  scale: number;
-  endTick: number;
-  endDate: GameDate;
-}
-
-export function adaptationView(state: GameState): AdaptationView | null {
-  const a = state.adaptation;
-  if (!a || !adaptationActive(state)) return null;
-  return { monthsLeft: adaptationMonthsLeft(state), scale: adaptationScale(state), endTick: a.endTick, endDate: dateOf(a.endTick) };
-}
 
 // ---------------------------------------------------------------- budget window
 
@@ -88,7 +69,8 @@ export interface LoanScheduleRowView extends LoanScheduleRow {
 export interface LoanPlanView {
   principal: number;
   termMonths: number;
-  monthlyRateBp: number;
+  /** Interest a year in basis points (the schedule charges a twelfth of it a month). */
+  annualRateBp: number;
   rows: LoanScheduleRowView[];
   totalInterest: number;
   totalPrincipal: number;
@@ -127,7 +109,7 @@ function planOf(loan: LoanState, firstMonthStart: number): LoanPlanView {
   return {
     principal: loan.principal,
     termMonths: loan.termMonths,
-    monthlyRateBp: loan.monthlyRateBp,
+    annualRateBp: loan.annualRateBp,
     rows: schedule.rows.map((row, k) => ({ ...row, monthStartTick: firstMonthStart + k * DAYS, payment: row.interest + row.principal })),
     totalInterest: schedule.totalInterest,
     totalPrincipal: schedule.totalPrincipal,
@@ -137,7 +119,8 @@ function planOf(loan: LoanState, firstMonthStart: number): LoanPlanView {
 
 export function loanView(state: GameState): LoanView {
   const monthStart = monthIndexOf(state.tick) * DAYS;
-  const { loan } = state.economy;
+  // One loan at a time until P3-03 shows the list.
+  const loan = state.economy.loans[0] ?? null;
   const check = validateCommand(state, { type: 'takeLoan' });
   return {
     active: loan
@@ -155,7 +138,7 @@ export function openMonthView(state: GameState): OpenMonthView {
   const { income, expenses } = computeBudget(state, computeStats(state));
   const taxesTotal = income.R + income.C + income.I;
   const expensesTotal = sumExpenses(expenses);
-  const principal = loanPaymentDue(economy.loan).principal;
+  const principal = loansPaymentDue(economy.loans).principal;
   const closingFunds = economy.funds + taxesTotal - expensesTotal - principal;
   return {
     monthStartTick: monthIndexOf(state.tick) * DAYS,
@@ -224,16 +207,14 @@ export interface FacilityCount {
 export interface WasteView {
   funding: number;
   recycling: FacilityCount;
-  incinerators: FacilityCount;
+  wasteToEnergy: FacilityCount;
   /** Monthly limits and landfill room (`wasteCapacities`); recycling takes at most `recyclingShare` of new waste. */
   capacities: WasteCapacities;
   /** landfillStored / landfillCapacity, 0 without landfill tiles. */
   landfillFill: number;
   recyclingShare: number;
-  /** Units a month the active buildings make now (fractional: remainders carry over), with the v1 ramp. */
+  /** Units a month the active buildings make now (fractional: remainders carry over). */
   generation: number;
-  /** The v1 adaptation ramp of generation, 1 for cities started under these rules. */
-  generationScale: number;
   /** On the street now (backlogs and piles) and the part without road access. */
   street: number;
   unreachable: number;
@@ -299,18 +280,16 @@ export function serviceViews(state: GameState, services?: CityServices): Service
 
 export function wasteView(state: GameState, lastMonth: WasteMassReport | null = null): WasteView {
   const plants = wastePlants(state).map((p) => p.b);
-  const scale = adaptationScale(state);
   const street = streetWaste(state);
   const capacities = wasteCapacities(state);
   return {
     funding: state.economy.funding.waste,
     recycling: countOf(state, plants.filter((b) => b.kind === 'recycling_center')),
-    incinerators: countOf(state, plants.filter((b) => b.kind === 'incinerator')),
+    wasteToEnergy: countOf(state, plants.filter((b) => b.kind === 'waste_to_energy')),
     capacities,
     landfillFill: capacities.landfillCapacity > 0 ? capacities.landfillStored / capacities.landfillCapacity : 0,
     recyclingShare: BALANCE.waste.recycling.maxShare,
-    generation: cityGenerationMilli(state, scale) / BALANCE.waste.fixedPoint,
-    generationScale: scale,
+    generation: cityGenerationMilli(state) / BALANCE.waste.fixedPoint,
     street: street.total,
     unreachable: street.unreachable,
     lastMonth: lastMonth ? { ...lastMonth } : null,
@@ -341,8 +320,9 @@ export function parksView(state: GameState): ParksView {
   return {
     ...countOf(state, parkBuildings),
     funding: state.economy.funding.parks,
-    parks: parkBuildings.filter((b) => b.kind === 'park').length,
-    plazas: parkBuildings.filter((b) => b.kind === 'plaza').length,
+    // Until P3-13 shows every park kind: the small ones (1×1, the park tool) and the larger ones (the plaza tool).
+    parks: parkBuildings.filter((b) => b.w * b.h === 1).length,
+    plazas: parkBuildings.filter((b) => b.w * b.h > 1).length,
     tiles,
     mean: tiles > 0 ? sum / tiles : 0,
     max,

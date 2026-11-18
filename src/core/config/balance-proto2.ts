@@ -1,4 +1,6 @@
-// Starting numbers of the proto-2 systems (GAME_DESIGN proto-2 §1–§6), spread into BALANCE (balance.ts).
+// Starting numbers of the proto-2 systems (GAME_DESIGN proto-2 §1–§6), spread into BALANCE (balance.ts)
+// before the proto-3 numbers (balance-proto3.ts). Proto-3 removed from here what it replaced: the civic
+// catalog (now the SC4 catalog), the park bonuses (its bridge) and the v1 transition (P3-D02).
 // Fixed by P2-00 so that every contract has concrete values; P2-12 tunes them against PLAN §6 and
 // records the final table. Changing a number is tuning; changing what a number means is a rule
 // change and needs a DECISIONS entry. Nothing here is read by the simulation before its owner task
@@ -16,30 +18,7 @@ export const PROTO2_BALANCE = {
     maxStage: { low: 1, medium: 2, high: 3 },
     /** Density of new R/C/I zoning when the command names none. */
     zoneDefault: 'low',
-    /** Density every R/C/I tile of a v1 save gets (GAME_DESIGN §6): old stages and merges stay legal. */
-    legacy: 'high',
   },
-
-  /**
-   * Player-placed public buildings (GAME_DESIGN §2, §3, §5). `upkeep` is the full monthly upkeep at
-   * 100% funding (P2-03 applies `funding.baseShare`); `buildDays` 0 would mean built at once.
-   * `capacity` units by kind: police — residents, fire — risk-weighted capacity (`services.demand.fire`),
-   * school — pupils, hospital — residents, recycling / incinerator — waste units a month; parks have none.
-   * `radius` — Chebyshev tiles from the nearest footprint tile (0: the whole road network).
-   * Owners: parks P2-02, services P2-04, waste processing P2-05.
-   */
-  civic: {
-    park: { w: 1, h: 1, cost: 300, upkeep: 15, department: 'parks', buildDays: 10, powerUse: 0, waterUse: 0, needsPower: false, needsWater: false, capacity: 0, radius: 4 },
-    plaza: { w: 2, h: 2, cost: 1600, upkeep: 60, department: 'parks', buildDays: 20, powerUse: 0, waterUse: 0, needsPower: false, needsWater: false, capacity: 0, radius: 6 },
-    police_station: { w: 2, h: 2, cost: 2500, upkeep: 200, department: 'police', buildDays: 45, powerUse: 10, waterUse: 6, needsPower: true, needsWater: true, capacity: 2500, radius: 12 },
-    fire_station: { w: 2, h: 2, cost: 2500, upkeep: 200, department: 'fire', buildDays: 45, powerUse: 10, waterUse: 10, needsPower: true, needsWater: true, capacity: 5000, radius: 12 },
-    school: { w: 2, h: 2, cost: 3000, upkeep: 270, department: 'education', buildDays: 60, powerUse: 12, waterUse: 8, needsPower: true, needsWater: true, capacity: 500, radius: 14 },
-    hospital: { w: 2, h: 2, cost: 4500, upkeep: 380, department: 'health', buildDays: 60, powerUse: 18, waterUse: 14, needsPower: true, needsWater: true, capacity: 4000, radius: 16 },
-    recycling_center: { w: 2, h: 2, cost: 5000, upkeep: 320, department: 'waste', buildDays: 45, powerUse: 16, waterUse: 8, needsPower: true, needsWater: true, capacity: 250, radius: 0 },
-    incinerator: { w: 2, h: 2, cost: 6500, upkeep: 380, department: 'waste', buildDays: 45, powerUse: 20, waterUse: 6, needsPower: true, needsWater: true, capacity: 500, radius: 0 },
-  },
-  /** Demolition of a civic building as a share of its build cost (like `costs.utilityDemolishShare`). */
-  civicDemolishShare: 0.2,
 
   /** Department funding (GAME_DESIGN §4.1). Owner: P2-03. */
   funding: {
@@ -52,21 +31,25 @@ export const PROTO2_BALANCE = {
     baseShare: 0.2,
   },
 
-  /** The one simple loan (GAME_DESIGN §4.3). Owner: P2-03. */
+  /**
+   * The one simple loan (GAME_DESIGN §4.3). Owner: P2-03; stored in the proto-3 shape (`economy.loans`,
+   * `annualRateBp`) and replaced by the SC4 loans of P3-03.
+   */
   loan: {
     principal: 10000,
     termMonths: 60,
-    /** Interest a month on the outstanding principal, in basis points (50 = 0.5%). */
-    monthlyRateBp: 50,
+    /** Interest a year on the outstanding principal, in basis points: 600 = 0.5 % a month. */
+    annualRateBp: 600,
   },
 
   /** Budget history (closed months kept) and forecast length (GAME_DESIGN §4.2). Owner: P2-03. */
   finance: { historyMonths: 120, forecastMonths: 12 },
 
-  /** Park effect on R/C desirability (GAME_DESIGN §2). Radii are in `civic`. Owner: P2-02. */
+  /**
+   * Park effect on R/C desirability (GAME_DESIGN §2). The bonus and reach of each kind are the proto-3
+   * bridge (`bridge.parkBonus`, `bridge.parkReach`, balance-proto3.ts) until P3-08. Owner: P2-02.
+   */
   parks: {
-    /** Desirability points next to the footprint, falling linearly to 0 just past the radius. */
-    bonus: { park: 8, plaza: 12 },
     /** All park terms of one tile together. */
     cap: 15,
     /** Share of the bonus by zone of the tile; industry gets none. */
@@ -91,7 +74,7 @@ export const PROTO2_BALANCE = {
      * Monthly step: round((target − value) · rate), at least 1 towards the target while they differ.
      */
     max: 100,
-    /** Start of new housing, of migrated v1 housing and of every non-R record. */
+    /** Start of new housing and of every non-R record. */
     neutral: { education: 40, health: 50 },
     /** Share of the gap to the target closed each month: value += (target − value) · rate. */
     rate: { education: 0.08, health: 0.25 },
@@ -161,14 +144,5 @@ export const PROTO2_BALANCE = {
     },
     /** Recycling takes at most this share of the month's new waste (and its capacity × funding). */
     recycling: { maxShare: 0.4 },
-    /** An incinerator is a pollution source while it burns (no power output in proto-2). */
-    incinerator: { pollution: { strength: 70, radius: 7 } },
-  },
-
-  /** Transition of v1 cities (GAME_DESIGN §6). Owners: P2-06 (hooks), P2-07 (migration). */
-  adaptation: {
-    months: 24,
-    /** One warning this many months before the end. */
-    warnMonthsBefore: 1,
   },
 } as const;

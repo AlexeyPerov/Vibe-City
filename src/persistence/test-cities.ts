@@ -27,8 +27,8 @@ export const TOWN_SCRIPT: readonly [tick: number, cmd: Command][] = [
   [0, road(10, 20, 50, 20)],
   [1, { type: 'zone', rect: { x: 11, y: 10, w: 4, h: 9 }, zone: 'R' }],
   [1, { type: 'zone', rect: { x: 11, y: 21, w: 12, h: 2 }, zone: 'C' }],
-  [1, { type: 'placeBuilding', kind: 'power_plant', x: 6, y: 12 }],
-  [1, { type: 'placeBuilding', kind: 'water_pump', x: 8, y: 15 }],
+  [1, { type: 'placeBuilding', kind: 'coal_plant', x: 5, y: 12 }],
+  [1, { type: 'placeBuilding', kind: 'water_pump', x: 9, y: 16 }],
   [15, { type: 'setTaxRate', zone: 'R', rate: 9 }],
   [40, { type: 'zone', rect: { x: 6, y: 30, w: 4, h: 6 }, zone: 'I' }],
   [100, { type: 'dezone', rect: { x: 11, y: 10, w: 2, h: 2 } }],
@@ -117,7 +117,6 @@ export function denseCity(target = 3000): GameState {
       populationEnd: 31_000 + m * 120,
       operatingNet: taxes - operating,
       cashflow: { openingFunds, taxes, loanDraws: 0, capitalOutflows: capital, operatingExpenses: operating, principalPaid: 0, closingFunds: funds },
-      legacy: false,
     };
     state.economy.history.push(report);
     state.economy.lastMonth = report;

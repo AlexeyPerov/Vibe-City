@@ -22,13 +22,18 @@ import {
 } from './helpers.ts';
 
 // The main player scenario of proto-2 (P2-14, PLAN §5): a new city through the New City dialog; zones in
-// three densities, a park and a plaza, a landfill, the four services; the loan when the money runs out;
-// the forecast's deficit, funding cuts and a demolished hospital; the month statement; save, reload and
-// load, and the same city afterwards. Like a player: the toolbar, the palettes, the density picker, the
-// budget, services and Save / Load windows and the mouse on the map. `window.__city` aims (tile →
-// screen), steps time and reads state; it changes nothing. Seed 7 on 64×64: the highway runs down
-// column 29; the game is paused while building, so every command applies at once and the town grows
-// the same way on every run. It runs on the dev server and on the static build (`preview` project).
+// three densities, a park and a plaza, a landfill, the four services; the loan; the forecast's deficit,
+// funding cuts and a demolished clinic; the month statement; save, reload and load, and the same city
+// afterwards. Like a player: the toolbar, the palettes, the density picker, the budget, services and
+// Save / Load windows and the mouse on the map. `window.__city` aims (tile → screen), steps time and
+// reads state; it changes nothing. Seed 7 on 64×64: the highway runs down column 29; the game is paused
+// while building, so every command applies at once and the town grows the same way on every run. It
+// runs on the dev server and on the static build (`preview` project).
+//
+// Proto-3 (P3-00) starts a city with $100,000 and gives the services SimCity 4 prices: the town no longer
+// runs out of money while it builds, so the loan is taken by choice and the forecast's deficit is the
+// month's (upkeep above taxes, funds falling), not funds below zero. A building dearer than the funds is
+// shown in build-tools.spec.ts on demo-64.
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -86,7 +91,7 @@ async function lastMonthColumn(page: Page): Promise<number[]> {
   return cells.map((c) => parseMoney(c));
 }
 
-test('proto-2 city: densities, a park and a plaza, a landfill, services on a loan, funding against the forecast, the statement, save and load', async ({ page }) => {
+test('proto-2 city: densities, a park and a plaza, a landfill, services and a loan, funding against the forecast, the statement, save and load', async ({ page }) => {
   // The longest player scenario: ~40 mouse actions and five windows on software WebGL (frames up to ~2 s
   // under a full run). The first-prototype main scenario has 150 s for about half of that.
   test.setTimeout(240_000);
@@ -103,9 +108,8 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services on a loa
     await expect(page.getByTestId('new-city-fires')).toBeChecked();
     await page.getByTestId('new-city-create').click();
     await expect(dialog).toHaveCount(0);
-    expect(await snapshot(page)).toMatchObject({ name: 'Proto Town', seed: 7, mapSize: 64, tick: 0, funds: 20_000, speed: 0 });
+    expect(await snapshot(page)).toMatchObject({ name: 'Proto Town', seed: 7, mapSize: 64, tick: 0, funds: 100_000, speed: 0 });
     expect((await page.evaluate(() => window.__city!.getSim())).options.localFires).toBe(true);
-    await expect(page.getByTestId('hud-adaptation')).toHaveCount(0);
     await settleChunks(page);
   });
 
@@ -117,7 +121,7 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services on a loa
     cHigh: tilesOf(at(15, 1), at(16, 5)),
     iMedium: tilesOf(at(15, 7), at(16, 12)),
   };
-  const hospitalSite = at(18, 6);
+  const clinicSite = at(18, 6);
 
   await test.step('two streets from the highway, each for the price in the tooltip', async () => {
     await selectTool(page, 'road');
@@ -154,9 +158,9 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services on a loa
     }
   });
 
-  await test.step('a power plant and a water pump; a park and a plaza from the parks palette (K)', async () => {
+  await test.step('a coal power plant and a water pump; a park and a plaza from the parks palette (K)', async () => {
     await selectTool(page, 'place-power');
-    await placeAt(page, at(24, -3), 'power_plant');
+    await placeAt(page, at(24, -4), 'coal_plant'); // 4×4, across the highway
     await selectTool(page, 'place-water');
     await placeAt(page, at(14, -2), 'water_pump');
     await page.keyboard.press('k');
@@ -184,26 +188,17 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services on a loa
     for (const t of tiles) expect((await tileInfo(page, t)).zone).toBe(4);
   });
 
-  await test.step('police, fire and school from the services palette; the hospital is more than the money left', async () => {
-    for (const [tool, along, kind] of [
-      ['place-police', 21, 'police_station'],
-      ['place-fire', 21, 'fire_station'],
-      ['place-school', 21, 'school'],
+  await test.step('police, fire, school and a clinic from the services palette, each for the price in the tooltip', async () => {
+    // Side by side south of the second street: the police station 3×2, the fire station 1×2, the school 2×2.
+    for (const [tool, site, kind] of [
+      ['place-police', at(21, 1), 'police_station'],
+      ['place-fire', at(21, 4), 'fire_station'],
+      ['place-school', at(21, 5), 'primary_school'],
+      ['place-hospital', clinicSite, 'clinic'],
     ] as const) {
       await selectFamilyTool(page, 'services', tool);
-      const across = kind === 'police_station' ? 1 : kind === 'fire_station' ? 3 : 5;
-      await placeAt(page, at(along, across), kind);
+      await placeAt(page, site, kind);
     }
-    await selectFamilyTool(page, 'services', 'place-hospital');
-    await hoverTile(page, hospitalSite);
-    await expect.poll(async () => (await preview(page))?.issue).toBe('insufficient_funds');
-    await expect(page.getByTestId('tool-tooltip')).toHaveAttribute('data-tone', 'error');
-    const before = await funds(page);
-    expect(before).toBeLessThan((await preview(page))!.result.cost);
-    await page.mouse.down();
-    await page.mouse.up();
-    expect(await funds(page)).toBe(before);
-    expect((await tileInfo(page, hospitalSite)).buildingInfo).toBeNull();
     await page.keyboard.press('Escape'); // back to inspect
   });
 
@@ -237,14 +232,8 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services on a loa
     await expect(page.getByTestId('budget-panel')).toHaveCount(0);
   });
 
-  await test.step('the hospital on the loan money', async () => {
-    await selectFamilyTool(page, 'services', 'place-hospital');
-    await placeAt(page, hospitalSite, 'hospital');
-    await page.keyboard.press('Escape');
-  });
-
-  let deficitAt12 = 0;
-  await test.step('three months on: the services work, and the forecast warns of a deficit', async () => {
+  let fundsAt12 = 0;
+  await test.step('three months on: the services work, and the forecast shows the deficit — every month spends more than it earns', async () => {
     await advance(page, 90);
     await page.getByTestId('open-services').click();
     const view = (await snapshot(page)).services!;
@@ -259,11 +248,17 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services on a loa
 
     await page.getByTestId('open-budget').click();
     await page.getByTestId('budget-tab-forecast').click();
-    const forecast = (await snapshot(page)).budget!.forecast;
-    expect(forecast.firstNegative).not.toBeNull();
-    await expect(page.getByTestId('forecast-verdict')).toContainText('below zero');
-    deficitAt12 = forecast.months[11]!.closingFunds;
-    await expect(page.getByTestId('forecast-table').locator('tbody tr').nth(11)).toContainText(`-$${(-deficitAt12).toLocaleString('en-US')}`);
+    const now = await snapshot(page);
+    const forecast = now.budget!.forecast;
+    // The services' upkeep is more than the young town's taxes: funds fall every month. The $100,000 start
+    // keeps them above zero for the year (P3-00), and the verdict says so.
+    for (const m of forecast.months) expect(m.operatingExpenses).toBeGreaterThan(m.taxes);
+    expect(forecast.firstNegative).toBeNull();
+    await expect(page.getByTestId('forecast-verdict')).toContainText('stay above zero');
+    fundsAt12 = forecast.months[11]!.closingFunds;
+    expect(fundsAt12).toBeLessThan(now.funds);
+    expect(fundsAt12).toBeLessThan(forecast.months[0]!.closingFunds);
+    await expect(page.getByTestId('forecast-table').locator('tbody tr').nth(11)).toContainText(`$${fundsAt12.toLocaleString('en-US')}`);
   });
 
   await test.step('funding cuts: police, fire and education at 50% halve their capacity and upkeep, the forecast improves', async () => {
@@ -277,27 +272,27 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services on a loa
       await expect(page.getByTestId(`funding-upkeep-${department}`)).toHaveText(`$${d.upkeep}/mo`);
     }
     const better = (await snapshot(page)).budget!.forecast.months[11]!.closingFunds;
-    expect(better).toBeGreaterThan(deficitAt12);
+    expect(better).toBeGreaterThan(fundsAt12);
     await page.getByTestId('budget-tab-forecast').click();
     await expect(page.getByTestId('forecast-table').locator('tbody tr').nth(11)).toContainText(`$${Math.abs(better).toLocaleString('en-US')}`);
-    deficitAt12 = better;
+    fundsAt12 = better;
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('budget-panel')).toHaveCount(0);
   });
 
-  await test.step('the hospital is too dear for the town: the bulldozer takes it for the price in the tooltip, its upkeep goes', async () => {
+  await test.step('the clinic is too dear for the town: the bulldozer takes it for the price in the tooltip, its upkeep goes', async () => {
     await selectTool(page, 'bulldoze');
-    await hoverTile(page, hospitalSite);
+    await hoverTile(page, clinicSite);
     await expect.poll(async () => (await preview(page))?.result.cost ?? 0).toBeGreaterThan(0);
     const cost = await tooltipCost(page);
     const before = await funds(page);
     await page.mouse.down();
     await page.mouse.up();
     expect(before - (await funds(page))).toBe(cost);
-    expect((await tileInfo(page, hospitalSite)).buildingInfo).toBeNull();
+    expect((await tileInfo(page, clinicSite)).buildingInfo).toBeNull();
     const s = await snapshot(page);
     expect(s.budget!.departments.find((d) => d.department === 'health')!.upkeep).toBe(0);
-    expect(s.budget!.forecast.months[11]!.closingFunds).toBeGreaterThan(deficitAt12);
+    expect(s.budget!.forecast.months[11]!.closingFunds).toBeGreaterThan(fundsAt12);
     await page.keyboard.press('Escape');
   });
 
@@ -313,8 +308,8 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services on a loa
     expect(operating).toBe(taxes! + expenses!);
     expect(opening! + taxes! + expenses! + draw! + capital! + principal!).toBe(closing);
     expect(change).toBe(closing! - opening!);
-    expect(capital).toBeLessThan(0); // the hospital's demolition: a one-off, not an operating expense
-    expect(principal).toBeLessThan(0); // the loan's first principal, apart from the expenses
+    expect(capital).toBeLessThan(0); // the clinic's demolition: a one-off, not an operating expense
+    expect(principal).toBeLessThan(0); // the loan's principal, apart from the expenses
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('budget-panel')).toHaveCount(0);
   });

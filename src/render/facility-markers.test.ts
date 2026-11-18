@@ -16,8 +16,8 @@ const ROW = HIGHWAY_ROW + 1;
 
 function poweredTown(): GameState {
   const state = blankGame();
-  stampBuilding(state, { kind: 'power_plant', x: 28, y: HIGHWAY_ROW - 2, w: 2, h: 2 });
-  stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+  stampBuilding(state, { kind: 'coal_plant', x: 28, y: HIGHWAY_ROW - 4, w: 4, h: 4 });
+  stampBuilding(state, { kind: 'water_pump', x: 26, y: HIGHWAY_ROW - 1 });
   recomputeUtilities(state);
   return state;
 }
@@ -86,8 +86,8 @@ describe('FacilityMarkers', () => {
 
   it('shows a pin over a facility that does not work and follows funding without any world change', () => {
     const state = poweredTown();
-    civic(state, 'school', 2, ROW);
-    civic(state, 'hospital', 10, 20);
+    civic(state, 'primary_school', 2, ROW);
+    civic(state, 'clinic', 10, 20);
     const { markers } = setup(state);
     expect(markers.update()).toBe(true);
     expect(markers.counts()).toMatchObject({ no_road: 1, unfunded: 0 });
@@ -102,7 +102,7 @@ describe('FacilityMarkers', () => {
 
   it('recomputes overload at most every interval while the city grows, at once on a month close', () => {
     const state = poweredTown();
-    civic(state, 'school', 2, ROW);
+    civic(state, 'primary_school', 2, ROW);
     for (const x of [4, 6, 8, 10, 12, 14, 16]) stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, level: 3 });
     recomputeUtilities(state);
     run(state, { type: 'setFunding', department: 'education', level: 50 });
@@ -134,17 +134,20 @@ describe('FacilityMarkers', () => {
     markers.dispose();
   });
 
-  it('knows where working incinerators smoke and forgets everything on a new game', () => {
+  it('knows where working waste-to-energy plants smoke and forgets everything on a new game', () => {
     const state = poweredTown();
-    const id = civic(state, 'incinerator', 6, ROW);
+    const id = civic(state, 'waste_to_energy', 6, ROW);
     const { markers, emit } = setup(state);
     markers.update();
     expect(markers.emitters).toHaveLength(1);
     const e = markers.emitters[0]!;
     expect(e.id).toBe(id);
     expect(e.y).toBeGreaterThan(3);
+    // The stack stands inside the 4×4 footprint at (6, ROW), turned with the building.
     expect(e.x).toBeGreaterThanOrEqual(6);
-    expect(e.x).toBeLessThanOrEqual(8);
+    expect(e.x).toBeLessThanOrEqual(10);
+    expect(e.z).toBeGreaterThanOrEqual(ROW);
+    expect(e.z).toBeLessThanOrEqual(ROW + 4);
     run(state, { type: 'setFunding', department: 'waste', level: 0 });
     markers.update();
     expect(markers.emitters).toHaveLength(0);

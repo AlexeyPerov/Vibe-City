@@ -19,7 +19,7 @@ import type { GameSession } from './session.ts';
 import { describeTile, type TileDetails } from './tile-details.ts';
 import type { ToolId } from './tools/index.ts';
 import { undoView, type UndoView } from './undo-view.ts';
-import { adaptationView, budgetView, servicesView, type AdaptationView, type BudgetView, type ServicesView } from './ui-management.ts';
+import { budgetView, servicesView, type BudgetView, type ServicesView } from './ui-management.ts';
 
 /** A notification of the simulation (core) or an alert of the session about a change of the city (P2-11). */
 export type UiNotificationKey = NotificationKey | AlertKey;
@@ -65,7 +65,7 @@ export interface UiSnapshot {
    * draws, principal and one-off spending not) — `null` before the first one.
    */
   monthNet: number | null;
-  /** Full change of funds in the last closed month (its cash flow); `null` before one or on a legacy row. */
+  /** Full change of funds in the last closed month (its cash flow); `null` before one. */
   fundsChange: number | null;
   /** Live figures from the buildings standing now (`stats` is the monthly record the economy uses). */
   population: number;
@@ -98,8 +98,6 @@ export interface UiSnapshot {
   history: MonthReport[];
   /** Department funding, percent (P2-03). */
   funding: FundingLevels;
-  /** The v1 transition while it runs (GAME_DESIGN proto-2 §6), else `null`. */
-  adaptation: AdaptationView | null;
   /** The budget window's data (P2-10) while it is open; `null` otherwise. */
   budget: BudgetView | null;
   /** The services window's data (P2-10) while it is open; `null` otherwise. */
@@ -245,7 +243,6 @@ export function buildUiSnapshot(
     lastMonth: economy.lastMonth ? copyJson(economy.lastMonth) : null,
     history: copyJson(economy.history),
     funding: { ...economy.funding },
-    adaptation: adaptationView(state),
     budget: details.budget,
     services: details.services,
     deficitStreak: economy.deficitStreak,

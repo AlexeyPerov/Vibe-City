@@ -173,7 +173,7 @@ describe('park construction and effect (P2-02)', () => {
     for (let i = 0; i < world.desirability.length; i++) {
       const tx = i % world.width;
       const ty = Math.floor(i / world.width);
-      if (Math.max(Math.abs(tx - 10), Math.abs(ty - y)) > PARK.radius) expect(world.desirability[i], `${tx},${ty}`).toBe(before[i]);
+      if (Math.max(Math.abs(tx - 10), Math.abs(ty - y)) > PARK.reach) expect(world.desirability[i], `${tx},${ty}`).toBe(before[i]);
     }
   });
 
@@ -255,7 +255,8 @@ describe('park construction and effect (P2-02)', () => {
     const { result, spent, ctx } = run(state, { type: 'bulldoze', rect: { x: 11, y: y + 1, w: 1, h: 1 } });
     expect(result.ok).toBe(true);
     expect(spent).toBe(PLAZA.demolishCost);
-    expect(PLAZA.demolishCost).toBe(Math.round(PLAZA.cost * BALANCE.civicDemolishShare));
+    // SC4 Bulldoze Cost from the catalog, no longer a share of the price.
+    expect(PLAZA.demolishCost).toBe(BALANCE.catalog.parks.plaza.demolish);
     expect(state.economy.funds).toBe(funds - PLAZA.demolishCost);
     expect(ctx.changes.buildingsRemoved).toEqual([plaza.id]);
     expect(state.buildingIndex.has(plaza.id)).toBe(false);

@@ -26,7 +26,7 @@ export interface FacilityVisual {
   rect: TileRect;
   status: FacilityStatus;
   marker: MarkerKind | null;
-  /** A working incinerator: smoke from its stack (art/vfx.png). */
+  /** A working waste-to-energy plant: smoke from its stack (proto-2 art/vfx.png). */
   smoking: boolean;
 }
 
@@ -45,7 +45,7 @@ export function facilityVisuals(state: GameState, overloaded: ReadonlySet<number
       rect: { x: b.x, y: b.y, w: b.w, h: b.h },
       status,
       marker: markerOf(status, overloaded.has(b.id)),
-      smoking: b.kind === 'incinerator' && status === 'working',
+      smoking: b.kind === 'waste_to_energy' && status === 'working',
     });
   }
   return out;

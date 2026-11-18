@@ -106,13 +106,13 @@ describe('demand texts', () => {
       'Homes here are unattractive: parks, services and less pollution help.',
     );
     expect(t.hint(city({ R: driven({ term: 'desirability', sign: 1, fix: 'zone_R' }) }), 'R')).toBe('People like living here: zone more homes.');
-    expect(t.hint(city({ R: driven({ term: 'no_power', sign: -1, fix: 'power_plant' }) }), 'R')).toBe(
+    expect(t.hint(city({ R: driven({ term: 'no_power', sign: -1, fix: 'power' }) }), 'R')).toBe(
       'Without power, homes stop near 900 residents: build a power plant.',
     );
-    expect(t.hint(city({ C: driven({ term: 'shortage', sign: -1, fix: 'power_plant' }) }), 'C')).toBe(
+    expect(t.hint(city({ C: driven({ term: 'shortage', sign: -1, fix: 'power' }) }), 'C')).toBe(
       'A power shortage holds every zone back: build a power plant.',
     );
-    expect(t.hint(city({ C: driven({ term: 'shortage', sign: -1, fix: 'water_pump' }) }), 'C')).toBe(
+    expect(t.hint(city({ C: driven({ term: 'shortage', sign: -1, fix: 'water' }) }), 'C')).toBe(
       'A water shortage holds every zone back: build a water pump.',
     );
     expect(t.hint(city(), 'C')).toBe('Nothing pushes this zone much either way.');

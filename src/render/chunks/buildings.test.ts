@@ -13,11 +13,13 @@ import type { GameState } from '../../core/state.ts';
 import { RoadType } from '../../core/types.ts';
 import { chunkIdOf, chunkRect } from '../../core/world/chunks.ts';
 import { idx } from '../../core/world/world.ts';
-import { generateBuilding, zoneKey } from '../../procgen/buildings/index.ts';
+import { placeableSpec } from '../../core/config/civic.ts';
+import type { PlaceableKind } from '../../core/types.ts';
+import { FOOTPRINT_MARGIN, generateBuilding, placedKey, zoneKey } from '../../procgen/buildings/index.ts';
 import { MeshBuilder, meshBounds, type MeshData } from '../../procgen/mesh-data.ts';
 import { packMeshData, type PackedMeshData } from '../mesh-convert.ts';
 import { BuildingMeshCache } from './building-cache.ts';
-import { assembleBuildings, buildingFacing, buildingKeyOf, BuildingLayer } from './buildings.ts';
+import { assembleBuildings, buildingFacing, buildingKeyOf, BuildingLayer, placedPoint } from './buildings.ts';
 import { ChunkManager, type ChunkSource } from './chunk-manager.ts';
 
 /** 32×32 blank map, highway on row 4 (`blankGame`); chunks 0..3 (2 × 2). */
@@ -74,12 +76,34 @@ describe('buildingFacing', () => {
     w.road[idx(w, 12, 11)] = RoadType.Road; // east of the lower-right tile
     expect(buildingFacing(w, { x: 10, y: 10, w: 2, h: 2 })).toBe(3);
   });
+
+  it('turns an oblong footprint only north or south, to the nearer of those roads (P3-00)', () => {
+    const station = { x: 10, y: 10, w: 3, h: 2 };
+    const narrow = { x: 10, y: 10, w: 1, h: 2 };
+    const east = world();
+    east.road[idx(east, 13, 10)] = RoadType.Road;
+    expect(buildingFacing(east, station)).toBe(0); // a road only east: the default north
+    expect(buildingFacing(east, { x: 10, y: 10, w: 2, h: 2 })).toBe(3); // a square one would turn
+    const south = world();
+    south.road[idx(south, 12, 12)] = RoadType.Road; // south of the lower-right tile
+    expect(buildingFacing(south, station)).toBe(2);
+    south.road[idx(south, 11, 10)] = RoadType.Road; // east of the narrow 1×2, beside it: ignored
+    expect(buildingFacing(south, narrow)).toBe(0); // nothing straight off its north or south side
+    south.road[idx(south, 10, 12)] = RoadType.Road;
+    expect(buildingFacing(south, narrow)).toBe(2);
+    const both = world();
+    both.road[idx(both, 11, 8)] = RoadType.Road; // north, 2 away
+    both.road[idx(both, 11, 12)] = RoadType.Road; // south, next to it
+    expect(buildingFacing(both, station)).toBe(2);
+    both.road[idx(both, 10, 9)] = RoadType.Road; // north, next to it: ties go north
+    expect(buildingFacing(both, station)).toBe(0);
+  });
 });
 
 /** Reference: the same placement through MeshBuilder's transform stack (as the gallery does it). */
-function viaBuilder(mesh: MeshData, x: number, z: number, size: number, turns: number): MeshData {
+function viaBuilder(mesh: MeshData, x: number, z: number, w: number, h: number, turns: number): MeshData {
   const b = new MeshBuilder({ ao: null });
-  b.translate(x + size / 2, 0, z + size / 2).rotateY(turns).translate(-size / 2, 0, -size / 2).merge(mesh);
+  b.translate(x + w / 2, 0, z + h / 2).rotateY(turns).translate(-w / 2, 0, -h / 2).merge(mesh);
   return b.build();
 }
 
@@ -106,8 +130,8 @@ describe('assembleBuildings', () => {
     const big = generateBuilding(zoneKey('R', 'large', 4));
     for (let turns = 0; turns < 4; turns++) {
       for (const [mesh, size] of [[small, 1], [big, 2]] as const) {
-        const got = assembleBuildings([{ mesh: packMeshData(mesh), x: 5, z: 9, size, turns }]);
-        const want = packMeshData(viaBuilder(mesh, 5, 9, size, turns));
+        const got = assembleBuildings([{ mesh: packMeshData(mesh), x: 5, z: 9, w: size, h: size, turns }]);
+        const want = packMeshData(viaBuilder(mesh, 5, 9, size, size, turns));
         expectClose(got.positions, want.positions, 1e-5);
         expectClose(got.normals, want.normals, 1); // int8: the builder renormalises in float
         expect(got.colors).toEqual(want.colors);
@@ -118,19 +142,38 @@ describe('assembleBuildings', () => {
 
   it('puts the front where the turn says: a slab at the −Z edge ends up at the west edge for 1 turn', () => {
     const slab = packMeshData(new MeshBuilder({ ao: null }).box(0.2, 0, 0.1, 0.8, 0.5, 0.3, [1, 0, 0]).build());
-    const { min, max } = bounds(assembleBuildings([{ mesh: slab, x: 3, z: 7, size: 1, turns: 1 }]));
+    const { min, max } = bounds(assembleBuildings([{ mesh: slab, x: 3, z: 7, w: 1, h: 1, turns: 1 }]));
     expect(min[0]).toBeCloseTo(3.1, 5);
     expect(max[0]).toBeCloseTo(3.3, 5);
     expect(min[2]).toBeCloseTo(7.2, 5);
     expect(max[2]).toBeCloseTo(7.8, 5);
   });
 
+  it('turns an oblong footprint half round about its centre: it stays on its w × h tiles', () => {
+    for (const kind of ['police_station', 'fire_station', 'wind_turbine', 'recycling_center'] as const satisfies readonly PlaceableKind[]) {
+      const { w, h } = placeableSpec(kind);
+      const mesh = generateBuilding(placedKey(kind, 3));
+      for (const turns of [0, 2]) {
+        const got = assembleBuildings([{ mesh: packMeshData(mesh), x: 5, z: 9, w, h, turns }]);
+        expectClose(got.positions, packMeshData(viaBuilder(mesh, 5, 9, w, h, turns)).positions, 1e-5);
+        const { min, max } = bounds(got);
+        expect(min[0], `${kind} ${turns}`).toBeGreaterThanOrEqual(5 + FOOTPRINT_MARGIN - 1e-5);
+        expect(min[2], `${kind} ${turns}`).toBeGreaterThanOrEqual(9 + FOOTPRINT_MARGIN - 1e-5);
+        expect(max[0], `${kind} ${turns}`).toBeLessThanOrEqual(5 + w - FOOTPRINT_MARGIN + 1e-5);
+        expect(max[2], `${kind} ${turns}`).toBeLessThanOrEqual(9 + h - FOOTPRINT_MARGIN + 1e-5);
+      }
+    }
+    // A point of the local frame lands where the mesh puts it: the near corner of a 3×2 turned south.
+    expect(placedPoint(5, 9, 3, 2, 0, 0.5, 0.25)).toEqual([5.5, 9.25]);
+    expect(placedPoint(5, 9, 3, 2, 2, 0.5, 0.25)).toEqual([7.5, 10.75]);
+  });
+
   it('concatenates several buildings with shifted indices', () => {
     const a = packed(zoneKey('I', 1, 0));
     const b = packed(zoneKey('I', 2, 1));
     const merged = assembleBuildings([
-      { mesh: a, x: 0, z: 0, size: 1, turns: 0 },
-      { mesh: b, x: 1, z: 0, size: 1, turns: 2 },
+      { mesh: a, x: 0, z: 0, w: 1, h: 1, turns: 0 },
+      { mesh: b, x: 1, z: 0, w: 1, h: 1, turns: 2 },
     ]);
     const va = a.positions.length / 3;
     expect(merged.positions.length).toBe(a.positions.length + b.positions.length);
@@ -164,7 +207,9 @@ describe('BuildingLayer', () => {
     spawn(state, 15, 15, { w: 2, kind: 'C' });
     spawn(state, 0, 0, { w: 2, kind: 'I' });
     spawn(state, 14, 2, { kind: 'R', level: 3 });
-    apply(state, { type: 'debugSpawnBuilding', kind: 'power_plant', x: 6, y: 10 } as Command);
+    // A 4×4 coal plant (the tallest stack) anchored on the chunk's last column reaches three tiles past it.
+    stampBuilding(state, { kind: 'coal_plant', x: 15, y: 9, w: 4, h: 4, variant: 1 });
+    stampBuilding(state, { kind: 'waste_to_energy', x: 6, y: 10, w: 4, h: 4 });
     const layer = new BuildingLayer();
     const rect = chunkRect(state.world, 0);
     const data = layer.build(state, 0, rect)!;
@@ -174,15 +219,16 @@ describe('BuildingLayer', () => {
       expect(min[k]!).toBeGreaterThanOrEqual(box.min[k]!);
       expect(max[k]!).toBeLessThanOrEqual(box.max[k]!);
     }
-    expect(max[0]).toBeGreaterThan(rect.x + rect.w); // the 2×2 reaches into the next chunk
+    expect(max[0]).toBeGreaterThan(rect.x + rect.w + 2); // the 4×4 reaches deep into the next chunk
+    expect(max[1]).toBeGreaterThan(5);
   });
 
   it('draws civic buildings (P2-08) in their footprint like any other building', () => {
     const state = game();
     spawn(state, 6, 6, { kind: 'C' });
-    const school = stampBuilding(state, { kind: 'school', x: 8, y: 6, w: 2, h: 2, variant: 5 });
+    const school = stampBuilding(state, { kind: 'primary_school', x: 8, y: 6, w: 2, h: 2, variant: 5 });
     const park = stampBuilding(state, { kind: 'park', x: 12, y: 6, w: 1, h: 1, variant: 2, state: 'construction' });
-    expect(buildingKeyOf(school)).toEqual({ kind: 'school', level: 1, w: 2, h: 2, variant: 5, state: 'active' });
+    expect(buildingKeyOf(school)).toEqual({ kind: 'primary_school', level: 1, w: 2, h: 2, variant: 5, state: 'active' });
     expect(buildingKeyOf(park)?.state).toBe('construction');
     const layer = new BuildingLayer();
     expect(layer.build(state, 0, chunkRect(state.world, 0))).not.toBeNull();
@@ -190,6 +236,21 @@ describe('BuildingLayer', () => {
     expect(layer.footprintOf(school.id)).toEqual({ x: 8, y: 6, w: 2, h: 2 });
     expect(layer.heightOf(school)).toBeGreaterThan(0.5);
     expect(layer.heightOf(park)).toBeLessThan(0.5);
+  });
+
+  it('draws an oblong building on its own tiles, facing the road south of it (P3-00)', () => {
+    const state = game();
+    const station = stampBuilding(state, { kind: 'police_station', x: 8, y: 8, w: 3, h: 2, variant: 4 });
+    road(state, 9, 10);
+    road(state, 11, 8); // east, but an oblong building only looks north or south
+    expect(buildingFacing(state.world, station)).toBe(2);
+    const layer = new BuildingLayer();
+    const { min, max } = bounds(layer.build(state, 0, chunkRect(state.world, 0))!);
+    expect(min[0]).toBeGreaterThanOrEqual(8);
+    expect(max[0]).toBeLessThanOrEqual(11);
+    expect(min[2]).toBeGreaterThanOrEqual(8);
+    expect(max[2]).toBeLessThanOrEqual(10);
+    expect(layer.footprintOf(station.id)).toEqual({ x: 8, y: 8, w: 3, h: 2 });
   });
 
   it('keys a building abandoned by a fire as burnt out, a declined one as plainly abandoned', () => {
@@ -205,7 +266,7 @@ describe('BuildingLayer', () => {
 
   it('a funding change reports no world change: no building chunk is rebuilt (P2-08)', () => {
     const state = game();
-    stampBuilding(state, { kind: 'school', x: 8, y: 6, w: 2, h: 2 });
+    stampBuilding(state, { kind: 'primary_school', x: 8, y: 6, w: 2, h: 2 });
     const ctx = newContext();
     expect(applyCommand(state, { type: 'setFunding', department: 'education', level: 0 }, ctx).ok).toBe(true);
     expect([...new BuildingLayer().affectedChunks(ctx.changes, state.world, state)]).toEqual([]);

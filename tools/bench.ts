@@ -26,7 +26,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { serviceBuildingKind } from '../src/core/config/civic.ts';
+import { kindsOf, placeableSpec } from '../src/core/config/civic.ts';
 import { BALANCE } from '../src/core/config/balance.ts';
 import { hashState } from '../src/core/hash.ts';
 import type { Command } from '../src/core/rules/commands.ts';
@@ -162,7 +162,7 @@ function applyPressure(state: GameState, pressure: Pressure): void {
 }
 
 function cityOf(state: GameState): CityResult {
-  const kinds = new Set<string>(SERVICE_KINDS.map(serviceBuildingKind));
+  const kinds = new Set<string>(SERVICE_KINDS.flatMap(kindsOf));
   let streetWaste = 0;
   for (const b of state.buildings) streetWaste += b.waste;
   for (const p of state.waste.street) streetWaste += p.amount;
@@ -234,7 +234,7 @@ function lcg(seed: number): () => number {
  */
 function allocationScaling(): ScalingResult[] {
   const out: ScalingResult[] = [];
-  const spec = BALANCE.civic.police_station;
+  const spec = { ...placeableSpec('police_station'), radius: placeableSpec('police_station').reach };
   for (const size of [128, 256]) {
     const rnd = lcg(size);
     const consumers: AllocationConsumer[] = [];
@@ -339,10 +339,12 @@ function runSaveParts(state: GameState, totalBytes: number): SavePartsResult {
     waste: state.waste,
     funding: economy.funding,
     ledger: economy.ledger,
-    loan: economy.loan,
+    loans: economy.loans,
+    strikes: economy.strikes,
+    taxPeak: economy.taxPeak,
+    ordinances: economy.ordinances,
     options: state.options,
     incidents: state.incidents,
-    adaptation: state.adaptation,
   };
   const text = (v: unknown): string => JSON.stringify(v, null, 2);
   const encode = (): Record<string, string> => ({

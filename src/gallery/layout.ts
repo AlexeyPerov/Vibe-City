@@ -5,28 +5,33 @@
 // "into the screen" is (-1, 0, 1). Zones are groups side by side along screen-right; stages are
 // bands stacked into the screen, tallest at the back, so no band hides the one in front of it.
 
+import { placeableSpec, type KindRole } from '../core/config/civic.ts';
 import { meshBounds, type MeshData } from '../procgen/mesh-data.ts';
 import {
   CIVIC_KINDS,
-  civicKey,
   generateBuilding,
   heightLimit,
+  placedKey,
   triangleBudget,
-  utilityKey,
+  UTILITY_KINDS,
   zoneKey,
   type BuildingKey,
   type BuildingState,
   type CivicKind,
+  type PlaceableKind,
+  type UtilityKind,
   type ZoneKind,
   type ZoneTier,
 } from '../procgen/buildings/index.ts';
 
 /**
  * `decor` switches to the decor section (decor-layout.ts), `waste` to the waste section
- * (waste-layout.ts, P2-08); stage and state do not apply there. `civic` shows the public buildings of
- * proto-2, one row per kind (stage does not apply; they are never abandoned).
+ * (waste-layout.ts, P2-08: landfills, street waste, fire, and the two waste plants); stage and state do
+ * not apply there. `utility` shows the power and water buildings, `civic` the police, fire, school
+ * and health buildings, `parks` the eight parks — one row per kind at its catalog footprint (stage
+ * does not apply; placed buildings are never abandoned).
  */
-export type ZoneFilter = 'all' | ZoneKind | 'utility' | 'civic' | 'decor' | 'waste';
+export type ZoneFilter = 'all' | ZoneKind | 'utility' | 'civic' | 'parks' | 'decor' | 'waste';
 export type TierFilter = 'all' | ZoneTier;
 export type StateFilter = 'all' | BuildingState;
 
@@ -72,16 +77,51 @@ export interface GalleryLayout {
 export const DEFAULT_OPTIONS: GalleryOptions = { zone: 'all', tier: 'all', state: 'active', offset: 0, perRow: 6 };
 
 const ZONE_NAMES: Record<ZoneKind, string> = { R: 'Residential', C: 'Commercial', I: 'Industrial' };
-export const CIVIC_NAMES: Record<CivicKind, string> = {
-  park: 'Park',
-  plaza: 'Plaza',
+/** Display names of the placed kinds (proto-3 catalog, GAME_DESIGN §2). */
+export const PLACED_NAMES: Record<PlaceableKind, string> = {
+  police_post: 'Police post',
   police_station: 'Police station',
+  police_headquarters: 'Police headquarters',
   fire_station: 'Fire station',
-  school: 'School',
-  hospital: 'Hospital',
+  fire_headquarters: 'Fire headquarters',
+  primary_school: 'Primary school',
+  secondary_school: 'Secondary school',
+  clinic: 'Clinic',
+  medical_center: 'Medical center',
+  lawn: 'Lawn',
+  park: 'Small park',
+  playground: 'Playground',
+  square: 'Square',
+  green: 'Park green',
+  plaza: 'Plaza',
+  large_park: 'Large park',
+  large_plaza: 'Large plaza',
   recycling_center: 'Recycling center',
-  incinerator: 'Incinerator',
+  waste_to_energy: 'Waste-to-energy plant',
+  wind_turbine: 'Wind turbine',
+  gas_plant: 'Gas power plant',
+  coal_plant: 'Coal power plant',
+  oil_plant: 'Oil power plant',
+  water_tower: 'Water tower',
+  water_pump: 'Water pump',
 };
+
+/** Roles shown in the civic section; parks have their own section, waste plants are in the waste section. */
+const SERVICE_ROLES: readonly KindRole[] = ['police', 'fire', 'education', 'health'];
+
+/** Civic kinds of a gallery section, in catalog order. */
+export function civicKindsOf(section: 'civic' | 'parks' | 'waste'): CivicKind[] {
+  const roles: readonly KindRole[] = section === 'civic' ? SERVICE_ROLES : [section];
+  return CIVIC_KINDS.filter((k) => roles.includes(placeableSpec(k).role));
+}
+
+/** Utilities in the overview, one per stage band: the small ones in front, the coal plant with the 2×2 buildings. */
+const OVERVIEW_UTILITIES: readonly (readonly [UtilityKind, ZoneTier])[] = [
+  ['water_pump', 1],
+  ['water_tower', 2],
+  ['wind_turbine', 3],
+  ['coal_plant', 'large'],
+];
 const TIER_NAMES: Record<string, string> = { 1: 'Stage 1', 2: 'Stage 2', 3: 'Stage 3', large: '2×2' };
 const STATES: readonly BuildingState[] = ['active', 'construction', 'abandoned'];
 const ITEM_GAP = 0.3;
@@ -121,33 +161,34 @@ function rowSpecs(o: GalleryOptions): RowSpec[] {
       }
     }
   }
-  // Service buildings join the overview (in the stage 2 and 2x2 bands) or show on their own.
+  // Power and water buildings: a few join the overview (one per stage band) or all show on their own.
   const alone = o.zone === 'utility';
   if (alone || (o.zone === 'all' && o.tier === 'all')) {
-    for (const kind of ['water_pump', 'power_plant'] as const) {
-      const name = kind === 'water_pump' ? 'Water pump' : 'Power plant';
+    const kinds: readonly (readonly [UtilityKind, ZoneTier | null])[] = alone ? UTILITY_KINDS.map((k) => [k, null] as const) : OVERVIEW_UTILITIES;
+    for (const [kind, tier] of kinds) {
       for (const state of states) {
         specs.push({
           group: 'utility',
-          groupLabel: 'Service',
-          band: alone ? `${kind}|${state}` : `${kind === 'water_pump' ? 2 : 'large'}|${state}`,
-          bandLabel: `${name}${stateSuffix(states, state)}`,
-          make: (v) => utilityKey(kind, v, state),
+          groupLabel: 'Utility',
+          band: tier === null ? `${kind}|${state}` : `${tier}|${state}`,
+          bandLabel: `${PLACED_NAMES[kind]}${stateSuffix(states, state)}`,
+          make: (v) => placedKey(kind, v, state),
         });
       }
     }
   }
-  if (o.zone === 'civic') {
-    // Civic buildings are never abandoned: "all three" shows them finished and under construction.
+  if (o.zone === 'civic' || o.zone === 'parks') {
+    // Placed buildings are never abandoned: "all three" shows them finished and under construction.
     const civicStates = o.state === 'all' ? (['active', 'construction'] as const) : [o.state];
-    for (const kind of CIVIC_KINDS) {
+    const label = o.zone === 'civic' ? 'Civic' : 'Parks';
+    for (const kind of civicKindsOf(o.zone)) {
       for (const state of civicStates) {
         specs.push({
-          group: 'civic',
-          groupLabel: 'Civic',
+          group: o.zone,
+          groupLabel: label,
           band: `${kind}|${state}`,
-          bandLabel: `${CIVIC_NAMES[kind]}${stateSuffix(civicStates, state)}`,
-          make: (v) => civicKey(kind, v, state),
+          bandLabel: `${PLACED_NAMES[kind]}${stateSuffix(civicStates, state)}`,
+          make: (v) => placedKey(kind, v, state),
         });
       }
     }
@@ -160,6 +201,8 @@ interface BuiltRow {
   keys: BuildingKey[];
   meshes: MeshData[];
   height: number;
+  /** Footprint along the row (X) and across it (Z). */
+  w: number;
   size: number;
 }
 
@@ -168,7 +211,7 @@ export function layoutGallery(o: GalleryOptions): GalleryLayout {
     const keys = Array.from({ length: o.perRow }, (_, i) => spec.make(o.offset + i));
     const meshes = keys.map(generateBuilding);
     const height = Math.max(0, ...meshes.map((m) => meshBounds(m).max[1]));
-    return { spec, keys, meshes, height, size: keys[0]!.w };
+    return { spec, keys, meshes, height, w: keys[0]!.w, size: Math.max(keys[0]!.w, keys[0]!.h) };
   });
 
   // Groups side by side, in order of first appearance.
@@ -178,6 +221,7 @@ export function layoutGallery(o: GalleryOptions): GalleryLayout {
   let cursor = 0;
   for (const g of groups) {
     const width = Math.max(...built.filter((r) => r.spec.group === g).map((r) => o.perRow * (r.size + ITEM_GAP) - ITEM_GAP));
+    // Rows step along the screen-right diagonal by the largest side, so oblong footprints never touch.
     groupStart.set(g, cursor);
     groupWidth.set(g, width);
     cursor += width + GROUP_GAP;
@@ -257,7 +301,7 @@ export function parseOptions(search: string): GalleryOptions {
   const p = new URLSearchParams(search);
   const o: GalleryOptions = { ...DEFAULT_OPTIONS };
   const zone = p.get('zone');
-  if (zone === 'all' || zone === 'R' || zone === 'C' || zone === 'I' || zone === 'utility' || zone === 'civic' || zone === 'decor' || zone === 'waste') o.zone = zone;
+  if (zone === 'all' || zone === 'R' || zone === 'C' || zone === 'I' || zone === 'utility' || zone === 'civic' || zone === 'parks' || zone === 'decor' || zone === 'waste') o.zone = zone;
   const tier = p.get('tier');
   if (tier === 'all' || tier === 'large') o.tier = tier;
   else if (tier === '1' || tier === '2' || tier === '3') o.tier = Number(tier) as 1 | 2 | 3;

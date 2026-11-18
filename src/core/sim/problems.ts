@@ -6,12 +6,11 @@
 // else, so its counts are the ones the maps, the inspector and the toasts show. Pure, never saved.
 
 import { BALANCE } from '../config/balance.ts';
-import { placeableSpec, serviceBuildingKind } from '../config/civic.ts';
+import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, defaultKindOf, placeableSpec, producesFor, serviceOfKind } from '../config/civic.ts';
 import type { BuildTarget, CityProblem, CityProblemCode, ProblemAction, StoppedReason } from '../contracts.ts';
 import type { GameState } from '../state.ts';
 import { isCivicKind, isZoneKey, SERVICE_KINDS, type CivicKind, type Department, type ServiceKind, type TileIndex } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
-import { adaptationActive, adaptationMonthsLeft, adaptationScale } from './adaptation.ts';
 import { peopleOf, type DiagnosticsContext } from './diagnostics.ts';
 import { forecast } from './forecast.ts';
 import {
@@ -111,14 +110,6 @@ function cityWideProblems(state: GameState): CityProblem[] {
       );
     }
   }
-  if (adaptationActive(state)) {
-    out.push(
-      problem(
-        { code: 'adaptation', severity: 'info', actions: [], detail: { monthsLeft: adaptationMonthsLeft(state), scale: adaptationScale(state) } },
-        true,
-      ),
-    );
-  }
   return out;
 }
 
@@ -131,12 +122,11 @@ interface Stopped {
 
 /** The status of the nearest stopped facility of `service` that reaches `b` (distance, then id). */
 function stoppedReasonFor(state: GameState, service: ServiceKind, b: Building, stopped: readonly Stopped[]): StoppedReason | null {
-  const radius = placeableSpec(serviceBuildingKind(service)).radius;
   let best: { d: number; id: number; reason: StoppedReason } | null = null;
-  for (const { f, reason } of stopped) {
-    if (f.kind !== serviceBuildingKind(service)) continue;
+  for (const { f, kind, reason } of stopped) {
+    if (serviceOfKind(kind) !== service) continue;
     const d = footprintsDistance(f, b);
-    if (d > radius) continue;
+    if (d > placeableSpec(kind).reach) continue;
     if (!best || d < best.d || (d === best.d && f.id < best.id)) best = { d, id: f.id, reason };
   }
   return best?.reason ?? null;
@@ -163,7 +153,8 @@ function serviceProblems(state: GameState, ctx: DiagnosticsContext, stopped: rea
         if (reason) byReason.get(reason)!.add(state, b, unserved, 0);
       }
     }
-    const kind = serviceBuildingKind(service);
+    // The fix builds the kind the services palette places (P3-13 offers every kind of the service).
+    const kind = defaultKindOf(service);
     if (over.count > 0) {
       const fund: ProblemAction[] = state.economy.funding[service] < 100 ? [{ kind: 'funding', department: service }] : [];
       out.push(problem({ code: 'service_over_capacity', severity, service, tally: over, actions: [...fund, { kind: 'build', target: kind }] }));
@@ -194,8 +185,8 @@ function stoppedProblems(state: GameState, stopped: readonly Stopped[], byReason
     const actions: ProblemAction[] =
       reason === 'unfunded' ? departments.map((department) => ({ kind: 'funding', department }))
       : reason === 'no_road' ? [{ kind: 'build', target: 'road' }]
-      : reason === 'no_power' ? [{ kind: 'build', target: 'power_plant' }]
-      : [{ kind: 'build', target: 'water_pump' }];
+      : reason === 'no_power' ? [{ kind: 'build', target: DEFAULT_POWER_KIND }]
+      : [{ kind: 'build', target: DEFAULT_WATER_KIND }];
     out.push(problem({ code: 'facility_not_working', severity: 'warning', reason, tally, actions, detail: { buildings: people.count } }));
   }
   return out;
@@ -240,7 +231,7 @@ function resourcesForNext(state: GameState, b: ZoneBuilding, next: 2 | 3): Resou
 }
 
 const RESOURCES: readonly Resource[] = ['power', 'water'];
-const PRODUCER: Record<Resource, BuildTarget> = { power: 'power_plant', water: 'water_pump' };
+const PRODUCER: Record<Resource, BuildTarget> = { power: DEFAULT_POWER_KIND, water: DEFAULT_WATER_KIND };
 
 /** Buildings held back by power, water or their density, by what holds them (one pass, P2-D43, P2-D51). */
 interface GrowthHolds {
@@ -342,21 +333,22 @@ function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
 
   const stopped: Record<'no_road' | 'no_power', Building[]> = { no_road: [], no_power: [] };
   for (const b of state.buildings) {
-    if (b.state !== 'active' || (b.kind !== 'power_plant' && b.kind !== 'water_pump')) continue;
+    const makes = producesFor(b.kind);
+    if (b.state !== 'active' || makes === null) continue;
     if (!inNetwork(state.world, b)) stopped.no_road.push(b);
-    else if (b.kind === 'water_pump' && !hasResource(state.world, b, 'power')) stopped.no_power.push(b);
+    else if (makes === 'water' && !hasResource(state.world, b, 'power')) stopped.no_power.push(b);
   }
   for (const reason of ['no_road', 'no_power'] as const) {
     const list = stopped[reason];
     if (list.length === 0) continue;
-    const plants = list.filter((b) => b.kind === 'power_plant').length;
+    const plants = list.filter((b) => producesFor(b.kind) === 'power').length;
     const pumps = list.length - plants;
     const tally = new Tally();
     // The people short of what these would give: power for plants, water for pumps.
     tally.affected = (plants > 0 ? people.power : 0) + (pumps > 0 ? people.water : 0);
     tally.count = list.length;
     tally.example = list[0]!.y * state.world.width + list[0]!.x;
-    const actions: ProblemAction[] = [{ kind: 'build', target: reason === 'no_road' ? 'road' : 'power_plant' }];
+    const actions: ProblemAction[] = [{ kind: 'build', target: reason === 'no_road' ? 'road' : DEFAULT_POWER_KIND }];
     out.push(problem({ code: 'utility_not_working', severity: 'warning', reason, tally, actions, detail: { plants, pumps } }));
   }
   return out;
@@ -364,7 +356,7 @@ function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
 
 function wasteProblems(state: GameState): CityProblem[] {
   const caps = wasteCapacities(state);
-  const generation = cityGenerationMilli(state, adaptationScale(state)) / BALANCE.waste.fixedPoint;
+  const generation = cityGenerationMilli(state) / BALANCE.waste.fixedPoint;
   const recycling = Math.min(caps.recycling, Math.floor(BALANCE.waste.recycling.maxShare * generation));
   const capacity = caps.intake + caps.incineration + recycling;
   const plantsWorking = wastePlants(state).some((p) => p.working);
@@ -385,7 +377,7 @@ function wasteProblems(state: GameState): CityProblem[] {
   const out: CityProblem[] = [];
   if (street.count > 0 || street.amount > 0) {
     const landfill: ProblemAction = { kind: 'build', target: 'landfill' };
-    const burn: ProblemAction = { kind: 'build', target: 'incinerator' };
+    const burn: ProblemAction = { kind: 'build', target: 'waste_to_energy' };
     const recycle: ProblemAction = { kind: 'build', target: 'recycling_center' };
     const funding = state.economy.funding.waste;
     let code: CityProblemCode;
@@ -444,7 +436,6 @@ function codeRank(code: CityProblemCode): number {
   const order: readonly CityProblemCode[] = [
     'funds_negative',
     'forecast_deficit',
-    'adaptation',
     'facility_not_working',
     'utility_not_working',
     'power_shortage',

@@ -12,11 +12,12 @@ describe('undoView: what the Undo button shows (P2-D52)', () => {
     const s = new GameSession(blankGame({ funds: 50_000 }), { speed: 0 });
     expect(undoView(s)).toBeNull();
     s.step(12);
-    s.dispatch({ type: 'placeBuilding', kind: 'school', x: 4, y: ROW });
+    s.dispatch({ type: 'placeBuilding', kind: 'primary_school', x: 4, y: ROW });
+    const { w, h, cost } = placeableSpec('primary_school');
     expect(undoView(s)).toEqual({
-      action: { type: 'building', tiles: 4, zone: null, density: null, building: 'school', at: { x: 4, y: ROW } },
+      action: { type: 'building', tiles: w * h, zone: null, density: null, building: 'primary_school', at: { x: 4, y: ROW } },
       queued: false,
-      refund: placeableSpec('school').cost,
+      refund: cost,
       blocked: null,
       until: 30,
       more: 0,

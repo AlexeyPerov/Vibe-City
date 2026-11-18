@@ -1,10 +1,9 @@
-// The budget history of a v2 save as a column table (P2-07, DECISIONS P2-D22): up to 120 closed months
+// The budget history of a save as a column table (P2-07, DECISIONS P2-D22): up to 120 closed months
 // (P2-03) as JSON objects were ~95 KB of a dense 64×64 save; as columns of typed arrays they are ~20 KB.
 // A report is flattened into one record by a fixed schema — `income.R`, `expenses.police`,
-// `cashflow.openingFunds`, … — and encoded like the building list (table.ts). A legacy row (a month of a
-// v1 city, GAME_DESIGN §6) has no cash flow: its cash-flow columns hold 0 and `cashflow` comes back as
-// `null`; `legacy` is a 0/1 column. Values are copied as they are (demand stays a float, funds may be
-// negative); the loader checks them afterwards (template shape, `monthReportIssue`).
+// `cashflow.openingFunds`, … — and encoded like the building list (table.ts). Values are copied as they
+// are (demand stays a float, funds may be negative); the loader checks them afterwards (template shape,
+// `monthReportIssue`).
 
 import { EXPENSE_LINES } from '../core/config/civic.ts';
 import type { MonthCashflow } from '../core/contracts.ts';
@@ -41,7 +40,6 @@ const REPORT_SCHEMA = {
   populationEnd: null,
   operatingNet: null,
   cashflow: CASHFLOW_FIELDS,
-  legacy: null,
 } as const satisfies Record<keyof MonthReport, readonly string[] | null>;
 
 type Field = keyof typeof REPORT_SCHEMA;
@@ -63,12 +61,7 @@ function flatten(row: unknown, path: string): JsonObject {
     const value = row[field];
     if (!Object.hasOwn(row, field)) throw corrupted(`${path}.${field}: missing`);
     if (keys === null) {
-      out[field] = field === 'legacy' ? flag(value, `${path}.legacy`) : value;
-      continue;
-    }
-    if (field === 'cashflow' && value === null) {
-      if (row.legacy !== true) throw corrupted(`${path}.cashflow: null exactly on legacy rows`);
-      for (const key of keys) out[`${field}.${key}`] = 0;
+      out[field] = value;
       continue;
     }
     if (!isPlainObject(value)) throw corrupted(`${path}.${field}: expected an object`);
@@ -82,14 +75,9 @@ function flatten(row: unknown, path: string): JsonObject {
   return out;
 }
 
-function flag(value: unknown, path: string): number {
-  if (typeof value !== 'boolean') throw corrupted(`${path}: expected a boolean`);
-  return value ? 1 : 0;
-}
-
 /**
- * The history as a column table. Rows of another shape are `corrupted` (the v1 → v2 migration encodes
- * rows read from a file); `serialize` passes rows of a valid state, which always fit.
+ * The history as a column table. Rows of another shape are `corrupted`; `serialize` passes rows of a
+ * valid state, which always fit.
  */
 export function encodeHistory(rows: readonly unknown[], path: string): RecordTable {
   return encodeTable(
@@ -109,20 +97,12 @@ export function decodeHistory(table: unknown, path: string): JsonObject[] {
     const extra = keys.find((key) => !HISTORY_COLUMNS.includes(key));
     if (extra !== undefined) throw corrupted(`${path}.columns.${extra}: not a column of the history`);
   }
-  return records.map((record, k) => {
+  return records.map((record) => {
     const row: JsonObject = {};
-    const legacy = record.legacy;
-    if (legacy !== 0 && legacy !== 1) throw corrupted(`${path}[${k}].legacy: expected 0 or 1`);
     for (const field of FIELDS) {
       const keys = REPORT_SCHEMA[field];
       if (keys === null) {
-        row[field] = field === 'legacy' ? legacy === 1 : record[field];
-        continue;
-      }
-      if (field === 'cashflow' && legacy === 1) {
-        const set = keys.find((key) => record[`${field}.${key}`] !== 0);
-        if (set !== undefined) throw corrupted(`${path}[${k}].cashflow.${set}: a legacy row has no cash flow`);
-        row[field] = null;
+        row[field] = record[field];
         continue;
       }
       row[field] = Object.fromEntries(keys.map((key) => [key, record[`${field}.${key}`]]));
