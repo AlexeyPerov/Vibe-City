@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
-import { openLedger } from '../contracts.ts';
+import { openLedger, type LoanState } from '../contracts.ts';
 import { hashState } from '../hash.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
+import { financeIssue } from '../state-check.ts';
 import type { GameState } from '../state.ts';
 import { isMonthStart } from './clock.ts';
 import { economySystem } from './economy.ts';
 import { fieldsSystem } from './fields.ts';
-import { loanAfterPayment } from './finance.ts';
+import { loanAfterPayment, loansSchedule } from './finance.ts';
 import { forecast, FORECAST_ASSUMPTIONS } from './forecast.ts';
 import { notificationsSystem } from './notifications.ts';
 import { stepTick, type SimSystem } from './tick.ts';
@@ -38,19 +39,26 @@ function stepToClose(state: GameState): void {
   while (!isMonthStart(state.tick)) stepTick(state, [], FROZEN);
 }
 
-describe('12-month forecast (P2-03)', () => {
-  it('for an unchanged city it equals the next 12 closes, including the end of the loan', () => {
+describe('12-month forecast (P2-03, P3-03)', () => {
+  it('for an unchanged city it equals the next 12 closes with three loans of different age, one ending inside', () => {
     const state = town();
-    run(state, { type: 'takeLoan' });
-    // Close to its end: 8 payments left, the last one inside the window.
-    expect(state.economy.loans).toHaveLength(1);
-    let loan = state.economy.loans[0]!;
-    for (let k = 0; k < 52; k++) loan = loanAfterPayment(loan)!;
-    state.economy.loans = [loan];
+    for (const amount of [10_000, 100_000, 200_000]) expect(run(state, { type: 'takeLoan', amount }).result.ok).toBe(true);
+    // Ages: the first has 8 payments left (its last one inside the window), the second is 30 months in,
+    // the third is new.
+    const age = (loan: LoanState, months: number): LoanState => {
+      let out = loan;
+      for (let k = 0; k < months; k++) out = loanAfterPayment(out)!;
+      return out;
+    };
+    const [a, b, c] = state.economy.loans;
+    state.economy.loans = [age(a!, 112), age(b!, 30), c!];
+    expect(financeIssue(state)).toBeNull();
     for (let d = 0; d < 10; d++) stepTick(state, [], FROZEN); // mid-month: some days already gone
     const f = forecast(state);
     expect(f.months).toHaveLength(BALANCE.finance.forecastMonths);
     expect(f.assumptions).toEqual([...FORECAST_ASSUMPTIONS]);
+    // The forecast reads the schedule the budget window shows.
+    expect(f.months.map((m) => [m.interest, m.principal])).toEqual(loansSchedule(state.economy.loans, 12).rows.map((r) => [r.interest, r.principal]));
 
     for (const [k, month] of f.months.entries()) {
       stepToClose(state);
@@ -62,19 +70,19 @@ describe('12-month forecast (P2-03)', () => {
       expect(report.cashflow.principalPaid, `principal ${k}`).toBe(month.principal);
       expect(report.funds, `closing ${k}`).toBe(month.closingFunds);
     }
-    expect(state.economy.loans).toEqual([]);
-    expect(f.months.slice(8).every((m) => m.principal === 0 && m.interest === 0)).toBe(true);
-    expect(f.months[7]!.principal).toBe(206);
+    expect(state.economy.loans.map((l) => l.principal)).toEqual([100_000, 200_000]); // the first is repaid
+    expect(state.economy.loans.map((l) => l.monthsPaid)).toEqual([42, 12]);
+    expect(f.months[7]!.principal).toBeGreaterThan(f.months[8]!.principal); // the last payment of the first loan
     expect(f.months[0]!.taxes).toBeGreaterThan(0);
     // Upkeep of the park site and the school at 55% are in it.
-    const upkeep = f.months[11]!.operatingExpenses;
-    expect(upkeep).toBe(state.economy.lastMonth!.cashflow.operatingExpenses);
+    const upkeep = f.months[11]!.operatingExpenses - f.months[11]!.interest;
+    expect(upkeep).toBe(state.economy.lastMonth!.cashflow.operatingExpenses - state.economy.lastMonth!.expenses.loanInterest);
     expect(state.economy.lastMonth!.expenses.parks).toBe(placeableSpec('park').upkeep);
   });
 
   it('changes nothing: the state, its hash and the RNG are as before', () => {
     const state = town();
-    run(state, { type: 'takeLoan' });
+    run(state, { type: 'takeLoan', amount: 10_000 });
     const hash = hashState(state);
     const rng = [...state.rng];
     forecast(state);

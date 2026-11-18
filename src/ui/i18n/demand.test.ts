@@ -16,8 +16,10 @@ function zone(over: Partial<ZoneDemandWhy> = {}): ZoneDemandWhy {
     wanted: 3650,
     have: 2980,
     balanceAtLimit: false,
-    taxRate: 7,
-    effectiveRate: 7,
+    taxRate: 9,
+    demandRate: 9,
+    memoryUntil: null,
+    taxFactor: 0,
     driver: null,
     ...over,
   };
@@ -61,14 +63,16 @@ describe('demand texts', () => {
     expect(t.termDetail('limit', why, 'R')).toBe('Demand stays between -100 and +100');
   });
 
-  it('the tax term: neutral, low, high, and a rate in effect catching up', () => {
-    expect(t.termLabel('tax', city(), 'R')).toBe('Tax 7%');
-    expect(t.termDetail('tax', city(), 'R')).toBe('7% is neutral; above 12% demand drops fast');
-    expect(t.termDetail('tax', city({ C: { taxRate: 5, effectiveRate: 5 } }), 'C')).toBe('Below 7% draws shops');
-    expect(t.termDetail('tax', city({ I: { taxRate: 9, effectiveRate: 9 } }), 'I')).toBe('Above 7% holds industry back; above 12% fast');
-    const catching = city({ I: { taxRate: 15, effectiveRate: 9.8 } });
-    expect(t.termLabel('tax', catching, 'I')).toBe('Tax 15%');
-    expect(t.termDetail('tax', catching, 'I')).toBe('In effect 9.8% next month, catching up with the rate you set');
+  it('the tax term: neutral, low, high, and a higher rate demand still remembers', () => {
+    expect(t.termLabel('tax', city(), 'R')).toBe('Tax 9%');
+    expect(t.termDetail('tax', city(), 'R')).toBe('9% is neutral; above 12% demand drops fast');
+    expect(t.termDetail('tax', city({ C: { taxRate: 0, demandRate: 0, taxFactor: 0.35 } }), 'C')).toBe('Below 9% draws shops: +35% of the balance above');
+    expect(t.termDetail('tax', city({ I: { taxRate: 15, demandRate: 15, taxFactor: -1.0413 } }), 'I')).toBe(
+      'Above 9% holds industry back: -104% of the balance above',
+    );
+    const remembered = city({ I: { taxRate: 9, demandRate: 15, memoryUntil: 100, taxFactor: -1.0413 } });
+    expect(t.termLabel('tax', remembered, 'I')).toBe('Tax 9%');
+    expect(t.termDetail('tax', remembered, 'I')).toBe('Demand remembers 15% until Apr 2000: -104% of the balance above');
   });
 
   it('the shortage and the no-power cap say what they cost', () => {
@@ -97,8 +101,8 @@ describe('demand texts', () => {
 
     const tax = (sign: 1 | -1, fix: DemandDriver['fix']): DemandDriver => ({ term: 'tax', sign, fix });
     expect(t.hint(city({ I: driven(tax(-1, 'taxes'), { taxRate: 12 }) }), 'I')).toBe('Taxes at 12% hold industry back: lower them in the budget.');
-    expect(t.hint(city({ I: driven(tax(-1, null), { taxRate: 7, effectiveRate: 11 }) }), 'I')).toBe(
-      'Taxes are down to 7%: demand recovers as the rate in effect catches up.',
+    expect(t.hint(city({ I: driven(tax(-1, null), { taxRate: 9, demandRate: 15, memoryUntil: 100 }) }), 'I')).toBe(
+      'Taxes are down to 9%: demand remembers 15% for up to 90 days.',
     );
     expect(t.hint(city({ C: driven(tax(1, 'zone_C'), { taxRate: 3 }) }), 'C')).toBe('Low taxes draw shops: zone commercial.');
 

@@ -414,7 +414,7 @@ export function overspendScenario(seed: number): OverspendResult {
         overspentAt = k;
         return;
       }
-      if (ctx.state.economy.loans.length === 0) loanTaken = ctx.dispatch({ type: 'takeLoan' }).ok || loanTaken;
+      if (ctx.state.economy.loans.length === 0) loanTaken = ctx.dispatch({ type: 'takeLoan', amount: 10_000 }).ok || loanTaken;
       const kind = EXTRA_KINDS[extras.length % EXTRA_KINDS.length]!;
       const slot = freeSlots(ctx.state, 1)[0];
       if (!slot || ctx.state.economy.funds < placeableSpec(kind).cost) return;

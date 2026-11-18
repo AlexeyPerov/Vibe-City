@@ -130,7 +130,7 @@ describe('autoplayer', () => {
 
   it('spends no money it does not have', () => {
     const player = new Autoplayer({ seed: 1, strategy: createStrategy('zero-tax') });
-    player.runYears(4);
+    player.runYears(5); // broke in its 5th year (P3-03: the SC4 tax term grows a 0 % city a little slower)
     // Broke from some point on: nothing is built after the treasury hits zero.
     const broke = player.months.findIndex((m) => m.funds < 0);
     expect(broke).toBeGreaterThan(0);

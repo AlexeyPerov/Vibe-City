@@ -3,11 +3,13 @@ import { BALANCE } from './config/balance.ts';
 import { EXPENSE_LINES, type ExpenseLine } from './config/civic.ts';
 import {
   allocationIssue,
+  annuityPayment,
   ledgerClosing,
   ledgerIssue,
   loanInterest,
   loanIssue,
-  loanPrincipalPart,
+  loanPrincipalDue,
+  outstandingAfter,
   massReportIssue,
   type CashLedger,
   type LoanState,
@@ -18,20 +20,26 @@ import {
 const zeroLines = (): Record<ExpenseLine, number> => Object.fromEntries(EXPENSE_LINES.map((l) => [l, 0])) as Record<ExpenseLine, number>;
 
 describe('proto-2 and proto-3 contracts (P2-00, P3-00)', () => {
-  it('loan (v3 shape, proto-2 schedule): equal whole parts, the outstanding amount follows the schedule', () => {
-    const { principal, termMonths, annualRateBp } = BALANCE.loan;
-    const loan: LoanState = { principal, termMonths, annualRateBp, payment: 166, monthsPaid: 0, outstanding: principal, takenTick: 90 };
-    expect(loanPrincipalPart(loan)).toBe(166);
+  it('loan (v3 shape, SC4 annuity): the payment and the outstanding amount follow the schedule', () => {
+    const { termMonths, annualRateBp } = BALANCE.loans;
+    const principal = 10_000;
+    const loan: LoanState = { principal, termMonths, annualRateBp, payment: 123, monthsPaid: 0, outstanding: principal, takenTick: 90 };
+    expect(annuityPayment(loan)).toBe(123);
     expect(loanIssue(loan)).toBeNull();
-    expect(loanIssue({ ...loan, monthsPaid: 59, outstanding: principal - 59 * 166 })).toBeNull();
-    expect(principal - 59 * 166).toBe(206); // the last payment takes the rest
-    expect(loanIssue({ ...loan, monthsPaid: 60, outstanding: 0 })).toMatch(/monthsPaid/);
+    // Month 1: interest round(10 000 · 850 / 120 000) = 71, principal 123 − 71 = 52.
+    expect(loanInterest(loan)).toBe(71);
+    expect(loanPrincipalDue(loan)).toBe(52);
+    expect(outstandingAfter(loan, 1)).toBe(9_948);
+    expect(loanIssue({ ...loan, monthsPaid: 1, outstanding: 9_948 })).toBeNull();
+    const last = { ...loan, monthsPaid: 119, outstanding: outstandingAfter(loan, 119) };
+    expect(loanIssue(last)).toBeNull();
+    expect(loanPrincipalDue(last)).toBe(last.outstanding); // the last payment takes the rest
+    expect(loanIssue({ ...loan, monthsPaid: 120, outstanding: 0 })).toMatch(/monthsPaid/);
     expect(loanIssue({ ...loan, outstanding: principal - 1 })).toMatch(/schedule says 10000/);
     expect(loanIssue({ ...loan, annualRateBp: -1 })).toMatch(/annualRateBp/);
-    expect(loanIssue({ ...loan, payment: 200 })).toMatch(/payment: 200, the schedule says 166/);
+    expect(loanIssue({ ...loan, payment: 200 })).toMatch(/payment: 200, the schedule says 123/);
     expect(loanIssue({ ...loan, principal: 0 })).toMatch(/principal/);
-    // 600 bp a year is the proto-2 0.5 % a month: round(10 000 · 0.005) = 50.
-    expect(loanInterest(loan)).toBe(50);
+    expect(annuityPayment({ principal: 1_200, termMonths: 12, annualRateBp: 0 })).toBe(100);
     expect(loanInterest({ outstanding: 333, annualRateBp: 600 })).toBe(2);
   });
 

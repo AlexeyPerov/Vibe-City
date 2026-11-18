@@ -89,7 +89,7 @@ export interface TaxPeak {
   untilTick: number;
 }
 
-export function defaultTaxPeaks(rate: number = BALANCE.economy.tax.default): PerZone<TaxPeak> {
+export function defaultTaxPeaks(rate: number = BALANCE.taxes.default): PerZone<TaxPeak> {
   return perZone(() => ({ rate, untilTick: 0 }));
 }
 
@@ -97,10 +97,8 @@ export interface EconomyState {
   funds: number;
   /** Proto-2 department funding (P2-00 storage, P2-03 command and expenses). */
   funding: FundingLevels;
-  /** Rates set by the player, integer percent (income uses these). */
+  /** Rates set by the player, whole percent (income uses these; demand the higher `taxPeak` while it holds). */
   taxRates: PerZone<number>;
-  /** Rates that catch up with `taxRates` monthly (demand uses these, D-05). */
-  effectiveTaxRates: PerZone<number>;
   /** −100..100. */
   demand: PerZone<number>;
   /** The last closed month; `null` until the first month ends. Same record as the last `history` entry. */
@@ -118,7 +116,7 @@ export interface EconomyState {
   ledger: CashLedger;
   /** Strikes by department (P3-02). */
   strikes: StrikeLevels;
-  /** Tax memory by zone (P3-03). */
+  /** Tax memory by zone (P3-03, sim/taxes.ts): what demand reads for 90 days after a change. */
   taxPeak: PerZone<TaxPeak>;
   /** Enacted ordinances, sorted and without repeats (`ORDINANCE_IDS` order). Owner: P3-04. */
   ordinances: OrdinanceId[];
@@ -280,7 +278,7 @@ export function createNewGame(options: NewGameOptions): GameState {
     throw new RangeError(`Map size must be one of ${SIM_MAP_SIZES.join(', ')}, got ${size}`);
   }
   const seed = options.seed >>> 0;
-  const tax = BALANCE.economy.tax.default;
+  const tax = BALANCE.taxes.default;
   const world = createWorld(size, size);
   generateMap(world, fork(seed, MAPGEN_SALT));
   recomputeRoadNetwork(world);
@@ -297,7 +295,6 @@ export function createNewGame(options: NewGameOptions): GameState {
       funds: BALANCE.economy.startingFunds,
       funding: defaultFunding(),
       taxRates: perZone(() => tax),
-      effectiveTaxRates: perZone(() => tax),
       demand: perZone(() => 0),
       lastMonth: null,
       history: [],

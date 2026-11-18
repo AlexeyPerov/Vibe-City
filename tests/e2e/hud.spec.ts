@@ -80,7 +80,7 @@ test('budget: the tax slider sets the rate, the next month earns at it, Esc clos
   await page.getByTestId('tax-R').fill('15');
   await expect(page.getByTestId('tax-rate-R')).toHaveText('15%');
   expect((await snapshot(page)).taxRates.R).toBe(15);
-  await expect(panel).toContainText('Demand -42');
+  await expect(panel).toContainText('Demand -104%'); // −3.5 · (6 / 11)² of the balance (AP-03)
 
   // Keys inside the panel stay there: arrows move the focused slider, letters select no tool.
   await page.getByTestId('tax-I').focus();
@@ -88,7 +88,7 @@ test('budget: the tax slider sets the rate, the next month earns at it, Esc clos
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('x');
   const s = await snapshot(page);
-  expect(s.taxRates.I).toBe(9);
+  expect(s.taxRates.I).toBe(11);
   expect(s.tool).toBe('road');
 
   await page.keyboard.press('Escape');
@@ -98,10 +98,10 @@ test('budget: the tax slider sets the rate, the next month earns at it, Esc clos
   await page.evaluate(() => window.__city!.step(30));
   const after = await snapshot(page);
   expect(after.lastMonth!.population).toBe(120);
-  expect(after.lastMonth!.income.R).toBe(Math.round((120 * 8 * 15) / 100)); // $8 per resident at 100%
-  expect(after.effectiveTaxRates.R).toBeGreaterThan(7);
+  expect(after.lastMonth!.income.R).toBe(Math.round((120 * 6.3 * 15) / 100)); // $6.30 per resident of stage 2 at 100% (AP-01, AP-02)
+  expect(after.demandWhy.zones.R.demandRate).toBe(15);
   await page.getByTestId('open-budget').click();
-  await expect(page.getByTestId('budget-report')).toContainText('$144');
+  await expect(page.getByTestId('budget-report')).toContainText('$113');
   await page.getByTestId('budget-tab-history').click(); // the charts moved to the History tab (P2-10)
   await expect(page.getByTestId('spark-population')).toBeVisible();
   await page.screenshot({ path: 'test-results/shots/hud-budget.png' });

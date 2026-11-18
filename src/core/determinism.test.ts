@@ -32,7 +32,7 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   [15, { type: 'setTaxRate', zone: 'R', rate: 9 }],
   [15, { type: 'setTaxRate', zone: 'C', rate: 5 }],
   [20, { type: 'setFunding', department: 'parks', level: 50 }], // P2-03: the park effect halves at once
-  [25, { type: 'takeLoan' }], // P2-03: repaid at every close from this month on
+  [25, { type: 'takeLoan', amount: 10_000 }], // P2-03: repaid at every close from this month on
   [35, { type: 'zoneLandfill', rect: { x: 11, y: 25, w: 3, h: 2 } }], // P2-05/P2-06: collection from the first close
   [40, { type: 'zone', rect: { x: 6, y: 30, w: 4, h: 6 }, zone: 'I', density: 'medium' }],
   [100, { type: 'dezone', rect: { x: 11, y: 10, w: 2, h: 2 } }],

@@ -12,19 +12,20 @@ import type { Department, PlaceableKind, ServiceKind, TileIndex } from './types.
 // ---------------------------------------------------------------- finance (P2-03)
 
 /**
- * A loan of `economy.loans` (proto-3 v3 shape, GAME_DESIGN proto-3 §4; the record is dropped after the
- * last payment). Whole dollars; the rate in basis points a year. Interest is charged at each month close
- * before the principal, starting with the month it was taken: `round(outstanding · annualRateBp / 120 000)`.
- * Until P3-03 brings the SC4 annuity, the proto-2 schedule runs (bridge, DECISIONS P3-D09): principal in
- * equal whole parts of `payment = floor(principal / termMonths)`, the last payment takes the rest.
+ * A loan of `economy.loans` (GAME_DESIGN proto-3 §4, SC4 annuity — BALANCE §6; the record is dropped after
+ * the last payment). Whole dollars; the rate in basis points a year. Every month close, starting with the
+ * month it was taken, charges interest `round(outstanding · annualRateBp / 120 000)` (an operating
+ * expense) and repays `payment − interest` of principal (a cash outflow); the last payment, at month
+ * `termMonths`, repays whatever is left. `payment` is the annuity `⌊P · r / (1 − (1 + r)^−n)⌋`,
+ * r = annualRateBp / 120 000 (`annuityPayment`): 123 for 10 000, 2 479 for 200 000 at 8.5 % over 120.
  */
 export interface LoanState {
   principal: number;
   outstanding: number;
   termMonths: number;
-  /** Interest a year in basis points (600 = 6 %). */
+  /** Interest a year in basis points (850 = 8.5 %). */
   annualRateBp: number;
-  /** The regular monthly payment of the schedule (proto-2 schedule: its principal part). */
+  /** The regular monthly payment, interest and principal together (`annuityPayment`). */
   payment: number;
   /** Closed months paid so far, 0..termMonths − 1 while outstanding. */
   monthsPaid: number;
@@ -32,9 +33,18 @@ export interface LoanState {
   takenTick: number;
 }
 
-/** The regular principal part of the proto-2 schedule: equal whole parts, the last one takes the remainder. */
-export function loanPrincipalPart(loan: Pick<LoanState, 'principal' | 'termMonths'>): number {
-  return Math.floor(loan.principal / loan.termMonths);
+/**
+ * The annuity payment of a loan: `⌊P · r / (1 − (1 + r)^−n)⌋` with r = annualRateBp / 120 000 (BALANCE §6
+ * P: 8.5 % a year, r = 0.085 / 12). `(1 + r)^n` is a loop of multiplications, not `Math.pow`, so every
+ * engine computes the same whole dollars (D-15). Without interest: `⌊P / n⌋`.
+ */
+export function annuityPayment(loan: Pick<LoanState, 'principal' | 'termMonths' | 'annualRateBp'>): number {
+  const { principal, termMonths, annualRateBp } = loan;
+  if (annualRateBp === 0) return Math.floor(principal / termMonths);
+  const r = annualRateBp / 120_000;
+  let growth = 1;
+  for (let k = 0; k < termMonths; k++) growth *= 1 + r;
+  return Math.floor((principal * r) / (1 - 1 / growth));
 }
 
 /** Interest of a month on the outstanding amount: `round(outstanding · annualRateBp / 120 000)`. */
@@ -42,19 +52,38 @@ export function loanInterest(loan: Pick<LoanState, 'outstanding' | 'annualRateBp
   return Math.round((loan.outstanding * loan.annualRateBp) / 120_000);
 }
 
+/**
+ * Principal the next close repays: `payment − interest` (never more than what is owed, never below 0);
+ * the last payment of the term takes all that is left.
+ */
+export function loanPrincipalDue(loan: LoanState): number {
+  if (loan.monthsPaid >= loan.termMonths - 1) return loan.outstanding;
+  return Math.max(0, Math.min(loan.outstanding, loan.payment - loanInterest(loan)));
+}
+
+/** What a loan of these terms still owes after `months` payments of its schedule. */
+export function outstandingAfter(loan: Pick<LoanState, 'principal' | 'termMonths' | 'annualRateBp' | 'payment'>, months: number): number {
+  let current: LoanState = { ...loan, outstanding: loan.principal, monthsPaid: 0, takenTick: 0 };
+  for (let k = 0; k < months; k++) {
+    current = { ...current, outstanding: current.outstanding - loanPrincipalDue(current), monthsPaid: k + 1 };
+  }
+  return current.outstanding;
+}
+
 function isWhole(value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 }
 
-/** What is wrong with a loan record, or `null`: bounds and the outstanding amount its schedule implies. */
+/** What is wrong with a loan record, or `null`: bounds, its payment and the outstanding amount its schedule implies. */
 export function loanIssue(loan: LoanState): string | null {
   if (!isWhole(loan.principal, 1)) return 'principal: expected a whole number ≥ 1';
   if (!isWhole(loan.termMonths, 1, 1200)) return 'termMonths: expected 1..1200';
   if (!isWhole(loan.annualRateBp, 0, 100_000)) return 'annualRateBp: expected 0..100 000';
   if (!isWhole(loan.monthsPaid, 0, loan.termMonths - 1)) return 'monthsPaid: expected 0..termMonths − 1 while outstanding';
   if (!isWhole(loan.takenTick)) return 'takenTick: expected a whole tick';
-  if (loan.payment !== loanPrincipalPart(loan)) return `payment: ${loan.payment}, the schedule says ${loanPrincipalPart(loan)}`;
-  const expected = loan.principal - loan.monthsPaid * loanPrincipalPart(loan);
+  const payment = annuityPayment(loan);
+  if (loan.payment !== payment) return `payment: ${loan.payment}, the schedule says ${payment}`;
+  const expected = outstandingAfter(loan, loan.monthsPaid);
   return loan.outstanding === expected ? null : `outstanding: ${loan.outstanding}, the schedule says ${expected}`;
 }
 

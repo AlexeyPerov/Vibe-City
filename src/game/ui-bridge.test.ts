@@ -59,8 +59,7 @@ describe('UiBridge snapshot', () => {
       funds: START,
       monthNet: null,
       population: 0,
-      taxRates: { R: 7, C: 7, I: 7 },
-      effectiveTaxRates: { R: 7, C: 7, I: 7 },
+      taxRates: { R: 9, C: 9, I: 9 },
       lastMonth: null,
       history: [],
       power: { supply: 0, demand: 0 },
@@ -115,7 +114,7 @@ describe('UiBridge snapshot', () => {
     bridge.refresh();
     bridge.snapshot.taxRates.R = 99;
     bridge.snapshot.history[0]!.funds = -1;
-    expect(session.state.economy.taxRates.R).toBe(7);
+    expect(session.state.economy.taxRates.R).toBe(9);
     expect(session.state.economy.history[0]!.funds).not.toBe(-1);
   });
 });
@@ -147,7 +146,7 @@ describe('UiBridge updates', () => {
 
     const running = setup(1);
     running.bridge.setTaxRate('C', 3);
-    expect(running.published.at(-1)).toMatchObject({ pendingCommands: 1, taxRates: { C: 7 } });
+    expect(running.published.at(-1)).toMatchObject({ pendingCommands: 1, taxRates: { C: 9 } });
     running.session.step(1);
     running.bridge.update(0);
     expect(running.bridge.snapshot).toMatchObject({ pendingCommands: 0, taxRates: { C: 3 } });

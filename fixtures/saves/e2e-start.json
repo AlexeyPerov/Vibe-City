@@ -1,12 +1,12 @@
 {
   "format": "city-builder-save",
   "version": 3,
-  "savedAt": "2026-11-18T05:32:12.638Z",
+  "savedAt": "2026-11-18T06:52:12.207Z",
   "name": "Starter Town",
   "summary": {
     "tick": 240,
     "population": 320,
-    "funds": 74699,
+    "funds": 74817,
     "mapWidth": 32,
     "mapHeight": 32,
     "buildings": 97
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Starter Town",
       "seed": 2026,
-      "createdAt": "2026-11-18T05:32:12.603Z"
+      "createdAt": "2026-11-18T06:52:12.172Z"
     },
     "tick": 240,
     "rng": [
@@ -27,7 +27,7 @@
     ],
     "nextBuildingId": 98,
     "economy": {
-      "funds": 74699,
+      "funds": 74817,
       "funding": {
         "police": 100,
         "fire": 100,
@@ -37,14 +37,9 @@
         "waste": 100
       },
       "taxRates": {
-        "R": 7,
-        "C": 7,
-        "I": 7
-      },
-      "effectiveTaxRates": {
-        "R": 7,
-        "C": 7,
-        "I": 7
+        "R": 9,
+        "C": 9,
+        "I": 9
       },
       "demand": {
         "R": 79.05187914299242,
@@ -53,11 +48,11 @@
       },
       "lastMonth": {
         "monthStartTick": 210,
-        "funds": 74699,
+        "funds": 74817,
         "income": {
-          "R": 179,
-          "C": 26,
-          "I": 48
+          "R": 202,
+          "C": 28,
+          "I": 54
         },
         "expenses": {
           "roads": 12,
@@ -80,15 +75,15 @@
         },
         "populationForTaxes": 320,
         "populationEnd": 320,
-        "operatingNet": -419,
+        "operatingNet": -388,
         "cashflow": {
-          "openingFunds": 76488,
-          "taxes": 253,
+          "openingFunds": 76575,
+          "taxes": 284,
           "loanDraws": 0,
           "capitalOutflows": 1370,
           "operatingExpenses": 672,
           "principalPaid": 0,
-          "closingFunds": 74699
+          "closingFunds": 74817
         }
       },
       "history": {
@@ -100,19 +95,19 @@
           },
           "funds": {
             "type": "Uint32Array",
-            "base64": "FUIBAMk/AQD3OgEAAzkBAC83AQBDLgEAyCoBAMsjAQA="
+            "base64": "FUIBAMw/AQABOwEAGzkBAFg3AQCBLgEAHysBAEEkAQA="
           },
           "income.R": {
             "type": "Uint8Array",
-            "base64": "AA0tTGOClLM="
+            "base64": "AA8yVm+Spso="
           },
           "income.C": {
             "type": "Uint8Array",
-            "base64": "AAYLERUbGho="
+            "base64": "AAcMExcdHBw="
           },
           "income.I": {
             "type": "Uint8Array",
-            "base64": "AAAIDxQcIzA="
+            "base64": "AAAJERcfKDY="
           },
           "expenses.roads": {
             "type": "Uint8Array",
@@ -184,15 +179,15 @@
           },
           "operatingNet": {
             "type": "Int16Array",
-            "base64": "of20/eD9DP4s/lj+M/5d/g=="
+            "base64": "of23/ef9Gv49/m3+TP58/g=="
           },
           "cashflow.openingFunds": {
             "type": "Uint32Array",
-            "base64": "oIYBABVCAQDJPwEA9zoBAAM5AQAvNwEAQy4BAMgqAQA="
+            "base64": "oIYBABVCAQDMPwEAATsBABs5AQBYNwEAgS4BAB8rAQA="
           },
           "cashflow.taxes": {
-            "type": "Uint8Array",
-            "base64": "ABNAbIy50f0="
+            "type": "Uint16Array",
+            "base64": "AAAWAEcAegCdAM4A6gAcAQ=="
           },
           "cashflow.loanDraws": {
             "type": "Uint8Array",
@@ -212,14 +207,14 @@
           },
           "cashflow.closingFunds": {
             "type": "Uint32Array",
-            "base64": "FUIBAMk/AQD3OgEAAzkBAC83AQBDLgEAyCoBAMsjAQA="
+            "base64": "FUIBAMw/AQABOwEAGzkBAFg3AQCBLgEAHysBAEEkAQA="
           }
         }
       },
       "deficitStreak": 8,
       "loans": [],
       "ledger": {
-        "openingFunds": 74699,
+        "openingFunds": 74817,
         "taxes": {
           "R": 0,
           "C": 0,
@@ -250,15 +245,15 @@
       },
       "taxPeak": {
         "R": {
-          "rate": 7,
+          "rate": 9,
           "untilTick": 0
         },
         "C": {
-          "rate": 7,
+          "rate": 9,
           "untilTick": 0
         },
         "I": {
-          "rate": 7,
+          "rate": 9,
           "untilTick": 0
         }
       },

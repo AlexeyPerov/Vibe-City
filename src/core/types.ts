@@ -235,6 +235,7 @@ export type BuildingLevel = 1 | 2 | 3;
  * 2×2. Only R/C/I have one (`stageKeyOf`); a 2×2 school or a 4×4 power plant is never `big`.
  */
 export type StageKey = BuildingLevel | 'big';
+export const STAGE_KEYS: readonly StageKey[] = [1, 2, 3, 'big'];
 export type BuildingState = 'construction' | 'active' | 'abandoned';
 /** Why a building is abandoned (`none` while it is not): ordinary decline (demand, requirements) or a local fire. */
 export type AbandonCause = 'none' | 'decline' | 'fire';

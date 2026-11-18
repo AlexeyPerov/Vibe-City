@@ -56,7 +56,7 @@ function intOption(value: string | undefined, name: string, fallback: number): n
 function taxOption(value: string | undefined): PerZone<number> | undefined {
   if (value === undefined) return undefined;
   const parts = value.split(',').map(Number);
-  const { min, max } = BALANCE.economy.tax;
+  const { min, max } = BALANCE.taxes;
   if (parts.length !== 3 || parts.some((n) => !Number.isInteger(n) || n < min || n > max)) {
     fail(`--tax needs three integer rates ${min}..${max} as R,C,I, got "${value}"`);
   }

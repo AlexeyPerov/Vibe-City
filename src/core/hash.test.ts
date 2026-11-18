@@ -52,7 +52,7 @@ describe('hashState', () => {
       (s) => s.waste.landfill.push({ tile: 9, stored: 3, remainder: 1 }),
       (s) => (s.world.density[100] = 1),
       // Proto-3 storage (P3-00): loans, strikes, tax memory, ordinances, a building's own funding.
-      (s) => s.economy.loans.push(newLoan(0)),
+      (s) => s.economy.loans.push(newLoan(0, 10_000)),
       (s) => (s.economy.strikes.police = { untilTick: 90 }),
       (s) => (s.economy.taxPeak.R = { rate: 12, untilTick: 90 }),
       (s) => s.economy.ordinances.push('curfew'),

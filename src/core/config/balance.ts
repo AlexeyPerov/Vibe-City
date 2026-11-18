@@ -162,8 +162,7 @@ export const BALANCE = {
     rawWeight: 0.8,
     /** Weight of last month's demand: demand = smoothing · previous + (1 − smoothing) · target. */
     smoothing: 0.5,
-    /** taxMod(t) = linear · (neutralRate − t) − quadratic · max(0, t − highFrom)²: 0% → +21, 7% → 0, 20% → −167. */
-    tax: { neutralRate: 7, linear: 3, highFrom: 12, quadratic: 2 },
+    // The tax term: `taxes.demand` (balance-proto3.ts, P3-03: a share of the balance term).
     /** R only: desirabilityFactor · (average desirability of R tiles − desirability.base). */
     desirabilityFactor: 0.2,
     /** Added to every zone while power or water demand exceeds supply. */
@@ -182,10 +181,7 @@ export const BALANCE = {
      * prices of the catalog (DECISIONS proto-3 P3-D09) — the proto-2 start of 20 000 cannot pay a 10 000 coal plant.
      */
     startingFunds: 100000,
-    /** Percent. Each month the effective rate moves `catchUp` of the way to the set rate. */
-    tax: { min: 0, max: 20, default: 7, catchUp: 0.35 },
-    /** Monthly income per resident / filled job at 100% tax. */
-    incomePerUnit: { R: 8, C: 10, I: 8 },
+    // Tax rates, their memory and income per resident or job: `taxes` (balance-proto3.ts, P3-03).
     // Road upkeep moved to `money.road` (balance-proto3.ts, P3-01).
     // History length moved to `finance.historyMonths` (proto-2, P2-03).
   },

@@ -11,15 +11,14 @@ function ctx(): ApplyContext {
 }
 
 describe('command validation and application', () => {
-  it('setTaxRate clamps to 0..20 and rounds to an integer', () => {
+  it('setTaxRate takes a whole percent 0..20; out of range or a fraction is refused (P3-03)', () => {
     const state = createNewGame({ seed: 1 });
-    expect(applyCommand(state, { type: 'setTaxRate', zone: 'R', rate: 9 }, ctx()).ok).toBe(true);
-    expect(state.economy.taxRates.R).toBe(9);
-    applyCommand(state, { type: 'setTaxRate', zone: 'C', rate: 35 }, ctx());
-    applyCommand(state, { type: 'setTaxRate', zone: 'I', rate: -4 }, ctx());
-    expect(state.economy.taxRates).toEqual({ R: 9, C: 20, I: 0 });
-    applyCommand(state, { type: 'setTaxRate', zone: 'R', rate: 12.6 }, ctx());
-    expect(state.economy.taxRates.R).toBe(13);
+    expect(applyCommand(state, { type: 'setTaxRate', zone: 'R', rate: 12 }, ctx()).ok).toBe(true);
+    expect(state.economy.taxRates.R).toBe(12);
+    for (const rate of [35, -4, 12.6]) expect(applyCommand(state, { type: 'setTaxRate', zone: 'C', rate }, ctx()).ok, String(rate)).toBe(false);
+    applyCommand(state, { type: 'setTaxRate', zone: 'C', rate: 20 }, ctx());
+    applyCommand(state, { type: 'setTaxRate', zone: 'I', rate: 0 }, ctx());
+    expect(state.economy.taxRates).toEqual({ R: 12, C: 20, I: 0 });
   });
 
   it('setTaxRate rejects a bad zone or a non-finite rate without changing state', () => {
@@ -31,7 +30,7 @@ describe('command validation and application', () => {
       expect(result.ok).toBe(false);
       expect(result.issues[0]?.code).toBe('invalid_value');
     }
-    expect(state.economy.taxRates).toEqual({ R: 7, C: 7, I: 7 });
+    expect(state.economy.taxRates).toEqual({ R: 9, C: 9, I: 9 });
   });
 
   it('setCityName trims and limits the name', () => {
@@ -81,6 +80,6 @@ describe('command validation and application', () => {
   it('validation never mutates the state', () => {
     const state = createNewGame({ seed: 1 });
     validateCommand(state, { type: 'setTaxRate', zone: 'R', rate: 15 });
-    expect(state.economy.taxRates.R).toBe(7);
+    expect(state.economy.taxRates.R).toBe(9);
   });
 });

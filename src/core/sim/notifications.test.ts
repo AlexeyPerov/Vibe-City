@@ -109,9 +109,10 @@ describe('monthly economy checks', () => {
     expect(notices(ctx.events)).toMatchObject([{ key: 'deficit_streak', params: { months: 3 } }]);
   });
 
-  it(`high_taxes when an effective rate is above ${N.highTaxRate}%`, () => {
+  it(`high_taxes when a rate demand reads is above ${N.highTaxRate}% (a cut still remembered counts)`, () => {
     const state = blankGame();
-    state.economy.effectiveTaxRates = { R: 13.2, C: N.highTaxRate, I: 12.6 };
+    state.economy.taxRates = { R: 13, C: N.highTaxRate, I: 9 };
+    state.economy.taxPeak.I = { rate: 13, untilTick: state.tick + 90 };
     const ctx = newContext();
     notificationsMonthly(state, ctx);
     expect(notices(ctx.events)).toMatchObject([{ key: 'high_taxes', params: { zones: 'R, I', rate: 13 } }]);

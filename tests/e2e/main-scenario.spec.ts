@@ -253,9 +253,9 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
     await page.screenshot({ path: `test-results/shots/main-scenario-city${isStaticBuild() ? '-build' : ''}.png` });
   });
 
-  await test.step('10–11. the R tax slider to 15%: three months later the effective rate is up, housing demand down, R income per resident up', async () => {
+  await test.step('10–11. the R tax slider to 15%: demand reads it at once, three months later housing demand is down, R income per resident up', async () => {
     const before = await snapshot(page);
-    expect(before.effectiveTaxRates.R).toBe(7);
+    expect(before.demandWhy.zones.R.demandRate).toBe(9);
     await page.getByTestId('open-budget').click();
     await expect(page.getByTestId('budget-panel')).toBeVisible();
     await page.getByTestId('tax-R').fill('15');
@@ -265,12 +265,12 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
     expect((await snapshot(page)).taxRates.R).toBe(15);
 
     const after = await advance(page, TAX_TICKS);
-    expect(after.effectiveTaxRates.R).toBeGreaterThan(12); // catches up over ~3 months
+    expect(after.demandWhy.zones.R.demandRate).toBe(15); // a raise acts at once (P3-03)
     expect(after.demand.R).toBeLessThan(before.demand.R);
     const perResident = (m: NonNullable<typeof before.lastMonth>) => m.income.R / Math.max(1, m.population);
-    expect(perResident(after.lastMonth!)).toBeGreaterThan(perResident(before.lastMonth!) * 1.8);
+    expect(perResident(after.lastMonth!)).toBeGreaterThan(perResident(before.lastMonth!) * 1.4); // 15 / 9, less where homes grew
     await page.getByTestId('open-budget').click();
-    await expect(page.getByTestId('tax-effective-R')).toContainText(`${after.effectiveTaxRates.R.toFixed(1)}%`);
+    await expect(page.getByTestId('tax-demand-R')).toContainText('demand sees 15%');
     await page.keyboard.press('Escape');
   });
 

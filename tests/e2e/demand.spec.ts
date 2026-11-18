@@ -150,14 +150,13 @@ test.describe('at 1280×800', () => {
     await page.getByTestId('demand-bar-I').click();
     await expect(page.getByTestId('budget-panel')).toHaveCount(0);
     const taxed = await expectPanelShows(page, 'I');
-    // The rate in effect at the next close (catching up), and what it costs, beat industry's buyers.
+    // A raise acts on demand at once (P3-03): −350 % of the balance beats industry's buyers.
     expect(taxed.taxRate).toBe(20);
-    expect(taxed.effectiveRate).toBeGreaterThan(7);
-    expect(taxed.effectiveRate).toBeLessThan(20);
+    expect(taxed.demandRate).toBe(20);
     expect(taxed.terms.find((t) => t.key === 'tax')!.value).toBeLessThan(-I.terms.find((t) => t.key === 'balance')!.value);
     expect(taxed.driver).toEqual({ term: 'tax', sign: -1, fix: 'taxes' });
     await expect(panel(page).locator('li[data-term="tax"]')).toContainText('Tax 20%');
-    await expect(panel(page).locator('li[data-term="tax"]')).toContainText('catching up with the rate you set');
+    await expect(panel(page).locator('li[data-term="tax"]')).toContainText('Above 9% holds industry back: -350% of the balance above');
     await expect(panel(page).getByTestId('demand-hint')).toContainText('Taxes at 20% hold industry back: lower them in the budget.');
     await panel(page).getByTestId('demand-fix').click();
     await expect(page.getByTestId('budget-panel')).toBeVisible();

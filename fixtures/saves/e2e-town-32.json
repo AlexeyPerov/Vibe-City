@@ -6,7 +6,7 @@
   "summary": {
     "tick": 400,
     "population": 548,
-    "funds": 76342,
+    "funds": 76713,
     "mapWidth": 32,
     "mapHeight": 32,
     "buildings": 119
@@ -27,7 +27,7 @@
     ],
     "nextBuildingId": 120,
     "economy": {
-      "funds": 76342,
+      "funds": 76713,
       "funding": {
         "police": 100,
         "fire": 100,
@@ -37,14 +37,9 @@
         "waste": 100
       },
       "taxRates": {
-        "R": 7,
-        "C": 7,
-        "I": 7
-      },
-      "effectiveTaxRates": {
-        "R": 7,
-        "C": 7,
-        "I": 7
+        "R": 9,
+        "C": 9,
+        "I": 9
       },
       "demand": {
         "R": 49.16006147379625,
@@ -53,11 +48,11 @@
       },
       "lastMonth": {
         "monthStartTick": 360,
-        "funds": 76342,
+        "funds": 76713,
         "income": {
-          "R": 307,
-          "C": 46,
-          "I": 79
+          "R": 339,
+          "C": 50,
+          "I": 88
         },
         "expenses": {
           "roads": 7,
@@ -80,15 +75,15 @@
         },
         "populationForTaxes": 548,
         "populationEnd": 548,
-        "operatingNet": -175,
+        "operatingNet": -130,
         "cashflow": {
-          "openingFunds": 76517,
-          "taxes": 432,
+          "openingFunds": 76843,
+          "taxes": 477,
           "loanDraws": 0,
           "capitalOutflows": 0,
           "operatingExpenses": 607,
           "principalPaid": 0,
-          "closingFunds": 76342
+          "closingFunds": 76713
         }
       },
       "history": {
@@ -100,19 +95,19 @@
           },
           "funds": {
             "type": "Uint32Array",
-            "base64": "uTkBAJI3AQClNQEA5DMBAEkyAQDhMAEAiy8BAHEuAQB3LQEAhiwBAKwrAQDlKgEANioBAA=="
+            "base64": "uTkBAJg3AQC6NQEADDQBAIgyAQA+MQEACDABABMvAQBCLgEAei0BAMksAQArLAEAqSsBAA=="
           },
           "income.R": {
             "type": "Uint16Array",
-            "base64": "AAAoAFEAcACLAK8AvADnAP0ABAEUASEBMwE="
+            "base64": "AAAtAFsAfgCcAMUA1AACARwBIgEyAT8BUwE="
           },
           "income.C": {
             "type": "Uint8Array",
-            "base64": "AAYPExgaGR8kJiksLg=="
+            "base64": "AAYRFRocGyInKiwvMg=="
           },
           "income.I": {
             "type": "Uint8Array",
-            "base64": "AAoSGyEuND9EREhLTw=="
+            "base64": "AAsVHiU0OkZLS1BTWA=="
           },
           "expenses.roads": {
             "type": "Uint8Array",
@@ -184,15 +179,15 @@
           },
           "operatingNet": {
             "type": "Int16Array",
-            "base64": "of3Z/RP+P/5l/pj+qv7m/gb/D/8m/zn/Uf8="
+            "base64": "of3f/SL+Uv58/rb+yv4L/y//OP9P/2L/fv8="
           },
           "cashflow.openingFunds": {
             "type": "Uint32Array",
-            "base64": "oIYBALk5AQCSNwEApTUBAOQzAQBJMgEA4TABAIsvAQBxLgEAdy0BAIYsAQCsKwEA5SoBAA=="
+            "base64": "oIYBALk5AQCYNwEAujUBAAw0AQCIMgEAPjEBAAgwAQATLwEAQi4BAHotAQDJLAEAKywBAA=="
           },
           "cashflow.taxes": {
             "type": "Uint16Array",
-            "base64": "AAA4AHIAngDEAPcACQFFAWUBbgGFAZgBsAE="
+            "base64": "AAA+AIEAsQDbABUBKQFqAY4BlwGuAcEB3QE="
           },
           "cashflow.loanDraws": {
             "type": "Uint8Array",
@@ -212,14 +207,14 @@
           },
           "cashflow.closingFunds": {
             "type": "Uint32Array",
-            "base64": "uTkBAJI3AQClNQEA5DMBAEkyAQDhMAEAiy8BAHEuAQB3LQEAhiwBAKwrAQDlKgEANioBAA=="
+            "base64": "uTkBAJg3AQC6NQEADDQBAIgyAQA+MQEACDABABMvAQBCLgEAei0BAMksAQArLAEAqSsBAA=="
           }
         }
       },
       "deficitStreak": 13,
       "loans": [],
       "ledger": {
-        "openingFunds": 76342,
+        "openingFunds": 76713,
         "taxes": {
           "R": 0,
           "C": 0,
@@ -250,15 +245,15 @@
       },
       "taxPeak": {
         "R": {
-          "rate": 7,
+          "rate": 9,
           "untilTick": 0
         },
         "C": {
-          "rate": 7,
+          "rate": 9,
           "untilTick": 0
         },
         "I": {
-          "rate": 7,
+          "rate": 9,
           "untilTick": 0
         }
       },

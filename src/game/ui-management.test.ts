@@ -14,6 +14,7 @@ import { DEPARTMENTS, SERVICE_KINDS, ZoneType, type PlaceableKind } from '../cor
 import { recomputeUtilities } from '../core/sim/utilities.ts';
 import { GameSession } from './session.ts';
 import { UiBridge, type UiSnapshot } from './ui-bridge.ts';
+import { LOAN_OFFER, loanOfferView } from './ui-management.ts';
 
 const ROW = HIGHWAY_ROW + 1;
 const DAYS = BALANCE.time.daysPerMonth;
@@ -167,9 +168,9 @@ describe('budget window: the numbers are the core numbers', () => {
     expect(first).toHaveLength(1);
     bridge.setFunding('health', 0);
     bridge.setTaxRate('R', 15);
-    bridge.takeLoan();
+    bridge.takeLoan(10_000);
     expect(bridge.snapshot.history).toEqual(first);
-    expect(watched(bridge).budget!.openMonth.loanDraws).toBe(BALANCE.loan.principal);
+    expect(watched(bridge).budget!.openMonth.loanDraws).toBe(10_000);
     session.step(DAYS);
     expect(bridge.snapshot.history[0]).toEqual(first[0]);
     expect(bridge.snapshot.history).toHaveLength(2);
@@ -177,54 +178,70 @@ describe('budget window: the numbers are the core numbers', () => {
   });
 });
 
-describe('budget window: the loan', () => {
-  it('shows principal, schedule and total price before the command; a draw is not tax income', () => {
+describe('budget window: loans (GAME_DESIGN proto-3 §4)', () => {
+  it('shows amount, schedule and total price before the command; a draw is not tax income; up to 10 loans', () => {
     const { session, bridge } = setup();
     const before = watched(bridge).budget!;
-    const plan = loanSchedule(newLoan(0));
-    expect(before.loan).toMatchObject({ active: null, available: true, reason: null });
+    const plan = loanSchedule(newLoan(0, LOAN_OFFER));
+    expect(before.loan).toMatchObject({ loans: [], debt: 0, available: true, reason: null, largest: 200_000, monthStartTick: 0 });
+    expect(before.loan.schedule.rows).toEqual([]);
     expect(before.loan.offer).toMatchObject({
-      principal: BALANCE.loan.principal,
-      termMonths: BALANCE.loan.termMonths,
-      annualRateBp: BALANCE.loan.annualRateBp,
+      principal: 10_000,
+      termMonths: BALANCE.loans.termMonths,
+      annualRateBp: BALANCE.loans.annualRateBp,
+      payment: 123,
       totalInterest: plan.totalInterest,
-      totalPrincipal: BALANCE.loan.principal,
+      totalPrincipal: 10_000,
       totalPaid: plan.totalPaid,
     });
-    expect(before.loan.offer.rows).toHaveLength(BALANCE.loan.termMonths);
-    expect(before.loan.offer.rows[0]).toMatchObject({ month: 1, interest: 50, principal: 166, monthStartTick: 0 });
-    expect(before.loan.offer.rows.at(-1)!.monthStartTick).toBe((BALANCE.loan.termMonths - 1) * DAYS);
+    expect(before.loan.offer.rows).toHaveLength(120);
+    expect(before.loan.offer.rows[0]).toMatchObject({ month: 1, interest: 71, principal: 52, payment: 123, monthStartTick: 0 });
+    expect(before.loan.offer.rows.at(-1)!.monthStartTick).toBe(119 * DAYS);
+    expect(loanOfferView(200_000, 0)).toMatchObject({ principal: 200_000, payment: 2_479 });
 
-    expect(bridge.takeLoan().ok).toBe(true);
+    expect(bridge.takeLoan(10_000).ok).toBe(true);
     const after = watched(bridge).budget!;
-    expect(session.state.economy.funds).toBe(50_000 + BALANCE.loan.principal);
-    expect(after.openMonth.loanDraws).toBe(BALANCE.loan.principal);
+    expect(session.state.economy.funds).toBe(50_000 + 10_000);
+    expect(after.openMonth.loanDraws).toBe(10_000);
     expect(after.openMonth.taxesTotal).toBe(before.openMonth.taxesTotal); // not income
-    expect(after.openMonth.operatingNet).toBe(before.openMonth.operatingNet - 50); // only the interest
-    expect(after.openMonth.principal).toBe(166);
-    expect(after.loan).toMatchObject({ available: false, reason: 'loan_outstanding' });
-    expect(after.loan.active).toMatchObject({ outstanding: 10_000, monthsPaid: 0, monthsLeft: 60, next: { interest: 50, principal: 166 } });
-    expect(after.loan.active!.remaining.totalPaid).toBe(plan.totalPaid);
-    expect(after.loan.active!.remaining.rows[0]).toMatchObject({ ...after.loan.active!.next, payment: 216 });
+    expect(after.openMonth.operatingNet).toBe(before.openMonth.operatingNet - 71); // only the interest
+    expect(after.openMonth.principal).toBe(52);
+    expect(after.loan).toMatchObject({ available: true, reason: null, debt: 10_000, next: { interest: 71, principal: 52 } });
+    expect(after.loan.loans).toHaveLength(1);
+    expect(after.loan.loans[0]).toMatchObject({ outstanding: 10_000, monthsPaid: 0, monthsLeft: 120, payment: 123, next: { interest: 71, principal: 52 } });
+    expect(after.loan.schedule.totalPaid).toBe(plan.totalPaid);
+    expect(after.loan.schedule.rows[0]).toMatchObject({ interest: 71, principal: 52, payment: 123 });
 
-    // A second loan is refused and changes nothing.
+    // A second loan of another amount: the schedule sums both; the forecast reads the same rows.
+    expect(bridge.takeLoan(50_000).ok).toBe(true);
+    const two = watched(bridge).budget!;
+    expect(two.loan.loans.map((l) => l.principal)).toEqual([10_000, 50_000]);
+    expect(two.loan.debt).toBe(60_000);
+    expect(two.loan.schedule.rows[0]!.payment).toBe(123 + newLoan(0, 50_000).payment);
+    expect(two.forecast.months.map((m) => [m.interest, m.principal])).toEqual(two.loan.schedule.rows.slice(0, 12).map((r) => [r.interest, r.principal]));
+    // A bad amount is refused and changes nothing.
     const funds = session.state.economy.funds;
-    const second = bridge.takeLoan();
-    expect(second.ok).toBe(false);
-    expect(second.issues[0]!.code).toBe('loan_outstanding');
+    expect(bridge.takeLoan(7_500).issues[0]!.code).toBe('loan_amount');
     expect(session.state.economy.funds).toBe(funds);
 
-    // The close: interest is an operating expense, principal a separate outflow, the draw a separate inflow.
+    // The close: interest is an operating expense, principal a separate outflow, the draws a separate inflow.
     session.step(DAYS);
     const month = session.state.economy.lastMonth!;
-    expect(month.expenses.loanInterest).toBe(50);
-    expect(month.cashflow).toMatchObject({ loanDraws: 10_000, principalPaid: 166 });
+    const due = two.loan.next;
+    expect(month.expenses.loanInterest).toBe(due.interest);
+    expect(month.cashflow).toMatchObject({ loanDraws: 60_000, principalPaid: due.principal });
     expect(month.operatingNet).toBe(month.income.R + month.income.C + month.income.I - EXPENSE_LINES.reduce((n, l) => n + month.expenses[l], 0));
     expect(bridge.snapshot.monthNet).toBe(month.operatingNet);
     expect(bridge.snapshot.fundsChange).toBe(month.cashflow!.closingFunds - month.cashflow!.openingFunds);
-    const next = watched(bridge).budget!.loan.active!;
-    expect(next).toMatchObject({ monthsPaid: 1, monthsLeft: 59, outstanding: 10_000 - 166 });
-    expect(next.remaining.rows[0]).toMatchObject({ month: 2, monthStartTick: DAYS });
+    const next = watched(bridge).budget!.loan;
+    expect(next.loans[0]).toMatchObject({ monthsPaid: 1, monthsLeft: 119, outstanding: 10_000 - 52 });
+    expect(next.schedule.rows[0]).toMatchObject({ month: 1, monthStartTick: DAYS });
+
+    // Up to ten: then the offer says why it is not available.
+    for (let k = 2; k < 10; k++) expect(bridge.takeLoan(5_000).ok).toBe(true);
+    const full = watched(bridge).budget!.loan;
+    expect(full).toMatchObject({ available: false, reason: 'loan_limit', largest: 0 });
+    expect(bridge.takeLoan(5_000).issues[0]!.code).toBe('loan_limit');
   });
 
   it('with negative funds taxes and funding still change, and the first loan is still available', () => {
@@ -236,7 +253,7 @@ describe('budget window: the loan', () => {
     const b = watched(bridge).budget!;
     expect(b.loan.available).toBe(true);
     expect(b.forecast.firstNegative).toBe(0);
-    expect(bridge.takeLoan().ok).toBe(true);
+    expect(bridge.takeLoan(10_000).ok).toBe(true);
     expect(session.state.economy.funds).toBe(7_000);
   });
 
@@ -253,11 +270,11 @@ describe('budget window: the loan', () => {
     const built = at();
     expect(built[0]!.operatingExpenses).toBe(beforeBuild[0]!.operatingExpenses + Math.round(placeableSpec('park').upkeep * 1)); // parks at 100%
     expect(built[0]!.closingFunds).toBe(beforeBuild[0]!.closingFunds - placeableSpec('park').cost - placeableSpec('park').upkeep);
-    bridge.takeLoan();
+    bridge.takeLoan(10_000);
     const loaned = at();
-    expect(loaned[0]!.interest).toBe(50);
-    expect(loaned[0]!.principal).toBe(166);
-    expect(loaned[0]!.closingFunds).toBe(built[0]!.closingFunds + 10_000 - 50 - 166);
+    expect(loaned[0]!.interest).toBe(71);
+    expect(loaned[0]!.principal).toBe(52);
+    expect(loaned[0]!.closingFunds).toBe(built[0]!.closingFunds + 10_000 - 123);
     expect(session.state.economy.loans).toHaveLength(1);
   });
 });

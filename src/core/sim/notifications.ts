@@ -9,6 +9,7 @@ import type { GameState } from '../state.ts';
 import { isRciZone, ZONE_KEYS, type TileIndex } from '../types.ts';
 import type { World } from '../world/world.ts';
 import { monthIndexOf } from './clock.ts';
+import { demandTaxRates } from './taxes.ts';
 import type { SimSystem } from './tick.ts';
 
 export interface NotificationDef {
@@ -146,9 +147,11 @@ export function notificationsMonthly(state: GameState, ctx: ApplyContext): void 
     emitNotification(state, ctx, 'deficit_streak', { months: economy.deficitStreak });
   }
 
-  const taxed = ZONE_KEYS.filter((z) => economy.effectiveTaxRates[z] > N.highTaxRate);
+  // The rates demand reads (a raise at once, a cut after the 90-day memory, GAME_DESIGN proto-3 §5).
+  const rates = demandTaxRates(economy, state.tick);
+  const taxed = ZONE_KEYS.filter((z) => rates[z] > N.highTaxRate);
   if (taxed.length > 0) {
-    const rate = Math.max(...taxed.map((z) => economy.effectiveTaxRates[z]));
+    const rate = Math.max(...taxed.map((z) => rates[z]));
     emitNotification(state, ctx, 'high_taxes', { zones: taxed.join(', '), rate: Math.round(rate) });
   }
 

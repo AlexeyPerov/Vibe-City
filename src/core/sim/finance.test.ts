@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { EXPENSE_LINES, placeableSpec } from '../config/civic.ts';
-import { loanIssue, type LoanState } from '../contracts.ts';
+import { annuityPayment, loanIssue, outstandingAfter, type LoanState } from '../contracts.ts';
 import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
 import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 import { fundingMax, type GameState } from '../state.ts';
@@ -9,11 +9,17 @@ import type { CivicKind } from '../types.ts';
 import {
   buildingUpkeepOf,
   effectiveCapacity,
+  incomePerUnitOf,
   kindUpkeepAt,
+  largestLoan,
   loanAfterPayment,
   loanPaymentDue,
+  loanRefusal,
   loanSchedule,
+  loansSchedule,
   newLoan,
+  taxIncome,
+  totalDebt,
   operatingExpenses,
   sumExpenses,
   upkeepAtFunding,
@@ -118,35 +124,49 @@ describe('operating expenses', () => {
   });
 });
 
-describe('the loan (GAME_DESIGN §4.3)', () => {
-  it('10 000 over 60 months at 0.5% a month (6% a year): equal whole parts, the last one takes the rest; the schedule ends at 0', () => {
-    const loan = newLoan(42);
-    expect(loan).toEqual({ principal: 10_000, outstanding: 10_000, termMonths: 60, annualRateBp: 600, payment: 166, monthsPaid: 0, takenTick: 42 });
-    expect(loanIssue(loan)).toBeNull();
-    const schedule = loanSchedule(loan);
-    expect(schedule.rows).toHaveLength(60);
-    expect(schedule.rows.slice(0, 59).every((r) => r.principal === 166)).toBe(true);
-    expect(schedule.rows[59]).toMatchObject({ month: 60, principal: 10_000 - 59 * 166, outstanding: 0 });
-    expect(schedule.rows[59]!.principal).toBe(206);
-    expect(schedule.totalPrincipal).toBe(10_000);
-    // Interest on the outstanding amount before each payment, rounded to whole dollars.
-    let outstanding = 10_000;
-    for (const row of schedule.rows) {
-      expect(row.interest).toBe(Math.round((outstanding * 600) / 120_000));
-      outstanding -= row.principal;
+describe('SC4 loans: annuity, limits and the schedule of all of them (GAME_DESIGN proto-3 §4, P3-03)', () => {
+  const L = BALANCE.loans;
+
+  it('the annuity payment of BALANCE §6: 123 for 10 000, 1 239 for 100 000, 2 479 for 200 000', () => {
+    expect([L.termMonths, L.annualRateBp]).toEqual([120, 850]);
+    expect(newLoan(0, 10_000).payment).toBe(123);
+    expect(newLoan(0, 100_000).payment).toBe(1_239);
+    expect(newLoan(0, 200_000).payment).toBe(2_479);
+    // ⌊P · r / (1 − (1 + r)^−120)⌋ with r = 0.085 / 12, for every allowed amount.
+    const r = 0.085 / 12;
+    for (let amount = L.min; amount <= L.max; amount += L.step) {
+      expect(annuityPayment({ principal: amount, termMonths: 120, annualRateBp: 850 })).toBe(Math.floor((amount * r) / (1 - (1 + r) ** -120)));
     }
-    expect(schedule.rows[0]!.interest).toBe(50);
-    expect(schedule.totalInterest).toBe(schedule.rows.reduce((s, r) => s + r.interest, 0));
-    expect(schedule.totalPaid).toBe(10_000 + schedule.totalInterest);
   });
 
-  it('a payment moves the record along; after the last one it is gone', () => {
-    let loan: LoanState | null = newLoan(0);
+  it.each([5_000, 10_000, 100_000, 135_000, 200_000])('%i: interest on what is owed, payment − interest of principal, the last payment takes the rest; principal sums to the amount', (amount) => {
+    const loan = newLoan(42, amount);
+    expect(loan).toEqual({ principal: amount, outstanding: amount, termMonths: 120, annualRateBp: 850, payment: loan.payment, monthsPaid: 0, takenTick: 42 });
+    expect(loanIssue(loan)).toBeNull();
+    const schedule = loanSchedule(loan);
+    expect(schedule.rows).toHaveLength(120);
+    let owed = amount;
+    for (const row of schedule.rows) {
+      expect(row.interest).toBe(Math.round((owed * 850) / 120_000));
+      if (row.month < 120) expect(row.interest + row.principal).toBe(loan.payment);
+      owed -= row.principal;
+      expect(row.outstanding).toBe(owed);
+    }
+    expect(owed).toBe(0);
+    expect(schedule.totalPrincipal).toBe(amount);
+    expect(schedule.rows[119]!.principal).toBeGreaterThanOrEqual(loan.payment - schedule.rows[119]!.interest);
+    // Overpayment over the term ≈ 48.7 % of the amount (BALANCE §6 D); the floored payment adds a little.
+    expect(schedule.totalInterest / amount).toBeGreaterThan(0.48);
+    expect(schedule.totalInterest / amount).toBeLessThan(0.51);
+    expect(schedule.totalPaid).toBe(amount + schedule.totalInterest);
+  });
+
+  it('a payment moves the record along and keeps it valid; after the last one it is gone', () => {
+    let loan: LoanState | null = newLoan(0, 10_000);
     let paid = 0;
-    for (let month = 1; month <= 60; month++) {
+    for (let month = 1; month <= 120; month++) {
       expect(loan, `month ${month}`).not.toBeNull();
-      const due = loanPaymentDue(loan);
-      paid += due.principal;
+      paid += loanPaymentDue(loan).principal;
       loan = loanAfterPayment(loan!);
       if (loan) {
         expect(loanIssue(loan)).toBeNull();
@@ -158,12 +178,85 @@ describe('the loan (GAME_DESIGN §4.3)', () => {
     expect(loanPaymentDue(null)).toEqual({ interest: 0, principal: 0 });
   });
 
+  it('a record whose payment or outstanding amount the schedule does not explain is refused', () => {
+    const loan = newLoan(0, 10_000);
+    expect(loanIssue({ ...loan, payment: 124 })).toMatch(/payment: 124, the schedule says 123/);
+    expect(loanIssue({ ...loan, outstanding: 9_999 })).toMatch(/schedule says 10000/);
+    let later = loan;
+    for (let k = 0; k < 7; k++) later = loanAfterPayment(later)!;
+    expect(outstandingAfter(loan, 7)).toBe(later.outstanding);
+    expect(loanIssue({ ...later, outstanding: later.outstanding + 1 })).toMatch(/outstanding/);
+  });
+
   it('a schedule from the middle lists only what is left', () => {
-    let loan: LoanState | null = newLoan(0);
-    for (let k = 0; k < 55; k++) loan = loanAfterPayment(loan!);
+    let loan: LoanState | null = newLoan(0, 10_000);
+    for (let k = 0; k < 115; k++) loan = loanAfterPayment(loan!);
     const rest = loanSchedule(loan);
-    expect(rest.rows.map((r) => r.month)).toEqual([56, 57, 58, 59, 60]);
+    expect(rest.rows.map((r) => r.month)).toEqual([1, 2, 3, 4, 5]);
     expect(rest.totalPrincipal).toBe(loan!.outstanding);
     expect(loanSchedule(null)).toEqual({ rows: [], totalInterest: 0, totalPrincipal: 0, totalPaid: 0 });
+  });
+
+  it('the schedule of several loans sums them month by month and runs until the last is repaid', () => {
+    let older = newLoan(0, 50_000);
+    for (let k = 0; k < 30; k++) older = loanAfterPayment(older)!;
+    const loans = [older, newLoan(900, 10_000)];
+    const all = loansSchedule(loans);
+    expect(all.rows).toHaveLength(120);
+    const a = loanSchedule(loans[0]!);
+    const b = loanSchedule(loans[1]!);
+    expect(a.rows).toHaveLength(90);
+    for (const row of all.rows) {
+      const x = a.rows[row.month - 1];
+      const y = b.rows[row.month - 1]!;
+      expect(row.interest).toBe((x?.interest ?? 0) + y.interest);
+      expect(row.principal).toBe((x?.principal ?? 0) + y.principal);
+      expect(row.outstanding).toBe((x?.outstanding ?? 0) + y.outstanding);
+    }
+    expect(all.totalPrincipal).toBe(totalDebt(loans));
+    expect(loansSchedule(loans, 12).rows).toEqual(all.rows.slice(0, 12));
+  });
+
+  it('limits (BALANCE §6): whole steps of 5 000 in 5 000..200 000, at most 10 loans, at most 2 000 000 owed; funds do not matter', () => {
+    expect([L.min, L.max, L.step, L.maxCount, L.maxDebt]).toEqual([5_000, 200_000, 5_000, 10, 2_000_000]);
+    expect(loanRefusal([], 5_000)).toBeNull();
+    expect(loanRefusal([], 200_000)).toBeNull();
+    for (const amount of [0, 4_999, 7_500, 12_345, 205_000, -5_000, 5_000.5, Number.NaN]) expect(loanRefusal([], amount), String(amount)).toBe('amount');
+    const ten = Array.from({ length: 10 }, (_, k) => newLoan(k, 200_000));
+    expect(totalDebt(ten)).toBe(2_000_000);
+    expect(loanRefusal(ten.slice(0, 9), 200_000)).toBeNull();
+    expect(loanRefusal(ten, 5_000)).toBe('count'); // the 11th
+    // With the SC4 numbers the debt cap is ten full loans; with room for more loans it binds on its own.
+    const roomy = { ...L, maxCount: 20 };
+    expect(loanRefusal(ten, 5_000, roomy)).toBe('debt');
+    expect(loanRefusal(ten.slice(0, 9), 200_000, roomy)).toBeNull();
+    expect(loanRefusal(ten.slice(0, 9), 205_000, { ...roomy, max: 400_000 })).toBe('debt');
+    expect(largestLoan([])).toBe(200_000);
+    expect(largestLoan(ten)).toBe(0);
+    expect(largestLoan(ten.slice(0, 9), roomy)).toBe(200_000);
+    expect(largestLoan(ten, roomy)).toBe(0);
+  });
+});
+
+describe('tax income (GAME_DESIGN proto-3 §5, AP-01, AP-02)', () => {
+  const counts = (one: number, two: number, three: number, big: number) => ({ 1: one, 2: two, 3: three, big });
+  const empty = counts(0, 0, 0, 0);
+
+  it('rate × income per unit of the stage × residents, or jobs × the job fill; one rounding per zone', () => {
+    const stats = { buildingsByLevel: { R: counts(10, 2, 0, 0), C: counts(4, 0, 0, 0), I: empty }, jobFill: 0.5 };
+    const cap = BALANCE.buildings.capacity;
+    const income = taxIncome(stats, { R: 9, C: 9, I: 9 });
+    const R = (10 * cap.R[1] * incomePerUnitOf('R', 1) + 2 * cap.R[2] * incomePerUnitOf('R', 2)) * 0.09;
+    expect(income.R).toBe(Math.round(R));
+    expect(income.C).toBe(Math.round(4 * cap.C[1] * incomePerUnitOf('C', 1) * 0.5 * 0.09));
+    expect(income.I).toBe(0);
+    expect(taxIncome(stats, { R: 0, C: 0, I: 0 })).toEqual({ R: 0, C: 0, I: 0 });
+  });
+
+  it('larger buildings pay less per resident or job (AP-02)', () => {
+    for (const zone of ['R', 'C', 'I'] as const) {
+      const per = ([1, 2, 3, 'big'] as const).map((stage) => incomePerUnitOf(zone, stage));
+      for (let k = 1; k < per.length; k++) expect(per[k]!, `${zone} stage ${k}`).toBeLessThan(per[k - 1]!);
+    }
   });
 });

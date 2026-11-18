@@ -150,12 +150,18 @@ export interface PlannerOptions {
   frozen?: boolean;
 }
 
+/**
+ * The loan the planner takes, one at a time (the proto-2 habit, until P3-15 teaches it the SC4 loans):
+ * 10 000, the SC4 guide's example amount (payment 123 a month over 120 months).
+ */
+export const PLANNER_LOAN = 10_000;
+
 export const REASONABLE: PlannerOptions = {
   name: 'reasonable',
   description:
     'street grid from the highway, R:C:I ≈ 50:20:30 (medium, high once there is water), power in year 2, water in year 3, ' +
-    'landfills, services by coverage from 1 000 residents, plazas, taxes 7%',
-  taxes: { R: 7, C: 7, I: 7 },
+    'landfills, services by coverage from 1 000 residents, plazas, taxes 9%',
+  taxes: { R: 9, C: 9, I: 9 },
   shares: { R: 0.5, C: 0.2, I: 0.3 },
   density: 'high',
   earlyDensity: 'medium',
@@ -267,7 +273,7 @@ export class PlannerStrategy implements Strategy {
   start(ctx: StrategyContext): void {
     this.#layout = createLayout(ctx.state.world);
     for (const z of ZONE_KEYS) {
-      if (this.options.taxes[z] !== BALANCE.economy.tax.default) {
+      if (this.options.taxes[z] !== BALANCE.taxes.default) {
         ctx.dispatch({ type: 'setTaxRate', zone: z, rate: this.options.taxes[z] });
       }
     }
@@ -430,14 +436,14 @@ export class PlannerStrategy implements Strategy {
     const f = this.options.finance;
     const { economy } = ctx.state;
     if (!f?.loan || economy.loans.length > 0) return false;
-    if (economy.funds + BALANCE.loan.principal - cost < this.options.reserve) return false;
+    if (economy.funds + PLANNER_LOAN - cost < this.options.reserve) return false;
     // The operating result of the last three closed months must cover the payments.
     const recent = economy.history.slice(-3);
     if (recent.length < 3) return false;
     const net = Math.min(...recent.map((m) => m.operatingNet));
-    const due = loanPaymentDue(newLoan(0));
+    const due = loanPaymentDue(newLoan(0, PLANNER_LOAN));
     if (net < f.loanCover * (due.interest + due.principal)) return false;
-    return ctx.dispatch({ type: 'takeLoan' }).ok && this.#canPay(ctx, cost);
+    return ctx.dispatch({ type: 'takeLoan', amount: PLANNER_LOAN }).ok && this.#canPay(ctx, cost);
   }
 
   /** Total cost of the commands as they would apply now (streets overlap, so this is an upper bound). */

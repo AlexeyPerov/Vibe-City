@@ -13,7 +13,19 @@ import { validateCommand } from '../core/rules/validate.ts';
 import { dateOf, monthIndexOf, type GameDate } from '../core/sim/clock.ts';
 import { departmentEffect, type DepartmentEffect } from '../core/sim/departments.ts';
 import { computeBudget, computeStats } from '../core/sim/economy.ts';
-import { loanPaymentDue, loansPaymentDue, loanSchedule, newLoan, sumExpenses, type LoanPayment, type LoanScheduleRow } from '../core/sim/finance.ts';
+import {
+  largestLoan,
+  loanPaymentDue,
+  loansPaymentDue,
+  loanSchedule,
+  loansSchedule,
+  newLoan,
+  sumExpenses,
+  totalDebt,
+  type LoanPayment,
+  type LoanSchedule,
+  type LoanScheduleRow,
+} from '../core/sim/finance.ts';
 import { forecast } from '../core/sim/forecast.ts';
 import { isParkBuilding, parkField, parkShare } from '../core/sim/parks.ts';
 import { allocateServices, cityCoverage, facilityStatus, type CityServices } from '../core/sim/services.ts';
@@ -65,32 +77,46 @@ export interface LoanScheduleRowView extends LoanScheduleRow {
   payment: number;
 }
 
-/** A loan's terms and its schedule of payments from this month's close on. */
-export interface LoanPlanView {
-  principal: number;
-  termMonths: number;
-  /** Interest a year in basis points (the schedule charges a twelfth of it a month). */
-  annualRateBp: number;
+/** Payments month by month from this month's close on (`loansSchedule`), with their totals. */
+export interface ScheduleView {
   rows: LoanScheduleRowView[];
   totalInterest: number;
   totalPrincipal: number;
   totalPaid: number;
 }
 
+/** A new loan's terms and its schedule of payments from this month's close on. */
+export interface LoanPlanView extends ScheduleView {
+  principal: number;
+  termMonths: number;
+  /** Interest a year in basis points (the schedule charges a twelfth of it a month). */
+  annualRateBp: number;
+  /** The annuity payment of every month but the last. */
+  payment: number;
+}
+
 export interface ActiveLoanView extends LoanState {
   monthsLeft: number;
-  /** What this month's close takes. */
+  /** What this month's close takes for this loan. */
   next: LoanPayment;
-  /** The rest of the schedule, this month's payment first. */
-  remaining: LoanPlanView;
 }
 
 export interface LoanView {
-  /** The loan being repaid, `null` when none. */
-  active: ActiveLoanView | null;
-  /** What `takeLoan` gives now and its whole schedule (GAME_DESIGN §4.3: shown before the command). */
+  /** Loans being repaid, in the order taken (up to `loans.maxCount`). */
+  loans: ActiveLoanView[];
+  /** Outstanding principal of every loan together. */
+  debt: number;
+  /** What this month's close takes for every loan together. */
+  next: LoanPayment;
+  /** Every loan's payments together, this month's close first — the same schedule the forecast reads. */
+  schedule: ScheduleView;
+  /** A new loan of `LOAN_OFFER` (or the largest allowed, if less) with its schedule (GAME_DESIGN §4.3: shown before the command). */
   offer: LoanPlanView;
-  /** `takeLoan` is accepted now; otherwise `reason` is the validation issue (`loan_outstanding`). */
+  /** The largest amount a new loan may have now; 0 when none may be taken. */
+  largest: number;
+  /** First day of the open month (`loanOfferView` of another amount starts its schedule here). */
+  monthStartTick: number;
+  /** A new loan of `offer.principal` is accepted now; otherwise `reason` is the validation issue (`loan_limit`, `debt_limit`). */
   available: boolean;
   reason: IssueCode | null;
 }
@@ -104,29 +130,44 @@ export interface BudgetView {
   forecast: Forecast;
 }
 
-function planOf(loan: LoanState, firstMonthStart: number): LoanPlanView {
-  const schedule = loanSchedule(loan);
+/** The amount the loan tab offers first: 10 000, the example of the SC4 guide's payment table (BALANCE §6). */
+export const LOAN_OFFER = 10_000;
+
+function scheduleOf(schedule: LoanSchedule, firstMonthStart: number): ScheduleView {
   return {
-    principal: loan.principal,
-    termMonths: loan.termMonths,
-    annualRateBp: loan.annualRateBp,
-    rows: schedule.rows.map((row, k) => ({ ...row, monthStartTick: firstMonthStart + k * DAYS, payment: row.interest + row.principal })),
+    rows: schedule.rows.map((row) => ({ ...row, monthStartTick: firstMonthStart + (row.month - 1) * DAYS, payment: row.interest + row.principal })),
     totalInterest: schedule.totalInterest,
     totalPrincipal: schedule.totalPrincipal,
     totalPaid: schedule.totalPaid,
   };
 }
 
+/** A new loan of `amount` taken at `tick`: its terms and whole schedule (the loan tab's amount field). */
+export function loanOfferView(amount: number, tick: number): LoanPlanView {
+  const loan = newLoan(tick, amount);
+  return {
+    principal: loan.principal,
+    termMonths: loan.termMonths,
+    annualRateBp: loan.annualRateBp,
+    payment: loan.payment,
+    ...scheduleOf(loanSchedule(loan), monthIndexOf(tick) * DAYS),
+  };
+}
+
 export function loanView(state: GameState): LoanView {
   const monthStart = monthIndexOf(state.tick) * DAYS;
-  // One loan at a time until P3-03 shows the list.
-  const loan = state.economy.loans[0] ?? null;
-  const check = validateCommand(state, { type: 'takeLoan' });
+  const { loans } = state.economy;
+  const largest = largestLoan(loans);
+  const amount = largest > 0 ? Math.min(LOAN_OFFER, largest) : LOAN_OFFER;
+  const check = validateCommand(state, { type: 'takeLoan', amount });
   return {
-    active: loan
-      ? { ...loan, monthsLeft: loan.termMonths - loan.monthsPaid, next: { ...loanPaymentDue(loan) }, remaining: planOf(loan, monthStart) }
-      : null,
-    offer: planOf(newLoan(state.tick), monthStart),
+    loans: loans.map((loan) => ({ ...loan, monthsLeft: loan.termMonths - loan.monthsPaid, next: { ...loanPaymentDue(loan) } })),
+    debt: totalDebt(loans),
+    next: { ...loansPaymentDue(loans) },
+    schedule: scheduleOf(loansSchedule(loans), monthStart),
+    offer: loanOfferView(amount, state.tick),
+    largest,
+    monthStartTick: monthStart,
     available: check.ok,
     reason: check.ok ? null : (check.issues[0]?.code ?? null),
   };

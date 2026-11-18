@@ -1,26 +1,31 @@
 // City-wide settings: tax rates and the city name. No cost, no tiles.
 
 import { BALANCE } from '../config/balance.ts';
+import { isTaxRate, taxPeakAfterChange } from '../sim/taxes.ts';
 import { isZoneKey } from '../types.ts';
 import { accepted, rejected, type CommandOf } from './commands.ts';
 import type { CommandHandler } from './registry.ts';
 
-/** Integer percent within the balance range. */
-export function clampTaxRate(rate: number): number {
-  const { min, max } = BALANCE.economy.tax;
-  return Math.min(max, Math.max(min, Math.round(rate)));
-}
-
+/**
+ * A tax rate (GAME_DESIGN proto-3 §5): a whole percent 0–20 (`BALANCE.taxes`). Income takes the new rate
+ * at once; a change also remembers the rate it replaces for 90 days, which demand reads while it is higher
+ * (`taxPeak`, sim/taxes.ts).
+ */
 export const setTaxRate: CommandHandler<CommandOf<'setTaxRate'>> = {
   validate(_state, cmd) {
     if (!isZoneKey(cmd.zone)) return rejected('invalid_value', 'zone must be R, C or I');
-    if (typeof cmd.rate !== 'number' || !Number.isFinite(cmd.rate)) {
-      return rejected('invalid_value', 'rate must be a finite number');
+    if (!isTaxRate(cmd.rate)) {
+      const { min, max, step } = BALANCE.taxes;
+      return rejected('invalid_value', `rate must be a whole percent ${min}..${max} in steps of ${step}`);
     }
     return accepted();
   },
   apply(state, cmd) {
-    state.economy.taxRates[cmd.zone] = clampTaxRate(cmd.rate);
+    const { economy } = state;
+    const previous = economy.taxRates[cmd.zone];
+    if (previous === cmd.rate) return;
+    economy.taxPeak[cmd.zone] = taxPeakAfterChange(economy.taxPeak[cmd.zone], previous, state.tick);
+    economy.taxRates[cmd.zone] = cmd.rate;
   },
 };
 

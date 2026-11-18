@@ -55,41 +55,43 @@ test('budget: funding sliders preview and apply, the loan being repaid, forecast
   await expect(page.getByTestId('budget-tab-loan')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('budget-tab-loan')).toBeFocused();
 
-  // The demo city has no loan since P3-02 (its autoplayer no longer needs one): take one here, then it is
-  // repaid — what is left and the next payment; a second one is refused with the reason. The schedule lists
-  // the months left; a month on, one less. (Taking one in a town is tested below on e2e-start.)
+  // The demo city repays a loan of its own (P3-03): take another here, then it is repaid — what is left and
+  // the next payment; more loans stay available (up to 10). The schedule of all loans runs as long as the
+  // newest one; a month on, one month less.
+  // (Taking loans of other amounts in a town is tested below on e2e-start.)
   await expect(page.getByTestId('loan-offer')).toBeVisible();
   await page.getByTestId('take-loan').click();
   await expect(page.getByTestId('loan-active')).toBeVisible();
-  const was = (await snapshot(page)).budget!.loan.active!;
-  expect(was.monthsLeft).toBeGreaterThan(2);
+  const had = (await snapshot(page)).budget!.loan.loans.length;
+  const was = (await snapshot(page)).budget!.loan.loans.at(-1)!;
+  expect(was.monthsLeft).toBe(120);
   await expect(page.getByTestId('loan-schedule').locator('tbody tr')).toHaveCount(was.monthsLeft);
   await page.evaluate(() => window.__city!.step(30));
   const repaying = await snapshot(page);
-  const active = repaying.budget!.loan.active!;
+  const loans = repaying.budget!.loan;
+  const active = loans.loans.at(-1)!;
   expect(active.outstanding).toBe(was.outstanding - was.next.principal);
   expect(active.monthsLeft).toBe(was.monthsLeft - 1);
-  await expect(page.getByTestId('loan-active')).toBeVisible();
-  await expect(page.getByTestId('loan-offer')).toHaveCount(0);
-  await expect(page.getByTestId('take-loan')).toBeDisabled();
-  await expect(page.getByTestId('loan-reason')).toContainText('still being repaid');
+  await expect(page.getByTestId('loan-active').locator('tbody tr')).toHaveCount(had);
+  await expect(page.getByTestId('loan-debt')).toContainText(`$${loans.debt.toLocaleString('en-US')}`);
+  await expect(page.getByTestId('take-loan')).toBeEnabled();
   await expect(page.getByTestId('loan-schedule').locator('tbody tr')).toHaveCount(active.monthsLeft);
 
   // The forecast: 12 months, its assumptions, the loan payments in it.
   await page.getByTestId('budget-tab-forecast').click();
   await expect(page.getByTestId('forecast-table').locator('tbody tr')).toHaveCount(12);
   await expect(page.getByTestId('forecast-assumptions').locator('li')).toHaveCount(5);
-  expect((await snapshot(page)).budget!.forecast.months[0]).toMatchObject({ interest: active.next.interest, principal: active.next.principal });
+  expect((await snapshot(page)).budget!.forecast.months[0]).toMatchObject({ interest: loans.next.interest, principal: loans.next.principal });
 
   // A month later: interest is an expense, principal a separate outflow; closed months never change.
   await page.evaluate(() => window.__city!.step(30));
   const closed = await snapshot(page);
-  expect(closed.lastMonth!.expenses.loanInterest).toBe(active.next.interest);
-  expect(closed.lastMonth!.cashflow).toMatchObject({ loanDraws: 0, principalPaid: active.next.principal });
+  expect(closed.lastMonth!.expenses.loanInterest).toBe(loans.next.interest);
+  expect(closed.lastMonth!.cashflow).toMatchObject({ loanDraws: 0, principalPaid: loans.next.principal });
   expect(closed.history.at(-2)).toEqual(repaying.history.at(-1));
   await page.getByTestId('budget-tab-history').click();
   await expect(page.getByTestId('spark-operating')).toBeVisible();
-  await expect(page.getByTestId('history-table').locator('tbody tr').first()).toContainText(`$0 / -$${active.next.principal}`);
+  await expect(page.getByTestId('history-table').locator('tbody tr').first()).toContainText(`$0 / -$${loans.next.principal}`);
 
   // Focus that falls out of the panel onto the page (its element was removed) keeps the keys in the
   // panel: no tool is picked behind it, and Esc still closes it. (A click on the map hands them to the
@@ -106,7 +108,7 @@ test('budget: the loan is shown before it is taken, drawn once, apart from taxes
   // A town without a loan.
   const errors = await boot(page, '?load=fixture:e2e-start&speed=0&autosave=0');
   const before = await snapshot(page);
-  expect(before.budget!.loan.active).toBeNull();
+  expect(before.budget!.loan.loans).toEqual([]);
   await page.getByTestId('open-budget').click();
   const panel = page.getByTestId('budget-panel');
   await expect(panel).toBeVisible();
@@ -116,11 +118,11 @@ test('budget: the loan is shown before it is taken, drawn once, apart from taxes
   const offer = (await snapshot(page)).budget!.loan.offer;
   await expect(page.getByTestId('loan-total')).toContainText(`$${offer.totalPaid.toLocaleString('en-US')}`);
   await expect(page.getByTestId('loan-schedule').locator('tbody tr')).toHaveCount(offer.termMonths);
+  await expect(page.getByTestId('loan-payment')).toHaveText('$123'); // BALANCE §6: 10 000 over 120 months at 8.5 %
   const fundsBefore = (await snapshot(page)).funds;
   await page.getByTestId('take-loan').click();
   await expect(page.getByTestId('loan-active')).toBeVisible();
-  await expect(page.getByTestId('take-loan')).toBeDisabled();
-  await expect(page.getByTestId('loan-reason')).toContainText('still being repaid');
+  await expect(page.getByTestId('take-loan')).toBeEnabled();
   const loaned = await snapshot(page);
   expect(loaned.funds).toBe(fundsBefore + offer.principal);
   expect(loaned.budget!.openMonth.loanDraws).toBe(offer.principal);
@@ -134,16 +136,30 @@ test('budget: the loan is shown before it is taken, drawn once, apart from taxes
   // The forecast has the loan payments in it.
   await page.getByTestId('budget-tab-forecast').click();
   await expect(page.getByTestId('forecast-table').locator('tbody tr')).toHaveCount(12);
-  expect(loaned.budget!.forecast.months[0]).toMatchObject({ interest: 50, principal: 166 });
+  expect(loaned.budget!.forecast.months[0]).toMatchObject({ interest: 71, principal: 52 });
 
   // A month later: interest is an expense, principal a separate outflow, the draw a separate inflow.
   await page.evaluate(() => window.__city!.step(30));
   const closed = await snapshot(page);
-  expect(closed.lastMonth!.expenses.loanInterest).toBe(50);
-  expect(closed.lastMonth!.cashflow).toMatchObject({ loanDraws: 10_000, principalPaid: 166 });
+  expect(closed.lastMonth!.expenses.loanInterest).toBe(71);
+  expect(closed.lastMonth!.cashflow).toMatchObject({ loanDraws: 10_000, principalPaid: 52 });
   expect(closed.history.at(-2)).toEqual(before.history.at(-1)); // closed months never change
   await page.getByTestId('budget-tab-history').click();
-  await expect(page.getByTestId('history-table').locator('tbody tr').first()).toContainText('$10,000 / -$166');
+  await expect(page.getByTestId('history-table').locator('tbody tr').first()).toContainText('$10,000 / -$52');
+
+  // A second loan of another amount: the field steps it, the button and payment follow, the list and the
+  // schedule hold both.
+  await page.getByTestId('budget-tab-loan').click();
+  await page.getByTestId('loan-amount').fill('24000');
+  await page.getByTestId('loan-amount').press('Tab'); // rounded to a step of 5 000
+  await expect(page.getByTestId('take-loan')).toHaveText('Take loan of $25,000');
+  await expect(page.getByTestId('loan-payment')).toHaveText('$309');
+  await page.getByTestId('take-loan').click();
+  await expect(page.getByTestId('loan-active').locator('tbody tr')).toHaveCount(2);
+  const two = (await snapshot(page)).budget!.loan;
+  expect(two.loans.map((l) => l.principal)).toEqual([10_000, 25_000]);
+  await expect(page.getByTestId('loan-debt')).toContainText(`$${two.debt.toLocaleString('en-US')} of $2,000,000`);
+  expect(two.schedule.rows[0]!.payment).toBe(123 + 309);
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   expect(errors).toEqual([]);

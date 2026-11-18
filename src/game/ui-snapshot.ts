@@ -88,10 +88,11 @@ export interface UiSnapshot {
    * Built with the live stats every snapshot (~10–40 µs on top of them on 64–128 maps).
    */
   demandWhy: DemandWhy;
-  /** Rates set by the player (income follows them). */
+  /**
+   * Rates set by the player (income follows them). What demand reads — the set rate or a higher one
+   * remembered for 90 days (P3-03) — is `demandWhy.zones[z].demandRate` and `memoryUntil`.
+   */
   taxRates: PerZone<number>;
-  /** Rates catching up with `taxRates` (demand follows them). */
-  effectiveTaxRates: PerZone<number>;
   /** Budget of the last closed month, `null` before the first one. */
   lastMonth: MonthReport | null;
   /** Up to `finance.historyMonths` (120) closed months, oldest first. */
@@ -239,7 +240,6 @@ export function buildUiSnapshot(
     demand: { ...economy.demand },
     demandWhy: explainDemand(state, live),
     taxRates: { ...economy.taxRates },
-    effectiveTaxRates: { ...economy.effectiveTaxRates },
     lastMonth: economy.lastMonth ? copyJson(economy.lastMonth) : null,
     history: copyJson(economy.history),
     funding: { ...economy.funding },

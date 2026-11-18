@@ -313,9 +313,12 @@ export class UiBridge {
     return this.dispatch({ type: 'setFunding', department, level });
   }
 
-  /** The one loan (P2-03 `takeLoan`); rejected with `loan_outstanding` while one is repaid. */
-  takeLoan(): ValidationResult {
-    return this.dispatch({ type: 'takeLoan' });
+  /**
+   * A loan of `amount` (P3-03 `takeLoan`): 5 000–200 000 in steps of 5 000, up to 10 loans and 2 000 000
+   * owed; free, so it works with negative funds too.
+   */
+  takeLoan(amount: number): ValidationResult {
+    return this.dispatch({ type: 'takeLoan', amount });
   }
 
   /**

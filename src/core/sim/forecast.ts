@@ -1,6 +1,6 @@
-// The conditional 12-month forecast (GAME_DESIGN proto-2 §4.2, P2-03): the city as it is now, run
-// forward through the same money functions as the month close (taxIncome, operatingExpenses,
-// loanPaymentDue). It assumes no growth, no demolition and no new loan, the current taxes and funding;
+// The conditional 12-month forecast (GAME_DESIGN proto-2 §4.2, P2-03; proto-3 §4): the city as it is now,
+// run forward through the same money functions as the month close (taxIncome, operatingExpenses) and the
+// schedule of every loan (`loansSchedule`, which the budget window shows too). It assumes no growth, no demolition and no new loan, the current taxes and funding;
 // buildings under construction already cost upkeep, unfinished housing pays no tax. Read-only: the
 // state and the RNG are left exactly as they were.
 
@@ -9,7 +9,7 @@ import type { Forecast, ForecastAssumption, ForecastMonth } from '../contracts.t
 import type { GameState } from '../state.ts';
 import { monthIndexOf } from './clock.ts';
 import { computeStats } from './economy.ts';
-import { loansAfterPayment, loansPaymentDue, operatingExpenses, sumExpenses, taxIncome } from './finance.ts';
+import { loansSchedule, operatingExpenses, sumExpenses, taxIncome } from './finance.ts';
 
 export const FORECAST_ASSUMPTIONS: readonly ForecastAssumption[] = [
   'no_growth',
@@ -32,9 +32,9 @@ export function forecast(state: GameState, months: number = BALANCE.finance.fore
   const start = monthIndexOf(state.tick) * BALANCE.time.daysPerMonth;
   const rows: ForecastMonth[] = [];
   let funds = economy.funds;
-  let loans = economy.loans;
+  const loans = loansSchedule(economy.loans, months).rows;
   for (let k = 0; k < months; k++) {
-    const { interest, principal } = loansPaymentDue(loans);
+    const { interest, principal } = loans[k] ?? { interest: 0, principal: 0 };
     const operatingExpensesTotal = upkeep + interest;
     funds += taxes - operatingExpensesTotal - principal;
     rows.push({
@@ -45,7 +45,6 @@ export function forecast(state: GameState, months: number = BALANCE.finance.fore
       principal,
       closingFunds: funds,
     });
-    loans = loansAfterPayment(loans);
   }
   const negative = rows.findIndex((m) => m.closingFunds < 0);
   return { months: rows, firstNegative: negative < 0 ? null : negative, assumptions: [...FORECAST_ASSUMPTIONS] };

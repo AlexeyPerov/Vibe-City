@@ -5,10 +5,12 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import type { DemandDriver, DemandFix, DemandTermKey, DemandWhy } from '../../core/sim/economy.ts';
 import type { ZoneKey } from '../../core/types.ts';
-import { formatCount, formatPercent1, formatSigned } from '../format.ts';
+import { dateOf } from '../../core/sim/clock.ts';
+import { formatCount, formatMonthYear, formatSigned } from '../format.ts';
 
 const D = BALANCE.demand;
-const { neutralRate, highFrom } = D.tax;
+const { neutral: neutralRate } = BALANCE.taxes;
+const { highTaxRate } = BALANCE.notifications;
 const { from: capFrom, to: capTo } = D.noPowerCap;
 /** Residents at which the no-power cap reaches zero: a town without power levels off about here. */
 const CAP_ZERO = capFrom + ((capTo - capFrom) * D.max) / (D.max - D.min);
@@ -67,13 +69,15 @@ function termDetail(key: DemandTermKey, why: DemandWhy, zone: ZoneKey): string {
         ? `${people} residents and highway trade want ${whole(z.wanted)} factory jobs; there are ${whole(z.have)}${limit}`
         : `${people} residents want ${whole(z.wanted)} factory jobs; there are ${whole(z.have)}${limit}. No road to the highway: no outside trade`;
     }
-    case 'tax':
-      if (Math.abs(z.effectiveRate - z.taxRate) >= 0.05) {
-        return `In effect ${formatPercent1(z.effectiveRate)} next month, catching up with the rate you set`;
+    case 'tax': {
+      const share = `${formatSigned(Math.round(z.taxFactor * 100))}% of the balance above`;
+      if (z.memoryUntil !== null) {
+        return `Demand remembers ${formatCount(z.demandRate)}% until ${formatMonthYear(dateOf(z.memoryUntil))}: ${share}`;
       }
-      if (z.taxRate < neutralRate) return `Below ${neutralRate}% draws ${NOUNS[zone]}`;
-      if (z.taxRate === neutralRate) return `${neutralRate}% is neutral; above ${highFrom}% demand drops fast`;
-      return `Above ${neutralRate}% holds ${NOUNS[zone]} back; above ${highFrom}% fast`;
+      if (z.taxRate < neutralRate) return `Below ${neutralRate}% draws ${NOUNS[zone]}: ${share}`;
+      if (z.taxRate === neutralRate) return `${neutralRate}% is neutral; above ${highTaxRate}% demand drops fast`;
+      return `Above ${neutralRate}% holds ${NOUNS[zone]} back: ${share}`;
+    }
     case 'desirability':
       return `Homes average ${whole(why.desirabilityR)} (${BALANCE.desirability.base} is neutral)`;
     case 'shortage':
@@ -112,7 +116,7 @@ function hint(why: DemandWhy, zone: ZoneKey): string {
       if (d.sign > 0) return `Low taxes draw ${NOUNS[zone]}: ${MORE[zone]}.`;
       return d.fix === 'taxes'
         ? `Taxes at ${formatCount(z.taxRate)}% hold ${NOUNS[zone]} back: lower them in the budget.`
-        : `Taxes are down to ${formatCount(z.taxRate)}%: demand recovers as the rate in effect catches up.`;
+        : `Taxes are down to ${formatCount(z.taxRate)}%: demand remembers ${formatCount(z.demandRate)}% for up to ${BALANCE.taxes.memoryDays} days.`;
     case 'desirability':
       return d.sign > 0
         ? 'People like living here: zone more homes.'

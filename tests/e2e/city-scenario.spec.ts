@@ -40,7 +40,7 @@ test.use({ viewport: { width: 1280, height: 800 } });
 const ZONE_COST = { low: 10, medium: 20, high: 50 } as const; // BALANCE.money.zoneCost, per tile
 const DENSITY_CODE = { low: 1, medium: 2, high: 3 } as const;
 const ZONE_CODE = { 'zone-r': 1, 'zone-c': 2, 'zone-i': 3 } as const;
-const LOAN = 10_000; // BALANCE.finance.loan.principal
+const LOAN = 10_000; // the loan tab's first offer (LOAN_OFFER)
 
 function tilesOf(a: Tile, b: Tile): Tile[] {
   const out: Tile[] = [];
@@ -210,12 +210,11 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services and a lo
     await expect(page.getByTestId('loan-offer')).toBeVisible();
     await page.getByTestId('take-loan').click();
     await expect(page.getByTestId('loan-active')).toBeVisible();
-    await expect(page.getByTestId('take-loan')).toBeDisabled();
-    await expect(page.getByTestId('loan-reason')).toContainText('still being repaid');
+    await expect(page.getByTestId('take-loan')).toBeEnabled(); // up to 10 loans (P3-03)
     const loaned = await snapshot(page);
     expect(loaned.funds).toBe(before.funds + LOAN);
     await expect(page.getByTestId('hud-funds')).toHaveText(`$${loaned.funds.toLocaleString('en-US')}`);
-    const next = loaned.budget!.loan.active!.next;
+    const next = loaned.budget!.loan.next;
 
     await page.getByTestId('budget-tab-overview').click();
     await expect(page.getByTestId('statement-draw')).toContainText('$10,000');

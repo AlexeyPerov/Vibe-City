@@ -126,7 +126,7 @@ describe('the month close rounds each line once and the ledger adds up (P3-D04)'
     const path = Array.from({ length: 7 }, (_, k) => ({ x: 9, y: HIGHWAY_ROW + 1 + k }));
     charged(state, { type: 'buildRoad', path });
     charged(state, { type: 'zone', rect: { x: 10, y: 6, w: 2, h: 2 }, zone: 'R', density: 'medium' });
-    expect(run(state, { type: 'takeLoan' }).result.ok).toBe(true);
+    expect(run(state, { type: 'takeLoan', amount: 10_000 }).result.ok).toBe(true);
     const ledger = structuredClone(state.economy.ledger);
     closeMonth(state);
     const report = state.economy.lastMonth!;

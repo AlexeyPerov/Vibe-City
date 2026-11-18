@@ -1,11 +1,11 @@
-// Economy (GAME_DESIGN §9, proto-2 §4): city stats, effective taxes, R/C/I demand and the month close
-// of the budget. Runs once a month, after utilities and fields (they write power/water stats and
-// desirability). Every number comes from BALANCE; the money formulas are in finance.ts; the functions
+// Economy (GAME_DESIGN §9, proto-2 §4, proto-3 §5): city stats, R/C/I demand with the tax term as a share
+// of the balance term (sim/taxes.ts) and the month close of the budget. Runs once a month, after utilities
+// and fields (they write power/water stats and desirability). Every number comes from BALANCE; the money formulas are in finance.ts; the functions
 // are pure except `economyMonthly`.
 
 import { BALANCE } from '../config/balance.ts';
 import { openLedger } from '../contracts.ts';
-import type { MonthReport, CityStats, EconomyState, ExpenseItem, GameState, PerZone } from '../state.ts';
+import type { MonthReport, CityStats, ExpenseItem, GameState, PerZone } from '../state.ts';
 import { emptyStageCounts, perZone } from '../state.ts';
 import { isZoneKey, RoadType, ZONE_KEYS, type StageKey, type ZoneKey } from '../types.ts';
 import { stageKeyOf } from '../world/buildings.ts';
@@ -15,9 +15,10 @@ import type { ApplyContext } from '../rules/registry.ts';
 import { monthIndexOf } from './clock.ts';
 import { avgDesirability } from './fields.ts';
 import { cashflowOf, loansAfterPayment, loansPaymentDue, operatingExpenses, sumExpenses, taxIncome } from './finance.ts';
+import { demandTaxRates, taxDemandFactor, taxMemoryUntil } from './taxes.ts';
 import type { MonthClose, SimSystem } from './tick.ts';
 
-const { demand: D, economy: E } = BALANCE;
+const { demand: D } = BALANCE;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -81,12 +82,6 @@ export function summarizeRoads(world: World): RoadSummary {
   return { roadTiles, connected };
 }
 
-/** Demand modifier of an effective tax rate `t` (percent): 0% → +21, 7% → 0, 12% → −15, 15% → −42, 20% → −167. */
-export function taxMod(t: number): number {
-  const { neutralRate, linear, highFrom, quadratic } = D.tax;
-  return linear * (neutralRate - t) - quadratic * Math.max(0, t - highFrom) ** 2;
-}
-
 /**
  * Cap of the housing demand target while the city has no working power plant (D-43): +100 up to
  * `noPowerCap.from` residents, falling linearly to −100 at `noPowerCap.to`. Without electricity a town
@@ -95,17 +90,6 @@ export function taxMod(t: number): number {
 export function noPowerCap(population: number): number {
   const { from, to } = D.noPowerCap;
   return D.max - (D.max - D.min) * clamp((population - from) / (to - from), 0, 1);
-}
-
-/** The effective rates one month later: each moves `catchUp` of the way to the set rate (D-05). */
-export function nextEffectiveRates(economy: Pick<EconomyState, 'taxRates' | 'effectiveTaxRates'>): PerZone<number> {
-  const { catchUp } = E.tax;
-  const next = perZone(() => 0);
-  for (const z of ZONE_KEYS) {
-    const eff = economy.effectiveTaxRates[z];
-    next[z] = eff + (economy.taxRates[z] - eff) * catchUp;
-  }
-  return next;
 }
 
 /** Every term of the demand formula (GAME_DESIGN §9.2), kept apart so the UI and tests can explain it. */
@@ -123,7 +107,10 @@ export interface DemandBreakdown {
   raw: PerZone<number>;
   /** rawWeight · raw: the share of the raw demand in the target. */
   balance: PerZone<number>;
-  /** `taxMod` of the effective rate. */
+  /**
+   * `taxDemandFactor(rate) · |balance|` at the rate demand reads (the remembered peak while it holds,
+   * GAME_DESIGN proto-3 §5): 0 at the neutral rate, up to +35 % of the balance at 0 %, down to −350 % at 20 %.
+   */
   tax: PerZone<number>;
   /** R only: desirabilityFactor · (avg desirability of R tiles − base). */
   desirability: PerZone<number>;
@@ -142,17 +129,17 @@ export interface DemandBreakdown {
 }
 
 /**
- * Demand from the stats, the effective tax rates and the road network. The monthly step updates the
- * effective rates for the month first and passes nothing (`rates` defaults to them); an explanation
- * of the next close passes the rates that close will use (`nextEffectiveRates`). `avgDesirabilityR` is
- * the average desirability of R-zoned tiles (`avgDesirability(state, 'R')`, which the monthly step
- * passes); the default, the neutral `desirability.base`, keeps the modifier at 0.
+ * Demand from the stats, the tax rates demand reads and the road network. `rates` defaults to what demand
+ * reads now (`demandTaxRates` at the state's tick: the monthly step runs on the month's last day); an
+ * explanation of the next close passes the rates of that close's day. `avgDesirabilityR` is the average
+ * desirability of R-zoned tiles (`avgDesirability(state, 'R')`, which the monthly step passes); the
+ * default, the neutral `desirability.base`, keeps the modifier at 0.
  */
 export function computeDemand(
   state: GameState,
   stats: CityStats,
   avgDesirabilityR: number = BALANCE.desirability.base,
-  rates: PerZone<number> = state.economy.effectiveTaxRates,
+  rates: PerZone<number> = demandTaxRates(state.economy, state.tick),
 ): DemandBreakdown {
   const P = stats.population;
   const Jc = stats.jobsC;
@@ -191,7 +178,7 @@ export function computeDemand(
     const raw = (100 * (wanted[z] - have[z])) / Math.max(have[z], D.rawFloor[z]);
     out.raw[z] = clamp(raw, D.min, D.max);
     out.balance[z] = D.rawWeight * out.raw[z];
-    out.tax[z] = taxMod(rates[z]);
+    out.tax[z] = taxDemandFactor(rates[z]) * Math.abs(out.balance[z]) + 0; // + 0: no −0 without a balance
     out.sum[z] = out.balance[z] + out.tax[z] + out.desirability[z] + out.shortage[z];
     out.clamped[z] = clamp(out.sum[z], D.min, D.max);
     out.target[z] = Math.min(out.cap[z], out.clamped[z]);
@@ -225,7 +212,7 @@ export interface DemandDriver {
   term: DemandTermKey;
   /** 1: it pushes demand up; −1: it holds demand back. */
   sign: 1 | -1;
-  /** `null`: nothing to do but wait (taxes already lowered, the effective rate still catching up). */
+  /** `null`: nothing to do but wait (taxes already lowered, demand still remembers the higher rate). */
   fix: DemandFix | null;
 }
 
@@ -247,10 +234,14 @@ export interface ZoneDemandWhy {
   have: number;
   /** Raw demand is past ±100: `balance` is at its largest. */
   balanceAtLimit: boolean;
-  /** The rate the player set, percent. */
+  /** The rate the player set, percent (income uses it). */
   taxRate: number;
-  /** The effective rate the next close uses (it catches up with the set rate, D-05). */
-  effectiveRate: number;
+  /** The rate the next close's demand reads: the set one, or a higher one remembered for 90 days. */
+  demandRate: number;
+  /** While a higher remembered rate holds demand back: the tick it stops, else `null`. */
+  memoryUntil: number | null;
+  /** `taxDemandFactor(demandRate)`: the tax term as a share of |balance| (+0.35 … −3.5). */
+  taxFactor: number;
   /** `null`: nothing moves the target by `DRIVER_MIN` points or more. */
   driver: DemandDriver | null;
 }
@@ -295,8 +286,8 @@ function driverOf(zone: ZoneKey, terms: readonly DemandTerm[], b: DemandBreakdow
       if (zone === 'R') return { term: 'balance', sign, fix: b.target.C >= b.target.I ? 'zone_C' : 'zone_I' };
       return { term: 'balance', sign, fix: zone === 'I' && !b.connected ? 'road' : 'zone_R' };
     case 'tax':
-      // A rate at or below the neutral one costs nothing in the long run: the effective rate catches up.
-      return { term: 'tax', sign, fix: sign > 0 ? more : taxRate > D.tax.neutralRate ? 'taxes' : null };
+      // A rate at or below the neutral one costs nothing once the memory of a higher one runs out.
+      return { term: 'tax', sign, fix: sign > 0 ? more : taxRate > BALANCE.taxes.neutral ? 'taxes' : null };
     case 'desirability':
       return { term: 'desirability', sign, fix: sign > 0 ? more : 'desirability' };
     default:
@@ -306,13 +297,14 @@ function driverOf(zone: ZoneKey, terms: readonly DemandTerm[], b: DemandBreakdow
 
 /**
  * Why each zone's demand is what it is: the target the next month close would compute if the month
- * ended today — the city as it stands (`computeStats`), the effective rates after the close's catch-up
- * (`nextEffectiveRates`), the desirability of R tiles and the power and water figures as the state has
+ * ended today — the city as it stands (`computeStats`), the tax rates demand reads on the close's day
+ * (`demandTaxRates`: a remembered peak may run out before it), the desirability of R tiles and the power and water figures as the state has
  * them — split into its terms, and where the smoothing takes the demand from its value now. The same
  * `computeDemand` the monthly step runs: `next` is what `economyMonthly` would set on this state.
  */
 export function explainDemand(state: GameState, stats: CityStats = computeStats(state)): DemandWhy {
-  const rates = nextEffectiveRates(state.economy);
+  const closeTick = (monthIndexOf(state.tick) + 1) * BALANCE.time.daysPerMonth - 1;
+  const rates = demandTaxRates(state.economy, closeTick);
   const desirabilityR = avgDesirability(state, 'R');
   const b = computeDemand(state, stats, desirabilityR, rates);
   const zone = (z: ZoneKey): ZoneDemandWhy => {
@@ -334,7 +326,9 @@ export function explainDemand(state: GameState, stats: CityStats = computeStats(
       have: b.have[z],
       balanceAtLimit: b.raw[z] >= D.max || b.raw[z] <= D.min,
       taxRate,
-      effectiveRate: rates[z],
+      demandRate: rates[z],
+      memoryUntil: taxMemoryUntil(state.economy, z, closeTick),
+      taxFactor: taxDemandFactor(rates[z]),
       driver: driverOf(z, terms, b, stats, taxRate),
     };
   };
@@ -358,7 +352,7 @@ export interface MonthBudget {
 }
 
 /**
- * Tax income at the set (not effective) tax rates and operating expenses of the month by line: the
+ * Tax income at the rates set now (not the remembered peak) and operating expenses of the month by line: the
  * upkeep of roads, utilities and civic buildings at the current funding and the interest the loan
  * charges at this close (finance.ts). Every line is whole dollars, so funds stay integer. `taxStats`
  * is the city the month taxes: the snapshot of the close's first step (ARCHITECTURE §4), before a fire.
@@ -439,7 +433,7 @@ function closeBudget(state: GameState, stats: CityStats, taxStats: CityStats, ct
 
 /**
  * The monthly step (ARCHITECTURE proto-2 §4, step 8), on the last day of a month:
- * stats after the close → effective taxes → demand (smoothed) → the budget close (taxes of the
+ * stats after the close → demand (smoothed, taxes at the rates demand reads today) → the budget close (taxes of the
  * month's snapshot, upkeep of the current objects and funding, loan, ledger, history). Without a
  * `month` (a direct call) the month taxes the city as it is now.
  */
@@ -447,7 +441,6 @@ export function economyMonthly(state: GameState, ctx: ApplyContext, month?: Mont
   const { economy } = state;
   const stats = computeStats(state);
   state.stats = stats;
-  economy.effectiveTaxRates = nextEffectiveRates(economy);
   economy.demand = computeDemand(state, stats, avgDesirability(state, 'R')).demand;
   closeBudget(state, stats, month?.snapshot ?? stats, ctx);
 }

@@ -94,7 +94,8 @@ describe('neutral defaults of a new city (P2-00, P3-00)', () => {
     expect(state.economy.strikes).toEqual({ police: null, fire: null, education: null, health: null });
     expect(state.economy.strikes).toEqual(noStrikes());
     expect(state.economy.taxPeak).toEqual(defaultTaxPeaks());
-    expect(state.economy.taxPeak.R).toEqual({ rate: 7, untilTick: 0 });
+    expect(state.economy.taxPeak.R).toEqual({ rate: 9, untilTick: 0 });
+    expect(state.economy.taxRates).toEqual({ R: 9, C: 9, I: 9 });
     expect(state.economy.ordinances).toEqual([]);
     expect(stateIssue(state)).toBeNull();
   });
@@ -163,7 +164,7 @@ describe('state checks (P2-00, P3-00)', () => {
 
   it('state: options, incident RNG, waste store, loans, strikes, tax memory and ordinances', () => {
     const fresh = () => createNewGame({ seed: 3, size: 32 });
-    const loan = { principal: 10_000, outstanding: 10_000, termMonths: 60, annualRateBp: 600, payment: 166, monthsPaid: 0, takenTick: 0 };
+    const loan = { principal: 10_000, outstanding: 10_000, termMonths: 120, annualRateBp: 850, payment: 123, monthsPaid: 0, takenTick: 0 };
     const broken: [(s: ReturnType<typeof fresh>) => void, RegExp][] = [
       [(s) => (s.economy.funding.parks = 7), /funding\.parks|parks/],
       [(s) => ((s.options as unknown as Record<string, unknown>).localFires = 'yes'), /localFires/],
@@ -175,6 +176,10 @@ describe('state checks (P2-00, P3-00)', () => {
       [(s) => (s.world.zone[11] = ZoneType.Landfill + 1), /unknown zone/],
       [(s) => (s.economy.loans = null as never), /loans: expected a list/],
       [(s) => (s.economy.loans = Array.from({ length: 11 }, () => ({ ...loan }))), /at most 10 loans/],
+      [(s) => (s.economy.loans = Array.from({ length: 10 }, () => ({ ...loan, principal: 205_000, outstanding: 205_000, payment: 2_541 }))), /at most 2000000 owed/],
+      [(s) => (s.economy.loans = [{ ...loan, payment: 166 }]), /loans\[0\]\.payment/],
+      [(s) => (s.economy.taxRates.R = 7.5), /taxRates\.R/],
+      [(s) => (s.economy.taxRates.I = 21), /taxRates\.I/],
       [(s) => (s.economy.loans = [{ ...loan, outstanding: 9_000 }]), /loans\[0\]\.outstanding/],
       [(s) => (s.economy.loans = [{ ...loan, extra: 1 } as never]), /loans\[0\]\.extra: unexpected key/],
       [(s) => (s.economy.loans = [{ ...loan, takenTick: 90 }, { ...loan, takenTick: 30 }]), /in the order they were taken/],

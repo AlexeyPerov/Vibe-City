@@ -245,10 +245,45 @@ export const PROTO3_BALANCE = {
    */
   strikes: { efficiency: 0.2, months: 18, endFunding: 90, endGrade: 4, chance: 0.4, power: 2 },
 
-  // ------------------------------------------------------------------ P3-00: bounds of the v3 state
+  // ------------------------------------------------------------------ P3-03: loans and taxes (GAME_DESIGN §4, §5)
 
-  /** Loans outstanding at once (`economy.loans`) — BALANCE §6 P. The rest of the loan rules: P3-03. */
-  loans: { maxCount: 10 },
+  /**
+   * Loans (`economy.loans`, `takeLoan { amount }`) — BALANCE §6 P: an amount in whole steps of 5 000 from
+   * 5 000 to 200 000; at most 10 loans at once and 2 000 000 owed in all (outstanding principal of every
+   * loan with the new one); 8.5 % a year, fixed (850 bp; r = 0.085 / 12 a month); 120 months; the annuity
+   * payment `⌊P · r / (1 − (1 + r)^−120)⌋` (X18), the last one takes the rest. Allowed with negative funds.
+   */
+  loans: { maxCount: 10, step: 5000, min: 5000, max: 200000, maxDebt: 2000000, termMonths: 120, annualRateBp: 850 },
+
+  /**
+   * Taxes R/C/I (`economy.taxRates`, `setTaxRate`): whole percent 0–20 (BALANCE §9 F; the step 1 — AP-18,
+   * SC4 likely 0.1), 9 by default and neutral (BALANCE §9 P: 9.0 % below 150 000 residents, which proto-3
+   * cities do not reach).
+   */
+  taxes: {
+    min: 0,
+    max: 20,
+    step: 1,
+    default: 9,
+    neutral: 9,
+    /** Demand reads the highest rate of the last 90 days (`economy.taxPeak`) — BALANCE §9 P; income the rate now. */
+    memoryDays: 90,
+    /**
+     * Effect on demand as a share of the zone's balance term (`taxDemandFactor`, BALANCE §9 P limits, shape
+     * AP-03): below neutral linear up to `+low` at 0 % (+35 %); above it `−high · ((t − neutral) / (max −
+     * neutral))^power` down to −350 % at 20 % (10 % → −2.9 %, 12 % → −26 %, 15 % → −104 %). The term is
+     * `factor · |balance|`, so a high rate deepens a negative balance too.
+     */
+    demand: { low: 0.35, high: 3.5, power: 2 },
+    /**
+     * Income a month per resident (R) or filled job (C, I) of a stage-1 building at a 100 % rate — AP-01
+     * (SC4: rate × building value × occupancy, scale unknown; a placeholder until P3-15, ≈ the proto-2
+     * income of 8 / 10 / 8 at 7 % carried to 9 %). Larger buildings pay less per head — AP-02 (BALANCE §9
+     * P, no numbers): `stageFactor` of the stage, a merged 2×2 least.
+     */
+    incomePerUnit: { R: 7, C: 8.5, I: 7 },
+    stageFactor: { 1: 1, 2: 0.9, 3: 0.8, big: 0.7 },
+  },
 
   // ------------------------------------------------------------------ P3-00: bridge (DECISIONS P3-D09)
 

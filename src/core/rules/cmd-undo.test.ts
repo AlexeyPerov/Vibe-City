@@ -78,7 +78,7 @@ describe('undo (P2-D52): each build action is reversed exactly and refunded', ()
       { type: 'bulldoze', rect: { x: 0, y: 0, w: 1, h: 1 } },
       { type: 'dezone', rect: { x: 0, y: 0, w: 1, h: 1 } },
       { type: 'setTaxRate', zone: 'R', rate: 7 },
-      { type: 'takeLoan' },
+      { type: 'takeLoan', amount: 10_000 },
       { type: 'setFunding', department: 'parks', level: 50 },
     ];
     for (const cmd of other) expect(isUndoableCommand(cmd), cmd.type).toBe(false);

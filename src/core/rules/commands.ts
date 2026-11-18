@@ -65,8 +65,12 @@ export type Command =
    * `setFunding` of the department. Free, like `setFunding`.
    */
   | { type: 'setBuildingFunding'; id: number; funding?: number; fleetFunding?: number }
-  /** The one loan of `BALANCE.loan` (P2-03): paid out at once as a loan draw; `loan_outstanding` while one runs. */
-  | { type: 'takeLoan' }
+  /**
+   * A loan of `amount` (`cmd-finance.ts`, P3-03, GAME_DESIGN proto-3 §4): whole steps of 5 000 from 5 000 to
+   * 200 000, at most 10 loans and 2 000 000 owed (`BALANCE.loans`); paid out at once as a loan draw, also
+   * with negative funds; repaid by the SC4 annuity at every month close.
+   */
+  | { type: 'takeLoan'; amount: number }
   /**
    * Reverses one earlier build action (`cmd-undo.ts`, DECISIONS P2-D52) and refunds what it charged, while
    * the month it was applied in is still open and the world still shows what it did. `action` is the
@@ -184,8 +188,12 @@ export type IssueCode =
   | 'unknown_building'
   /** P3-02: the building has no funding of its own (`funding`) or no buses or ambulances (`fleetFunding`). */
   | 'no_own_funding'
-  /** P2-03: a loan is outstanding; a second one is refused. */
-  | 'loan_outstanding'
+  /** P3-03: the loan amount is not a whole step of 5 000 within 5 000..200 000. */
+  | 'loan_amount'
+  /** P3-03: 10 loans are already being repaid. */
+  | 'loan_limit'
+  /** P3-03: with this loan the city would owe more than 2 000 000. */
+  | 'debt_limit'
   /** P2-D52: the month the action was applied in has closed (its upkeep and effects are booked). */
   | 'undo_expired'
   /** P2-D52: the tiles no longer show what the action did (bulldozed, rezoned, paved over…). */

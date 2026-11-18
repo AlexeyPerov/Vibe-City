@@ -6,6 +6,7 @@
 import { BALANCE } from './config/balance.ts';
 import { catalogSpec, placeableSpec } from './config/civic.ts';
 import { ledgerIssue, loanIssue, monthReportIssue } from './contracts.ts';
+import { isTaxRate } from './sim/taxes.ts';
 import type { GameState } from './state.ts';
 import { fundingMax, isFundingLevel } from './state.ts';
 import { DEPARTMENTS, isOrdinanceId, isZoneKey, SERVICE_KINDS, ZONE_KEYS } from './types.ts';
@@ -77,6 +78,7 @@ export function financeIssue(state: GameState): string | null {
   if (!Array.isArray(economy.loans)) return 'state.economy.loans: expected a list';
   const most = BALANCE.loans.maxCount;
   if (economy.loans.length > most) return `state.economy.loans: at most ${most} loans`;
+  let debt = 0;
   for (let k = 0; k < economy.loans.length; k++) {
     const loan = economy.loans[k];
     if (!isPlainRecord(loan)) return `state.economy.loans[${k}]: expected a loan`;
@@ -85,7 +87,9 @@ export function financeIssue(state: GameState): string | null {
     const issue = loanIssue(economy.loans[k]!);
     if (issue) return `state.economy.loans[${k}].${issue}`;
     if (k > 0 && economy.loans[k]!.takenTick < economy.loans[k - 1]!.takenTick) return 'state.economy.loans: in the order they were taken';
+    debt += economy.loans[k]!.outstanding;
   }
+  if (debt > BALANCE.loans.maxDebt) return `state.economy.loans: at most ${BALANCE.loans.maxDebt} owed`;
   if (typeof economy.ledger !== 'object' || economy.ledger === null) return 'state.economy.ledger: expected an object';
   const ledger = ledgerIssue(economy.ledger, economy.funds);
   if (ledger) return `state.economy.ledger: ${ledger}`;
@@ -99,7 +103,7 @@ export function financeIssue(state: GameState): string | null {
 
 /**
  * Proto-3 storage of the economy (ARCHITECTURE proto-3 §2): a strike entry for each of the four services
- * (`null` or `{ untilTick }`), the tax memory of each zone (a rate in the tax range and a tick), and the
+ * (`null` or `{ untilTick }`), the tax rates and memory of each zone (rates in the tax range, a tick), and the
  * enacted ordinances — known ids, sorted, each once.
  */
 export function economyV3Issue(state: GameState): string | null {
@@ -114,15 +118,18 @@ export function economyV3Issue(state: GameState): string | null {
       return `state.economy.strikes.${service}: expected null or { untilTick }`;
     }
   }
+  const { taxRates } = state.economy;
+  for (const zone of ZONE_KEYS) {
+    if (!isTaxRate(taxRates[zone])) return `state.economy.taxRates.${zone}: expected a whole percent ${BALANCE.taxes.min}..${BALANCE.taxes.max}`;
+  }
   if (!isPlainRecord(taxPeak)) return 'state.economy.taxPeak: expected an object';
   const zoneKeys = keysIssue(taxPeak, ZONE_KEYS);
   if (zoneKeys) return `state.economy.taxPeak.${zoneKeys}`;
-  const { min, max } = BALANCE.economy.tax;
+  const { min, max } = BALANCE.taxes;
   for (const zone of ZONE_KEYS) {
     const peak = taxPeak[zone];
     if (!isPlainRecord(peak) || keysIssue(peak, ['rate', 'untilTick']) !== null) return `state.economy.taxPeak.${zone}: expected { rate, untilTick }`;
-    const rate: unknown = peak.rate;
-    if (typeof rate !== 'number' || !Number.isInteger(rate) || rate < min || rate > max) return `state.economy.taxPeak.${zone}.rate: expected ${min}..${max}`;
+    if (!isTaxRate(peak.rate)) return `state.economy.taxPeak.${zone}.rate: expected ${min}..${max}`;
     if (!isUint32(peak.untilTick)) return `state.economy.taxPeak.${zone}.untilTick: expected a whole tick`;
   }
   if (!Array.isArray(ordinances)) return 'state.economy.ordinances: expected a list';

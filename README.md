@@ -102,9 +102,11 @@ first steps** at the top of the Controls window (`?`) brings it back.
    stage-3 neighbours with strong demand and high desirability can merge into a 2×2 landmark.
    Pollution (industry, power plants), highway noise and abandoned buildings lower desirability;
    trees, shops nearby (for homes) and customers nearby (for shops) raise it.
-6. **Budget** sets the residential, commercial and industrial tax rates (0–20 %, 7 % to start).
-   Income follows the rate at once, demand reacts over a few months; above ~12 % growth slows
-   sharply. Roads, plants, pumps and public buildings cost upkeep every month. Running out of money
+6. **Budget** sets the residential, commercial and industrial tax rates (0–20 %, 9 % to start and
+   neutral). Income follows the rate at once; demand reads the highest rate of the last 90 days, so a
+   raise bites at once and a cut helps only after three months. Below 9 % a zone's demand gains up to
+   a third more, above it loses up to three and a half times as much (at 20 %) — above ~12 % growth
+   stops fast. Roads, plants, pumps and public buildings cost upkeep every month. Running out of money
    does not end the game, but you cannot build until the balance is positive again. The panel's tabs:
    - **Overview** — taxes and the month statement: the operating result (taxes minus upkeep and
      interest) apart from loan money, building costs and loan repayments; this month shows what is
@@ -112,9 +114,10 @@ first steps** at the top of the Controls window (`?`) brings it back.
    - **Funding** — police, fire, education, health, parks and waste, 0–100 % in steps of 5. While you
      drag a slider it shows the upkeep and capacity the department will have; at 0 % its buildings stop
      but still cost a fifth of their upkeep. Funding is free to change, also in debt.
-   - **Loan** — one loan of $10,000 over 60 months at 0.5 % a month: the first payment, the total cost
-     and the whole schedule are shown before you press *Take loan*. A second loan waits until the
-     first is repaid.
+   - **Loan** — loans of $5,000–$200,000 (steps of $5,000), up to 10 at once and $2,000,000 owed,
+     each repaid over 120 months at 8.5 % a year in equal payments ($123 a month per $10,000): the
+     payment, the total cost and the schedule are shown before you press *Take loan*; with loans
+     running, the tab lists them and the schedule of all of them together.
    - **Forecast** — a conditional 12-month forecast (no growth, current taxes and funding, the exact
      loan payments) and the month funds would go below zero.
    - **History** — charts and a table of up to 120 closed months.
@@ -306,11 +309,11 @@ tooltip always shows the exact price before you pay.
 | Landfill | $40 a tile | $4 a tile | — | Holds 2,500 units, takes 50 a month |
 | Recycling center (3×2) | $5,000 | $350 | $450 | Up to 250 units of new waste a month |
 | Waste-to-energy plant (4×4) | $25,000 | $1,000 | $2,250 | Burns 500 units a month; pollutes |
-| Loan | $10,000 once | ~$216 → $167 | — | 60 months at 0.5 % a month on what is still owed |
+| Loan | $5,000–$200,000 in steps of $5,000 | $123 per $10,000 | — | up to 10 loans and $2,000,000 owed; 120 months at 8.5 % a year, equal monthly payments |
 
 All parks together add at most +15 to a lot (shops get three quarters, industry nothing). Taxes bring
-up to $8 a resident, $10 a shop job and $8 a factory job a month at 100 %; at the starting 7 % that is
-about $0.56–0.70 a month each.
+$7 a resident, $8.50 a shop job and $7 a factory job a month at 100 % in the smallest buildings and up
+to 30 % less in the largest; at the starting 9 % that is about $0.44–0.77 a month each.
 
 ## Controls
 

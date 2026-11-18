@@ -16,7 +16,7 @@ import type { Command, CommandOf } from './commands.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
 
-const LOAN = BALANCE.loan;
+const LOAN = { principal: 10_000, annualRateBp: BALANCE.loans.annualRateBp };
 
 /** Steps to the next month close with the real systems; returns the closed report. */
 function closeMonth(state: GameState, commands: Command[] = []): MonthReport {
@@ -202,64 +202,82 @@ describe('funding of buildings (P3-02)', () => {
   });
 });
 
-describe('takeLoan (P2-03)', () => {
-  it('pays the principal out at once as a loan draw; a second loan is refused and changes nothing', () => {
+describe('takeLoan { amount } (P3-03, GAME_DESIGN proto-3 §4)', () => {
+  it('pays the amount out at once as a loan draw; the record carries the SC4 term, rate and annuity', () => {
     const state = blankGame();
     const funds = state.economy.funds;
-    const { result } = run(state, { type: 'takeLoan' });
+    const { result } = run(state, { type: 'takeLoan', amount: 10_000 });
     expect(result).toEqual({ ok: true, cost: 0, affected: [], issues: [] });
     expect(state.economy.funds).toBe(funds + LOAN.principal);
     expect(state.economy.ledger.loanDraws).toBe(LOAN.principal);
     expect(state.economy.ledger.capitalOutflows).toBe(0);
-    expect(state.economy.loans).toHaveLength(1);
-    expect(state.economy.loans[0]).toMatchObject({
-      principal: LOAN.principal,
-      outstanding: LOAN.principal,
-      annualRateBp: LOAN.annualRateBp,
-      monthsPaid: 0,
-      takenTick: 0,
-    });
-    const snapshot = structuredClone(state.economy);
-    expect(run(state, { type: 'takeLoan' }).result).toMatchObject({ ok: false, cost: 0, issues: [{ code: 'loan_outstanding' }] });
-    expect(state.economy).toEqual(snapshot);
+    expect(state.economy.loans).toEqual([
+      { principal: 10_000, outstanding: 10_000, termMonths: 120, annualRateBp: 850, payment: 123, monthsPaid: 0, takenTick: 0 },
+    ]);
   });
 
-  it('negative funds do not block the first loan', () => {
+  it('up to 10 loans at once, each its own amount; the 11th and a bad amount are refused and change nothing', () => {
+    const state = blankGame();
+    for (const amount of [5_000, 10_000, 200_000]) expect(run(state, { type: 'takeLoan', amount }).result.ok, String(amount)).toBe(true);
+    for (const amount of [0, 2_500, 12_000, 205_000, 1e9]) {
+      expect(run(state, { type: 'takeLoan', amount }).result, String(amount)).toMatchObject({ ok: false, cost: 0, issues: [{ code: 'loan_amount' }] });
+    }
+    for (let k = 3; k < 10; k++) expect(run(state, { type: 'takeLoan', amount: 200_000 }).result.ok).toBe(true);
+    expect(state.economy.loans).toHaveLength(10);
+    expect(state.economy.loans.reduce((s, l) => s + l.outstanding, 0)).toBe(5_000 + 10_000 + 8 * 200_000);
+    const snapshot = structuredClone(state.economy);
+    expect(run(state, { type: 'takeLoan', amount: 5_000 }).result).toMatchObject({ ok: false, cost: 0, issues: [{ code: 'loan_limit' }] });
+    expect(state.economy).toEqual(snapshot);
+    expect(financeIssue(state)).toBeNull();
+  });
+
+  it('more than 2 000 000 owed is refused (debt_limit), checked before the count would be', () => {
+    const state = blankGame();
+    for (let k = 0; k < 10; k++) run(state, { type: 'takeLoan', amount: 200_000 });
+    expect(state.economy.loans.reduce((s, l) => s + l.outstanding, 0)).toBe(BALANCE.loans.maxDebt);
+    // Ten full loans are exactly the cap: drop one record and the debt still holds the next loan back
+    // only when it would pass 2 000 000 (here it does not: room for one more 200 000).
+    state.economy.loans.pop();
+    expect(validateCommand(state, { type: 'takeLoan', amount: 200_000 }).ok).toBe(true);
+    // A heavier record (a larger loan of an older build) would leave less room.
+    state.economy.loans[0] = { ...state.economy.loans[0]!, principal: 400_000, outstanding: 400_000, payment: 4_959 };
+    expect(validateCommand(state, { type: 'takeLoan', amount: 5_000 })).toMatchObject({ ok: false, issues: [{ code: 'debt_limit' }] });
+  });
+
+  it('negative funds do not block a loan', () => {
     const state = inDebt(-3_000);
-    expect(run(state, { type: 'takeLoan' }).result.ok).toBe(true);
+    expect(run(state, { type: 'takeLoan', amount: 10_000 }).result.ok).toBe(true);
     expect(state.economy.funds).toBe(-3_000 + LOAN.principal);
     expect(financeIssue(state)).toBeNull();
   });
 
   it('the draw is not income: the month shows it in the cash flow, the operating result does not', () => {
     const state = taxedTown();
-    const report = closeMonth(state, [{ type: 'takeLoan' }]);
-    expect(report.cashflow).toMatchObject({ loanDraws: LOAN.principal, principalPaid: 166 });
+    const report = closeMonth(state, [{ type: 'takeLoan', amount: 10_000 }]);
+    // Month 1 of 10 000: interest round(10 000 · 850 / 120 000) = 71, principal 123 − 71 = 52.
+    expect(report.cashflow).toMatchObject({ loanDraws: LOAN.principal, principalPaid: 52 });
     expect(report.population).toBeGreaterThan(0);
-    expect(report.income.R).toBe(Math.round((report.population * BALANCE.economy.incomePerUnit.R * 7) / 100));
     expect(report.cashflow!.taxes).toBe(report.income.R);
-    expect(report.expenses.loanInterest).toBe(50); // the month of the draw pays interest already
-    expect(report.operatingNet).toBe(report.income.R - 50);
-    expect(report.cashflow!.closingFunds - report.cashflow!.openingFunds).toBe(LOAN.principal + report.operatingNet - 166);
+    expect(report.expenses.loanInterest).toBe(71); // the month of the draw pays interest already
+    expect(report.operatingNet).toBe(report.income.R - 71);
+    expect(report.cashflow!.closingFunds - report.cashflow!.openingFunds).toBe(LOAN.principal + report.operatingNet - 52);
   });
 
-  it('60 closes repay it to 0: principal adds up to the loan, the last payment takes the rest, payments go through in debt', () => {
+  it('120 closes repay it to 0: principal adds up to the loan, the last payment takes the rest, payments go through in debt', () => {
     const state = inDebt(-2_000);
-    run(state, { type: 'takeLoan' });
+    run(state, { type: 'takeLoan', amount: 10_000 });
     state.economy.funds = -20_000; // deep in debt from now on (the ledger follows)
     state.economy.ledger = openLedger(-20_000);
     const reports: MonthReport[] = [];
-    for (let m = 0; m < 60; m++) reports.push(closeMonth(state));
+    for (let m = 0; m < 120; m++) reports.push(closeMonth(state));
     expect(state.economy.loans).toEqual([]);
     const principal = reports.map((r) => r.cashflow!.principalPaid);
+    const interest = reports.map((r) => r.expenses.loanInterest);
     expect(principal.reduce((a, b) => a + b, 0)).toBe(LOAN.principal);
-    expect(principal.slice(0, 59).every((p) => p === 166)).toBe(true);
-    expect(principal[59]).toBe(206);
+    for (let m = 0; m < 119; m++) expect(principal[m]! + interest[m]!, `month ${m + 1}`).toBe(123);
+    expect(principal[119]! + interest[119]!).toBeGreaterThan(123); // the floored payment leaves a little for the last
     expect(reports.every((r) => r.funds < 0)).toBe(true);
     for (const r of reports) expect(monthReportIssue(r)).toBeNull();
-    // Then a new loan is possible again.
-    expect(run(state, { type: 'takeLoan' }).result.ok).toBe(true);
-    expect(closeMonth(state).cashflow!.principalPaid).toBe(166);
   });
 });
 
@@ -277,7 +295,7 @@ describe('the ledger of the open month (P2-03)', () => {
       { type: 'placeBuilding', kind: 'park', x: 12, y: HIGHWAY_ROW + 2 },
       { type: 'placeBuilding', kind: 'coal_plant', x: 14, y: HIGHWAY_ROW + 2 },
       { type: 'setTaxRate', zone: 'R', rate: 10 },
-      { type: 'takeLoan' },
+      { type: 'takeLoan', amount: 10_000 },
       { type: 'bulldoze', rect: { x: 14, y: HIGHWAY_ROW + 2, w: 1, h: 1 } },
     ];
     let capital = 0;
@@ -291,7 +309,7 @@ describe('the ledger of the open month (P2-03)', () => {
     expect(capital).toBe(opening + LOAN.principal - state.economy.funds);
     // A rejected command and previews post nothing.
     const ledger = structuredClone(state.economy.ledger);
-    expect(run(state, { type: 'takeLoan' }).result.ok).toBe(false);
+    expect(run(state, { type: 'takeLoan', amount: 12_345 }).result.ok).toBe(false);
     expect(run(state, { type: 'placeBuilding', kind: 'park', x: 12, y: HIGHWAY_ROW + 2 }).result.ok).toBe(false);
     validateCommand(state, { type: 'buildRoad', path: [{ x: 20, y: 20 }] });
     expect(state.economy.ledger).toEqual(ledger);
@@ -323,7 +341,7 @@ describe('the ledger of the open month (P2-03)', () => {
   it('a deficit is an operating one: a loan draw does not hide it', () => {
     const state = blankGame();
     stampPlaceable(state, 'primary_school', 10, 20); // upkeep, no taxes
-    const report = closeMonth(state, [{ type: 'takeLoan' }]);
+    const report = closeMonth(state, [{ type: 'takeLoan', amount: 10_000 }]);
     expect(report.operatingNet).toBeLessThan(0);
     expect(report.cashflow!.closingFunds).toBeGreaterThan(report.cashflow!.openingFunds);
     expect(state.economy.deficitStreak).toBe(1);

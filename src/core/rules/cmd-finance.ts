@@ -1,19 +1,19 @@
-// Funding and the loan (GAME_DESIGN proto-2 §4.1, §4.3; proto-3 §3, P3-02). All are free commands, so
+// Funding and loans (GAME_DESIGN proto-2 §4.1, §4.3; proto-3 §3, §4, P3-02, P3-03). All are free commands, so
 // they work with negative funds too (only a cost is refused then, D-20). Funding changes what facilities
 // can do and their upkeep from now on; the month's expense is taken at its close, the history is never
 // rewritten. `setFunding` sets a department and every one of its buildings; `setBuildingFunding` one
-// building of a kind with funding of its own, until the next `setFunding`. The loan is paid out at once
-// and repaid at every month close.
+// building of a kind with funding of its own, until the next `setFunding`. A loan is paid out at once
+// and repaid by its annuity at every month close; up to 10 run at once.
 
 import { BALANCE } from '../config/balance.ts';
 import { refreshParkEffect } from '../sim/fields.ts';
-import { newLoan, receiveLoan } from '../sim/finance.ts';
+import { loanRefusal, newLoan, receiveLoan, type LoanRefusal } from '../sim/finance.ts';
 import { hasFleet, hasOwnFunding, inDepartment } from '../sim/funding.ts';
 import { fundingMovesParks } from '../sim/parks.ts';
 import { fundingMax, isFundingLevel, type GameState } from '../state.ts';
 import { isDepartment, type Department } from '../types.ts';
 import { getBuilding, isBuildingFundingLevel, type Building } from '../world/buildings.ts';
-import { accepted, rejected, type CommandOf, type ValidationResult } from './commands.ts';
+import { accepted, rejected, type CommandOf, type IssueCode, type ValidationResult } from './commands.ts';
 import type { CommandHandler } from './registry.ts';
 
 const F = BALANCE.funding;
@@ -93,14 +93,27 @@ export const setBuildingFunding: CommandHandler<CommandOf<'setBuildingFunding'>>
   },
 };
 
+const LOAN_ISSUES: Record<LoanRefusal, IssueCode> = { amount: 'loan_amount', count: 'loan_limit', debt: 'debt_limit' };
+
+/** What `takeLoan { amount }` may not do now, or `null` (shared by the command and the budget window). */
+export function takeLoanIssue(state: GameState, amount: unknown): ValidationResult | null {
+  const L = BALANCE.loans;
+  const refusal = loanRefusal(state.economy.loans, typeof amount === 'number' ? amount : Number.NaN);
+  if (refusal === null) return null;
+  const why: Record<LoanRefusal, string> = {
+    amount: `amount must be ${L.min}..${L.max} in steps of ${L.step}`,
+    count: `at most ${L.maxCount} loans at once`,
+    debt: `at most ${L.maxDebt} owed in all`,
+  };
+  return rejected(LOAN_ISSUES[refusal], why[refusal]);
+}
+
 export const takeLoan: CommandHandler<CommandOf<'takeLoan'>> = {
-  validate(state) {
-    // The proto-2 rule until P3-03: one loan at a time.
-    if (state.economy.loans.length > 0) return rejected('loan_outstanding', 'one loan at a time: repay the current one first');
-    return accepted();
+  validate(state, cmd) {
+    return takeLoanIssue(state, cmd.amount) ?? accepted();
   },
-  apply(state) {
-    const loan = newLoan(state.tick);
+  apply(state, cmd) {
+    const loan = newLoan(state.tick, cmd.amount);
     state.economy.loans.push(loan);
     receiveLoan(state.economy, loan.principal);
   },

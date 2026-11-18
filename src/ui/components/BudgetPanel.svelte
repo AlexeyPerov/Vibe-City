@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { BALANCE } from '../../core/config/balance.ts';
-  import { taxMod } from '../../core/sim/economy.ts';
+  import { dateOf } from '../../core/sim/clock.ts';
+  import { taxDemandFactor } from '../../core/sim/taxes.ts';
   import { ZONE_KEYS, type ZoneKey } from '../../core/types.ts';
-  import { formatPercent1, formatSigned } from '../format.ts';
+  import { formatMonthYear } from '../format.ts';
   import { en } from '../i18n/en.ts';
   import { BUDGET_TABS, type BudgetTab } from '../i18n/management.ts';
   import { getHud } from '../session-context.ts';
@@ -24,7 +25,7 @@
   const snap = $derived(snapshot.current);
   const budget = $derived(snap.budget);
   const t = en.budget;
-  const { min, max } = BALANCE.economy.tax;
+  const { min, max, step } = BALANCE.taxes;
 
   // While the panel is open every snapshot carries its data (P2-10); opening it charges nothing.
   onMount(() => bridge.watch('budget'));
@@ -107,7 +108,8 @@
         <h3 id="budget-taxes">{t.taxes}</h3>
         {#each ZONE_KEYS as zone (zone)}
           {@const rate = shownRate(zone)}
-          {@const effect = taxMod(rate)}
+          {@const effect = taxDemandFactor(rate)}
+          {@const why = snap.demandWhy.zones[zone]}
           <div class="tax" style:--zone={`var(--zone-${zone.toLowerCase()})`}>
             <label for={`tax-${zone}`}><span class="dot"></span>{en.zones[zone]}</label>
             <input
@@ -115,7 +117,7 @@
               type="range"
               {min}
               {max}
-              step="1"
+              {step}
               value={rate}
               aria-label={t.taxSlider(en.zones[zone])}
               aria-valuetext={`${rate}%`}
@@ -125,12 +127,11 @@
             />
             <output class="rate num" for={`tax-${zone}`} data-testid={`tax-rate-${zone}`}>{rate}%</output>
             <span class="notes">
-              <span class="effective num" data-tip={t.effectiveHint} data-testid={`tax-effective-${zone}`}>
-                {formatPercent1(snap.effectiveTaxRates[zone])}
-                {t.effective}
+              <span class="effective num" data-tip={t.demandRateHint} data-testid={`tax-demand-${zone}`}>
+                {t.demandRate(why.demandRate, why.memoryUntil === null ? null : formatMonthYear(dateOf(why.memoryUntil)))}
               </span>
-              <span class={['effect', 'num', { good: effect > 0, bad: effect < 0 }]}>
-                {t.taxEffect(effect, formatSigned(effect))}
+              <span class={['effect', 'num', { good: effect > 0, bad: effect < 0 }]} data-tip={t.taxEffectHint}>
+                {t.taxEffect(effect)}
               </span>
             </span>
           </div>

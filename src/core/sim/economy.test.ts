@@ -22,17 +22,16 @@ import {
   economyMonthly,
   explainDemand,
   monthNet,
-  nextEffectiveRates,
   noPowerCap,
-  taxMod,
   type DemandTermKey,
   type DemandWhy,
 } from './economy.ts';
 import { avgDesirability } from './fields.ts';
+import { incomePerUnitOf } from './finance.ts';
+import { demandTaxRates, taxDemandFactor } from './taxes.ts';
 import { place, setDesirability, zoneRect } from './growth-fixtures.ts';
 import { stepTick, SYSTEMS } from './tick.ts';
 
-const { incomePerUnit } = BALANCE.economy;
 const { historyMonths } = BALANCE.finance;
 
 /**
@@ -184,15 +183,45 @@ describe('demand', () => {
     }
   });
 
-  it('taxMod matches the GAME_DESIGN checkpoints', () => {
-    const points: [rate: number, mod: number][] = [
-      [0, 21],
-      [7, 0],
-      [12, -15],
-      [15, -42],
-      [20, -167],
-    ];
-    for (const [rate, mod] of points) expect(taxMod(rate), `${rate}%`).toBeCloseTo(mod);
+  it('the tax factor (AP-03): 0 at the neutral 9 %, up to +35 % below it, down to −350 % at 20 %', () => {
+    expect(BALANCE.taxes.neutral).toBe(9);
+    expect(taxDemandFactor(9)).toBe(0);
+    expect(taxDemandFactor(0)).toBeCloseTo(0.35);
+    expect(taxDemandFactor(20)).toBeCloseTo(-3.5);
+    const points: [rate: number, factor: number][] = [[3, 0.2333], [6, 0.1167], [10, -0.0289], [12, -0.2603], [15, -1.0413]];
+    for (const [rate, factor] of points) expect(taxDemandFactor(rate), `${rate}%`).toBeCloseTo(factor, 4);
+    for (let t = 0; t < 20; t++) {
+      expect(taxDemandFactor(t + 1), `${t} → ${t + 1}`).toBeLessThan(taxDemandFactor(t));
+      expect(taxDemandFactor(t)).toBeLessThanOrEqual(0.35);
+      expect(taxDemandFactor(t)).toBeGreaterThanOrEqual(-3.5);
+    }
+  });
+
+  it('the tax term is a share of the balance term: 0 at neutral, at most +35 % at 0 %, down to −350 % at 20 %', () => {
+    const state = blankGame();
+    connectedRoad(state);
+    stampRow(state, 10, 8, 15, { kind: 'R' }); // 120 homes without jobs: R balance < 0, C and I > 0
+    const stats = computeStats(state);
+    const at = (rate: number) => computeDemand(state, stats, BALANCE.desirability.base, { R: rate, C: rate, I: rate });
+    const neutral = at(9);
+    expect(neutral.balance.R).toBeLessThan(0);
+    expect(neutral.balance.C).toBeGreaterThan(0);
+    for (const z of ZONE_KEYS) {
+      expect(neutral.tax[z], z).toBe(0);
+      const low = at(0);
+      const high = at(20);
+      const b = Math.abs(neutral.balance[z]);
+      expect(low.balance[z]).toBe(neutral.balance[z]);
+      expect(low.tax[z]).toBeCloseTo(0.35 * b);
+      expect(low.tax[z]).toBeLessThanOrEqual(0.35 * b + 1e-9);
+      expect(high.tax[z]).toBeCloseTo(-3.5 * b);
+    }
+    // A high rate deepens a negative balance too; a zone without balance feels no tax.
+    expect(at(20).sum.R).toBeLessThan(neutral.sum.R);
+    const empty = blankGame(); // no road to the highway: industry balance 0
+    const none = computeDemand(empty, computeStats(empty), BALANCE.desirability.base, { R: 20, C: 20, I: 20 });
+    expect(none.balance.I).toBe(0);
+    expect(none.tax.I).toBe(0);
   });
 
   it('R desirability above the base raises R demand only; the default is neutral', () => {
@@ -261,7 +290,8 @@ describe('explainDemand', () => {
    */
   function expectExact(state: GameState): DemandWhy {
     const why = explainDemand(state);
-    const breakdown = computeDemand(state, computeStats(state), avgDesirability(state, 'R'), nextEffectiveRates(state.economy));
+    const closeTick = (Math.floor(state.tick / 30) + 1) * 30 - 1;
+    const breakdown = computeDemand(state, computeStats(state), avgDesirability(state, 'R'), demandTaxRates(state.economy, closeTick));
     for (const z of ZONE_KEYS) {
       const w = why.zones[z];
       expect(w.now, z).toBe(state.economy.demand[z]);
@@ -271,7 +301,11 @@ describe('explainDemand', () => {
       expect(w.target).toBeGreaterThanOrEqual(D.min);
       expect(w.target).toBeLessThanOrEqual(D.max);
     }
+    // The close runs on the month's last day: there the memory of a raised rate is what the explanation read.
+    const tick = state.tick;
+    state.tick = closeTick;
     economyMonthly(state, newContext());
+    state.tick = tick;
     for (const z of ZONE_KEYS) expect(state.economy.demand[z], `${z}: what the month close sets`).toBe(why.zones[z].next);
     return why;
   }
@@ -355,26 +389,35 @@ describe('explainDemand', () => {
     expect(explainDemand(quiet).zones.I.driver).toEqual({ term: 'shortage', sign: -1, fix: 'water' });
   });
 
-  it('the tax term uses the rate the next close takes effect at; a lowered rate catching up asks for nothing', () => {
-    const state = blankGame(); // no road to the highway: industry has no outside market and balance 0
+  it('the tax term reads the rate demand remembers; a lowered rate still remembered asks for nothing', () => {
+    const state = blankGame();
+    connectedRoad(state); // outside trade, no residents: industry balance at its +80 limit
     run(state, { type: 'setTaxRate', zone: 'I', rate: 15 });
     const raised = explainDemand(state);
-    const eff = 7 + (15 - 7) * BALANCE.economy.tax.catchUp;
-    expect(raised.zones.I.taxRate).toBe(15);
-    expect(raised.zones.I.effectiveRate).toBeCloseTo(eff);
-    expect(term(raised, 'I', 'tax')).toBeCloseTo(taxMod(eff));
-    expect(term(raised, 'I', 'balance')).toBe(0);
+    expect(raised.zones.I).toMatchObject({ taxRate: 15, demandRate: 15, memoryUntil: null });
+    expect(raised.zones.I.taxFactor).toBeCloseTo(taxDemandFactor(15));
+    const balance = term(raised, 'I', 'balance')!;
+    expect(balance).toBeCloseTo(0.8 * D.max);
+    expect(term(raised, 'I', 'tax')).toBeCloseTo(taxDemandFactor(15) * balance); // a raise acts at once
     expect(raised.zones.I.driver).toEqual({ term: 'tax', sign: -1, fix: 'taxes' });
     expectExact(state);
-    // Back at the neutral rate while the effective rate is still above it: the term stays negative for a while.
-    run(state, { type: 'setTaxRate', zone: 'I', rate: 7 });
+    // Back at the neutral rate: demand remembers 15 % for 90 days; nothing to do but wait.
+    run(state, { type: 'setTaxRate', zone: 'I', rate: 9 });
     const lowered = explainDemand(state);
-    expect(term(lowered, 'I', 'tax')).toBeLessThan(-DRIVER_MIN);
+    expect(lowered.zones.I).toMatchObject({ taxRate: 9, demandRate: 15, memoryUntil: state.tick + 90 });
+    expect(term(lowered, 'I', 'tax')).toBeCloseTo(taxDemandFactor(15) * balance);
     expect(lowered.zones.I.driver).toEqual({ term: 'tax', sign: -1, fix: null });
-    // A low rate draws the zone: its tool.
+    expectExact(state);
+    // A cut to 0 % also waits for the memory; then a low rate draws the zone: its tool.
     run(state, { type: 'setTaxRate', zone: 'C', rate: 0 });
-    state.economy.effectiveTaxRates.C = 0;
-    expect(term(explainDemand(state), 'C', 'tax')).toBe(taxMod(0));
+    expect(explainDemand(state).zones.C).toMatchObject({ demandRate: 9 });
+    expect(term(explainDemand(state), 'C', 'tax')).toBe(0);
+    state.tick += 90;
+    const later = explainDemand(state);
+    expect(later.zones.C).toMatchObject({ taxRate: 0, demandRate: 0, memoryUntil: null });
+    expect(term(later, 'C', 'tax')).toBeCloseTo(0.35 * Math.abs(term(later, 'C', 'balance')!));
+    expect(later.zones.I).toMatchObject({ demandRate: 9 });
+    expect(term(later, 'I', 'tax')).toBe(0);
   });
 
   it('desirability of homes: its term, and the desirability map when it holds homes back', () => {
@@ -401,8 +444,7 @@ describe('explainDemand', () => {
     connectedRoad(state);
     stampRow(state, 13, 2, 20, { kind: 'I', level: 3 }); // jobs and no workers: raw R at +100
     state.stats = { ...state.stats, powerSupply: 500, powerDemand: 100, waterSupply: 500, waterDemand: 100 };
-    run(state, { type: 'setTaxRate', zone: 'R', rate: 0 });
-    state.economy.effectiveTaxRates.R = 0;
+    state.economy.taxRates.R = 0; // no memory of the neutral rate: the bonus counts now
     for (let x = 2; x < 22; x++) zoneRect(state, 'R', x, 10);
     setDesirability(state, 100, 2, 10, 20, 1);
     const why = expectExact(state);
@@ -445,7 +487,7 @@ describe('explainDemand', () => {
       if (nextFloat(rng) < 0.5) place(state, 'coal_plant', 28, 5);
       for (const z of ZONE_KEYS) {
         state.economy.taxRates[z] = nextInt(rng, 21);
-        state.economy.effectiveTaxRates[z] = nextFloat(rng) * 20;
+        state.economy.taxPeak[z] = { rate: nextInt(rng, 21), untilTick: nextInt(rng, 120) };
         state.economy.demand[z] = nextInt(rng, 201) - 100;
       }
       const count = nextInt(rng, 120);
@@ -476,8 +518,8 @@ describe('explainDemand', () => {
   });
 });
 
-describe('taxes', () => {
-  /** A stable city: 10 houses, 2 shops, 2 workshops, demand settled at 7%. */
+describe('taxes (GAME_DESIGN proto-3 §5)', () => {
+  /** A stable city: 10 houses, 2 shops, 2 workshops, demand settled at 9%. */
   function settledCity(): GameState {
     const state = blankGame();
     connectedRoad(state);
@@ -488,32 +530,73 @@ describe('taxes', () => {
     return state;
   }
 
-  it('raising R tax 7 → 15: R income rises the same month, R demand falls gradually', () => {
+  const incomeR = (rate: number): number => Math.round((80 * incomePerUnitOf('R', 1) * rate) / 100);
+
+  it('raising R tax 9 → 15: R income and R demand both react the same month', () => {
     const control = settledCity();
     const taxed = settledCity();
     expect(run(taxed, { type: 'setTaxRate', zone: 'R', rate: 15 }).result.ok).toBe(true);
+    closeMonth(control);
+    closeMonth(taxed);
+    expect(taxed.economy.lastMonth?.income.R).toBe(incomeR(15));
+    expect(control.economy.lastMonth?.income.R).toBe(incomeR(9));
+    expect(taxed.economy.demand.R).toBeLessThan(control.economy.demand.R);
+    expect(taxed.economy.demand.C).toBe(control.economy.demand.C);
+  });
 
-    const effective: number[] = [];
-    const demand: number[] = [];
-    for (let month = 1; month <= 3; month++) {
+  it('a raise and an immediate return: demand keeps the penalty 90 days, income is back at once', () => {
+    const control = settledCity();
+    const taxed = settledCity();
+    const start = taxed.tick;
+    run(taxed, { type: 'setTaxRate', zone: 'R', rate: 20 });
+    run(taxed, { type: 'setTaxRate', zone: 'R', rate: 9 });
+    expect(taxed.economy.taxRates.R).toBe(9);
+    expect(taxed.economy.taxPeak.R).toEqual({ rate: 20, untilTick: start + 90 });
+    for (let month = 1; month <= 4; month++) {
       closeMonth(control);
       closeMonth(taxed);
-      effective.push(taxed.economy.effectiveTaxRates.R);
-      demand.push(taxed.economy.demand.R);
-      expect(taxed.economy.lastMonth?.income.R).toBe(Math.round((80 * incomePerUnit.R * 15) / 100));
-      expect(taxed.economy.lastMonth?.income.R).toBeGreaterThan(control.economy.lastMonth?.income.R ?? 0);
-      expect(taxed.economy.effectiveTaxRates.C).toBe(7);
+      expect(taxed.economy.lastMonth?.income.R, `month ${month}`).toBe(incomeR(9));
+      expect(taxed.economy.lastMonth?.income).toEqual(control.economy.lastMonth?.income);
+      if (month <= 3) {
+        // The closes on days 29, 59 and 89 after the change still read 20 %: the penalty holds.
+        expect(demandTaxRates(taxed.economy, taxed.tick - 1).R, `month ${month}`).toBe(20);
+        expect(taxed.economy.demand.R, `month ${month}`).toBeLessThan(control.economy.demand.R);
+      } else {
+        // Day 119: the memory has run out; demand reads 9 % again and heads back.
+        expect(demandTaxRates(taxed.economy, taxed.tick - 1).R).toBe(9);
+      }
     }
-    // eff += (15 − eff) · 0.35 each month: about three months to get most of the way.
-    expect(effective[0]).toBeCloseTo(9.8);
-    expect(effective[1]).toBeCloseTo(11.62);
-    expect(effective[2]).toBeCloseTo(12.803);
-    const [d1 = 0, d2 = 0, d3 = 0] = demand;
-    const settled = control.economy.demand.R;
-    expect(d1).toBeLessThan(settled);
-    expect(d2).toBeLessThan(d1);
-    expect(d3).toBeLessThan(d2);
-    expect(settled - d1).toBeLessThan((settled - d3) / 2); // not all at once
+    // The 4th close's target is the control's again: the gap halves (smoothing 0.5).
+    const gap = control.economy.demand.R - taxed.economy.demand.R;
+    closeMonth(control);
+    closeMonth(taxed);
+    expect(control.economy.demand.R - taxed.economy.demand.R).toBeCloseTo(gap / 2);
+  });
+
+  it('setTaxRate: whole percent 0–20, anything else is refused', () => {
+    const state = blankGame();
+    for (const rate of [0, 9, 20]) expect(run(state, { type: 'setTaxRate', zone: 'C', rate }).result.ok, String(rate)).toBe(true);
+    for (const rate of [-1, 21, 7.5, Number.NaN]) {
+      expect(run(state, { type: 'setTaxRate', zone: 'C', rate }).result, String(rate)).toMatchObject({ ok: false, issues: [{ code: 'invalid_value' }] });
+    }
+    expect(state.economy.taxRates.C).toBe(20);
+  });
+
+  it('the memory keeps the highest rate of the last 90 days: a higher remembered peak keeps its own end', () => {
+    const state = blankGame();
+    run(state, { type: 'setTaxRate', zone: 'I', rate: 18 });
+    state.tick = 10;
+    run(state, { type: 'setTaxRate', zone: 'I', rate: 12 }); // remembers 18 until 100
+    state.tick = 40;
+    run(state, { type: 'setTaxRate', zone: 'I', rate: 9 }); // 12 < 18: the 18 holds, until 100
+    expect(state.economy.taxPeak.I).toEqual({ rate: 18, untilTick: 100 });
+    expect(demandTaxRates(state.economy, 99).I).toBe(18);
+    expect(demandTaxRates(state.economy, 100).I).toBe(9);
+    state.tick = 120;
+    run(state, { type: 'setTaxRate', zone: 'I', rate: 11 }); // 9 replaced: remembered, but 11 is higher
+    run(state, { type: 'setTaxRate', zone: 'I', rate: 10 });
+    expect(state.economy.taxPeak.I).toEqual({ rate: 11, untilTick: 210 });
+    expect(demandTaxRates(state.economy, 209).I).toBe(11);
   });
 });
 
@@ -538,9 +621,9 @@ describe('monthly budget', () => {
     const report = state.economy.lastMonth;
     expect(report).not.toBeNull();
     expect(report?.income).toEqual({
-      R: Math.round((140 * incomePerUnit.R * 9) / 100),
-      C: Math.round((66 * fill * incomePerUnit.C * 11) / 100),
-      I: Math.round((52 * fill * incomePerUnit.I * 13) / 100),
+      R: Math.round((140 * incomePerUnitOf('R', 2) * 9) / 100),
+      C: Math.round((66 * fill * incomePerUnitOf('C', 3) * 11) / 100),
+      I: Math.round((52 * fill * incomePerUnitOf('I', 3) * 13) / 100),
     });
     expect(report?.expenses).toEqual({
       ...emptyExpenses(),

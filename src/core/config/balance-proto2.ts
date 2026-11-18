@@ -17,16 +17,7 @@ export const PROTO2_BALANCE = {
 
   // Department funding: `funding` in balance-proto3.ts (P3-02: 0–120 %, expense ∝ funding).
 
-  /**
-   * The one simple loan (GAME_DESIGN §4.3). Owner: P2-03; stored in the proto-3 shape (`economy.loans`,
-   * `annualRateBp`) and replaced by the SC4 loans of P3-03.
-   */
-  loan: {
-    principal: 10000,
-    termMonths: 60,
-    /** Interest a year on the outstanding principal, in basis points: 600 = 0.5 % a month. */
-    annualRateBp: 600,
-  },
+  // The loan: `loans` in balance-proto3.ts (P3-03: up to 10 SC4 annuity loans).
 
   /** Budget history (closed months kept) and forecast length (GAME_DESIGN §4.2). Owner: P2-03. */
   finance: { historyMonths: 120, forecastMonths: 12 },

@@ -9,7 +9,7 @@ import type { Department, ServiceKind } from '../../core/types.ts';
 import type { UnservedReason } from '../../game/ui-management.ts';
 import { formatCount, formatMoney } from '../format.ts';
 
-const { loan, funding } = BALANCE;
+const { loans, funding } = BALANCE;
 const plural = (n: number, one: string, many: string): string => `${formatCount(n)} ${n === 1 ? one : many}`;
 const months = (n: number): string => plural(n, 'month', 'months');
 const percent = (bp: number): string => `${(bp / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
@@ -153,33 +153,38 @@ export const budgetTexts = {
   totalExpenses: 'Upkeep and interest this month',
   lastMonthTotal: (money: string): string => `last month ${money}`,
 
-  // Loan.
-  loanTitle: 'Loan',
-  loanTerms: `${formatMoney(loan.principal)} paid out at once, repaid over ${months(loan.termMonths)} in equal parts; interest ${percent(loan.annualRateBp / 12)} a month on what is still owed.`,
+  // Loans (GAME_DESIGN proto-3 §4).
+  loanTitle: 'Loans',
+  loanTerms: `Up to ${formatCount(loans.maxCount)} loans of ${formatMoney(loans.min)}–${formatMoney(loans.max)} each, ${formatMoney(loans.maxDebt)} owed at most. Each is paid out at once and repaid over ${months(loans.termMonths)} in equal monthly payments at ${percent(loans.annualRateBp)} a year; the last payment takes what is left.`,
   loanHow: 'Borrowed money is not income. Interest is an operating expense; repaid principal is a separate outflow.',
   loanFirst: 'The first payment is at the end of this month.',
   loanNegative: 'Available with negative funds too. Payments are made even if funds go below zero.',
+  amount: 'Amount',
+  amountHint: `Steps of ${formatMoney(loans.step)}`,
   takeLoan: (money: string): string => `Take loan of ${money}`,
   takeLoanHint: 'Funds go up at once; nothing is charged before you press it',
+  monthlyPayment: 'Monthly payment',
   firstPayment: 'First payment',
   nextPayment: 'Next payment',
   payment: (interest: string, principal: string, total: string): string => `${total} = ${interest} interest + ${principal} principal`,
   totalCost: 'Total cost',
   remainingCost: 'Still to pay',
   cost: (principal: string, interest: string, total: string): string => `${total} = ${principal} principal + ${interest} interest`,
-  outstanding: 'Still owed',
-  outstandingOf: (left: string, of: string): string => `${left} of ${of}`,
-  term: 'Term',
-  termLeft: (left: number, total: number): string => `${months(left)} left of ${total}`,
+  owed: 'Owed in all',
+  owedOf: (owed: string): string => `${owed} of ${formatMoney(loans.maxDebt)}`,
+  loanCount: (n: number): string => `${formatCount(n)} of ${formatCount(loans.maxCount)}`,
+  loansHeading: 'Loans being repaid',
+  loanColumns: { taken: 'Taken', principal: 'Amount', owed: 'Owed', left: 'Months left', payment: 'Payment' },
   rate: 'Interest',
-  rateValue: percent(loan.annualRateBp / 12) + ' a month',
+  rateValue: `${percent(loans.annualRateBp)} a year`,
   schedule: 'Repayment schedule',
+  scheduleAll: 'Repayment schedule, all loans',
+  scheduleOffer: 'Repayment schedule of the new loan',
   scheduleMonth: 'Month',
   scheduleInterest: 'Interest',
   schedulePrincipal: 'Principal',
   schedulePayment: 'Payment',
   scheduleOwed: 'Owed after',
-  oneLoan: (left: number): string => `One loan at a time: this one is repaid in ${months(left)}.`,
 
   // Forecast.
   forecastTitle: 'Conditional 12-month forecast',

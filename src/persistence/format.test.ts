@@ -134,10 +134,10 @@ describe('save format: round trip', () => {
     const script: [number, Command][] = [
       ...TOWN_SCRIPT,
       [N - 10, { type: 'placeBuilding', kind: 'park', x: 9, y: 9 }],
-      [N - 5, { type: 'takeLoan' }],
+      [N - 5, { type: 'takeLoan', amount: 10_000 }],
       [N - 3, { type: 'setFunding', department: 'parks', level: 40 }],
       [N + 10, { type: 'setFunding', department: 'parks', level: 80 }],
-      [N + 40, { type: 'takeLoan' }], // refused: one loan at a time
+      [N + 40, { type: 'takeLoan', amount: 25_000 }], // a second loan after the save
     ];
     const run = (state: ReturnType<typeof grownTown>, until: number): typeof state => runScript(state, until, script);
     const straight = run(grownTown(0), N + M);
@@ -150,8 +150,8 @@ describe('save format: round trip', () => {
     expect(loaded.economy.history).toEqual(first.economy.history);
     const resumed = run(loaded, N + M);
     expect(hashState(resumed)).toBe(hashState(straight));
-    expect(resumed.economy.loans[0]?.monthsPaid).toBe(3);
-    expect(resumed.economy.history.slice(-3).map((r) => r.cashflow.principalPaid)).toEqual([166, 166, 166]);
+    expect(resumed.economy.loans.map((l) => [l.principal, l.monthsPaid])).toEqual([[10_000, 3], [25_000, 2]]);
+    expect(resumed.economy.history.at(-3)!.cashflow.principalPaid).toBe(123 - 71); // the first payment of 10 000
   });
 
   it('services, waste and fires (P2-06): a mid-month save keeps indicators, backlogs, landfill, incident RNG; the future is the same', () => {
@@ -187,7 +187,7 @@ describe('save format: round trip', () => {
         [30, { type: 'zoneLandfill', rect: { x: 11, y: 25, w: 3, h: 1 } }],
         [720, { type: 'placeBuilding', kind: 'fire_station', x: 6, y: 24 }],
         [725, { type: 'placeBuilding', kind: 'primary_school', x: 6, y: 27 }],
-        [at - 2, { type: 'takeLoan' }],
+        [at - 2, { type: 'takeLoan', amount: 10_000 }],
         [at - 1, { type: 'setFunding', department: 'education', level: 55 }],
       ];
       const run = (state: GameState, until: number) => runScript(state, until, script);
@@ -384,7 +384,7 @@ function townV3(): GameState {
   place('police_station').funding = 45;
   place('waste_to_energy').output = 1234;
   state.buildings.find((b) => b.kind === 'coal_plant')!.funding = 85;
-  const loan = newLoan(state.tick - 3);
+  const loan = newLoan(state.tick - 3, 25_000);
   state.economy.loans = [loan];
   state.economy.funds += loan.principal;
   state.economy.ledger.loanDraws += loan.principal;
@@ -414,7 +414,7 @@ describe('save format v3: the proto-3 storage round-trips (P3-00)', () => {
   it('every ordinance and all ten loans fit; their order is kept', () => {
     const state = townV3();
     state.economy.ordinances = [...ORDINANCE_IDS];
-    const loans = Array.from({ length: 10 }, (_, k) => newLoan(k * 30));
+    const loans = Array.from({ length: 10 }, (_, k) => newLoan(k * 30, 200_000));
     for (const loan of loans) {
       state.economy.funds += loan.principal;
       state.economy.ledger.loanDraws += loan.principal;

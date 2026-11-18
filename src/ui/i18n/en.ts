@@ -104,7 +104,9 @@ const issues: Record<IssueCode, string> = {
   landfill_not_empty: 'The landfill still holds waste: it can be cleared only once the waste has decomposed',
   unknown_building: 'That building is no longer there',
   no_own_funding: 'This building has no funding of its own: its department sets it',
-  loan_outstanding: 'A loan is still being repaid',
+  loan_amount: `A loan is ${formatMoney(BALANCE.loans.min)}–${formatMoney(BALANCE.loans.max)} in steps of ${formatMoney(BALANCE.loans.step)}`,
+  loan_limit: `${BALANCE.loans.maxCount} loans are already being repaid`,
+  debt_limit: `The city may owe at most ${formatMoney(BALANCE.loans.maxDebt)}`,
   undo_expired: 'Too late: the month it was built in has ended',
   undo_changed: 'It has changed since: bulldozed, rezoned or built over',
   undo_built: 'A building has appeared there since',
@@ -227,11 +229,17 @@ export const en = {
     close: 'Close',
     closeHint: 'Close (Esc)',
     taxes: 'Taxes',
-    effective: 'effective',
-    effectiveHint: 'Demand follows the effective rate, which catches up with the set rate in about 3 months',
-    /** Long-run effect of a rate on the zone's demand (`taxMod`). */
-    taxEffect: (delta: number, signed: string): string => (Math.round(delta) === 0 ? 'Demand ±0' : `Demand ${signed}`),
-    taxHint: `Income follows the set rate right away; demand reacts over a few months. Above ${BALANCE.notifications.highTaxRate}% growth slows sharply.`,
+    /** What demand reads for a zone now: the set rate, or a higher one remembered for 90 days (P3-03). */
+    demandRate: (rate: number, until: string | null): string =>
+      until === null ? `demand sees ${formatCount(rate)}%` : `demand sees ${formatCount(rate)}% until ${until}`,
+    demandRateHint: `Demand reads the highest rate of the last ${BALANCE.taxes.memoryDays} days: a raise acts at once, a cut after ${BALANCE.taxes.memoryDays} days`,
+    /** Effect of a rate on the zone's demand, as a share of its jobs-and-people balance (`taxDemandFactor`). */
+    taxEffect: (factor: number): string => {
+      const percent = Math.round(factor * 100);
+      return percent === 0 ? 'Demand ±0%' : `Demand ${percent > 0 ? '+' : '-'}${formatCount(Math.abs(percent))}%`;
+    },
+    taxEffectHint: `Share of the zone's demand from jobs and people that the rate adds or takes away: up to +${Math.round(BALANCE.taxes.demand.low * 100)}% at ${BALANCE.taxes.min}%, −${Math.round(BALANCE.taxes.demand.high * 100)}% at ${BALANCE.taxes.max}%`,
+    taxHint: `Income follows the set rate right away. ${BALANCE.taxes.neutral}% is neutral for demand; above ${BALANCE.notifications.highTaxRate}% growth stops fast.`,
     lastMonth: 'Last month',
     noMonthYet: 'The first monthly report arrives at the end of this month.',
     income: 'Income',

@@ -6,9 +6,9 @@
 
 import { BALANCE } from '../config/balance.ts';
 import { catalogSpec, EXPENSE_LINES, type ExpenseLine } from '../config/civic.ts';
-import { emptyExpenses, ledgerClosing, loanInterest, loanPrincipalPart, type CashLedger, type LoanState, type MonthCashflow } from '../contracts.ts';
+import { annuityPayment, emptyExpenses, ledgerClosing, loanInterest, loanPrincipalDue, type CashLedger, type LoanState, type MonthCashflow } from '../contracts.ts';
 import type { CityStats, EconomyState, GameState, PerZone } from '../state.ts';
-import { RoadType, ZoneType, type BuildingKind } from '../types.ts';
+import { RoadType, STAGE_KEYS, ZONE_KEYS, ZoneType, type BuildingKind, type StageKey, type ZoneKey } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { fundingOf } from './funding.ts';
 
@@ -177,30 +177,52 @@ export function sumExpenses(expenses: Readonly<Record<ExpenseLine, number>>): nu
 
 // ---------------------------------------------------------------- taxes
 
-/** Tax income of a month at the set (not effective) rates, whole dollars per zone (GAME_DESIGN §9.4). */
-export function taxIncome(stats: Pick<CityStats, 'population' | 'jobsC' | 'jobsI' | 'jobFill'>, taxRates: PerZone<number>): PerZone<number> {
-  const { incomePerUnit } = BALANCE.economy;
-  return {
-    R: Math.round((stats.population * incomePerUnit.R * taxRates.R) / 100),
-    C: Math.round((stats.jobsC * stats.jobFill * incomePerUnit.C * taxRates.C) / 100),
-    I: Math.round((stats.jobsI * stats.jobFill * incomePerUnit.I * taxRates.I) / 100),
-  };
+/**
+ * Tax income a month per resident (R) or filled job (C, I) of a building of `zone` at `stage` at a 100 %
+ * rate (GAME_DESIGN proto-3 §5): `taxes.incomePerUnit` (AP-01) × the stage's `stageFactor` (AP-02: larger
+ * buildings pay less per head).
+ */
+export function incomePerUnitOf(zone: ZoneKey, stage: StageKey): number {
+  const { incomePerUnit, stageFactor } = BALANCE.taxes;
+  return incomePerUnit[zone] * stageFactor[stage];
 }
 
-// ---------------------------------------------------------------- loan
-
-/** The loan `takeLoan` gives at `tick` (GAME_DESIGN §4.3): the whole principal, nothing repaid yet. */
-export function newLoan(tick: number): LoanState {
-  const { principal, termMonths, annualRateBp } = BALANCE.loan;
-  const loan = { principal, outstanding: principal, termMonths, annualRateBp, monthsPaid: 0, takenTick: tick };
-  return { ...loan, payment: loanPrincipalPart(loan) };
+/**
+ * Tax income of a month at the rates set now (not the remembered peak: income follows the current rate,
+ * GAME_DESIGN proto-3 §5), whole dollars per zone: rate × income per unit of the stage × residents (R) or
+ * jobs × the job fill (C, I), summed over the finished buildings by stage (`buildingsByLevel`) and rounded
+ * once per zone.
+ */
+export function taxIncome(stats: Pick<CityStats, 'buildingsByLevel' | 'jobFill'>, taxRates: PerZone<number>): PerZone<number> {
+  const out: PerZone<number> = { R: 0, C: 0, I: 0 };
+  for (const zone of ZONE_KEYS) {
+    let units = 0;
+    for (const stage of STAGE_KEYS) {
+      units += stats.buildingsByLevel[zone][stage] * BALANCE.buildings.capacity[zone][stage] * incomePerUnitOf(zone, stage);
+    }
+    const fill = zone === 'R' ? 1 : stats.jobFill;
+    out[zone] = roundMoney((units * fill * taxRates[zone]) / 100);
+  }
+  return out;
 }
 
-/** What the next month close takes: interest on the outstanding amount, then a principal part. */
+// ---------------------------------------------------------------- loans (GAME_DESIGN proto-3 §4)
+
+/**
+ * The loan `takeLoan { amount }` gives at `tick`: the whole amount, nothing repaid yet, the SC4 term and
+ * rate (`BALANCE.loans`) and its annuity payment.
+ */
+export function newLoan(tick: number, amount: number): LoanState {
+  const { termMonths, annualRateBp } = BALANCE.loans;
+  const loan = { principal: amount, outstanding: amount, termMonths, annualRateBp, monthsPaid: 0, takenTick: tick };
+  return { ...loan, payment: annuityPayment(loan) };
+}
+
+/** What the next month close takes. */
 export interface LoanPayment {
   /** `round(outstanding · annualRateBp / 120 000)`: an operating expense (`loanInterest`). */
   interest: number;
-  /** Equal whole parts rounded down; the last payment takes the rest. A cash outflow, not an expense. */
+  /** `payment − interest`; the last payment takes the rest. A cash outflow, not an expense. */
   principal: number;
 }
 
@@ -208,16 +230,12 @@ export const NO_PAYMENT: Readonly<LoanPayment> = Object.freeze({ interest: 0, pr
 
 export function loanPaymentDue(loan: LoanState | null | undefined): LoanPayment {
   if (!loan) return NO_PAYMENT;
-  const interest = loanInterest(loan);
-  const last = loan.monthsPaid >= loan.termMonths - 1;
-  const principal = last ? loan.outstanding : Math.min(loan.outstanding, loanPrincipalPart(loan));
-  return { interest, principal };
+  return { interest: loanInterest(loan), principal: loanPrincipalDue(loan) };
 }
 
 /** The loan after its due payment; `null` once the last one is made (the record goes, GAME_DESIGN §4.3). */
 export function loanAfterPayment(loan: LoanState): LoanState | null {
-  const { principal } = loanPaymentDue(loan);
-  const outstanding = loan.outstanding - principal;
+  const outstanding = loan.outstanding - loanPrincipalDue(loan);
   if (outstanding <= 0) return null;
   return { ...loan, outstanding, monthsPaid: loan.monthsPaid + 1 };
 }
@@ -251,8 +269,42 @@ export function totalDebt(loans: readonly LoanState[]): number {
   return debt;
 }
 
+/** The bounds `takeLoan` checks (`BALANCE.loans`; tests pass others). */
+export interface LoanLimits {
+  readonly maxCount: number;
+  readonly step: number;
+  readonly min: number;
+  readonly max: number;
+  readonly maxDebt: number;
+}
+
+/** Why a new loan of `amount` cannot be taken now, or `null` (`takeLoan`, its preview and the budget window). */
+export type LoanRefusal = 'amount' | 'count' | 'debt';
+
+/**
+ * What stops a loan of `amount` next to `loans` (GAME_DESIGN proto-3 §4, BALANCE §6): `amount` — not a
+ * whole step of 5 000 in 5 000..200 000; `count` — 10 loans already run; `debt` — the outstanding total
+ * with it would pass 2 000 000. Funds do not matter (a loan is allowed with negative funds). `limits`
+ * exist for tests: with the SC4 numbers 10 × 200 000 is exactly the debt cap, so `debt` binds only
+ * through `count`.
+ */
+export function loanRefusal(loans: readonly LoanState[], amount: number, limits: LoanLimits = BALANCE.loans): LoanRefusal | null {
+  if (!Number.isSafeInteger(amount) || amount < limits.min || amount > limits.max || amount % limits.step !== 0) return 'amount';
+  if (loans.length >= limits.maxCount) return 'count';
+  if (totalDebt(loans) + amount > limits.maxDebt) return 'debt';
+  return null;
+}
+
+/** The largest amount a new loan may have now (0: none may be taken). */
+export function largestLoan(loans: readonly LoanState[], limits: LoanLimits = BALANCE.loans): number {
+  if (loans.length >= limits.maxCount) return 0;
+  const room = Math.min(limits.max, limits.maxDebt - totalDebt(loans));
+  const amount = Math.floor(room / limits.step) * limits.step;
+  return amount >= limits.min ? amount : 0;
+}
+
 export interface LoanScheduleRow {
-  /** 1 for the first close (the month the loan was taken), up to the term. */
+  /** 1 for the next close (for a new loan: the month it is taken), counting on. */
   month: number;
   interest: number;
   principal: number;
@@ -264,27 +316,34 @@ export interface LoanSchedule {
   rows: LoanScheduleRow[];
   totalInterest: number;
   totalPrincipal: number;
-  /** Everything the loan still costs: interest plus principal. */
+  /** Everything the loans still cost: interest plus principal. */
   totalPaid: number;
 }
 
 /**
- * The remaining payments of `loan` (or of a new loan: `newLoan(tick)`), shown before `takeLoan` and in
- * the budget (GAME_DESIGN §4.3: schedule and total price are visible before confirming).
+ * The remaining payments of every loan in `loans` together, month by month from the next close on, until
+ * the last one is repaid — or the first `months` of them. The month close takes exactly these amounts
+ * (`loansPaymentDue`, `loansAfterPayment`), so the budget window's schedule and the forecast (which reads
+ * its first 12 rows) cannot disagree with the closes (GAME_DESIGN proto-3 §4).
  */
-export function loanSchedule(loan: LoanState | null): LoanSchedule {
+export function loansSchedule(loans: readonly LoanState[], months = Number.POSITIVE_INFINITY): LoanSchedule {
   const rows: LoanScheduleRow[] = [];
   let totalInterest = 0;
   let totalPrincipal = 0;
-  let current = loan;
-  while (current) {
-    const { interest, principal } = loanPaymentDue(current);
+  let current: readonly LoanState[] = loans;
+  for (let month = 1; month <= months && current.length > 0; month++) {
+    const { interest, principal } = loansPaymentDue(current);
+    current = loansAfterPayment(current);
     totalInterest += interest;
     totalPrincipal += principal;
-    rows.push({ month: current.monthsPaid + 1, interest, principal, outstanding: current.outstanding - principal });
-    current = loanAfterPayment(current);
+    rows.push({ month, interest, principal, outstanding: totalDebt(current) });
   }
   return { rows, totalInterest, totalPrincipal, totalPaid: totalInterest + totalPrincipal };
+}
+
+/** The remaining payments of one loan (or of an offer: `newLoan(tick, amount)`), shown before `takeLoan`. */
+export function loanSchedule(loan: LoanState | null): LoanSchedule {
+  return loansSchedule(loan ? [loan] : []);
 }
 
 // ---------------------------------------------------------------- ledger
