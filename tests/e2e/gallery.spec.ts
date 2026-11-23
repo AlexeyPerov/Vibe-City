@@ -29,7 +29,7 @@ for (const view of VIEWS) {
     const errors = collectConsoleErrors(page);
 
     await page.goto(`/gallery.html?${view.query}`);
-    await expect(page).toHaveTitle('City Builder — Building Gallery');
+    await expect(page).toHaveTitle('Vibe City — Building Gallery');
     await page.waitForFunction(() => window.__gallery?.ready === true, undefined, { timeout: 60_000 });
 
     const info = await page.evaluate(() => window.__gallery!);

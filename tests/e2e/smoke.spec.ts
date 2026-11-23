@@ -7,7 +7,7 @@ test('game page boots with a full-screen canvas and no console errors', async ({
   await page.goto('/');
 
   // Guards against `reuseExistingServer` picking up some other app on the same port.
-  await expect(page).toHaveTitle('City Builder');
+  await expect(page).toHaveTitle('Vibe City');
 
   const canvas = page.locator('canvas#game');
   await expect(canvas).toBeVisible();
@@ -19,7 +19,7 @@ test('game page boots with a full-screen canvas and no console errors', async ({
     height: viewport?.height,
   });
 
-  await expect(page.getByTestId('version')).toHaveText(/^City Builder v\d+\.\d+\.\d+/);
+  await expect(page.getByTestId('version')).toHaveText(/^Vibe City v\d+\.\d+\.\d+/);
 
   // Babylon (T02) needs WebGL2; headless Chromium gets it through SwiftShader.
   const hasWebGl2 = await page.evaluate(

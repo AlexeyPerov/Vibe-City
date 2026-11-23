@@ -200,12 +200,12 @@ function deserializeWorld(data: unknown): World {
 }
 
 /**
- * The version of save data, checked: a whole number ≥ 0. Not a City Builder save is `unknown_format`.
+ * The version of save data, checked: a whole number ≥ 0. Not a Vibe City save is `unknown_format`.
  * The save list and the loader share it, so they agree on what is outdated.
  */
 export function saveVersionOf(data: unknown): number {
   if (!isPlainObject(data) || data.format !== SAVE_FORMAT) {
-    throw new SaveError('unknown_format', 'Not a City Builder save');
+    throw new SaveError('unknown_format', 'Not a Vibe City save');
   }
   const { version } = data;
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 0) {

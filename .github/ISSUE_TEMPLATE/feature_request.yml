@@ -1,0 +1,22 @@
+name: Idea or feature request
+description: Suggest a mechanic, a tool or an improvement
+title: "[Idea]: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do in the game?
+      description: Describe the situation and why the current game makes it hard.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help
+      description: How it could work. A reference to how SimCity 4 does it is welcome.
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else
+      description: Screenshots, saves, related issues.

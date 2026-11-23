@@ -102,7 +102,7 @@ function checkSaveBody(body: string | undefined): string | SavesResponse {
     return fail(400, 'invalid_json', 'The body is not JSON');
   }
   if ((data as { format?: unknown } | null)?.format !== 'city-builder-save') {
-    return fail(400, 'not_a_save', 'The body is not a City Builder save');
+    return fail(400, 'not_a_save', 'The body is not a Vibe City save');
   }
   return body;
 }

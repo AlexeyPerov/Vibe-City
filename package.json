@@ -1,8 +1,28 @@
 {
-  "name": "city-builder",
+  "name": "vibe-city",
   "private": true,
   "version": "0.1.0",
-  "description": "Browser 3D isometric city builder prototype (Babylon.js + Svelte 5 + Vite)",
+  "description": "3D isometric city builder in the browser with mechanics modeled on SimCity 4 (Babylon.js + Svelte 5 + Vite)",
+  "license": "MIT",
+  "author": "Alexey Perov",
+  "homepage": "https://github.com/AlexeyPerov/Vibe-City#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AlexeyPerov/Vibe-City.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AlexeyPerov/Vibe-City/issues"
+  },
+  "keywords": [
+    "city-builder",
+    "simulation",
+    "game",
+    "isometric",
+    "babylonjs",
+    "svelte",
+    "typescript",
+    "procedural"
+  ],
   "type": "module",
   "engines": {
     "node": ">=24"

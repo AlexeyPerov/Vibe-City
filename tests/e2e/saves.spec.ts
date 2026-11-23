@@ -184,7 +184,7 @@ test('export downloads a .citysave.json, import brings the city back, a wrong fi
 
   await page.getByTestId('open-save-load').click();
   await page.getByTestId('import-file').setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from('{"a":1}') });
-  await expect(page.getByTestId('save-status')).toHaveText('This is not a City Builder save');
+  await expect(page.getByTestId('save-status')).toHaveText('This is not a Vibe City save');
   const future = JSON.parse(readFileSync(path, 'utf8')) as { version: number };
   future.version = SAVE_VERSION + 1;
   await page.getByTestId('import-file').setInputFiles({ name: 'future.citysave.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(future)) });

@@ -53,7 +53,7 @@ export async function gotoGame(page: Page, params: QueryParams | string = {}): P
   if (isStaticBuild() && !query.has('debug')) query.set('debug', '1');
   const search = query.toString();
   await page.goto(search ? `/?${search}` : '/');
-  await expect(page).toHaveTitle('City Builder'); // not some other app on a reused port
+  await expect(page).toHaveTitle('Vibe City'); // not some other app on a reused port
   await waitForGame(page);
 }
 

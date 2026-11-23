@@ -149,7 +149,7 @@ const plural = (n: number, one: string, many: string): string => `${formatCount(
 
 /** What went wrong with a save, by `SaveError` code. */
 const saveErrors: Record<SaveErrorCode, string> = {
-  unknown_format: 'This is not a City Builder save',
+  unknown_format: 'This is not a Vibe City save',
   outdated_format: 'Saved by an older version; this build cannot read it',
   future_version: 'This save comes from a newer version of the game',
   corrupted: 'The save is damaged and cannot be loaded',

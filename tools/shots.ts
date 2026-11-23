@@ -249,7 +249,7 @@ function galleryHtml(sets: readonly ShotSet[]): string {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>City Builder shots</title>
+<title>Vibe City shots</title>
 <style>
   body { margin: 16px; font: 14px/1.4 system-ui, sans-serif; background: #1d232b; color: #e9eef2; }
   table { border-collapse: collapse; }
@@ -260,7 +260,7 @@ function galleryHtml(sets: readonly ShotSet[]): string {
 </style>
 </head>
 <body>
-<h1>City Builder shots</h1>
+<h1>Vibe City shots</h1>
 <table>
 <thead><tr><th></th>${head}</tr></thead>
 <tbody>

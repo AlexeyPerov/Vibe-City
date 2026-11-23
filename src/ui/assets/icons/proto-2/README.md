@@ -18,6 +18,6 @@ as the runtime source of truth.
 Generated with [Recraft V4 Styles Vector on fal.ai](https://fal.ai/models/recraft/v4/style/text-to-vector),
 using one shared style and precise matching. The set was selected by the project
 owner on 2026-11-12. These files retain the selected geometry and normalization.
-The working [contact sheet](../../../../../specs/proto-2/art/ui-icons.png) and
-[art guide](../../../../../specs/proto-2/art/README.md) are versioned with the
-proto-2 handoff. Discarded variants and temporary generation records were removed.
+The working contact sheet and art guide are kept with the local design documents
+(`specs/proto-2/art/`, not published). Discarded variants and temporary generation
+records were removed.

@@ -15,7 +15,7 @@ coverage/
 .idea/
 .vscode/
 
-# Браузерный smoke (MS-10): скриншоты и трассы прогона Playwright.
+# Browser smoke: Playwright screenshots and traces.
 test-results/
 playwright-report/
 .playwright-mcp/
@@ -30,3 +30,8 @@ __pycache__/
 
 # Personal Claude Code settings
 .claude/settings.local.json
+.claude/launch.json
+.claude/worktrees/
+
+# Plans, design documents and references: local only, not published.
+/specs/

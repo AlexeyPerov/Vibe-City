@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in the game behaves incorrectly
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. A city exported from **Save / Load** (`.citysave.json`) makes most bugs easy to reproduce.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. New city, seed 42, 64×64
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Where
+      options:
+        - npm run dev
+        - Static build (npm run build / preview or a web host)
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser, OS and GPU
+      placeholder: Chrome 140, macOS 15, Apple M1
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The version shown in the game, or the commit hash of your checkout.
+  - type: textarea
+    id: attachments
+    attributes:
+      label: Save file, console errors, screenshots
+      description: Drag the `.citysave.json` file and screenshots here; paste console errors as text.

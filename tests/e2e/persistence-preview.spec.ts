@@ -25,7 +25,7 @@ test.use({ viewport: { width: 1280, height: 800 } });
 test('static build: no debug API without ?debug=1; a save in IndexedDB survives a reload and loads back bit for bit', async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await page.goto('/?seed=11&size=32&speed=0&autosave=0');
-  await expect(page).toHaveTitle('City Builder');
+  await expect(page).toHaveTitle('Vibe City');
   await expect(page.locator('canvas#game')).toBeVisible();
   await expect(page.getByTestId('hud-funds')).toHaveText('$100,000');
   expect(await page.evaluate(() => typeof window.__city)).toBe('undefined');

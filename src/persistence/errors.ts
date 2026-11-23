@@ -1,7 +1,7 @@
 // Errors of reading and writing saves, with a code the UI turns into a message (en.saves.errors).
 
 export type SaveErrorCode =
-  /** Not a City Builder save at all (another JSON file). */
+  /** Not a Vibe City save at all (another JSON file). */
   | 'unknown_format'
   /**
    * Written by an older build (version below `SAVE_VERSION`): this one does not read old formats while

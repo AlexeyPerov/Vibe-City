@@ -66,8 +66,8 @@ lease and removes only eligible descendants of `test-results`, `playwright-repor
 and Git are outside cleanup scope. Project copies containing `.git` and symlinks are kept
 for explicit review. After a task, remove only your unnecessary outputs and preview
 processes; name anything left and its reason. Do not archive every run or copy a project
-inside its own outputs. All of `specs/` remains tracked, and the local rules prohibiting
-new branches/worktrees without an explicit request still apply.
+inside its own outputs. The local rules prohibiting new branches/worktrees without an
+explicit request still apply.
 
 ## Interrupted owners
 

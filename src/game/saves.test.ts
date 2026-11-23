@@ -100,7 +100,7 @@ describe('SaveManager', () => {
     expect(await saves.importData(JSON.parse(JSON.stringify(file)))).toBeNull(); // nothing to keep
     expect(session.state.meta.name).toBe('Savefield');
     expect(hashState(session.state)).toBe(hash);
-    await expect(saves.importData({ hello: 'world' })).rejects.toThrow(/Not a City Builder save/);
+    await expect(saves.importData({ hello: 'world' })).rejects.toThrow(/Not a Vibe City save/);
   });
 
   it('a refused file leaves the current city in the session: corrupted, unknown, older or newer saves (P2-07, P3-D02)', async () => {

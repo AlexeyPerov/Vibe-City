@@ -1,0 +1,74 @@
+# Development
+
+## Requirements
+
+- **Node.js 24 or newer** and npm.
+- A desktop browser with **WebGL2**. The game is tested in Chrome / Chromium.
+- For e2e tests, install the browser before the first `npm run test:e2e`:
+  `npx playwright install chromium`.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Dev server at http://127.0.0.1:5280; saves go to `./saves/` |
+| `npm run build` / `npm run preview` | Static build to `dist/` and its preview at http://127.0.0.1:4280 |
+| `npm run check` | `svelte-check` over `.ts` and `.svelte` (warnings fail it) |
+| `npm test` | Vitest: unit tests, determinism, balance scenarios |
+| `npm run test:e2e` | Playwright (Chromium): a dev server on 5299 and a fresh static build on 4299 |
+| `npm run verify` | `check` + `test` + `build`; must pass before every commit |
+| `npm run sim -- …` | Plays a city in the console with an autoplayer, no browser |
+| `npm run bench` | Simulation benchmark in Node, PASS/FAIL against the performance budget |
+| `npm run perf` | Frame rate and frame timings in a real browser window |
+| `npm run shots` | Screenshots of the demo city into `test-results/shots/` |
+| `npm run clean:local` | Preview cleanup of local test outputs (`--apply` to remove) |
+
+The ports are deliberately not Vite's defaults (5173/4173). If 5280 is taken, Vite picks the next free
+port.
+
+## Testing
+
+- Unit tests sit next to the code: `foo.ts` → `foo.test.ts`.
+- **E2E tests act like a player.** They use the mouse on the canvas and the HUD buttons, and read game
+  state through `window.__city`. The servers start on their own; `E2E_PORT` and `E2E_PREVIEW_PORT` move
+  them, which you need when another copy of the repository runs e2e at the same time. Don't edit `src/`
+  while e2e runs: Vite reloads the open pages and the tests fail.
+- E2E tests wait for conditions, not for time. Headless Chromium draws WebGL in software (SwiftShader),
+  so a frame can take seconds and e2e never measures FPS. Measure frame rate only in a real window
+  with `npm run perf` (`--build` for the static build, `--quality low`).
+- `test:e2e`, `perf`, `shots`, `bench` and `verify` share one QA lease per checkout. See
+  [QA maintenance](qa-maintenance.md).
+
+## Console simulation
+
+`npm run sim -- --strategy reasonable --seed 1 --years 12` prints a city's progress year by year:
+growth, the budget, service coverage, education, health, crime, fire risk and waste flows.
+
+- `--csv <file>` writes every month to a CSV file.
+- `--size`, `--tax` and `--save <file>` are also available.
+- The strategies (`reasonable`, `demo`, `stress`, `low-density`, …) are listed in `tools/sim-cli.ts`.
+
+## Fixtures
+
+The cities in `fixtures/saves/` (demo, stress and e2e cities) are made with the console simulation.
+Their recipes and state hashes are in [`fixtures/saves/README.md`](../fixtures/saves/README.md). A
+balance change changes these cities: re-create the fixtures and their hashes, and `tools/fixtures.test.ts`
+will tell you which ones are out of date.
+
+## Building gallery
+
+`http://127.0.0.1:5280/gallery.html` (under `npm run dev`) shows every procedural building and decor
+template, including parks, services, waste plants, landfill fill stages, street waste and burnt-out
+buildings.
+
+## Debug API
+
+`window.__city` is available in dev and in the static build with `?debug=1`. It offers `getSnapshot`,
+`getTile`, `dispatch`, `step`, `tileToScreen`, `setCamera`, `hash`, `save` and `load`. In e2e tests use it
+only to aim the mouse, advance time and read state; perform actions with the mouse and HUD buttons.
+
+## Coding agents
+
+[`AGENTS.md`](../AGENTS.md) holds the rules for coding agents (Claude Code reads it through
+`CLAUDE.md`). `.mcp.json` connects the Svelte, Context7, Playwright and Chrome DevTools MCP servers that
+agents use for library docs and for checking the game in a browser.
