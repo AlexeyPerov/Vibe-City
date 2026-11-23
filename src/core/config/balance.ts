@@ -51,7 +51,13 @@ export const BALANCE = {
       C: { 1: 4, 2: 10, 3: 22, big: 110 },
       I: { 1: 6, 2: 14, 3: 26, big: 120 },
     },
-    /** Consumption only applies from the stage that requires the resource (power: 2+, water: 3+). */
+    /**
+     * Power and water a building draws, in proto-2 network units — proto-2's numbers, kept until P3-10 brings MWh
+     * and m³ by zone and stage (AP-08). Since P3-08 power is needed from stage 1 and water from stage 2
+     * (`zoneGrowth.requiresFromStage`, balance-proto3.ts): a stage that needs a resource but draws nothing here
+     * (stage 1 power, stage 2 water) needs the network to reach it with capacity to spare (the layer value of a
+     * tile that is not a consumer, D-34); P3-10 makes every stage that needs a resource draw some.
+     */
     power: {
       R: { 1: 0, 2: 2, 3: 4, big: 18 },
       C: { 1: 0, 2: 3, 3: 5, big: 22 },
@@ -86,8 +92,8 @@ export const BALANCE = {
     /** p = upgradeBase · demand/100 once every upgrade condition holds (demand ≥ upgradeMinDemand). */
     upgradeBase: 0.12,
     upgradeMinDemand: 5,
-    /** First stage that needs the resource (a merged 2×2 needs both); consumption follows `buildings.power`/`water`. */
-    requiresFromStage: { power: 2, water: 3 },
+    // The first stage that needs power or water, the months a building lasts without them or a road, and the
+    // desirability a lot needs: `zoneGrowth` (balance-proto3.ts, P3-08).
     /** Age since the building appeared (`bornAt`), in months, to reach a stage. */
     minAgeMonths: { 2: 6, 3: 12 },
     /** Minimum desirability to reach a stage. */
@@ -96,8 +102,6 @@ export const BALANCE = {
       C: { 2: 40, 3: 55, big: 62 },
       I: { 2: 30, 3: 45, big: 55 },
     },
-    /** Months in a row without the requirements of the stage before it drops (a 2×2 or stage 1 is abandoned). */
-    troubleMonthsLimit: 3,
     /** demand < demandBelow: p = base · (demandBelow − demand)/span of being abandoned. */
     abandon: { demandBelow: -25, base: 0.08, span: 75 },
     /** An abandoned building is cleared with this chance a month while demand > demandAbove. */
@@ -105,43 +109,7 @@ export const BALANCE = {
     merge: { base: 0.12, minDemand: 10 },
   },
 
-  /**
-   * Pollution (GAME_DESIGN §8): every source adds strength · max(0, 1 − dist/radius), dist being the
-   * Euclidean distance between tile centres and the footprint centre; the sum is capped at `max`.
-   * Sources are `active` buildings only (D-35): industry by stage, and power plants and the burning waste
-   * plant with their SC4 air through the proto-3 bridge (`bridge.pollutionStrength`, until P3-08).
-   */
-  pollution: {
-    max: 100,
-    industrial: { strength: { 1: 12, 2: 22, 3: 32, big: 110 }, radius: { 1: 6, 2: 6, 3: 6, big: 7 } },
-  },
-
-  /**
-   * Desirability (GAME_DESIGN §8), 0..max, by the weights of the tile's zone (no zone: R). Radii are
-   * Chebyshev (square windows of side 2r + 1); a building is in range when any tile of its footprint
-   * is (D-35). `*Per` is per item, `*Max` caps the factor (a floor for the negative ones).
-   */
-  desirability: {
-    base: 50,
-    max: 100,
-    radius: { trees: 2, shops: 5, customers: 6, logistics: 4, abandoned: 2 },
-    /** Residents of active R buildings per customer point (`customerPer`) of a tile. */
-    residentsPerCustomerPoint: 20,
-    weights: {
-      R: {
-        roadAdjacent: 5, treePer: 2, treeMax: 10, pollutionPer: -0.7, shopPer: 2, shopMax: 8,
-        customerPer: 0, customerMax: 0, highwayNoise: -10, logistics: 0, abandonedPer: -5, abandonedMax: -15,
-      },
-      C: {
-        roadAdjacent: 8, treePer: 1, treeMax: 10, pollutionPer: -0.35, shopPer: 0, shopMax: 0,
-        customerPer: 1, customerMax: 10, highwayNoise: 0, logistics: 0, abandonedPer: -5, abandonedMax: -15,
-      },
-      I: {
-        roadAdjacent: 5, treePer: 0, treeMax: 0, pollutionPer: 0, shopPer: 0, shopMax: 0,
-        customerPer: 0, customerMax: 0, highwayNoise: 0, logistics: 10, abandonedPer: -3, abandonedMax: -15,
-      },
-    },
-  },
+  // Air pollution (`air`) and desirability (`desirability`): balance-proto3.ts, P3-08 (SC4 scale and terms).
 
   demand: {
     min: -100,

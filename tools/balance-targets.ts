@@ -12,7 +12,7 @@ import { hashState } from '../src/core/hash.ts';
 import { departmentEffect, withFunding } from '../src/core/sim/departments.ts';
 import { diagnosticsContext } from '../src/core/sim/diagnostics.ts';
 import { forecast } from '../src/core/sim/forecast.ts';
-import { parkEffectAt } from '../src/core/sim/parks.ts';
+import { parkEffectsAt } from '../src/core/sim/parks.ts';
 import { serviceCoverage } from '../src/core/sim/services.ts';
 import type { GameState } from '../src/core/state.ts';
 import { RoadType, SERVICE_KINDS, ZoneType, type CivicKind, type ServiceKind, type TileCoord, type TileRect } from '../src/core/types.ts';
@@ -643,7 +643,7 @@ export function parkScenario(seed: number): ParkResult {
   const desirability = runs.map((p) => round(mean(lots(p.state).map((i) => p.state.world.desirability[i] ?? 0)))) as [number, number];
   const residents = runs.map((p) => blockHomes(p.state, r).filter((b) => b.state === 'active').reduce((n, b) => n + homeCapacity(b), 0)) as [number, number];
   const withPark = runs[0]!.state;
-  const parkTerm = round(mean(lots(withPark).map((i) => parkEffectAt(withPark, i % world.width, Math.floor(i / world.width)).value)));
+  const parkTerm = round(mean(lots(withPark).map((i) => parkEffectsAt(withPark, i % world.width, Math.floor(i / world.width)).value.R)));
   const cap = BALANCE.density.maxStage.medium;
   let overCap = 0;
   for (const p of runs) {

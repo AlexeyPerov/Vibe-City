@@ -167,10 +167,11 @@ test('service overload: clinics at 50% funding run out of places; full funding g
   const errors = await boot(page, 'demo-64');
   const health = async () => (await snapshot(page)).services!.services.find((s) => s.service === 'health')!;
 
-  // demo-64 (regrown by P3-07: clinics take patients within 24 tiles of their centre) has places for every
-  // patient within reach of a clinic at full funding: no clinic is short, nothing to announce.
+  // demo-64 (regrown by P3-08, ~18 600 residents) is ~7 % short of clinic places at 100 %; at 120 % (+10 %
+  // places, AP-17) it has places for nearly every patient within reach of a clinic: nothing to announce.
+  await setFundingInBudget(page, 'health', 120);
   const base = await health();
-  expect(base.capacity).toBe(base.nominal);
+  expect(base.capacity).toBeGreaterThan(base.nominal);
   expect(base.unserved.over_capacity).toBeLessThan(0.02 * base.demand); // no overload alert now
 
   // A clinic that has places to spare now (the inspector's overload marker is the core's rule) — the one with
@@ -216,16 +217,22 @@ test('service overload: clinics at 50% funding run out of places; full funding g
   expect(overload).toHaveLength(1);
   expect(Number(overload[0]!.params.units)).toBeGreaterThan(0.05 * base.demand);
 
-  // Full funding again: the places come back, the marker goes, the next close says it is resolved.
-  await setFundingInBudget(page, 'health', 100);
+  // 120 % again. The 50 % month (the grade below 5) may start a strike — demo-64's draw does (P3-02, P3-07):
+  // 20 % of the places until a close sees the grade back at 4. The next close ends it: the places come back,
+  // the overload falls back below the alert's raise share and the marker goes. demo-64 keeps growing past its
+  // clinics (P3-08: ~2 % of its patients wait even at 120 %, a little more each month; how many clinics it
+  // builds is P3-15's), so the alert holds rather than recovers — the recovery summary is diagnostics.spec's.
+  await setFundingInBudget(page, 'health', 120);
+  await advance(page, 30);
   const full = await health();
-  expect(full.capacity).toBe(base.nominal);
-  expect(full.unserved.over_capacity).toBeLessThan(0.02 * full.demand);
+  expect(full.capacity).toBe(base.capacity);
+  expect(full.unserved.over_capacity).toBeLessThan(0.05 * full.demand);
+  expect(full.unserved.over_capacity).toBeLessThan(half.unserved.over_capacity / 5);
   await inspect(page, calm!);
   await expect(page.getByTestId('info-overloaded')).toHaveCount(0);
+  // The next close does not announce it again.
   await advance(page, 30);
-  const recovered = await notificationsOf(page, 'recovered');
-  expect(recovered.map((n) => String(n.params.items)).join(',')).toContain('overload:health');
+  expect((await notificationsOf(page, 'service_overloaded')).filter((n) => n.params.service === 'health')).toHaveLength(1);
   expect(errors).toEqual([]);
 });
 
@@ -389,8 +396,8 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   // fires break out at any size since P3-06 (~970 residents, below the penalty ramp).
   const sim = await page.evaluate(() => window.__city!.getSim());
   expect(sim).toMatchObject({ options: { localFires: true }, firesAllowed: true });
-  const house: Tile = { x: 26, y: 26 }; // pinned by tools/fixtures.test.ts
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 140, kind: 'R', state: 'active' });
+  const house: Tile = { x: 11, y: 23 }; // pinned by tools/fixtures.test.ts
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 109, kind: 'R', state: 'active' });
   await inspect(page, house);
   await expect(page.getByTestId('info-building')).toContainText('Active');
   await page.keyboard.press('Escape');
@@ -401,7 +408,7 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   const fire = await notificationsOf(page, 'fire_damaged');
   expect(fire).toHaveLength(1);
   expect(fire[0]!.tile).toEqual(house);
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 140, state: 'abandoned', abandonCause: 'fire' });
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 109, state: 'abandoned', abandonCause: 'fire' });
 
   // The log keeps it (a toast would be gone after 6 s): its button takes the camera to the house.
   await aimAt(page, { x: 4, y: 4 }, 30);

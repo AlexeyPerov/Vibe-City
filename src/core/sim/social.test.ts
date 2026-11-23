@@ -73,20 +73,21 @@ describe('targets (GAME_DESIGN §3.3, proto-3 §12, AP-15)', () => {
     expect(educationTarget(2)).toBe(85);
   });
 
-  it('health: coverage, minus pollution, plus extra; never below the floor', () => {
+  it('health: coverage, minus 0.1 a point of SC4 air (P3-08, AP-12), plus extra; never below the floor', () => {
+    expect(BALANCE.air.healthPer).toBe(-0.1);
     expect(healthTarget(0, 0)).toBe(T.health.unserved);
     expect(healthTarget(1, 0)).toBe(T.health.served);
-    expect(healthTarget(1, 100)).toBe(60);
-    expect(healthTarget(0, 100)).toBe(20);
-    expect(healthTarget(0, 100, -50)).toBe(S.target.health.min);
-    expect(healthTarget(0.5, 10, -4.4)).toBe(Math.round(65 - 2.5 - 4.4));
+    expect(healthTarget(1, 200)).toBe(65); // on a coal plant's footprint: −20
+    expect(healthTarget(0, 200)).toBe(25);
+    expect(healthTarget(0, 200, -50)).toBe(S.target.health.min);
+    expect(healthTarget(0.5, 20, -4.4)).toBe(Math.round(65 - 2 - 4.4));
   });
 
   it('the health ordinances multiply the target before pollution and street waste, never above 100', () => {
     expect(healthTarget(1, 0, 0, 1.1)).toBe(94); // 85 · 1.1 = 93.5
     expect(healthTarget(1, 0, 0, 1.1 * 1.1)).toBe(100); // 102.85, capped
     expect(healthTarget(0, 0, 0, 1.1)).toBe(50); // 49.5: also the share without a clinic (CPR training)
-    expect(healthTarget(1, 40, -5, 1.1)).toBe(Math.round(93.5 - 10 - 5));
+    expect(healthTarget(1, 100, -5, 1.1)).toBe(Math.round(93.5 - 10 - 5));
   });
 });
 

@@ -141,7 +141,7 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
   it('whole non-negative numbers, flammability 0–255, demolition below the price', () => {
     for (const kind of PLACEABLE_KINDS) {
       const s = placeableSpec(kind);
-      for (const n of [s.cost, s.upkeep, s.demolishCost, s.buildDays, s.powerUse, s.waterUse, s.capacity, s.reach, s.radius, s.strength, s.places]) {
+      for (const n of [s.cost, s.upkeep, s.demolishCost, s.buildDays, s.powerUse, s.waterUse, s.capacity, s.radius, s.strength, s.places]) {
         expect(Number.isInteger(n) && n >= 0, `${kind}: ${n}`).toBe(true);
       }
       expect(s.cost).toBeGreaterThan(0);
@@ -157,19 +157,23 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
     // Power and water network units: the coal plant is the proto-2 plant, the pump the proto-2 pump.
     expect(placeableSpec('coal_plant').capacity).toBe(500);
     expect(placeableSpec('water_pump').capacity).toBe(250);
-    expect(placeableSpec('coal_plant').pollution).toEqual({ strength: 90, radius: 8 });
+    // The air of the plants is SC4's since P3-08 (no bridge: from the footprint's edge, AP-12).
+    expect(placeableSpec('coal_plant').air).toEqual({ strength: 200, radius: 16 });
     // The services left the bridge's places and reach: police and fire with P3-05, P3-06 (fields), schools and
     // health with P3-07 (SC4 places within the SC4 radius from the centre).
-    expect(placeableSpec('police_station')).toMatchObject({ capacity: 0, reach: 0, strength: 200, radius: 24, buildDays: 45 });
-    expect(placeableSpec('fire_station')).toMatchObject({ capacity: 0, reach: 0, strength: 200, strengthEdge: 50, radius: 24, buildDays: 45 });
-    expect(placeableSpec('primary_school')).toMatchObject({ capacity: 0, reach: 0, places: 500, radius: 24, buildDays: 60 });
-    expect(placeableSpec('medical_center')).toMatchObject({ capacity: 0, reach: 0, places: 3000, radius: 37, buildDays: 60 });
+    expect(placeableSpec('police_station')).toMatchObject({ capacity: 0, strength: 200, radius: 24, buildDays: 45 });
+    expect(placeableSpec('fire_station')).toMatchObject({ capacity: 0, strength: 200, strengthEdge: 50, radius: 24, buildDays: 45 });
+    expect(placeableSpec('primary_school')).toMatchObject({ capacity: 0, places: 500, radius: 24, buildDays: 60 });
+    expect(placeableSpec('medical_center')).toMatchObject({ capacity: 0, places: 3000, radius: 37, buildDays: 60 });
     expect(BALANCE.bridge).not.toHaveProperty('serviceCapacity');
     expect(BALANCE.bridge).not.toHaveProperty('serviceReach');
     expect(placeableSpec('recycling_center').capacity).toBe(BALANCE.bridge.recyclingCapacity);
     expect(placeableSpec('waste_to_energy').capacity).toBe(BALANCE.bridge.burnCapacity);
-    expect(placeableSpec('park')).toMatchObject({ reach: 4, buildDays: 10 });
-    expect(placeableSpec('plaza')).toMatchObject({ reach: 6, buildDays: 20 });
+    // Parks left the bridge's bonus and reach with P3-08: their radius is the larger SC4 effect.
+    expect(placeableSpec('park')).toMatchObject({ radius: 15, buildDays: 10 });
+    expect(placeableSpec('plaza')).toMatchObject({ radius: 25, buildDays: 20 });
+    expect(BALANCE.bridge).not.toHaveProperty('parkBonus');
+    expect(BALANCE.bridge).not.toHaveProperty('pollutionStrength');
     // A kind needs a resource exactly when it draws some — except the four services, which draw both and need
     // neither (P3-05–P3-07); parks and plants need only a road.
     for (const kind of PLACEABLE_KINDS) {
@@ -184,9 +188,11 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
     }
     for (const kind of [...kindsOfRole('parks'), ...utilityKindsOf('power')]) expect(placeableSpec(kind).needs).toEqual({ road: true, power: false, water: false });
     for (const kind of utilityKindsOf('water')) expect(placeableSpec(kind).needs).toEqual({ road: true, power: true, water: false });
-    // Pollution sources of the proto-2 field: the plants that burn fuel and the waste plant.
-    const sources = PLACEABLE_KINDS.filter((k) => placeableSpec(k).pollution !== null);
-    expect(sources.sort()).toEqual(['coal_plant', 'gas_plant', 'oil_plant', 'waste_to_energy']);
+    // Sources of air (P3-08): the plants that burn fuel, the pump, the waste plants; parks clean.
+    const sources = PLACEABLE_KINDS.filter((k) => (placeableSpec(k).air?.strength ?? 0) > 0);
+    expect(sources.sort()).toEqual(['coal_plant', 'gas_plant', 'oil_plant', 'recycling_center', 'waste_to_energy', 'water_pump']);
+    const cleaners = PLACEABLE_KINDS.filter((k) => (placeableSpec(k).air?.strength ?? 0) < 0);
+    expect(cleaners.sort()).toEqual(['green', 'large_park', 'lawn', 'park', 'playground']);
   });
 
   it('every number of the catalog section has a source comment (P3-D06)', () => {

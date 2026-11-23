@@ -1,7 +1,7 @@
 // Shared types of the build tools (T04, P2-09). DOM- and Babylon-free.
 
 import type { Command, ValidationResult } from '../../core/rules/commands.ts';
-import type { DesirabilityHarm, PlacementEffect } from '../../core/sim/placement-effects.ts';
+import type { DesirabilityHarm, IndustryHarm, PlacementEffect } from '../../core/sim/placement-effects.ts';
 import type { LandfillOutlook, PlacementGap, PlacementOutlook, ZoneOutlook } from '../../core/sim/placement.ts';
 import type { GameState } from '../../core/state.ts';
 import type { TileCoord, TileRect, ZoneDensity } from '../../core/types.ts';
@@ -93,7 +93,7 @@ export interface DensityChange {
  */
 export type PreviewInfo =
   | { type: 'placement'; outlook: PlacementOutlook; effect: PlacementEffect | null }
-  | { type: 'zone'; outlook: ZoneOutlook; harm: DesirabilityHarm | null }
+  | { type: 'zone'; outlook: ZoneOutlook; harm: IndustryHarm | null }
   | { type: 'landfill'; outlook: LandfillOutlook; harm: DesirabilityHarm | null }
   | { type: 'density'; change: DensityChange };
 

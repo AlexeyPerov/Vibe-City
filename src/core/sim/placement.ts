@@ -23,6 +23,7 @@ import { footprintTiles, type Building } from '../world/buildings.ts';
 import type { World } from '../world/world.ts';
 import { effectiveCapacity, exactUpkeepAtFunding, kindUpkeepAt, lineUpkeepChange, roundMoney, upkeepAtFunding } from './finance.ts';
 import { sourceBox } from './coverage-field.ts';
+import { edgeSourceBox } from './edge-field.ts';
 import { fundingEffect, initialFunding } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { servicePlaces, serviceRadius } from './services.ts';
@@ -91,31 +92,23 @@ export function placeableTerms(kind: PlaceableKind, funding: Readonly<FundingLev
     funding: level,
     capacity: level === null ? spec.capacity : effectiveCapacity(spec.capacity, staff),
     nominal: spec.capacity,
-    radius: spec.reach,
+    radius: spec.radius,
     buildDays: spec.buildDays,
   };
 }
 
 /**
- * What a kind placed with its top-left tile at (x, y) would reach: its footprint grown by the catalog
- * reach of a park (Chebyshev distance from the nearest footprint tile, GAME_DESIGN §2–§3), clipped to a
- * `width × height` map; `null` without a radius (utilities and waste plants serve the whole network).
- * The four services (P3-05–P3-07): the square around the circle of its catalog radius from the centre of
- * its footprint — the tiles whose centres its field, or its buses and ambulances, may reach.
+ * What a kind placed with its top-left tile at (x, y) would reach, clipped to a `width × height` map; `null`
+ * without a radius (utilities and waste plants serve the whole network):
+ * - the four services (P3-05–P3-07): the square around the circle of its catalog radius from the centre of
+ *   its footprint — the tiles whose centres its field, or its buses and ambulances, may reach;
+ * - a park (P3-08): the tiles its larger effect (Res or Com) reaches from its footprint's edge (`edgeSourceBox`).
  */
 export function reachRect(kind: PlaceableKind, x: number, y: number, width: number, height: number): TileRect | null {
-  const { reach: r, w, h, service, radius } = placeableSpec(kind);
-  if (service) {
-    if (radius <= 0) return null;
-    const box = sourceBox({ cx: x + w / 2, cy: y + h / 2, radius }, width, height);
-    return box.x1 >= box.x0 && box.y1 >= box.y0 ? { x: box.x0, y: box.y0, w: box.x1 - box.x0 + 1, h: box.y1 - box.y0 + 1 } : null;
-  }
-  if (r <= 0) return null;
-  const x0 = Math.max(0, x - r);
-  const y0 = Math.max(0, y - r);
-  const x1 = Math.min(width, x + w + r);
-  const y1 = Math.min(height, y + h + r);
-  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  const { w, h, service, radius } = placeableSpec(kind);
+  if (radius <= 0) return null;
+  const box = service ? sourceBox({ cx: x + w / 2, cy: y + h / 2, radius }, width, height) : edgeSourceBox({ x, y, w, h }, radius, width, height);
+  return box.x1 >= box.x0 && box.y1 >= box.y0 ? { x: box.x0, y: box.y0, w: box.x1 - box.x0 + 1, h: box.y1 - box.y0 + 1 } : null;
 }
 
 type Footprint = Pick<Building, 'x' | 'y' | 'w' | 'h'>;
@@ -294,10 +287,19 @@ export interface ZoneOutlook {
   offNetwork: TileIndex[];
   /** Of `offNetwork`, lots with a road in reach that does not reach the highway: connecting it is enough. */
   unconnected: number;
+  /**
+   * Lots with road access but no power on their tile now (the power layer, the rule of `canSpawn`, P3-08): no
+   * building comes until a power plant feeds their roads with power to spare. Not amber: a plant usually follows.
+   */
+  unpowered: number;
 }
 
-/** What zoning `tiles` (the lots a `zone` command would change) would leave without a road. */
+/** What zoning `tiles` (the lots a `zone` command would change) would leave without a road or power. */
 export function zoneOutlook(state: GameState, tiles: readonly TileIndex[]): ZoneOutlook {
-  const offNetwork = offNetworkTiles(state.world, tiles);
-  return { tiles: tiles.length, offNetwork, unconnected: countNearUnconnectedRoad(state.world, offNetwork) };
+  const { world } = state;
+  const offNetwork = offNetworkTiles(world, tiles);
+  const off = new Set(offNetwork);
+  let unpowered = 0;
+  for (const i of tiles) if (!off.has(i) && world.power[i] !== 1) unpowered += 1;
+  return { tiles: tiles.length, offNetwork, unconnected: countNearUnconnectedRoad(world, offNetwork), unpowered };
 }

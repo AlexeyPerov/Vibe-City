@@ -144,8 +144,11 @@ describe('park construction and effect (P2-02)', () => {
     expect(result.changes.buildingsChanged).toContain(b.id);
     expect(result.changes.dirty.tiles.buildings.has(idx(state.world, 10, y))).toBe(true);
     expect(result.changes.dirty.tiles.overlays.has(idx(state.world, house.x, house.y))).toBe(true);
-    expect(desirabilityTermsAt(state, house.x, house.y).parks).toBe(6); // d = 2
-    expect(desirability(state, house.x, house.y)).toBe(base + 6);
+    // d = 2: Res 50 · 13 / 15 is above the cap of 24 (P3-08); the park also cleans the air a little (−2 / 3).
+    const terms = desirabilityTermsAt(state, house.x, house.y);
+    expect(terms.parks).toBe(BALANCE.parks.cap.R);
+    expect(desirability(state, house.x, house.y)).toBe(terms.total);
+    expect(desirability(state, house.x, house.y)).toBeGreaterThanOrEqual(base + BALANCE.parks.cap.R);
   });
 
   it('R and C tiles within the radius gain, industry and tiles past the radius do not', () => {
@@ -162,19 +165,20 @@ describe('park construction and effect (P2-02)', () => {
     const terms = (x: number, yy: number): number => desirabilityTermsAt(state, x, yy).parks;
 
     finishedPark(state, 'park', 10, y);
-    expect(terms(12, y)).toBe(6); // R, d = 2: full share
-    expect(terms(13, y)).toBe(4 * BALANCE.parks.zoneShare.C); // C, d = 3
+    expect(terms(12, y)).toBe(BALANCE.parks.cap.R); // R, d = 2: Res 50 · 13 / 15, capped at 24
+    expect(terms(13, y)).toBe(BALANCE.parks.cap.C); // C, d = 3: Com 30 · 12 / 15 = 24, capped at 20
     expect(terms(11, y + 1)).toBe(0); // I next to it: nothing
-    expect(terms(20, y)).toBe(0); // R past the radius
-    expect(desirability(state, 12, y)).toBe((before[idx(world, 12, y)] ?? 0) + 6);
-    expect(desirability(state, 13, y)).toBe((before[idx(world, 13, y)] ?? 0) + 3);
-    expect(desirability(state, 11, y + 1)).toBe(before[idx(world, 11, y + 1)]);
-    expect(desirability(state, 20, y)).toBe(before[idx(world, 20, y)]);
+    run(state, { type: 'zone', rect: { x: 25, y, w: 1, h: 1 }, zone: 'R' });
+    expect(terms(25, y)).toBe(0); // R at its radius (15 from the footprint)
+    expect(terms(24, y)).toBeCloseTo(50 / 15); // the last tile it reaches
+    expect(desirability(state, 12, y)).toBeGreaterThanOrEqual((before[idx(world, 12, y)] ?? 0) + 24);
+    expect(desirability(state, 13, y)).toBeGreaterThanOrEqual((before[idx(world, 13, y)] ?? 0) + 20);
+    expect(desirability(state, 11, y + 1)).toBeGreaterThanOrEqual(before[idx(world, 11, y + 1)] ?? 0); // cleaner air only
     // Only tiles within the radius changed at all.
     for (let i = 0; i < world.desirability.length; i++) {
       const tx = i % world.width;
       const ty = Math.floor(i / world.width);
-      if (Math.max(Math.abs(tx - 10), Math.abs(ty - y)) > PARK.reach) expect(world.desirability[i], `${tx},${ty}`).toBe(before[i]);
+      if (Math.hypot(Math.max(0, Math.abs(tx - 10)), Math.abs(ty - y)) >= PARK.radius) expect(world.desirability[i], `${tx},${ty}`).toBe(before[i]);
     }
   });
 
@@ -184,8 +188,8 @@ describe('park construction and effect (P2-02)', () => {
     finishedPark(state, 'park', 10, y);
     finishedPark(state, 'park', 12, y);
     finishedPark(state, 'plaza', 14, y - 1);
-    expect(desirabilityTermsAt(state, 11, y).parks).toBe(BALANCE.parks.cap);
-    expect(desirabilityTermsAt(state, 13, y).parks).toBe(BALANCE.parks.cap);
+    expect(desirabilityTermsAt(state, 11, y).parks).toBe(BALANCE.parks.cap.R);
+    expect(desirabilityTermsAt(state, 13, y).parks).toBe(BALANCE.parks.cap.R);
     const layer = state.world.desirability.slice();
     recomputeFields(state);
     expect(state.world.desirability).toEqual(layer);
@@ -205,7 +209,7 @@ describe('park construction and effect (P2-02)', () => {
     const { result, ctx } = run(state, { type: 'buildRoad', path });
     expect(result.ok).toBe(true);
     expect(parkStatus(state, b)).toBe('working');
-    expect(desirabilityTermsAt(state, 11, y).parks).toBe(8);
+    expect(desirabilityTermsAt(state, 11, y).parks).toBe(BALANCE.parks.cap.R);
     expect(state.world.desirability[idx(state.world, 11, y)]).toBeGreaterThan(before[idx(state.world, 11, y)] ?? 0);
     expect(ctx.changes.dirty.tiles.overlays.has(idx(state.world, 11, y))).toBe(true);
   });
@@ -227,7 +231,8 @@ describe('park construction and effect (P2-02)', () => {
     expect(cut.result.ok).toBe(true);
     expect(parkStatus(state, b)).toBe('no_road');
     expect(desirabilityTermsAt(state, 12, y).parks).toBe(0);
-    expect(desirability(state, 12, y)).toBe(withPark - 6);
+    // A finished park cleans the air without a road: only the parks term goes.
+    expect(desirability(state, 12, y)).toBe(withPark - BALANCE.parks.cap.R);
     expect(state.buildingIndex.get(house.id)).toEqual(houseBefore);
     expect(state.buildingIndex.get(b.id)).toBe(b);
   });
@@ -247,9 +252,10 @@ describe('park construction and effect (P2-02)', () => {
     const state = blankGame();
     const y = HIGHWAY_ROW + 2;
     const neighbour = stampBuilding(state, { x: 14, y, kind: 'R', level: 2 });
+    recomputeFields(state); // the house breathes its own air (P3-08): the layer before the plaza includes it
     const before = state.world.desirability.slice();
     const plaza = finishedPark(state, 'plaza', 10, y);
-    expect(desirabilityTermsAt(state, 12, y).parks).toBe(12);
+    expect(desirabilityTermsAt(state, 12, y).parks).toBe(24); // Res 25 · 24 / 25 next to it
     const neighbourBefore = { ...neighbour };
     const funds = state.economy.funds;
 
@@ -285,10 +291,10 @@ describe('park construction and effect (P2-02)', () => {
     applyDepartmentFunding(state, 'parks', 0);
     refreshParkEffect(state, newContext());
     expect(parkStatus(state, b)).toBe('unfunded');
-    expect(desirability(state, 11, y)).toBe(withPark - 8);
+    expect(desirability(state, 11, y)).toBe(withPark - BALANCE.parks.cap.R);
     applyDepartmentFunding(state, 'parks', 50);
     refreshParkEffect(state, newContext());
-    expect(desirability(state, 11, y)).toBe(withPark - 4);
+    expect(desirability(state, 11, y)).toBe(withPark - BALANCE.parks.cap.R / 2);
     applyDepartmentFunding(state, 'parks', 100);
     refreshParkEffect(state, newContext());
     expect(desirability(state, 11, y)).toBe(withPark);

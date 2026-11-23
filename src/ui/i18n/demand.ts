@@ -98,7 +98,8 @@ function hint(why: DemandWhy, zone: ZoneKey): string {
   if (d === null) return 'Nothing pushes this zone much either way.';
   switch (d.term) {
     case 'no_power':
-      return `Without power, homes stop near ${formatCount(CAP_ZERO)} residents: build a power plant.`;
+      // Nothing is built without power since proto-3 (P3-08); the cap holds the homes that lost it.
+      return `Without power nothing is built and homes stop near ${formatCount(CAP_ZERO)} residents: build a power plant.`;
     case 'shortage':
       return d.fix === 'power'
         ? 'A power shortage holds every zone back: build a power plant.'

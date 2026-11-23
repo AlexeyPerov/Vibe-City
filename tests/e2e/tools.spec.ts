@@ -129,7 +129,11 @@ test('zone beyond road reach: amber lots and a counted warning, still zoned and 
   await expect(tooltip).toHaveAttribute('data-tone', 'partial');
   await expect(tooltip).toContainText('$80');
   await expect(tooltip).toContainText('8 tiles');
-  await expect(warnings).toHaveText(['4 tiles have no road to the highway within 3 tiles: they will not develop until one is built']);
+  // The new map has no power plant: the four lots by the highway are told so too (a line, not amber; P3-08).
+  await expect(warnings).toHaveText([
+    '4 tiles have no road to the highway within 3 tiles: they will not develop until one is built',
+    '4 tiles have no power yet: nothing is built until a power plant feeds the roads',
+  ]);
   await page.screenshot({ path: 'test-results/shots/tools-zone-no-road.png' });
   const before = await funds(page);
   await page.mouse.up();
@@ -152,12 +156,12 @@ test('zone beyond road reach: amber lots and a counted warning, still zoned and 
   await page.mouse.up();
   expect((await tileAt(page, at(31, 9))).zone).toBe(0);
 
-  // Next to the highway: all green, no warning.
+  // Next to the highway: all green, only the power line (no plant yet) — a warning, so the tooltip is amber.
   await startDrag(page, at(40, 1), at(41, 2));
   await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(4);
   expect((await preview(page))!.warnTiles).toEqual([]);
-  await expect(tooltip).toHaveAttribute('data-tone', 'ok');
-  await expect(warnings).toHaveCount(0);
+  await expect(tooltip).toHaveAttribute('data-tone', 'partial');
+  await expect(warnings).toHaveText(['4 tiles have no power yet: nothing is built until a power plant feeds the roads']);
   const beforeNear = await funds(page);
   await page.mouse.up();
   expect(beforeNear - (await funds(page))).toBe(4 * 10); // four low lots at $10

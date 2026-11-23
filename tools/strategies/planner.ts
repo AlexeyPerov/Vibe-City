@@ -162,7 +162,7 @@ export const PLANNER_LOAN = 10_000;
 export const REASONABLE: PlannerOptions = {
   name: 'reasonable',
   description:
-    'street grid from the highway, R:C:I ≈ 50:20:30 (medium, high once there is water), power in year 2, water in year 3, ' +
+    'street grid from the highway, R:C:I ≈ 50:20:30 (medium, high once there is water), power at once, water in year 2, ' +
     'landfills, services by coverage from 1 000 residents, plazas, taxes 9%',
   taxes: { R: 9, C: 9, I: 9 },
   shares: { R: 0.5, C: 0.2, I: 0.3 },
@@ -171,8 +171,9 @@ export const REASONABLE: PlannerOptions = {
   upzone: true,
   suburbs: null,
   placement: 'reasonable',
-  power: { fromMonth: 12, spareShare: 0.2 },
-  water: { fromMonth: 24, spareShare: 0.2 },
+  // Proto-3 (P3-08): nothing is built without power (BALANCE §10), and stage 2 needs water.
+  power: { fromMonth: 0, spareShare: 0.2 },
+  water: { fromMonth: 12, spareShare: 0.2 },
   waste: { fromMonth: 6, intakeShare: 1.5, roomMonths: 24, recyclingFrom: null, wasteToEnergyFrom: null },
   services: { fromPopulation: 1000, buildBelow: 0.9, minUse: 0.2, saveFrom: 4000, saveBelow: 0.8 },
   parks: { fromPopulation: 3000, perCivicBlock: 1, spare: 4000 },
@@ -331,16 +332,21 @@ export class PlannerStrategy implements Strategy {
     }
   }
 
-  /** Free (unbuilt) lots of each zone in the planner's blocks. */
+  /**
+   * Free (unbuilt) lots of each zone in the planner's blocks that a building may come to: desirable enough
+   * (`zoneGrowth.minDesirability`, proto-3 P3-08) — a lot below it waits for the city around it, so it does not
+   * count as room to grow.
+   */
   freeLots(ctx: StrategyContext): PerZone<number> {
     const { world } = ctx.state;
     const out: PerZone<number> = { R: 0, C: 0, I: 0 };
+    const min = BALANCE.zoneGrowth.minDesirability;
     for (const [id, use] of this.#uses) {
       if (use === 'utility' || use === 'landfill' || use === 'civic') continue;
       const zone = ZoneType[use];
       for (const t of rectTiles(this.layout.blocks[id]!.rect)) {
         const i = t.y * world.width + t.x;
-        if (world.zone[i] === zone && world.building[i] === 0) out[use] += 1;
+        if (world.zone[i] === zone && world.building[i] === 0 && (world.desirability[i] ?? 0) >= min) out[use] += 1;
       }
     }
     return out;

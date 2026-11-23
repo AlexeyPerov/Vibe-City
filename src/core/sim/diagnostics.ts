@@ -30,7 +30,8 @@ import { capacityOf } from './economy.ts';
 import { buildingUpkeepOf, effectiveCapacity, roundMoney } from './finance.ts';
 import { fundingOf } from './funding.ts';
 import { densityAllows, hasRoadAccess, MERGE_DENSITY } from './growth-rules.ts';
-import { isParkBuilding, parkBonusAt, parkBonusOf, parkField, parkShare, footprintDistance } from './parks.ts';
+import { edgeDistance, edgeSourceBox } from './edge-field.ts';
+import { isParkBuilding, parkCap, parkEffectAt, parkEffectOf, parkFields, parkTermOf, parksNeglected } from './parks.ts';
 import { facilityGrade, withinRadius } from './service-allocation.ts';
 import { ordinanceFactor } from './ordinances.ts';
 import { coverageField, coverageSource, footprintStrength, sourceStrengthAt, stationFactor, type CoverageField, type CoverageService } from './coverage-field.ts';
@@ -341,7 +342,7 @@ export function overloadedWastePlants(state: GameState, report: WasteMassReport 
   for (const b of state.buildings) {
     const spec = catalogSpec(b.kind);
     if (spec?.role !== 'waste') continue;
-    if (spec.pollution === null ? recyclingFull : burningFull) out.add(b.id);
+    if (spec.output === null ? recyclingFull : burningFull) out.add(b.id);
   }
   return out;
 }
@@ -437,7 +438,7 @@ export function facilityDiagnostics(
     upkeepFull: spec.upkeep,
     nominal: spec.capacity,
     effective: status === 'working' ? effectiveCapacity(spec.capacity, funding) : 0,
-    radius: spec.reach,
+    radius: spec.radius,
     service,
     served: null,
     demandInReach: null,
@@ -451,21 +452,25 @@ export function facilityDiagnostics(
 
 // ---------------------------------------------------------------- parks
 
-/** What a park or plaza adds to the homes and shops around it (GAME_DESIGN §2). */
+/** What a park adds to the homes and shops around it (GAME_DESIGN proto-3 §9, P3-08: Res on R, Com on C). */
 export interface ParkDiagnostics {
-  /** Chebyshev reach from the footprint and the bonus next to it, before funding and the zone share. */
+  /** The larger of its Res and Com radii, tiles from its footprint's edge. */
   radius: number;
-  bonus: number;
-  /** Parks funding, percent. */
+  /** Its SC4 Res and Com effects: strength on its footprint and radius from the edge, before funding and the cap. */
+  res: { strength: number; radius: number };
+  com: { strength: number; radius: number };
+  /** Parks funding, percent; `neglected`: below `parks.neglectedBelow` (the parks look run down). */
   funding: number;
-  /** R and C lots (built or not) within its reach. */
+  neglected: boolean;
+  /** R and C lots (built or not) its effect for their zone reaches. */
   lots: number;
-  /** What it adds there now — bonus by distance × funding × zone share, 0 unless working: mean and most. */
+  /** What it adds there now — its effect by distance × funding, 0 unless working: mean and most (before the cap). */
   ownMean: number;
   ownMax: number;
-  /** The whole parks term of those lots now (every park, capped at `cap`, × funding × share): the mean. */
+  /** The whole parks term of those lots now (every park, capped, × funding): the mean. */
   termMean: number;
-  cap: number;
+  /** The caps of the sum on R and C lots (`parks.cap`). */
+  cap: { R: number; C: number };
 }
 
 export function parkDiagnostics(state: GameState, b: Building): ParkDiagnostics {
@@ -474,36 +479,37 @@ export function parkDiagnostics(state: GameState, b: Building): ParkDiagnostics 
   const { world } = state;
   const funding = state.economy.funding.parks;
   const working = facilityStatus(state, b) === 'working';
-  const field = parkField(state);
-  const r = spec.reach;
+  const fields = parkFields(state);
+  const box = edgeSourceBox(b, spec.radius, world.width, world.height);
   let lots = 0;
   let own = 0;
   let ownMax = 0;
   let term = 0;
-  for (let y = Math.max(0, b.y - r); y <= Math.min(world.height - 1, b.y + b.h - 1 + r); y++) {
-    for (let x = Math.max(0, b.x - r); x <= Math.min(world.width - 1, b.x + b.w - 1 + r); x++) {
+  for (let y = box.y0; y <= box.y1; y++) {
+    for (let x = box.x0; x <= box.x1; x++) {
       const i = y * world.width + x;
       const zone = zoneKeyOf(world.zone[i] ?? 0);
       if (zone !== 'R' && zone !== 'C') continue;
-      const share = parkShare(zone);
-      const bonus = parkBonusAt(b.kind, footprintDistance(b, x, y));
-      if (bonus <= 0) continue;
+      const effect = parkEffectAt(b.kind, zone, edgeDistance(b, x, y));
+      if (effect <= 0) continue;
       lots += 1;
-      const mine = working ? (bonus * funding * share) / 100 : 0;
+      const mine = working ? (effect * funding) / 100 : 0;
       own += mine;
       ownMax = Math.max(ownMax, mine);
-      term += field ? (field[i] ?? 0) * share : 0;
+      term += parkTermOf(fields, zone, i);
     }
   }
   return {
-    radius: r,
-    bonus: parkBonusOf(b.kind),
+    radius: spec.radius,
+    res: { ...parkEffectOf(b.kind, 'R') },
+    com: { ...parkEffectOf(b.kind, 'C') },
     funding,
+    neglected: parksNeglected(state),
     lots,
     ownMean: lots > 0 ? own / lots : 0,
     ownMax,
     termMean: lots > 0 ? term / lots : 0,
-    cap: BALANCE.parks.cap,
+    cap: { R: parkCap('R'), C: parkCap('C') },
   };
 }
 

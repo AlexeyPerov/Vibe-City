@@ -72,13 +72,14 @@ export function educationTarget(coverage: number): number {
 /**
  * The health an R building tends to (GAME_DESIGN proto-3 §12, AP-15): from `places.target.health.unserved`
  * to `served` by health coverage, times the health ordinances (`ordinance`: `ordinanceFactor(state,
- * 'healthTarget')`, ×1.10 each), minus `pollutionPer` per point of pollution on its tile, plus `extra` (≤ 0:
- * street waste, P2-05/P2-06); never below `social.target.health.min`, whole points.
+ * 'healthTarget')`, ×1.10 each), plus `air.healthPer` (≤ 0) per point of the pollution layer on its tile (SC4
+ * scale, P3-08, AP-12), plus `extra` (≤ 0: street waste, P2-05/P2-06); never below `social.target.health.min`,
+ * whole points.
  */
 export function healthTarget(coverage: number, pollution: number, extra = 0, ordinance = 1): number {
   const { unserved, served } = TARGET.health;
-  const { pollutionPer, min } = S.target.health;
-  const value = (unserved + (served - unserved) * clamp(coverage, 0, 1)) * ordinance + pollutionPer * pollution + extra;
+  const { min } = S.target.health;
+  const value = (unserved + (served - unserved) * clamp(coverage, 0, 1)) * ordinance + BALANCE.air.healthPer * pollution + extra;
   return points(Math.max(min, value));
 }
 

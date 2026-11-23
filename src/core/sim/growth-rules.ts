@@ -1,7 +1,10 @@
-// Growth rules (GAME_DESIGN §6.2–6.3): what an empty lot needs to get a building, what a building
-// needs to keep its stage and to grow, and the chances of the random steps. Checks return the reasons
+// Growth rules (GAME_DESIGN §6.2–6.3; proto-3 §7, P3-08): what an empty lot needs to get a building, what a
+// building needs to keep its stage and to grow, and the chances of the random steps. Checks return the reasons
 // that block growth — an empty list means nothing does — so the simulation and the "why isn't it
 // growing?" inspector (T15) share one set of rules. Everything here only reads the state.
+// Proto-3 (SC4, BALANCE §10): power from stage 1 — an empty lot gets no building without it — and water from
+// stage 2; a lot needs desirability ≥ 50; a building that lost what its stage needs lasts 6 months without
+// power or water, 2 without a road (`troubleLimit`).
 
 import { BALANCE } from '../config/balance.ts';
 import type { GameState } from '../state.ts';
@@ -24,6 +27,7 @@ import type { World } from '../world/world.ts';
 import { consumptionOf, spareCapacity, type Resource } from './utilities.ts';
 
 const G = BALANCE.growth;
+const ZG = BALANCE.zoneGrowth;
 const D = BALANCE.density;
 const DAYS = BALANCE.time.daysPerMonth;
 export const RESOURCES: readonly Resource[] = ['power', 'water'];
@@ -128,9 +132,18 @@ export function lowestDensity(world: World, rect: TileRect): number {
   return lowest;
 }
 
-/** Whether a stage needs the resource (GAME_DESIGN §6.2): power from stage 2, water from 3, a 2×2 both. */
+/** Whether a stage needs the resource (GAME_DESIGN proto-3 §7): power from stage 1, water from 2, a 2×2 both. */
 export function stageRequires(stage: StageKey, resource: Resource): boolean {
-  return stage === 'big' || stage >= G.requiresFromStage[resource];
+  return stage === 'big' || stage >= ZG.requiresFromStage[resource];
+}
+
+/**
+ * Months in a row a building may fail its stage before it drops a stage or is abandoned (GAME_DESIGN proto-3
+ * §7, BALANCE §10): by the cause now — 2 without a road (`no_road_access` among `blocks`), 6 without power or
+ * water. The counter (`troubleMonths`) is one; only the limit follows the cause.
+ */
+export function troubleLimit(blocks: readonly GrowthBlock[]): number {
+  return blocks.some((b) => b.code === 'no_road_access') ? ZG.troubleMonths.road : ZG.troubleMonths.resource;
 }
 
 /** Any footprint tile has road access (a road connected to the highway within the radius). */
@@ -174,7 +187,22 @@ export function spawnDemand(state: GameState, zone: ZoneKey): GrowthBound {
   return { value: state.economy.demand[zone], required: G.spawnMinDemand };
 }
 
-/** Reasons an empty lot gets no building (GAME_DESIGN §6.3); desirability only changes the chance. */
+/** The desirability of lot `i` and the least a new building needs there (`zoneGrowth.minDesirability`). */
+export function spawnDesirability(state: GameState, i: TileIndex): GrowthBound {
+  return { value: state.world.desirability[i] ?? 0, required: ZG.minDesirability };
+}
+
+/** A stage-1 building of `zone` as it would stand on a lot: what the lot's checks price. */
+function firstBuilding(zone: ZoneKey): Pick<Building, 'kind' | 'level' | 'w' | 'h'> {
+  return { kind: zone, level: 1, w: 1, h: 1 };
+}
+
+/**
+ * Reasons an empty lot gets no building (GAME_DESIGN proto-3 §7): road access, the resources of stage 1 — power
+ * on the lot (its layer: the network reaches it with power to spare) and spare capacity for a stage-1 building —
+ * demand above `spawnMinDemand`, desirability of at least `zoneGrowth.minDesirability` (BALANCE §10, §13 P);
+ * desirability above it only raises the chance.
+ */
 export function canSpawn(state: GameState, i: TileIndex): GrowthBlock[] {
   const { world } = state;
   const zone = zoneKeyOf(world.zone[i] ?? 0);
@@ -182,9 +210,18 @@ export function canSpawn(state: GameState, i: TileIndex): GrowthBlock[] {
   if (world.road[i] !== RoadType.None) return [{ code: 'on_road' }];
   if (world.building[i] !== 0) return [{ code: 'occupied' }];
   const out: GrowthBlock[] = [];
-  if (world.access[i] !== 1) out.push({ code: 'no_road_access' });
+  const access = world.access[i] === 1;
+  if (!access) out.push({ code: 'no_road_access' });
+  for (const r of RESOURCES) {
+    if (!stageRequires(1, r) || world[r][i] === 1) continue;
+    const supply = r === 'power' ? state.stats.powerSupply : state.stats.waterSupply;
+    out.push({ code: supply === 0 || !access ? (r === 'power' ? 'no_power' : 'no_water') : shortageCode(r) });
+  }
+  checkCapacity(state, [], firstBuilding(zone), out);
   const demand = spawnDemand(state, zone);
   if (!(demand.value > demand.required)) out.push({ code: 'zone_demand_negative', ...demand });
+  const desirability = boundBlock('low_desirability', spawnDesirability(state, i));
+  if (desirability) out.push(desirability);
   return out;
 }
 
@@ -274,14 +311,15 @@ export function canUpgrade(state: GameState, b: Building): GrowthBlock[] {
 }
 
 /**
- * The resource an upgrade waits for alone (`canUpgrade` blocks): stage 1 held back only by power, stage 2
- * only by water, else `null`. The monthly `power_needed` / `water_needed` hints count these buildings, and
- * the city summary lists them (P2-D43).
+ * The resource a step waits for alone: every block is one resource's (`no_power` / `power_shortage` or
+ * `no_water` / `water_shortage`), else `null` — an empty lot held back only by power, stage 1 only by the water
+ * of stage 2, stage 2 only by spare capacity. The monthly `power_needed` / `water_needed` hints count these lots
+ * and buildings, and the city summary lists them (P2-D43).
  */
-export function waitingOnlyFor(b: Pick<Building, 'level'>, blocks: readonly GrowthBlock[]): Resource | null {
+export function waitingOnlyFor(blocks: readonly GrowthBlock[]): Resource | null {
   const only = (codes: readonly GrowthBlockCode[]): boolean => blocks.length > 0 && blocks.every((x) => codes.includes(x.code));
-  if (b.level === 1 && only(['no_power', 'power_shortage'])) return 'power';
-  if (b.level === 2 && only(['no_water', 'water_shortage'])) return 'water';
+  if (only(['no_power', 'power_shortage'])) return 'power';
+  if (only(['no_water', 'water_shortage'])) return 'water';
   return null;
 }
 

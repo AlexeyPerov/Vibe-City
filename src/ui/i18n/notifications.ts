@@ -43,7 +43,7 @@ export const notificationTexts: Record<NotificationKey, (p: NotificationParams) 
   }),
   power_needed: (p) => ({
     title: 'Buildings need power',
-    body: `${formatCount(num(p, 'count'))} buildings are ready to grow but have no power. Build a power plant by a connected road.`,
+    body: `${formatCount(num(p, 'count'))} lots and buildings are ready to grow but have no power. Build a power plant by a connected road.`,
   }),
   water_needed: (p) => ({
     title: 'Buildings need water',

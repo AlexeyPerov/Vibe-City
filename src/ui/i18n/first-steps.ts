@@ -6,7 +6,7 @@ import { formatCount } from '../format.ts';
 
 const { accessRadius } = BALANCE.roads;
 const { maxStage } = BALANCE.density;
-const { penaltyRamp } = BALANCE.social.effects;
+const penaltyRamp = BALANCE.desirability.shortageRamp;
 
 export const firstStepsTexts = {
   title: 'First steps',
@@ -31,8 +31,8 @@ export const firstStepsTexts = {
     road: 'Drag a road from the highway, the city’s link to the world. Only roads connected to it count.',
     homes: `Residential (R) zones within ${accessRadius} tiles of a connected road bring residents.`,
     jobs: 'Residents need work: commercial (C) or industrial (I) zones near a connected road.',
-    power: 'Place it by a connected road: power runs along roads. Without it buildings stay at stage 1.',
-    water: 'By a connected road too, and it needs power. Without water buildings stop at stage 2.',
+    power: 'Place it by a connected road: power runs along roads. Without it nothing is built at all.',
+    water: 'By a connected road too, and it needs power. Without water buildings stop at stage 1.',
     clock: 'Builders come only while time runs: Space, or 1x–3x in the top bar.',
   } satisfies Record<FirstStepId, string>,
   doneHint: 'Done',

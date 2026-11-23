@@ -332,6 +332,7 @@ describe('explainDemand', () => {
     expect(why.zones.C.wanted).toBeCloseTo(D.servicePerCapita * 200 + D.serviceBase);
     expect(why.zones.I.wanted).toBeCloseTo(D.industryPerCapita * 200 + D.externalMarket);
     // R: the desirability and the no-power terms are listed (the town has no power plant), C and I without them.
+    // Stage-1 homes need power since P3-08 but draw none in network units until P3-10: no shortage term.
     expect(why.zones.R.terms.map((t) => t.key)).toEqual(['balance', 'tax', 'desirability', 'no_power']);
     expect(term(why, 'R', 'no_power')).toBe(0); // 200 residents: the cap does not bind yet
     expect(why.noPowerCap).toBe(D.max);

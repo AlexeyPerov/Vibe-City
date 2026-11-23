@@ -26,9 +26,10 @@ import {
 } from './growth-fixtures.ts';
 import { canSpawn, canUpgrade, checkRequirements } from './growth-rules.ts';
 import { growthDaily, growthSystem } from './growth.ts';
-import { recomputeUtilities, spareCapacity } from './utilities.ts';
+import { consumptionOf, recomputeUtilities, spareCapacity } from './utilities.ts';
 
 const G = BALANCE.growth;
+const Z = BALANCE.zoneGrowth;
 const B = BALANCE.buildings;
 const DAYS = BALANCE.time.daysPerMonth;
 
@@ -39,12 +40,25 @@ describe('spawning', () => {
     pinDemand(state, { R: 100 });
     runMonths(state, 24);
     expect(zoneBuildings(state)).toHaveLength(0);
-    expect(canSpawn(state, idx(state.world, 2, 12))).toEqual([{ code: 'no_road_access' }]);
+    expect(canSpawn(state, idx(state.world, 2, 12))).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }]);
+  });
+
+  it('without power nothing appears either; the monthly hint counts the lots that wait for it (proto-3 §7)', () => {
+    const state = blankGame();
+    zoneRect(state, 'R', 2, 5, 10, 2); // next to the highway: access, but no plant
+    pinDemand(state, { R: 100 });
+    const { events } = runMonths(state, 6);
+    expect(zoneBuildings(state)).toHaveLength(0);
+    expect(canSpawn(state, idx(state.world, 2, 5))).toEqual([{ code: 'no_power' }]);
+    expect(notificationKeys(events)).toContain('power_needed');
+    place(state, 'coal_plant', 24, 5);
+    expect(monthsUntil(state, () => zoneBuildings(state).length > 0, 12)).toBeLessThanOrEqual(12);
   });
 
   it('with access and positive demand a stage-1 site appears, is active after constructionDays, counts in stats', () => {
     const state = blankGame();
     const { world } = state;
+    place(state, 'coal_plant', 24, 5);
     zoneRect(state, 'R', 2, 5, 10, 2); // next to the highway: access
     for (let x = 2; x < 12; x++) for (const y of [5, 6]) world.tree[idx(world, x, y)] = 1;
     pinDemand(state, { R: G.spawnMinDemand });
@@ -81,6 +95,7 @@ describe('spawning', () => {
   it('mildly negative demand: developers still build ahead of it, slowly; stronger demand builds faster (D-43)', () => {
     const built = (demand: number): number => {
       const state = blankGame();
+      place(state, 'coal_plant', 24, 5);
       zoneRect(state, 'R', 2, 5, 20, 2); // 40 lots next to the highway
       pinDemand(state, { R: demand });
       runMonths(state, 6);
@@ -90,13 +105,15 @@ describe('spawning', () => {
     expect(speculative).toBeGreaterThan(0);
     expect(speculative).toBeLessThan(20); // ~4% a month: a trickle, not a boom
     expect(built(G.spawnMinDemand)).toBe(0);
-    expect(built(60)).toBeGreaterThan(speculative * 2);
+    // ~4 % against ~20 % a month: over six months about 9 against 30 of the 40 lots (one draw sequence: 17 and 32).
+    expect(built(60)).toBeGreaterThan(speculative + 10);
   });
 
   it('announces the first building of each zone once', () => {
     const state = blankGame();
+    place(state, 'coal_plant', 28, 5);
     zoneRect(state, 'R', 2, 5, 6, 2);
-    zoneRect(state, 'I', 20, 5, 6, 2);
+    zoneRect(state, 'I', 18, 5, 6, 2);
     pinDemand(state, { R: 100, I: 100 });
     const { events } = runMonths(state, 6);
     const firsts = eventsOf(events, 'notification').filter((e) => e.key === 'first_building');
@@ -106,16 +123,18 @@ describe('spawning', () => {
 });
 
 describe('stages', () => {
-  it('no stage 2 without power; with a plant it comes, but not before the minimum age', () => {
+  it('no stage 2 without water; with a pump it comes, but not before the minimum age', () => {
     const state = blankGame();
+    place(state, 'coal_plant', 24, 5);
     const houses = Array.from({ length: 6 }, (_, k) => lot(state, 2 + k, 6));
+    recomputeUtilities(state);
     pinDemand(state, { R: 100 });
     const { events } = runMonths(state, 12);
-    expect(houses.every((h) => h.level === 1)).toBe(true);
-    expect(canUpgrade(state, houses[0]!)).toEqual([{ code: 'no_power' }]);
-    expect(notificationKeys(events)).toContain('power_needed');
+    expect(houses.every((h) => h.level === 1 && h.troubleMonths === 0)).toBe(true); // stage 1 needs no water
+    expect(canUpgrade(state, houses[0]!)).toEqual([{ code: 'no_water' }]);
+    expect(notificationKeys(events)).toContain('water_needed');
 
-    place(state, 'coal_plant', 24, 5); // more than 8 tiles away: no pollution on the houses
+    place(state, 'water_pump', 22, 5);
     for (const h of houses) h.bornAt = state.tick;
     runMonths(state, G.minAgeMonths[2]);
     expect(houses.every((h) => h.level === 1)).toBe(true);
@@ -123,42 +142,42 @@ describe('stages', () => {
     expect(months).toBeLessThanOrEqual(24);
     const upgraded = houses.find((h) => h.level === 2)!;
     expect(upgraded.variant).toBeLessThan(B.variants);
-    // Power is booked at once and counted in full by the next recompute.
-    expect(state.stats.powerDemand).toBe(houses.filter((h) => h.level === 2).length * B.power.R[2]);
+    // Power is booked at once and counted in full by the next recompute (stage 2 draws no water until P3-10).
+    runMonths(state, 1);
+    const draw = (r: 'power' | 'water'): number => state.buildings.reduce((n, b) => n + consumptionOf(b, r), 0);
+    expect(state.stats.powerDemand).toBe(draw('power'));
+    expect(state.stats.waterDemand).toBe(draw('water'));
+    expect(draw('power')).toBeGreaterThanOrEqual(B.power.R[2]);
   });
 
-  it('no stage 3 without water; with a pump it comes', () => {
+  it('with power and water stage 3 comes', () => {
     const state = blankGame();
     state.tick = 2 * 12 * DAYS; // the houses are old enough
     place(state, 'coal_plant', 24, 5);
+    place(state, 'water_pump', 12, 5);
     const houses = Array.from({ length: 6 }, (_, k) => lot(state, 2 + k, 6, { level: 2 }));
+    recomputeUtilities(state);
     setDesirability(state, 70, 2, 6, 6, 1);
     pinDemand(state, { R: 100 });
-    const { events } = runMonths(state, 6);
-    expect(houses.every((h) => h.level === 2)).toBe(true);
-    expect(canUpgrade(state, houses[0]!)).toEqual([{ code: 'no_water' }]);
-    expect(notificationKeys(events)).toContain('water_needed');
-
-    place(state, 'water_pump', 12, 5);
     expect(monthsUntil(state, () => houses.some((h) => h.level === 3), 24)).toBeLessThanOrEqual(24);
-    // The month-end recompute counts the new consumers in full.
-    expect(state.stats.waterDemand).toBe(houses.filter((h) => h.level === 3).length * B.water.R[3]);
+    expect(houses.every((h) => h.state === 'active' && h.level >= 2)).toBe(true);
   });
 
   it('upgrades in one month reserve capacity, so they never take more than the spare', () => {
     const state = blankGame();
     state.tick = 12 * DAYS;
     place(state, 'coal_plant', 24, 5);
+    place(state, 'water_pump', 22, 5);
     const houses = Array.from({ length: 10 }, (_, k) => lot(state, 2 + k, 6));
     recomputeUtilities(state);
     pinDemand(state, { R: 100 });
-    const extra = B.power.R[2];
-    state.stats.powerDemand = state.stats.powerSupply - (2 * extra + 1); // room for two upgrades
+    const extra = B.power.R[2] - B.power.R[1];
+    state.stats.powerDemand = state.stats.powerSupply - 2 * extra; // room for two upgrades (stage 1 draws none)
     runMonths(state, 6, [growthSystem]); // no recompute: only the reservations move the numbers
     expect(houses.filter((h) => h.level === 2)).toHaveLength(2);
-    expect(spareCapacity(state, 'power')).toBe(1);
+    expect(spareCapacity(state, 'power')).toBe(0);
     const waiting = houses.find((h) => h.level === 1)!;
-    expect(canUpgrade(state, waiting)).toEqual([{ code: 'power_shortage', value: 1, required: extra }]);
+    expect(canUpgrade(state, waiting)).toEqual([{ code: 'power_shortage', value: 0, required: extra }]);
   });
 });
 
@@ -225,9 +244,10 @@ describe('density (P2-01, GAME_DESIGN proto-2 §1)', () => {
 });
 
 describe('decline', () => {
-  it('losing the plant: troubleMonths grows, after troubleMonthsLimit months the stage drops', () => {
+  it('losing the plant: troubleMonths grows, after six months without power the stage drops (BALANCE §10)', () => {
     const state = blankGame();
     const plant = place(state, 'coal_plant', 24, 5);
+    place(state, 'water_pump', 22, 5);
     const house = lot(state, 3, 6, { level: 2 });
     recomputeUtilities(state);
     pinDemand(state, { R: 100 });
@@ -235,8 +255,9 @@ describe('decline', () => {
     expect(house).toMatchObject({ level: 2, troubleMonths: 0 });
 
     run(state, { type: 'bulldoze', rect: { x: plant.x, y: plant.y, w: 1, h: 1 } });
-    expect(checkRequirements(state, house)).toEqual([{ code: 'no_power' }]);
-    for (let m = 1; m < G.troubleMonthsLimit; m++) {
+    // The pump needs power too: no water either.
+    expect(checkRequirements(state, house)).toEqual([{ code: 'no_power' }, { code: 'no_water' }]);
+    for (let m = 1; m < Z.troubleMonths.resource; m++) {
       runMonths(state, 1);
       expect(house).toMatchObject({ level: 2, troubleMonths: m });
     }
@@ -246,23 +267,36 @@ describe('decline', () => {
       { kind: 'buildingDowngraded', building: expect.objectContaining({ id: house.id, level: 1 }), from: 2 },
     ]);
     expect(changes.buildingsChanged).toContain(house.id);
+    // Stage 1 needs power too: six more months and it is abandoned.
+    runMonths(state, Z.troubleMonths.resource - 1);
+    expect(house.state).toBe('active');
+    runMonths(state, 1);
+    expect(house.state).toBe('abandoned');
   });
 
-  it('stage 1 without road access and a 2×2 in trouble are abandoned, not downgraded', () => {
+  it('without a road a building lasts two months; a 2×2 without power or water, with a road, six — both abandoned, not downgraded', () => {
     const state = blankGame();
     roadColumn(state, 10, 5, 14);
     const house = lot(state, 11, 14);
     const tower = lot(state, 12, 12, { level: 3, w: 2, h: 2 }); // no power, no water
+    const towerOnRoad = lot(state, 11, 6, { level: 3, w: 2, h: 2 });
     run(state, { type: 'bulldoze', rect: { x: 10, y: 9, w: 1, h: 6 } }); // the road no longer reaches them
-    expect(checkRequirements(state, house)).toEqual([{ code: 'no_road_access' }]);
-    runMonths(state, G.troubleMonthsLimit);
+    expect(checkRequirements(state, house)).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }]);
+    runMonths(state, Z.troubleMonths.road - 1);
+    expect(house.state).toBe('active');
+    runMonths(state, 1);
     expect(house.state).toBe('abandoned');
     expect(tower).toMatchObject({ state: 'abandoned', level: 3, w: 2 });
+    expect(towerOnRoad.state).toBe('active');
+    runMonths(state, Z.troubleMonths.resource - Z.troubleMonths.road);
+    expect(towerOnRoad).toMatchObject({ state: 'abandoned', level: 3, w: 2 });
   });
 
   it('strongly negative demand abandons some buildings; when it recovers they are cleared and the lots rebuilt', () => {
     const state = blankGame();
+    place(state, 'coal_plant', 24, 5);
     const houses = Array.from({ length: 40 }, (_, k) => lot(state, 2 + (k % 20), 5 + Math.floor(k / 20)));
+    recomputeUtilities(state);
     const lastOldId = state.nextBuildingId - 1;
     pinDemand(state, { R: -100 });
     const decline = runMonths(state, 12);

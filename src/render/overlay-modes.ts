@@ -121,14 +121,24 @@ export interface RampStop {
   alpha: number;
 }
 
-/** Pollution 0 is no tint at all: clean land stays as it is. Darker with every step (P2-D59). */
+/**
+ * The top of the pollution legend: a coal plant's footprint on the SC4 scale (P3-08, BALANCE §17); the layer goes
+ * on to 255 (`air.layerMax`), the legend is open there.
+ */
+export const POLLUTION_FULL = 200;
+
+/**
+ * Pollution 0 is no tint at all: clean land stays as it is. Darker with every step (P2-D59). The stops follow the
+ * air term of desirability (`desirability.curves.air`, P3-08): yellow from its tolerance (10), vermilion where it
+ * takes everything from homes (110), plum on a coal plant (200).
+ */
 export const POLLUTION_RAMP: readonly RampStop[] = [
   { at: 0, color: 0xfff3b0, alpha: 0 },
   { at: 1, color: 0xfff3b0, alpha: 0.3 },
-  { at: 25, color: 0xffd23f, alpha: 0.52 },
-  { at: 50, color: 0xf07028, alpha: 0.68 },
-  { at: 75, color: 0xc22f45, alpha: 0.78 },
-  { at: 100, color: 0x5e1660, alpha: 0.86 },
+  { at: 10, color: 0xffd23f, alpha: 0.52 },
+  { at: 55, color: 0xf07028, alpha: 0.68 },
+  { at: 110, color: 0xc22f45, alpha: 0.78 },
+  { at: POLLUTION_FULL, color: 0x5e1660, alpha: 0.86 },
 ];
 
 /** Bad → good: vermilion, orange, pale yellow, light teal, teal-blue (not red → green, P2-D59). */
@@ -250,18 +260,20 @@ function indicatorRamp(neutral: number): readonly RampStop[] {
 export const EDUCATION_RAMP = indicatorRamp(BALANCE.social.neutral.education);
 export const HEALTH_RAMP = indicatorRamp(BALANCE.social.neutral.health);
 
-/** The parks term, 0 … `parks.cap` desirability points: pale lime to a deep blue-green, darker with every step. */
+/** The most the parks term gives a lot: the R cap (`parks.cap`, C has 20). */
+export const PARKS_FULL = Math.max(BALANCE.parks.cap.R, BALANCE.parks.cap.C);
+
+/** The parks term, 0 … `PARKS_FULL` desirability points: pale lime to a deep blue-green, darker with every step. */
 export const PARKS_RAMP: readonly RampStop[] = [
   { at: 0, color: 0xeef9c4, alpha: 0 },
   { at: 0.5, color: 0xeef9c4, alpha: 0.3 },
-  { at: BALANCE.parks.cap / 3, color: 0xb5e06a, alpha: 0.55 },
-  { at: (2 * BALANCE.parks.cap) / 3, color: 0x3a9e6e, alpha: 0.7 },
-  { at: BALANCE.parks.cap, color: 0x0d4f5a, alpha: 0.82 },
+  { at: PARKS_FULL / 3, color: 0xb5e06a, alpha: 0.55 },
+  { at: (2 * PARKS_FULL) / 3, color: 0x3a9e6e, alpha: 0.7 },
+  { at: PARKS_FULL, color: 0x0d4f5a, alpha: 0.82 },
 ];
 
-const STREET = BALANCE.waste.street;
-/** Street waste above the harmless backlog where its desirability penalty is full. */
-export const WASTE_FULL_EXCESS = Math.round(STREET.desirabilityMax / STREET.desirabilityPer);
+/** Street waste above the harmless backlog where its desirability term is full (`desirability.curves.garbage.bad`, P3-08). */
+export const WASTE_FULL_EXCESS = BALANCE.desirability.curves.garbage.bad;
 export const WASTE_RAMP: readonly RampStop[] = [
   { at: 0, color: 0xffd23f, alpha: 0.55 },
   { at: WASTE_FULL_EXCESS / 3, color: 0xf07028, alpha: 0.68 },
@@ -373,7 +385,7 @@ function mapRamp(kind: MapKind, view: MapView): readonly RampStop[] {
 /** What the HUD legend draws for a mode (labels come from i18n); `view` matters for service maps only. */
 export function overlayLegend(mode: OverlayKind, view: MapView = 'coverage'): OverlayLegend {
   if (mode === 'pollution' || mode === 'desirability') {
-    return { sections: [scale(mode, mode === 'pollution' ? POLLUTION_RAMP : DESIRABILITY_RAMP, 100)] };
+    return { sections: [mode === 'pollution' ? scale(mode, POLLUTION_RAMP, POLLUTION_FULL, true) : scale(mode, DESIRABILITY_RAMP, 100)] };
   }
   if (mode === 'density') {
     // Swatches in the residential hue; the hint says the hue follows the zone.
@@ -390,7 +402,7 @@ export function overlayLegend(mode: OverlayKind, view: MapView = 'coverage'): Ov
       const key: ScaleKey = mode === 'police' ? 'crime' : mode;
       return { sections: [scale(key, mapRamp(mode, view), 100), items(['facility', 'facility_down'])] };
     }
-    if (mode === 'parks') return { sections: [scale('parks', PARKS_RAMP, BALANCE.parks.cap), items(['facility', 'facility_down'])] };
+    if (mode === 'parks') return { sections: [scale('parks', PARKS_RAMP, PARKS_FULL), items(['facility', 'facility_down'])] };
     return {
       sections: [scale('waste', WASTE_RAMP, WASTE_FULL_EXCESS, true), items(['clean']), scale('landfill', LANDFILL_RAMP, 100), items(['facility', 'facility_down'])],
     };

@@ -13,8 +13,8 @@ import { coverageField, footprintStrength } from './coverage-field.ts';
 import { diagnosticsContext } from './diagnostics.ts';
 import { civic, troubleTown } from './diagnostics-fixtures.ts';
 import { capacityOf } from './economy.ts';
-import { hasRoadAccess } from './growth-rules.ts';
-import { lot, pinDemand, roadColumn, setDesirability } from './growth-fixtures.ts';
+import { hasRoadAccess, stageRequires } from './growth-rules.ts';
+import { lot, pinDemand, roadColumn, setDesirability, zoneRect } from './growth-fixtures.ts';
 import { causeKey, cityProblems, isServiceNote } from './problems.ts';
 import { allocateServices } from './services.ts';
 import { consumptionOf, recomputeUtilities } from './utilities.ts';
@@ -37,14 +37,15 @@ function people(b: Building): number {
 }
 
 /**
- * Independent count of R/C/I on the roads that draw `resource` at their stage (`consumptionOf`) and do not
- * get it (the layer at their anchor), and their people.
+ * Independent count of R/C/I on the roads whose stage needs `resource` (`stageRequires`) and do not get it (the
+ * layer at their anchor), and their people.
  */
 function lacking(state: GameState, resource: 'power' | 'water'): { count: number; affected: number } {
   let count = 0;
   let affected = 0;
   for (const b of state.buildings) {
-    if (!isZoneKey(b.kind) || !hasRoadAccess(state, b) || consumptionOf(b, resource) === 0) continue;
+    // Every stage that needs the resource (P3-08: power from stage 1, water from 2), drawing some or not.
+    if (!isZoneKey(b.kind) || b.state !== 'active' || !hasRoadAccess(state, b) || !stageRequires(stageKeyOf(b), resource)) continue;
     if (state.world[resource][b.y * state.world.width + b.x] === 1) continue;
     count += 1;
     affected += people(b);
@@ -231,9 +232,9 @@ describe('cityProblems (P2-11)', () => {
     expect(filling.detail.months).toBeLessThan(12);
   });
 
-  it('power and water: buildings without them, growth waiting for them, and utilities that do not work', () => {
-    // No working power plant: one stands off the roads, a pump on the highway has no power. Stage 2 and 3
-    // houses lack power (stage 3 water too); old, wanted stage-1 houses would grow but for power.
+  it('power and water: buildings without them, lots waiting for them, and utilities that do not work', () => {
+    // No working power plant: one stands off the roads, a pump on the highway has no power. Every house lacks
+    // power (proto-3 P3-08: stage 1 too), stage 2 and 3 water as well.
     const state = blankGame();
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
     const plant = stampPlaceable(state, 'coal_plant', 20, 25);
@@ -249,18 +250,18 @@ describe('cityProblems (P2-11)', () => {
 
     const power = find(list, 'power_shortage');
     const without = lacking(state, 'power');
-    expect(without.count).toBe(6);
+    expect(without.count).toBe(11);
     expect(power).toMatchObject({
       severity: 'warning',
-      count: without.count + 5,
-      affected: without.affected + 5 * 8,
+      count: without.count,
+      affected: 4 * 20 + 2 * 45 + 5 * 8,
       amount: state.stats.powerDemand,
-      detail: { without: without.count, waiting: 5, supply: 0, demand: state.stats.powerDemand },
+      detail: { without: 11, waiting: 0, lots: 0, supply: 0, demand: state.stats.powerDemand },
       actions: [{ kind: 'build', target: DEFAULT_POWER_KIND }],
     });
     const water = find(list, 'water_shortage');
-    expect(water).toMatchObject({ count: 2, affected: 2 * 45, detail: { without: lacking(state, 'water').count, waiting: 0 } });
-    expect(lacking(state, 'water').count).toBe(2);
+    expect(water).toMatchObject({ count: 6, affected: 4 * 20 + 2 * 45, detail: { without: lacking(state, 'water').count, waiting: 0 } });
+    expect(lacking(state, 'water').count).toBe(6);
 
     const road = find(list, 'utility_not_working', { reason: 'no_road' });
     expect(road).toMatchObject({ count: 1, affected: power.affected, detail: { plants: 1, pumps: 0 }, actions: [{ kind: 'build', target: 'road' }] });
@@ -268,11 +269,31 @@ describe('cityProblems (P2-11)', () => {
     const dark = find(list, 'utility_not_working', { reason: 'no_power' });
     expect(dark).toMatchObject({ count: 1, affected: water.affected, detail: { plants: 0, pumps: 1 }, actions: [{ kind: 'build', target: DEFAULT_POWER_KIND }] });
     expect(dark.exampleTile).toBe(pump.y * state.world.width + pump.x);
-    // The houses with a stage to lose are the example, not the ones that only wait.
-    expect([6, 7, 8, 9, 10, 11].map((y) => y * state.world.width + 11)).toContain(power.exampleTile);
+    // The largest houses are the example.
+    expect([10, 11].map((y) => y * state.world.width + 11)).toContain(power.exampleTile);
   });
 
-  it('water: growth waits for it, then a pump ends the entry; a shortage counts what the network leaves out', () => {
+  it('zoned lots wait for power: nothing is built without it (proto-3 §7)', () => {
+    const state = blankGame();
+    roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
+    zoneRect(state, 'R', 8, 6, 2, 6);
+    setDesirability(state, 60, 8, 6, 2, 6);
+    pinDemand(state, { R: 50 });
+    recomputeUtilities(state);
+    expect(find(problems(state), 'power_shortage')).toMatchObject({
+      severity: 'info',
+      count: 0,
+      affected: 0,
+      exampleTile: 6 * state.world.width + 8,
+      detail: { without: 0, waiting: 0, lots: 12, supply: 0 },
+      actions: [{ kind: 'build', target: DEFAULT_POWER_KIND }],
+    });
+    stampPlant(state);
+    recomputeUtilities(state);
+    expect(problems(state).some((p) => p.code === 'power_shortage')).toBe(false);
+  });
+
+  it('water: buildings without it, growth waiting for it, then a pump ends the entry; a shortage counts what the network leaves out', () => {
     const state = blankGame();
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
     stampPlant(state);
@@ -284,11 +305,12 @@ describe('cityProblems (P2-11)', () => {
     recomputeUtilities(state);
     let list = problems(state);
     expect(list.some((p) => p.code === 'power_shortage' || p.code === 'utility_not_working')).toBe(false);
+    // Stage 2 needs water too (proto-3 P3-08): all seven lose their stage.
     expect(find(list, 'water_shortage')).toMatchObject({
       severity: 'warning',
       count: 3 + 4,
       affected: 3 * 45 + 4 * 20,
-      detail: { without: 3, waiting: 4, supply: 0 },
+      detail: { without: 7, waiting: 0, supply: 0 },
       actions: [{ kind: 'build', target: DEFAULT_WATER_KIND }],
     });
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
@@ -296,15 +318,17 @@ describe('cityProblems (P2-11)', () => {
     list = problems(state);
     expect(list.some((p) => p.code === 'water_shortage')).toBe(false);
 
-    // Only growth waiting (nobody without): a note, not a warning.
+    // Only growth waiting (nobody without): a note, not a warning — stage 1 waits for the water of stage 2.
     const calm = blankGame();
     roadColumn(calm, 10, HIGHWAY_ROW + 1, 20);
+    stampPlant(calm);
     for (let y = 6; y <= 9; y++) lot(calm, 9, y, { level: 1 });
     setDesirability(calm, 60, 9, 6, 1, 4);
     pinDemand(calm, { R: 50 });
     calm.tick = 13 * 30;
     recomputeUtilities(calm);
-    expect(find(problems(calm), 'power_shortage')).toMatchObject({ severity: 'info', count: 4, detail: { without: 0, waiting: 4 } });
+    expect(find(problems(calm), 'water_shortage')).toMatchObject({ severity: 'info', count: 4, detail: { without: 0, waiting: 4 } });
+    expect(problems(calm).some((p) => p.code === 'power_shortage')).toBe(false);
 
     // A plant short of capacity: the buildings the distribution leaves out, by its own count.
     const busy = blankGame();
@@ -343,11 +367,12 @@ describe('cityProblems (P2-11)', () => {
     expect(problems(state).some((x) => x.code === 'density_limit')).toBe(false);
   });
 
-  it('a low-density town without power asks for power first: density would not help yet (P2-D51)', () => {
-    // The UX review's town: low-density homes and industry, no power plant. The summary said "Density holds
-    // growth back — raise the density" and nothing about power, yet stage 2 needs power as well.
+  it('a low-density town without water asks for water first: density would not help yet (P2-D51)', () => {
+    // The UX review's town: low-density homes and industry. The summary said "Density holds growth back —
+    // raise the density" and nothing about the resource, yet stage 2 needs it as well (proto-3: water).
     const state = blankGame();
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
+    stampPlant(state);
     for (let y = 6; y <= 15; y++) {
       lot(state, 9, y, { level: 1, density: 'low' });
       lot(state, 11, y, { kind: 'I', level: 1, density: 'low' });
@@ -357,33 +382,31 @@ describe('cityProblems (P2-11)', () => {
     recomputeUtilities(state);
     let list = problems(state);
     expect(list.some((p) => p.code === 'density_limit')).toBe(false);
+    expect(list.some((p) => p.code === 'power_shortage')).toBe(false);
     const residentsAndJobs = state.buildings.reduce((n, b) => n + people(b), 0);
-    expect(find(list, 'power_shortage')).toMatchObject({
+    expect(find(list, 'water_shortage')).toMatchObject({
       severity: 'info',
       count: 20,
       affected: residentsAndJobs,
       detail: { without: 0, waiting: 0, denser: 20, supply: 0 },
-      actions: [{ kind: 'build', target: DEFAULT_POWER_KIND }],
+      actions: [{ kind: 'build', target: DEFAULT_WATER_KIND }],
     });
 
-    // With a plant the density is what is left: now the summary says so.
-    stampPlant(state);
+    // With a pump the density is what is left: now the summary says so.
+    stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     recomputeUtilities(state);
     list = problems(state);
-    expect(list.some((p) => p.code === 'power_shortage')).toBe(false);
+    expect(list.some((p) => p.code === 'water_shortage')).toBe(false);
     expect(find(list, 'density_limit')).toMatchObject({ count: 20, detail: { low: 20, medium: 0 } });
 
-    // Stage 2 on medium: stage 3 needs high density and water. Without a pump it is water's entry;
-    // without power as well, the house loses stage 2 (power, "without") and still waits for water.
+    // Stage 2 on medium: stage 3 needs high density. Its tile without power: it loses its stage ("without").
     lot(state, 13, 6, { level: 2, density: 'medium' });
     recomputeUtilities(state);
     list = problems(state);
-    expect(find(list, 'water_shortage')).toMatchObject({ count: 1, detail: { without: 0, waiting: 0, denser: 1 } });
-    expect(find(list, 'density_limit').count).toBe(20);
+    expect(find(list, 'density_limit')).toMatchObject({ count: 21, detail: { low: 20, medium: 1 } });
     state.world.power[idx(state.world, 13, 6)] = 0;
     list = problems(state);
     expect(find(list, 'power_shortage')).toMatchObject({ severity: 'warning', count: 1, detail: { without: 1, denser: 0 } });
-    expect(find(list, 'water_shortage')).toMatchObject({ count: 1, detail: { denser: 1 } });
     expect(find(list, 'density_limit').count).toBe(20);
   });
 

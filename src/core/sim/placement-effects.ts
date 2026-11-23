@@ -1,12 +1,12 @@
 // What a placement would do to the city around it, before it is bought (UX review Medium 2, DECISIONS
-// P2-D55): the pollution a power plant or an incinerator would add and the desirability it would cost
+// P2-D55): the air pollution a power plant or a waste plant would add and the desirability it would cost
 // the homes and shops nearby; the nuisance of new landfill tiles; the pollution of industry on new I
 // lots (stage 1: the least it will be); how many more people a service building would serve; which home
 // and shop lots a park would lift. Every number is a rule of the game applied to the city of the moment:
-// - pollution: the month close's stamp (`stampSource` of `pollutionSourceOf` / `BURNER_POLLUTION`)
-//   added to today's pollution layer, capped at `pollution.max`, times the tile's own pollution weight
-//   (`pollutionTerm`): the source's own contribution from the next month close on, not a re-simulation
-//   of the month (growth, other sources and the rounding of the layer are left as they are);
+// - pollution (P3-08): the source's SC4 air (`buildingAirOf`, `BURNER_POLLUTION`, × the air ordinances) stamped
+//   from its footprint's edge (`stampEdgeSource`) onto today's air (`airField`), and the air term of each tile
+//   before and after (`airTerm`, the tile's own zone): the source's own contribution from the next month close
+//   on, not a re-simulation of the month (growth and other sources are left as they are);
 // - landfill nuisance: `landfillNuisanceAt` of the nearest landfill tile, with and without the new ones;
 // - schools and health (P3-07): the allocation (`allocate`) of the service with the building added —
 //   finished, working at the funding a new one starts with and today's strike, its radius from its centre at
@@ -18,24 +18,26 @@
 // - fire (P3-06): the fire field with the station added (its road access at the spot) against the field
 //   now, and the chance to put out a fire (`extinguishChance`, the rule of the month's fires) of every
 //   active R/C/I it reaches;
-// - parks: `parkBonusAt` added to the bonuses of today's working parks, through `parkTerm` (cap, funding)
-//   and the zone's share.
+// - parks (P3-08): the park's Res effect on R lots and Com effect on C lots from its footprint's edge
+//   (`parkEffectAt`) added to the raw sums of today's working parks, through `parkTerm` (cap, funding).
 // Pure and read-only: no state, layer or RNG changes.
 
 import { BALANCE } from '../config/balance.ts';
-import { placeableSpec } from '../config/civic.ts';
+import { burnsWaste, placeableSpec } from '../config/civic.ts';
 import type { ServiceAllocation } from '../contracts.ts';
 import type { PlacementClearance } from '../rules/cmd-place.ts';
 import type { GameState } from '../state.ts';
-import { isAllocatedService, isZoneKey, ZoneType, zoneKeyOf, type AllocatedService, type PlaceableKind, type TileIndex } from '../types.ts';
+import { isAllocatedService, isZoneKey, ZoneType, zoneKeyOf, type AllocatedService, type PlaceableKind, type TileIndex, type ZoneDensity } from '../types.ts';
 import { footprintTiles, stageKeyOf } from '../world/buildings.ts';
 import { summedArea } from '../world/summed-area.ts';
 import { coverageField, footprintStrength, plannedSource, sourceBox, sourceStrengthAt, type CoverageSource } from './coverage-field.ts';
 import { peopleOf } from './diagnostics.ts';
 import { capacityOf } from './economy.ts';
+import { airFactors, airField, buildingAirOf, zoneAirOf } from './air.ts';
+import { edgeDistance, edgeSourceBox, stampEdgeSource } from './edge-field.ts';
 import { extinguishChance } from './fires.ts';
-import { pollutionSourceOf, pollutionTerm, stampSource, weightsKeyOf, type PollutionSource } from './fields.ts';
-import { footprintDistance, isParkKind, parkBonusAt, parkShare, parkTerm, workingParks, type ParkBuilding, type ParkKind } from './parks.ts';
+import { airTerm, weightsKeyOf } from './fields.ts';
+import { isParkKind, parkEffectAt, parkSums, parkTerm, workingParks, type ParkFields, type ParkKind } from './parks.ts';
 import { allocate, withinRadius, type AllocationConsumer, type AllocationFacility } from './service-allocation.ts';
 import { serviceConsumers, serviceFacilities, servicePlaces, serviceRadius } from './services.ts';
 import { homeCrime, suppressedCrime } from './social.ts';
@@ -73,6 +75,12 @@ export interface DesirabilityHarm {
   lots: number;
   /** The largest loss on those homes, shops and lots, in whole points (rounded); 0 when there are none. */
   most: number;
+}
+
+/** What a source emits: its air on the footprint and its radius from the edge (air.ts). */
+export interface PollutionSource {
+  strength: number;
+  radius: number;
 }
 
 /** A pollution source placed somewhere: its footprint and what it emits. */
@@ -140,62 +148,76 @@ function collectHarm(state: GameState, box: Box, lossAt: (i: TileIndex, x: numbe
 }
 
 /**
- * What `sources` would add to the pollution of the tiles around them and the desirability that costs:
- * their stamps over today's layer, capped at `pollution.max`, times each tile's pollution weight.
+ * What `sources` would add to the air of the tiles around them and the desirability that costs: their stamps
+ * (× the air ordinances) over today's air, and the air term of each tile's own zone before and after.
  * `skip`: tiles the change itself takes (the footprint, buildings it replaces) — not counted.
  */
 export function pollutionHarm(state: GameState, sources: readonly PlacedSource[], skip: readonly TileIndex[] = []): DesirabilityHarm {
   if (sources.length === 0) return emptyHarm();
   const { world } = state;
-  const { width, height, pollution, zone } = world;
+  const { width, height, zone } = world;
   const acc = new Float64Array(width * height);
   const box: Box = { x0: width, y0: height, x1: -1, y1: -1 };
+  const factor = airFactors(state).all;
   for (const s of sources) {
-    stampSource(world, acc, s, s);
-    const reach = Math.ceil(s.radius);
-    box.x0 = Math.min(box.x0, s.x - reach);
-    box.y0 = Math.min(box.y0, s.y - reach);
-    box.x1 = Math.max(box.x1, s.x + s.w - 1 + reach);
-    box.y1 = Math.max(box.y1, s.y + s.h - 1 + reach);
+    stampEdgeSource(width, height, acc, s, s.strength > 0 ? s.strength * factor : s.strength, s.radius);
+    const b = edgeSourceBox(s, s.radius, width, height);
+    box.x0 = Math.min(box.x0, b.x0);
+    box.y0 = Math.min(box.y0, b.y0);
+    box.x1 = Math.max(box.x1, b.x1);
+    box.y1 = Math.max(box.y1, b.y1);
   }
-  const clipped = { x0: Math.max(0, box.x0), y0: Math.max(0, box.y0), x1: Math.min(width - 1, box.x1), y1: Math.min(height - 1, box.y1) };
-  const max = BALANCE.pollution.max;
+  const air = airField(state);
   return collectHarm(
     state,
-    clipped,
+    box,
     (i) => {
       const add = acc[i] ?? 0;
       if (add <= 0) return 0;
-      return -pollutionTerm(zone[i] ?? 0, Math.min(max - (pollution[i] ?? 0), add));
+      const code = zone[i] ?? 0;
+      const now = air[i] ?? 0;
+      return airTerm(code, now) - airTerm(code, now + add);
     },
     maskOf(width * height, skip),
   );
 }
 
-/** What a placed kind emits once it stands (and works, for the waste plant); `null` for kinds that do not pollute. */
+/**
+ * What a placed kind emits once it stands (and works, for a waste plant): its SC4 air (P3-08); `null` for kinds
+ * that do not pollute (parks clean, they are not polluters).
+ */
 export function placedPollution(kind: PlaceableKind): PollutionSource | null {
   if (burnsWaste(kind)) return BURNER_POLLUTION;
-  const { w, h } = placeableSpec(kind);
-  return pollutionSourceOf({ kind, level: 1, w, h, state: 'active' });
+  const spec = placeableSpec(kind);
+  if (spec.role === 'waste') return spec.air && spec.air.strength > 0 ? { strength: spec.air.strength, radius: spec.air.radius } : null;
+  const air = buildingAirOf({ kind, level: 1, w: spec.w, h: spec.h, state: 'active' });
+  return air && air.strength > 0 ? air : null;
 }
 
-/** A waste plant that pollutes only while it works (burns): the waste-to-energy plant. */
-function burnsWaste(kind: PlaceableKind): boolean {
-  const spec = placeableSpec(kind);
-  return spec.role === 'waste' && spec.pollution !== null;
+/** A waste plant pollutes only while it works: recycling and the waste-to-energy plant. */
+function pollutesWhileWorking(kind: PlaceableKind): boolean {
+  return placeableSpec(kind).role === 'waste';
+}
+
+/** What new industry would pollute and the stage it was priced at. */
+export interface IndustryHarm extends DesirabilityHarm {
+  stage: 1 | 2 | 3;
 }
 
 /**
- * What industry on new I lots would pollute once it stands — each lot a stage-1 building, the least an
- * industrial lot emits (stages 2, 3 and 2×2 emit more): `lots` that are not industrial yet.
+ * What industry on new I lots would pollute once it stands — each lot a 1×1 building of the highest stage the
+ * zoned `density` allows (`density.maxStage`: low 1, medium 2, high 3; a 2×2 emits more again): `lots` that are
+ * not industrial yet. P3-08: stage-1 industry (SC4 air 2 / 4) costs the homes around it less than a point, so the
+ * preview prices what the zone grows into.
  */
-export function industryHarm(state: GameState, lots: readonly TileIndex[]): DesirabilityHarm {
-  const source = pollutionSourceOf({ kind: 'I', level: 1, w: 1, h: 1, state: 'active' });
+export function industryHarm(state: GameState, lots: readonly TileIndex[], density: ZoneDensity = 'low'): IndustryHarm {
+  const stage = BALANCE.density.maxStage[density] as 1 | 2 | 3;
+  const source = zoneAirOf({ kind: 'I', level: stage, w: 1, h: 1, state: 'active' });
   const { width, zone } = state.world;
   const fresh = lots.filter((i) => zone[i] !== ZoneType.I);
-  if (!source || fresh.length === 0) return emptyHarm();
+  if (!source || fresh.length === 0) return { ...emptyHarm(), stage };
   const sources = fresh.map((i) => ({ x: i % width, y: Math.floor(i / width), w: 1, h: 1, ...source }));
-  return pollutionHarm(state, sources, lots);
+  return { ...pollutionHarm(state, sources, lots), stage };
 }
 
 /**
@@ -461,10 +483,11 @@ export function fireGain(state: GameState, kind: PlaceableKind, x: number, y: nu
 
 // ---------------------------------------------------------------- parks
 
-/** What a park or plaza would add to the home and shop lots around it if it stood working now. */
+/** What a park would add to the home and shop lots around it if it stood working now (P3-08: Res on R, Com on C). */
 export interface ParkLift {
+  /** The larger of its Res and Com radii, tiles from its footprint's edge. */
   radius: number;
-  /** R and C lots (built or not) within its reach, the footprint aside (as `parkDiagnostics.lots`). */
+  /** R and C lots (built or not) its effect for their zone reaches, the footprint aside (as `parkDiagnostics.lots`). */
   lots: number;
   /** Of them, lots whose park term would rise at today's parks funding, and the largest rise in whole points. */
   lifted: number;
@@ -473,31 +496,33 @@ export interface ParkLift {
   capped: number;
 }
 
-/** `kind` with its top-left tile at (x, y): the park term of every R/C lot it reaches, with it and without it. */
-export function parkLift(state: GameState, kind: ParkKind, x: number, y: number, parks: readonly ParkBuilding[] = workingParks(state)): ParkLift {
+/**
+ * `kind` with its top-left tile at (x, y): the park term of every R/C lot it reaches, with it and without it.
+ * `sums`: the raw sums of today's working parks (`parkSums`), when the caller keeps them.
+ */
+export function parkLift(state: GameState, kind: ParkKind, x: number, y: number, sums: ParkFields = parkSums(state, workingParks(state))): ParkLift {
   const spec = placeableSpec(kind);
-  const r = spec.reach;
   const { width, height, zone } = state.world;
   const funding = state.economy.funding.parks;
   const self = { x, y, w: spec.w, h: spec.h };
-  const lift: ParkLift = { radius: r, lots: 0, lifted: 0, most: 0, capped: 0 };
+  const lift: ParkLift = { radius: spec.radius, lots: 0, lifted: 0, most: 0, capped: 0 };
+  const box = edgeSourceBox(self, spec.radius, width, height);
   let most = 0;
-  for (let ty = Math.max(0, y - r); ty <= Math.min(height - 1, y + spec.h - 1 + r); ty++) {
-    for (let tx = Math.max(0, x - r); tx <= Math.min(width - 1, x + spec.w - 1 + r); tx++) {
-      const key = zoneKeyOf(zone[ty * width + tx] ?? 0);
+  for (let ty = box.y0; ty <= box.y1; ty++) {
+    for (let tx = box.x0; tx <= box.x1; tx++) {
+      const i = ty * width + tx;
+      const key = zoneKeyOf(zone[i] ?? 0);
       if (key !== 'R' && key !== 'C') continue;
-      const d = footprintDistance(self, tx, ty);
-      const bonus = d === 0 ? 0 : parkBonusAt(kind, d);
-      if (bonus <= 0) continue;
+      const d = edgeDistance(self, tx, ty);
+      const add = d === 0 ? 0 : parkEffectAt(kind, key, d);
+      if (add <= 0) continue;
       lift.lots += 1;
-      let sum = 0;
-      for (const p of parks) sum += parkBonusAt(p.kind, footprintDistance(p, tx, ty));
-      const share = parkShare(key);
-      const gain = (parkTerm(sum + bonus, funding) - parkTerm(sum, funding)) * share;
-      if (gain > 0) {
+      const sum = sums[key][i] ?? 0;
+      const gain = parkTerm(sum + add, funding, key) - parkTerm(sum, funding, key);
+      if (gain > 1e-9) {
         lift.lifted += 1;
         most = Math.max(most, gain);
-      } else if (funding > 0 && share > 0) lift.capped += 1;
+      } else if (funding > 0) lift.capped += 1;
     }
   }
   lift.most = Math.round(most);
@@ -508,7 +533,7 @@ export function parkLift(state: GameState, kind: ParkKind, x: number, y: number,
 
 /** What a placed building would do to the city around it (the tool preview's effect line). */
 export type PlacementEffect =
-  /** A power plant or an incinerator; `whileWorking`: it pollutes only while it works (the incinerator). */
+  /** A power plant, the pump or a waste plant; `whileWorking`: it pollutes only while it works (waste plants). */
   | { type: 'pollution'; harm: DesirabilityHarm; whileWorking: boolean }
   | { type: 'service'; gain: ServiceGain }
   | { type: 'police'; gain: PoliceGain }
@@ -520,7 +545,8 @@ export interface EffectContext {
   /** What a placement with `replace` takes down (`PlacementClearance`): those buildings are gone. */
   replaced?: Pick<PlacementClearance, 'buildings' | 'demolished'> | null;
   serviceBase?: (service: AllocatedService) => ServiceBase;
-  parks?: () => readonly ParkBuilding[];
+  /** The raw Res / Com sums of today's working parks (`parkSums`). */
+  parkSums?: () => ParkFields;
 }
 
 /** What `kind` placed with its top-left tile at (x, y) would do around it; `null` for kinds without such an effect. */
@@ -530,7 +556,7 @@ export function placementEffect(state: GameState, kind: PlaceableKind, x: number
   if (source) {
     const skip = [...footprintTiles(state.world, { x, y, w: spec.w, h: spec.h }), ...(ctx.replaced?.demolished ?? [])];
     const harm = pollutionHarm(state, [{ x, y, w: spec.w, h: spec.h, ...source }], skip);
-    return { type: 'pollution', harm, whileWorking: burnsWaste(kind) };
+    return { type: 'pollution', harm, whileWorking: pollutesWhileWorking(kind) };
   }
   if (spec.service === 'police') return { type: 'police', gain: policeGain(state, kind, x, y, ctx.replaced?.buildings ?? []) };
   if (spec.service === 'fire') return { type: 'fire', gain: fireGain(state, kind, x, y, ctx.replaced?.buildings ?? []) };
@@ -538,6 +564,6 @@ export function placementEffect(state: GameState, kind: PlaceableKind, x: number
     const gain = serviceGain(state, kind, x, y, ctx.serviceBase?.(spec.service), ctx.replaced?.buildings ?? []);
     return gain ? { type: 'service', gain } : null;
   }
-  if (isParkKind(kind)) return { type: 'park', lift: parkLift(state, kind, x, y, ctx.parks?.()) };
+  if (isParkKind(kind)) return { type: 'park', lift: parkLift(state, kind, x, y, ctx.parkSums?.()) };
   return null;
 }

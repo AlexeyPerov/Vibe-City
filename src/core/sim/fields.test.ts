@@ -1,26 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
 import { recomputeRoadNetwork } from '../rules/roads.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
 import { createNewGame, type GameState } from '../state.ts';
 import { RoadType, ZoneType, type ZoneKey } from '../types.ts';
 import { createDirtySet } from '../world/chunks.ts';
 import { createWorld, idx } from '../world/world.ts';
+import { airAt, airField } from './air.ts';
 import { isMonthStart } from './clock.ts';
-import {
-  avgDesirability,
-  desirabilityTermsAt,
-  pollutionSourceOf,
-  recomputeDesirability,
-  recomputeFields,
-  recomputePollution,
-} from './fields.ts';
+import { curveTerm } from './desirability-curves.ts';
+import { avgDesirability, desirabilityTermsAt, recomputeDesirability, recomputeFields, recomputePollution } from './fields.ts';
 import { stepTick, SYSTEMS } from './tick.ts';
 
-const { pollution: P, desirability: D } = BALANCE;
-/** The coal plant's source (4×4; the proto-3 bridge keeps the proto-2 plant's 90 / 8). */
-const COAL = placeableSpec('coal_plant').pollution!;
+const { desirability: D, air: A } = BALANCE;
+/** The coal plant's SC4 air (4×4): 200 on its footprint, 0 at 16 tiles from its edge (BALANCE §14, §17). */
+const COAL = placeableSpec('coal_plant').air!;
 
 function at(state: GameState, layer: 'pollution' | 'desirability', x: number, y: number): number {
   return state.world[layer][idx(state.world, x, y)] ?? -1;
@@ -37,207 +32,208 @@ function scoreAt(state: GameState, zone: ZoneKey | null, x: number, y: number): 
   return at(state, 'desirability', x, y);
 }
 
-describe('pollution', () => {
-  it('a source on an empty map: strength at its centre, 0 at the radius, falling monotonically', () => {
+/** The air term of zone `zone` at signed air `v` (BALANCE §13 ranges, AP-11 curve). */
+function airTermOf(zone: ZoneKey, v: number): number {
+  const r = D.range[zone].air;
+  return curveTerm(v, D.curves.air, r.plus, r.minus);
+}
+
+describe('pollution (P3-08: SC4 air from the footprint edge)', () => {
+  it('a 4×4 coal plant: 200 on every footprint tile, falling linearly from its edge to 0 at 16 tiles', () => {
     const state = blankGame({ highwayRow: null });
-    stampBuilding(state, { x: 16, y: 16, kind: 'I', level: 3 });
+    stampPlaceable(state, 'coal_plant', 10, 17); // tiles 10..13, 17..20
     recomputePollution(state);
-    const strength = P.industrial.strength[3];
-    const radius = P.industrial.radius[3];
-    expect(at(state, 'pollution', 16, 16)).toBe(strength);
-    expect(at(state, 'pollution', 16 + radius, 16)).toBe(0);
-    expect(at(state, 'pollution', 16, 16 - radius)).toBe(0);
-    expect(at(state, 'pollution', 19, 16)).toBe(Math.round(strength * (1 - 3 / radius)));
-    expect(at(state, 'pollution', 20, 20)).toBe(Math.round(strength * (1 - Math.hypot(4, 4) / radius)));
-    const row = Array.from({ length: radius + 1 }, (_, d) => at(state, 'pollution', 16 + d, 16));
-    for (let d = 1; d <= radius; d++) expect(row[d]).toBeLessThan(row[d - 1]!);
-    // Nothing at or beyond the radius anywhere.
-    for (let y = 0; y < 32; y++) {
-      for (let x = 0; x < 32; x++) if (Math.hypot(x - 16, y - 16) >= radius) expect(at(state, 'pollution', x, y)).toBe(0);
+    for (let y = 17; y <= 20; y++) for (let x = 10; x <= 13; x++) expect(at(state, 'pollution', x, y)).toBe(COAL.strength);
+    // Next to the edge 1 away, then a step of strength / radius a tile, 0 at the radius.
+    for (let d = 1; d <= COAL.radius; d++) {
+      expect(airAt(state, 13 + d, 18), `east ${d}`).toBeCloseTo(COAL.strength * (1 - d / COAL.radius));
+      expect(airAt(state, 11, 17 - d), `north ${d}`).toBeCloseTo(COAL.strength * (1 - d / COAL.radius));
+    }
+    expect(airAt(state, 13 + COAL.radius, 18)).toBe(0);
+    expect(airAt(state, 11, 17 - COAL.radius)).toBe(0);
+    // Diagonally from a corner: Euclidean from the nearest footprint tile.
+    expect(airAt(state, 16, 23)).toBeCloseTo(COAL.strength * (1 - Math.hypot(3, 3) / COAL.radius));
+    expect(at(state, 'pollution', 14, 18)).toBe(Math.round(COAL.strength * (1 - 1 / COAL.radius)));
+  });
+
+  it('a 1×1 factory of every stage: its own strength on the footprint, 0 at its radius; homes and shops emit a little', () => {
+    for (const zone of ['R', 'C', 'I'] as const) {
+      for (const level of [1, 2, 3] as const) {
+        const state = blankGame({ highwayRow: null });
+        stampBuilding(state, { x: 16, y: 16, kind: zone, level });
+        const strength = A.zones[zone].strength[level];
+        const radius = A.zones[zone].radius[level];
+        expect(airAt(state, 16, 16), `${zone}${level}`).toBe(strength);
+        expect(airAt(state, 16 + radius, 16), `${zone}${level}`).toBe(0);
+        expect(airAt(state, 16 + radius - 1, 16), `${zone}${level}`).toBeCloseTo(strength / radius);
+      }
     }
   });
 
-  it('a 4×4 source is centred on its footprint (coal plant)', () => {
-    const state = blankGame({ highwayRow: null });
-    stampPlaceable(state, 'coal_plant', 10, 10); // tiles 10..13: the centre is the corner of (12, 12)
-    recomputePollution(state);
-    const { strength, radius } = COAL;
-    const inside = Math.round(strength * (1 - Math.SQRT1_2 / radius));
-    for (const [x, y] of [[11, 11], [12, 11], [11, 12], [12, 12]] as const) expect(at(state, 'pollution', x, y)).toBe(inside);
-    // The corners of the footprint are 1.5√2 from the centre, all four alike.
-    const corner = Math.round(strength * (1 - (1.5 * Math.SQRT2) / radius));
-    for (const [x, y] of [[10, 10], [13, 10], [10, 13], [13, 13]] as const) expect(at(state, 'pollution', x, y)).toBe(corner);
-    // Symmetric around (12, 12); tile centres radius − 0.5 away are reached, radius + 0.5 away are not.
-    expect(at(state, 'pollution', 12 - radius, 11)).toBe(at(state, 'pollution', 11 + radius, 12));
-    expect(at(state, 'pollution', 12 - radius, 11)).toBeGreaterThan(0);
-    expect([
-      at(state, 'pollution', 11 - radius, 11),
-      at(state, 'pollution', 12 + radius, 12),
-      at(state, 'pollution', 11, 12 + radius),
-    ]).toEqual([0, 0, 0]);
-  });
-
-  it('every stage uses its own strength and radius; only active industry and power plants pollute', () => {
-    const base = { kind: 'I', level: 1, w: 1, h: 1, state: 'active' } as const;
-    expect(pollutionSourceOf(base)).toEqual({ strength: 12, radius: 6 });
-    expect(pollutionSourceOf({ ...base, level: 2 })).toEqual({ strength: 22, radius: 6 });
-    expect(pollutionSourceOf({ ...base, level: 3, w: 2, h: 2 })).toEqual({ strength: 110, radius: 7 });
-    for (const kind of ['coal_plant', 'gas_plant', 'oil_plant'] as const) {
-      expect(pollutionSourceOf({ ...base, kind, w: 4, h: 4 }), kind).toEqual(placeableSpec(kind).pollution);
-      expect(placeableSpec(kind).pollution, kind).not.toBeNull();
-    }
-    expect(pollutionSourceOf({ ...base, kind: 'coal_plant', w: 4, h: 4, state: 'construction' })).toBeNull();
-    for (const off of [
-      { ...base, state: 'abandoned' },
-      { ...base, state: 'construction' },
-      { ...base, kind: 'R' },
-      { ...base, kind: 'C', level: 3 },
-      { ...base, kind: 'water_pump' },
-      { ...base, kind: 'wind_turbine', w: 2 }, // a power plant without air pollution
-      { ...base, kind: 'waste_to_energy', w: 4, h: 4 }, // pollutes through the waste sources (waste-effects.ts)
-    ] as const) {
-      expect(pollutionSourceOf(off)).toBeNull();
-    }
-
+  it('only finished sources count; parks clean the air, the waste plant counts only while it burns', () => {
     const state = blankGame({ highwayRow: null });
     stampBuilding(state, { x: 5, y: 5, kind: 'I', level: 3, state: 'abandoned' });
     stampBuilding(state, { x: 15, y: 15, kind: 'I', level: 3, w: 2, h: 2, state: 'construction' });
-    stampBuilding(state, { x: 25, y: 25, kind: 'water_pump' });
+    stampPlaceable(state, 'coal_plant', 20, 20, { state: 'construction' });
+    stampPlaceable(state, 'wind_turbine', 25, 5);
+    stampPlaceable(state, 'waste_to_energy', 2, 25); // no road: it does not work, so it does not burn
     recomputePollution(state);
     expect(state.world.pollution.every((v) => v === 0)).toBe(true);
+    expect(airField(state).every((v) => v === 0)).toBe(true);
+    // A finished park cleans its catalog air around it, road or not (the layer shows 0 below clean).
+    stampPlaceable(state, 'large_park', 10, 10);
+    expect(airAt(state, 11, 11)).toBe(placeableSpec('large_park').air!.strength);
+    expect(airAt(state, 13, 11)).toBeCloseTo(-15 * (1 - 1 / 6));
+    recomputePollution(state);
+    expect(at(state, 'pollution', 11, 11)).toBe(0);
   });
 
-  it('sources add up, and the sum is capped at 100', () => {
+  it('sources add up; the layer keeps 0..255, the field stays signed', () => {
     const state = blankGame({ highwayRow: null });
-    stampBuilding(state, { x: 8, y: 16, kind: 'I', level: 3 });
-    stampBuilding(state, { x: 14, y: 16, kind: 'I', level: 3 });
     stampPlaceable(state, 'coal_plant', 8, 4); // tiles 8..11
     stampPlaceable(state, 'coal_plant', 12, 4); // tiles 12..15
     recomputePollution(state);
-    expect(at(state, 'pollution', 11, 16)).toBe(32); // 16 + 16, both 3 tiles away
-    expect(at(state, 'pollution', 11, 4)).toBe(P.max);
-    expect(at(state, 'pollution', 12, 5)).toBe(P.max);
-    expect(Math.max(...state.world.pollution)).toBe(P.max);
+    expect(airAt(state, 11, 5)).toBeCloseTo(200 + 200 * (1 - 1 / 16));
+    expect(at(state, 'pollution', 11, 5)).toBe(A.layerMax);
+    expect(Math.max(...state.world.pollution)).toBe(A.layerMax);
+  });
+
+  it('a park lowers pollution within its radius: the large park takes 15 off its footprint, less to 0 at 6 tiles', () => {
+    const state = blankGame({ highwayRow: null });
+    stampPlaceable(state, 'coal_plant', 2, 10); // tiles 2..5
+    const before = [10, 12, 14, 16].map((x) => airAt(state, x, 12));
+    stampPlaceable(state, 'large_park', 8, 11); // tiles 8..10
+    const after = [10, 12, 14, 16].map((x) => airAt(state, x, 12));
+    expect(after[0]).toBeCloseTo(before[0]! - 15); // on the footprint
+    expect(after[1]).toBeCloseTo(before[1]! - 15 * (1 - 2 / 6));
+    expect(after[2]).toBeCloseTo(before[2]! - 15 * (1 - 4 / 6));
+    expect(after[3]).toBeCloseTo(before[3]!); // 6 tiles from the edge: nothing
+  });
+
+  it('trees: −2 a tree tile within one tile, at most −7 a tile', () => {
+    const state = blankGame({ highwayRow: null });
+    const tree = (x: number, y: number): void => void (state.world.tree[idx(state.world, x, y)] = 1);
+    tree(16, 16);
+    expect(airAt(state, 16, 16)).toBe(-2);
+    expect(airAt(state, 17, 17)).toBe(-2);
+    expect(airAt(state, 18, 16)).toBe(0);
+    tree(15, 16);
+    tree(17, 16);
+    expect(airAt(state, 16, 16)).toBe(-6);
+    tree(16, 15);
+    tree(16, 17);
+    expect(airAt(state, 16, 16)).toBe(A.trees.max);
+    expect(A.trees).toEqual({ per: -2, max: -7, radius: 1 });
+  });
+
+  it('the air ordinances multiply the polluting sources, not the cleaning ones', () => {
+    const state = blankGame({ highwayRow: null });
+    stampPlaceable(state, 'coal_plant', 10, 10);
+    stampPlaceable(state, 'park', 30, 30); // beyond the plant's radius
+    const coal = airAt(state, 11, 11);
+    expect(airAt(state, 30, 30)).toBe(-2);
+    state.economy.ordinances = ['clean_air'];
+    expect(airAt(state, 11, 11)).toBeCloseTo(coal * 0.9);
+    state.economy.ordinances = ['clean_air', 'emission_checks'];
+    expect(airAt(state, 11, 11)).toBeCloseTo(coal * 0.81);
+    expect(airAt(state, 30, 30)).toBe(-2);
+  });
+
+  it('the field is kept and rebuilt only when a source or a tree changes', () => {
+    const state = blankGame({ highwayRow: null });
+    stampPlaceable(state, 'coal_plant', 10, 10);
+    const first = airField(state);
+    expect(airField(state)).toBe(first);
+    state.world.zone[idx(state.world, 1, 1)] = ZoneType.R; // not a source
+    expect(airField(state)).toBe(first);
+    stampBuilding(state, { x: 25, y: 25, kind: 'I', level: 2 });
+    const second = airField(state);
+    expect(second).not.toBe(first);
+    state.world.tree[idx(state.world, 1, 1)] = 1;
+    expect(airField(state)).not.toBe(second);
   });
 });
 
-describe('desirability', () => {
-  it('a tile far from everything has the base value; tiles without a zone use the R weights', () => {
+describe('desirability (P3-08: SC4 terms)', () => {
+  it('a tile far from everything: the base and the clean-air term; tiles without a zone use the R weights', () => {
     const state = blankGame();
-    expect(scoreAt(state, null, 16, 20)).toBe(D.base);
-    const terms = desirabilityTermsAt(state, 16, 20);
-    expect(terms).toEqual({
-      weights: 'R', base: D.base, road: 0, trees: 0, pollution: 0, shops: 0, customers: 0, highwayNoise: 0,
-      logistics: 0, abandoned: 0, parks: 0, health: 0, education: 0, crime: 0, fireRisk: 0, waste: 0, socialCap: 0,
-      landfill: 0, total: D.base,
+    const clean = airTermOf('R', 0);
+    expect(clean).toBeCloseTo((50 * 20) / 130);
+    expect(scoreAt(state, null, 16, 20)).toBe(Math.round(D.base + clean));
+    expect(desirabilityTermsAt(state, 16, 20)).toEqual({
+      weights: 'R', base: D.base, air: clean, crime: 0, health: 0, education: 0, garbage: 0, parks: 0, noise: 0,
+      customers: 0, logistics: 0, landfill: 0, total: Math.round(D.base + clean),
     });
-    zoneAt(state, 'I', 16, 20);
-    expect(desirabilityTermsAt(state, 16, 20).weights).toBe('I');
+    for (const zone of ['C', 'I'] as const) {
+      zoneAt(state, zone, 16, 20);
+      const terms = desirabilityTermsAt(state, 16, 20);
+      expect(terms.weights).toBe(zone);
+      expect(terms.air).toBeCloseTo(airTermOf(zone, 0));
+    }
   });
 
-  it('a road on one of the four neighbours: +5 R, +8 C, +5 I; diagonals do not count', () => {
-    const state = blankGame();
-    state.world.road[idx(state.world, 16, 20)] = RoadType.Road;
-    recomputeRoadNetwork(state.world);
-    zoneAt(state, 'R', 15, 20);
-    zoneAt(state, 'C', 17, 20);
-    zoneAt(state, 'I', 16, 21);
-    zoneAt(state, 'R', 15, 21);
-    recomputeFields(state);
-    expect(at(state, 'desirability', 15, 20)).toBe(D.base + D.weights.R.roadAdjacent);
-    expect(at(state, 'desirability', 17, 20)).toBe(D.base + D.weights.C.roadAdjacent);
-    expect(at(state, 'desirability', 16, 21)).toBe(D.base + D.weights.I.roadAdjacent);
-    expect(at(state, 'desirability', 15, 21)).toBe(D.base);
+  it('air: R ±50, C ±15, I ±5 — 0 at the tolerance, the least at `bad`, one slope', () => {
+    expect(airTermOf('R', D.curves.air.tolerance)).toBe(0);
+    expect(airTermOf('R', D.curves.air.bad)).toBe(-50);
+    expect(airTermOf('R', 1000)).toBe(-50);
+    expect(airTermOf('C', 1000)).toBe(-15);
+    expect(airTermOf('I', 1000)).toBe(-5);
+    expect(airTermOf('R', 2 * D.curves.air.tolerance - D.curves.air.bad)).toBe(50);
+    expect(airTermOf('R', 85)).toBeCloseTo(-25);
   });
 
-  it('R next to a stage-3 factory is less desirable than the same tile far away', () => {
-    const state = blankGame();
-    stampBuilding(state, { x: 8, y: 20, kind: 'I', level: 3 });
-    zoneAt(state, 'R', 10, 20);
-    zoneAt(state, 'R', 24, 20);
-    recomputeFields(state);
-    const pollution = at(state, 'pollution', 10, 20);
-    expect(pollution).toBe(Math.round(32 * (1 - 2 / 6)));
-    expect(at(state, 'desirability', 10, 20)).toBe(Math.round(D.base + D.weights.R.pollutionPer * pollution));
-    expect(at(state, 'desirability', 10, 20)).toBeLessThan(at(state, 'desirability', 24, 20));
-    // C minds pollution half as much, industry not at all.
-    zoneAt(state, 'C', 10, 20);
-    expect(scoreAt(state, 'C', 10, 20)).toBe(Math.round(D.base + D.weights.C.pollutionPer * pollution));
-    expect(scoreAt(state, 'I', 10, 20)).toBe(D.base);
+  it('a coal plant near homes takes at least 15 points off them (PLAN §6)', () => {
+    const plain = blankGame();
+    const coal = blankGame();
+    stampPlaceable(coal, 'coal_plant', 4, 14); // tiles 4..7, 14..17
+    for (const s of [plain, coal]) for (const x of [10, 14, 18]) zoneAt(s, 'R', x, 15);
+    recomputeFields(plain);
+    recomputeFields(coal);
+    for (const x of [10, 14, 18]) {
+      const drop = at(plain, 'desirability', x, 15) - at(coal, 'desirability', x, 15);
+      expect(drop, `${x - 7} tiles away`).toBeGreaterThanOrEqual(15);
+    }
+    // Two coal plants around a lot take everything.
+    stampPlaceable(coal, 'coal_plant', 12, 20);
+    zoneAt(coal, 'R', 10, 18);
+    recomputeFields(coal);
+    expect(at(coal, 'desirability', 10, 18)).toBeLessThanOrEqual(D.base - 50 + 1);
   });
 
-  it('heavy pollution clamps desirability at 0', () => {
-    const state = blankGame({ highwayRow: null });
-    stampPlaceable(state, 'coal_plant', 7, 10); // tiles 7..10
-    stampPlaceable(state, 'coal_plant', 12, 10); // tiles 12..15
-    zoneAt(state, 'R', 11, 11);
-    recomputeFields(state);
-    expect(at(state, 'pollution', 11, 11)).toBe(P.max);
-    expect(at(state, 'desirability', 11, 11)).toBe(0);
+  it('a large park nearby lifts homes by at least 10 and never above the cap of 24', () => {
+    const plain = blankGame();
+    const park = blankGame();
+    stampPlaceable(park, 'large_park', 10, HIGHWAY_ROW + 2); // road access: next to the highway
+    for (const s of [plain, park]) for (const x of [14, 20, 28]) zoneAt(s, 'R', x, HIGHWAY_ROW + 6);
+    recomputeFields(plain);
+    recomputeFields(park);
+    for (const x of [14, 20, 28]) {
+      const lift = at(park, 'desirability', x, HIGHWAY_ROW + 6) - at(plain, 'desirability', x, HIGHWAY_ROW + 6);
+      expect(lift, `x ${x}`).toBeGreaterThanOrEqual(10);
+      expect(desirabilityTermsAt(park, x, HIGHWAY_ROW + 6).parks).toBeLessThanOrEqual(BALANCE.parks.cap.R);
+    }
   });
 
-  it('trees within radius 2: +2 each for R, +1 for C, none for I, never more than +10', () => {
-    const state = blankGame();
-    const tree = (x: number, y: number): void => void (state.world.tree[idx(state.world, x, y)] = 1);
-    tree(14, 18); // corner of the 5×5 window around (16, 20)
-    tree(16, 20); // the tile itself
-    tree(18, 21);
-    tree(19, 20); // 3 away: outside
-    expect(desirabilityTermsAt(state, 16, 20).trees).toBe(3 * D.weights.R.treePer);
-    zoneAt(state, 'C', 16, 20);
-    expect(desirabilityTermsAt(state, 16, 20).trees).toBe(3 * D.weights.C.treePer);
-    zoneAt(state, 'I', 16, 20);
-    expect(desirabilityTermsAt(state, 16, 20).trees).toBe(0);
-
-    for (let y = 18; y <= 22; y++) for (let x = 14; x <= 18; x++) tree(x, y); // 25 trees
-    expect(scoreAt(state, 'R', 16, 20)).toBe(D.base + 10);
-    expect(scoreAt(state, 'C', 16, 20)).toBe(D.base + 10);
-  });
-
-  it('highway noise costs R 10 only on tiles touching the highway', () => {
+  it('highway noise costs R 5 only on tiles touching the highway; C and I none', () => {
     const state = blankGame();
     const next = HIGHWAY_ROW + 1;
-    const terms = desirabilityTermsAt(state, 16, next);
-    expect(terms).toMatchObject({ highwayNoise: D.weights.R.highwayNoise, road: D.weights.R.roadAdjacent });
-    expect(scoreAt(state, 'R', 16, next)).toBe(D.base - 10 + D.weights.R.roadAdjacent);
-    expect(desirabilityTermsAt(state, 16, next + 1).highwayNoise).toBe(0);
-    expect(scoreAt(state, 'R', 16, next + 1)).toBe(D.base);
-    expect(scoreAt(state, 'C', 17, next)).toBe(D.base + D.weights.C.roadAdjacent);
+    expect(desirabilityTermsAt(state, 16, next).noise).toBe(-D.range.R.noise);
+    expect(desirabilityTermsAt(state, 16, next + 1).noise).toBe(0);
+    zoneAt(state, 'C', 16, next);
+    expect(desirabilityTermsAt(state, 16, next).noise).toBe(0);
   });
 
   it('industry gets the logistics bonus within radius 4 of the highway', () => {
     const state = blankGame();
-    expect(scoreAt(state, 'I', 16, HIGHWAY_ROW + 4)).toBe(D.base + 10);
-    expect(scoreAt(state, 'I', 16, HIGHWAY_ROW + 5)).toBe(D.base);
-    expect(scoreAt(state, 'I', 16, HIGHWAY_ROW + 1)).toBe(D.base + 10 + D.weights.I.roadAdjacent);
-    expect(scoreAt(state, 'R', 20, HIGHWAY_ROW + 4)).toBe(D.base);
-    expect(scoreAt(state, 'C', 21, HIGHWAY_ROW + 4)).toBe(D.base);
+    zoneAt(state, 'I', 16, HIGHWAY_ROW + 4);
+    zoneAt(state, 'I', 16, HIGHWAY_ROW + 5);
+    expect(desirabilityTermsAt(state, 16, HIGHWAY_ROW + 4).logistics).toBe(15);
+    expect(desirabilityTermsAt(state, 16, HIGHWAY_ROW + 5).logistics).toBe(0);
+    zoneAt(state, 'R', 16, HIGHWAY_ROW + 4);
+    expect(desirabilityTermsAt(state, 16, HIGHWAY_ROW + 4).logistics).toBe(0);
   });
 
-  it('shops: R gets +2 per active C building within radius 5, at most +8; a 2×2 counts once', () => {
-    const state = blankGame();
-    zoneAt(state, 'R', 16, 20);
-    const shops = (): number => desirabilityTermsAt(state, 16, 20).shops;
-    stampBuilding(state, { x: 21, y: 20, kind: 'C' }); // 5 away
-    stampBuilding(state, { x: 22, y: 20, kind: 'C', level: 3 }); // 6 away
-    stampBuilding(state, { x: 16, y: 25, kind: 'C', state: 'construction' });
-    stampBuilding(state, { x: 15, y: 25, kind: 'C', state: 'abandoned' });
-    stampBuilding(state, { x: 17, y: 20, kind: 'R' });
-    expect(shops()).toBe(D.weights.R.shopPer);
-    // 2×2 buildings: in range when any footprint tile is, on either side.
-    stampBuilding(state, { x: 9, y: 13, kind: 'C', level: 3, w: 2, h: 2 }); // nearest tile (10, 14): 6 away
-    expect(shops()).toBe(D.weights.R.shopPer);
-    stampBuilding(state, { x: 10, y: 15, kind: 'C', level: 3, w: 2, h: 2 }); // (11, 16): 5 away
-    expect(shops()).toBe(2 * D.weights.R.shopPer);
-    stampBuilding(state, { x: 21, y: 21, kind: 'C', level: 3, w: 2, h: 2 }); // (21, 21): 5 away
-    expect(shops()).toBe(3 * D.weights.R.shopPer);
-    for (const x of [12, 13, 14]) stampBuilding(state, { x, y: 22, kind: 'C' });
-    expect(shops()).toBe(D.weights.R.shopMax);
-    zoneAt(state, 'C', 16, 20);
-    expect(desirabilityTermsAt(state, 16, 20).shops).toBe(0);
-  });
-
-  it('customers: C gets +1 per 20 residents of active R buildings within radius 6, at most +10', () => {
+  it('customers: C gets up to +24 from the residents of active homes within 6 tiles (full at 400)', () => {
     const state = blankGame();
     zoneAt(state, 'C', 16, 20);
     const customers = (): number => desirabilityTermsAt(state, 16, 20).customers;
@@ -245,73 +241,27 @@ describe('desirability', () => {
     stampBuilding(state, { x: 23, y: 20, kind: 'R', level: 3 }); // 7 away
     stampBuilding(state, { x: 16, y: 26, kind: 'R', level: 3, state: 'abandoned' });
     stampBuilding(state, { x: 15, y: 26, kind: 'R', level: 3, state: 'construction' });
-    expect(customers()).toBe(45 / D.residentsPerCustomerPoint);
-    expect(scoreAt(state, 'C', 16, 20)).toBe(Math.round(D.base + 45 / 20));
+    expect(customers()).toBeCloseTo((24 * 45) / D.customers.full);
     stampBuilding(state, { x: 9, y: 13, kind: 'R', level: 3, w: 2, h: 2 }); // (10, 14): 6 away, 220 residents
-    expect(customers()).toBe(D.weights.C.customerMax);
+    stampBuilding(state, { x: 9, y: 26, kind: 'R', level: 3, w: 2, h: 2 });
+    expect(customers()).toBe(24);
     zoneAt(state, 'R', 16, 20);
     expect(desirabilityTermsAt(state, 16, 20).customers).toBe(0);
   });
 
-  it('abandoned buildings within radius 2 lower their neighbours: −5 R and C, −3 I, at most −15', () => {
+  it('the total is the clamped, rounded sum of its terms', () => {
     const state = blankGame();
-    zoneAt(state, 'R', 16, 20);
-    const before = scoreAt(state, 'R', 16, 20);
-    const house = stampBuilding(state, { x: 18, y: 20, kind: 'R', level: 2 });
-    expect(scoreAt(state, 'R', 16, 20)).toBe(before);
-    house.state = 'abandoned';
-    expect(scoreAt(state, 'R', 16, 20)).toBe(before - 5);
-    stampBuilding(state, { x: 19, y: 20, kind: 'R', state: 'abandoned' }); // 3 away
-    expect(scoreAt(state, 'R', 16, 20)).toBe(before - 5);
-    expect(desirabilityTermsAt(state, 16, 20).abandoned).toBe(D.weights.R.abandonedPer);
-    zoneAt(state, 'I', 16, 20);
-    expect(desirabilityTermsAt(state, 16, 20).abandoned).toBe(D.weights.I.abandonedPer);
-    stampBuilding(state, { x: 13, y: 17, kind: 'C', level: 3, w: 2, h: 2, state: 'abandoned' }); // (14, 18): 2 away
-    for (const x of [15, 16, 17]) stampBuilding(state, { x, y: 22, kind: 'I', state: 'abandoned' });
-    expect(desirabilityTermsAt(state, 16, 20).abandoned).toBe(-15);
-    zoneAt(state, 'R', 16, 20);
-    expect(desirabilityTermsAt(state, 16, 20).abandoned).toBe(D.weights.R.abandonedMax);
-  });
-});
-
-describe('desirability: parks term (P2-02)', () => {
-  /** A finished park or plaza with road access (next to the highway), stamped directly. */
-  function parkAt(state: GameState, kind: 'park' | 'plaza', x: number, y: number): void {
-    const size = kind === 'park' ? 1 : 2;
-    stampBuilding(state, { kind, x, y, w: size, h: size });
-  }
-
-  it('R gets the full effect, C its share, industry none; the term is part of the total', () => {
-    const state = blankGame();
-    const y = HIGHWAY_ROW + 2;
-    parkAt(state, 'park', 10, y);
-    const expected = { R: 6, C: 6 * BALANCE.parks.zoneShare.C, I: 0 } as const;
-    for (const zone of ['R', 'C', 'I'] as const) {
-      zoneAt(state, zone, 12, y);
-      const terms = desirabilityTermsAt(state, 12, y);
-      expect(terms.parks, zone).toBe(expected[zone]);
-      const { total, weights, parks, ...rest } = terms;
-      const sum = Object.values(rest).reduce((a, b) => a + b, 0) + parks;
-      expect(total, zone).toBe(Math.round(Math.min(D.max, Math.max(0, sum))));
-      expect(weights).toBe(zone);
-      expect(scoreAt(state, zone, 12, y), zone).toBe(total);
+    stampPlaceable(state, 'coal_plant', 4, 14);
+    stampBuilding(state, { x: 12, y: 14, kind: 'R', level: 2, education: 90, health: 80 });
+    stampPlaceable(state, 'plaza', 14, HIGHWAY_ROW + 2);
+    for (const [x, y] of [[13, 14], [10, 15], [20, 9]] as const) {
+      zoneAt(state, 'R', x, y);
+      const { total, weights, ...terms } = desirabilityTermsAt(state, x, y);
+      const sum = Object.values(terms).reduce((a, b) => a + b, 0);
+      expect(total).toBe(Math.round(Math.min(D.max, Math.max(0, sum))));
+      expect(weights).toBe('R');
+      expect(scoreAt(state, 'R', x, y)).toBe(total);
     }
-    // Unzoned land shows the R value, like every other term.
-    state.world.zone[idx(state.world, 12, y)] = ZoneType.None;
-    expect(desirabilityTermsAt(state, 12, y).parks).toBe(6);
-  });
-
-  it('a park without road access adds nothing; the cap holds over a crowd of parks', () => {
-    const state = blankGame();
-    parkAt(state, 'plaza', 10, 20); // 16 rows from the highway
-    recomputeFields(state);
-    expect(desirabilityTermsAt(state, 12, 20).parks).toBe(0);
-    for (let x = 2; x < 30; x += 2) parkAt(state, 'park', x, HIGHWAY_ROW + 1);
-    parkAt(state, 'plaza', 14, HIGHWAY_ROW + 2);
-    recomputeFields(state);
-    let top = 0;
-    for (let x = 0; x < 32; x++) for (let y = 0; y < 32; y++) top = Math.max(top, desirabilityTermsAt(state, x, y).parks);
-    expect(top).toBe(BALANCE.parks.cap);
   });
 });
 
@@ -361,12 +311,12 @@ describe('fields system', () => {
     expect(run(state, { type: 'placeBuilding', kind: 'coal_plant', x: 10, y: 8 }).result.ok).toBe(true); // tiles 10..13, 8..11
     expect(at(state, 'pollution', 11, 9)).toBe(0); // fields are monthly
     const { changes } = closeMonth(state);
-    expect(at(state, 'pollution', 11, 9)).toBe(Math.round(COAL.strength * (1 - Math.SQRT1_2 / COAL.radius)));
+    expect(at(state, 'pollution', 11, 9)).toBe(COAL.strength);
     expect(at(state, 'desirability', 15, 9)).toBeLessThan(D.base);
     const overlays = changes.dirty.tiles.overlays;
     expect(overlays.has(idx(state.world, 11, 9))).toBe(true);
-    expect(overlays.has(idx(state.world, 9, 11))).toBe(true); // below the road's end: +5, polluted
-    expect(overlays.has(idx(state.world, 30, 30))).toBe(false); // nothing changed there
+    expect(overlays.has(idx(state.world, 9, 11))).toBe(true); // next to the plant, on the road's end
+    expect(overlays.has(idx(state.world, 31, 31))).toBe(false); // beyond its radius: nothing changed there
     // A month later nothing has changed: no overlay updates from the fields.
     const again = closeMonth(state).changes.dirty.tiles.overlays;
     expect(again.has(idx(state.world, 11, 9))).toBe(false);
@@ -376,7 +326,8 @@ describe('fields system', () => {
     const plain = blankGame();
     const leafy = blankGame();
     for (const s of [plain, leafy]) for (let x = 10; x < 14; x++) zoneAt(s, 'R', x, 20);
-    for (let x = 8; x < 16; x++) for (const y of [18, 22]) leafy.world.tree[idx(leafy.world, x, y)] = 1;
+    // Trees clean the air of the lots next to them (P3-08): a bonus through the air term.
+    for (let x = 8; x < 16; x++) for (const y of [19, 21]) leafy.world.tree[idx(leafy.world, x, y)] = 1;
     closeMonth(plain);
     closeMonth(leafy);
     const gain = avgDesirability(leafy, 'R') - avgDesirability(plain, 'R');
@@ -461,7 +412,7 @@ describe('fields performance', () => {
         `fields recompute ${size}×${size}, ${state.buildings.length} buildings: best ${best.toFixed(3)} ms, ` +
           `median ${median.toFixed(3)} ms (budget ${budget} ms)`,
       );
-      expect(state.world.pollution.some((v) => v === P.max)).toBe(true);
+      expect(state.world.pollution.some((v) => v === BALANCE.air.layerMax)).toBe(true);
       // Soft bound against CI noise; the budget itself is recorded in the T07 notes.
       expect(best).toBeLessThan(budget * 5);
     });

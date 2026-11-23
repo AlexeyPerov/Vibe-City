@@ -3,6 +3,7 @@ import {
   aimAt,
   collectConsoleErrors,
   gotoGame,
+  highwayFrame,
   hoverTile,
   preview,
   selectFamilyTool,
@@ -14,7 +15,8 @@ import {
 
 // What a building will do before it is placed (UX review Medium 2, DECISIONS P2-D55), like a player in
 // demo-64: a coal power plant hovered next to homes draws its smoke and the tooltip counts the homes it
-// pollutes (the same number the preview computed); far from homes the smoke is drawn but no line comes; a
+// pollutes (the same number the preview computed); far from homes the smoke is drawn but no line comes (on a
+// new map: SC4 coal smoke reaches 16 tiles, P3-08, and demo-64 has no free spot that far from every lot); a
 // police station hovered by a district with weak police says in how many homes it would cut crime (P3-05:
 // its field with the station against the field now) — more than none, and only among the residents
 // without full police that the Services panel shows. The debug API only aims and reads state. Paused
@@ -25,8 +27,6 @@ test.use({ viewport: { width: 1280, height: 800 } });
 interface Sites {
   /** A free 4×4 (the coal plant, P3-00) with the most homes within 4 tiles. */
   smoky: Tile;
-  /** A free 4×4 with no home, shop or R/C lot within 10 tiles. */
-  clean: Tile;
   /** A free 3×2 (the police station) with a road, its centre near the most homes far from every police station. */
   uncovered: Tile;
 }
@@ -63,21 +63,12 @@ async function sites(page: Page): Promise<Sites> {
       const half = 12;
       const weak = homes.filter((h) => stations.every((s) => apart(centre(s.buildingInfo!), centre(h.buildingInfo!)) > half));
       let smoky: { x: number; y: number; k: number } | null = null;
-      let clean: { x: number; y: number } | null = null;
       let uncovered: { x: number; y: number; k: number } | null = null;
       for (let y = 2; y < n - 2 - plant.h; y++) {
         for (let x = 2; x < n - 2 - plant.w; x++) {
           if (free(x, y, plant)) {
             const near = homes.filter((h) => dist(x, y, plant, h.buildingInfo!) <= 4).length;
             if (!smoky || near > smoky.k) smoky = { x, y, k: near };
-            let lonely = true;
-            for (let dy = -10; dy < plant.h + 10 && lonely; dy++) {
-              for (let dx = -10; dx < plant.w + 10 && lonely; dx++) {
-                const t = at(x + dx, y + dy);
-                if (t && (t.zone === 1 || t.zone === 2)) lonely = false;
-              }
-            }
-            if (lonely && !clean) clean = { x, y };
           }
           if (free(x, y, station)) {
             const road = cells(x, y, station).some((t) => t!.access === 1);
@@ -86,8 +77,8 @@ async function sites(page: Page): Promise<Sites> {
           }
         }
       }
-      if (!smoky || !clean || !uncovered || smoky.k === 0 || uncovered.k === 0) throw new Error('demo-64 has the three kinds of spots');
-      return { smoky: { x: smoky.x, y: smoky.y }, clean, uncovered: { x: uncovered.x, y: uncovered.y } };
+      if (!smoky || !uncovered || smoky.k === 0 || uncovered.k === 0) throw new Error('demo-64 has the two kinds of spots');
+      return { smoky: { x: smoky.x, y: smoky.y }, uncovered: { x: uncovered.x, y: uncovered.y } };
     },
     [PLANT, STATION] as const,
   );
@@ -103,7 +94,7 @@ function countAfter(text: string | null, prefix: string): number {
 test('a power plant: its smoke over the homes nearby, counted in the tooltip; a police station: homes whose crime it would cut', async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await gotoGame(page, { load: 'fixture:demo-64', speed: 0, autosave: 0 });
-  const { smoky, clean, uncovered } = await sites(page);
+  const { smoky, uncovered } = await sites(page);
   const effect = page.getByTestId('tool-effect');
 
   // The city's police shortfall now, as the Services panel shows it: residents without full police (P3-05).
@@ -132,16 +123,6 @@ test('a power plant: its smoke over the homes nearby, counted in the tooltip; a 
   expect(await effect.textContent()).toContain(`up to -${harm!.most} desirability`);
   expect(harm!.tiles.length).toBeGreaterThan(homes); // the footprint is drawn around the plant
 
-  // Far from homes: the smoke is still drawn, but nobody to pollute — no line.
-  await aimAt(page, clean);
-  await waitForCameraIdle(page);
-  await hoverTile(page, clean);
-  await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'coal_plant', ...clean });
-  await expect(page.getByTestId('tool-tooltip')).toBeVisible();
-  await expect(effect).toHaveCount(0);
-  const far = await preview(page);
-  expect(far?.info).toMatchObject({ type: 'placement', effect: { type: 'pollution', harm: { homes: 0, shops: 0, lots: 0 } } });
-
   // A police station by the district with weak police: the homes whose crime it would cut, in green.
   await selectFamilyTool(page, 'services', 'place-police');
   await aimAt(page, uncovered);
@@ -158,5 +139,19 @@ test('a power plant: its smoke over the homes nearby, counted in the tooltip; a 
   expect(cut).toBeLessThanOrEqual(gain!.inReach);
   // Only homes below full police can gain: their residents are part of the shortfall.
   expect(gain!.residents).toBeLessThanOrEqual(shortfall);
+
+  // Far from homes (a new map, nothing zoned): the smoke is still drawn, but nobody to pollute — no line.
+  await gotoGame(page, { seed: 7, speed: 0, autosave: 0 });
+  const at = await highwayFrame(page);
+  const clean = at(30, 8);
+  await selectTool(page, 'place-power');
+  await hoverTile(page, clean);
+  await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'coal_plant', ...clean });
+  await expect(page.getByTestId('tool-tooltip')).toBeVisible();
+  await expect(effect).toHaveCount(0);
+  const far = await preview(page);
+  expect(far?.info).toMatchObject({ type: 'placement', effect: { type: 'pollution', harm: { homes: 0, shops: 0, lots: 0 } } });
+  const farHarm = far?.info?.type === 'placement' && far.info.effect?.type === 'pollution' ? far.info.effect.harm : null;
+  expect(farHarm!.tiles.length).toBeGreaterThan(0); // the smoke over bare land
   expect(errors).toEqual([]);
 });

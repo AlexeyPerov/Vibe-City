@@ -8,7 +8,7 @@ import type { GameState } from '../../core/state.ts';
 import { ZoneType } from '../../core/types.ts';
 import { describePreview, previewTiles } from './preview-model.ts';
 import { TOOLS } from './registry.ts';
-import type { ToolGesture, ToolId } from './types.ts';
+import type { ToolGesture, ToolId, ToolOptions } from './types.ts';
 
 const W = 32;
 const at = (x: number, y: number): number => y * W + x;
@@ -22,9 +22,9 @@ const drag = (sx: number, sy: number, ex: number, ey: number): ToolGesture => ({
   dragging: true,
 });
 
-function preview(state: GameState, id: ToolId, g: ToolGesture) {
+function preview(state: GameState, id: ToolId, g: ToolGesture, options: ToolOptions = { zoneDensity: 'low' }) {
   const tool = TOOLS[id];
-  const target = tool.target(state, g, { zoneDensity: 'low' });
+  const target = tool.target(state, g, options);
   const withCmd = { ...target, cmd: target.cmd! };
   const result = validateCommand(state, withCmd.cmd);
   return describePreview(state.world, id, 'drag', withCmd, result, tool.inform?.(state, withCmd, result) ?? null);
@@ -103,19 +103,22 @@ describe('zone tools: lots beyond road reach (UX review, High 2)', () => {
 });
 
 describe('industrial zoning: the pollution of its industry (UX review, Medium 2, P2-D55)', () => {
-  it('next to homes: the stage-1 footprint and the homes it reaches; R and C zoning pollute nothing', () => {
+  it('next to homes: the footprint of the stage its density allows and the homes it reaches; R and C zoning pollute nothing', () => {
     const state = blankGame({ funds: 10_000 });
     run(state, { type: 'zone', zone: 'R', rect: { x: 2, y: HIGHWAY_ROW + 1, w: 6, h: 2 }, density: 'low' });
     for (const x of [2, 4, 6]) stampBuilding(state, { x, y: HIGHWAY_ROW + 1 });
-    const p = preview(state, 'zone-i', drag(9, HIGHWAY_ROW + 1, 11, HIGHWAY_ROW + 2));
+    // High density: stage-3 industry (SC4 air 8 / 8, P3-08); stage 1 (2 / 4) would cost the homes under a point.
+    const p = preview(state, 'zone-i', drag(9, HIGHWAY_ROW + 1, 11, HIGHWAY_ROW + 2), { zoneDensity: 'high' });
     const harm = p.info?.type === 'zone' ? p.info.harm : null;
-    expect(harm).toEqual(industryHarm(state, p.result.affected));
+    expect(harm).toEqual(industryHarm(state, p.result.affected, 'high'));
+    expect(harm!.stage).toBe(3);
     expect(harm!.homes).toBeGreaterThan(0);
+    expect(industryHarm(state, p.result.affected, 'low')).toMatchObject({ stage: 1, homes: 0 });
     for (const i of p.result.affected) expect(harm!.tiles).not.toContain(i); // the new lots themselves: industry
     const bands = previewTiles(state.world, p).harm!;
     expect(bands.flat().length).toBe(harm!.tiles.length);
     // Over existing industrial lots of another density: nothing new pollutes.
-    run(state, p.cmd);
+    run(state, { type: 'zone', zone: 'I', rect: { x: 9, y: HIGHWAY_ROW + 1, w: 3, h: 2 }, density: 'low' });
     const denser = TOOLS['zone-i'].target(state, drag(9, HIGHWAY_ROW + 1, 11, HIGHWAY_ROW + 2), { zoneDensity: 'high' });
     const result = validateCommand(state, denser.cmd!);
     expect(result.affected.length).toBe(6);

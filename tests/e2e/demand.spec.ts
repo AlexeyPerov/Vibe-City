@@ -9,9 +9,11 @@ import {
   dragTiles,
   gotoGame,
   highwayFrame,
+  hoverTile,
   mapCoverage,
   NEW_PLAYER,
   pickMap,
+  preview,
   selectTool,
   settleChunks,
   snapshot,
@@ -73,6 +75,15 @@ test.describe('at 1280×800', () => {
     await selectTool(page, 'zone-r');
     await dragTiles(page, at(11, 1), at(13, 8));
     await dragTiles(page, at(15, 1), at(17, 8));
+    // Nothing is built without power (P3-08): a coal plant across the highway, far beyond its 16 tiles of smoke.
+    await selectTool(page, 'place-power');
+    const plant = at(45, -4);
+    await hoverTile(page, plant);
+    await expect.poll(async () => (await preview(page))?.cmd).toMatchObject({ type: 'placeBuilding', kind: 'coal_plant', x: plant.x, y: plant.y });
+    await expect.poll(async () => (await preview(page))?.severity).toBe('ok');
+    await page.mouse.down();
+    await page.mouse.up();
+    expect((await snapshot(page)).power.supply).toBeGreaterThan(0);
     await selectTool(page, 'inspect');
     // Homes grow while nobody has a job: housing demand heads below zero.
     let months = 0;
@@ -98,8 +109,8 @@ test.describe('at 1280×800', () => {
     await expect(panel(page).getByTestId('demand-term').first()).toContainText(
       `0 jobs + 30 newcomers vs ${before.workforce.toLocaleString('en-US')} workers`,
     );
-    // No power plant: the cap is listed (it takes nothing until it reaches the sum of the other terms).
-    await expect(panel(page).locator('li[data-term="no_power"]')).toBeVisible();
+    // A working power plant: no cap of a town without power is listed (P3-08: without one nothing would grow).
+    await expect(panel(page).locator('li[data-term="no_power"]')).toHaveCount(0);
     await expect(panel(page).getByTestId('demand-hint')).toHaveText(/Homes want jobs: zone commercial or industrial\./);
 
     // Another bar switches the panel to its zone: shops are wanted.

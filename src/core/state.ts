@@ -126,9 +126,9 @@ export interface EconomyState {
 export interface GrowthState {
   /** Buildings abandoned since the month started: the monthly `buildings_abandoned` summary (GAME_DESIGN §11). */
   abandonedThisMonth: number;
-  /** Stage-1 buildings evaluated this month that met every upgrade condition but power (`power_needed`). */
+  /** Lots and buildings evaluated this month whose next step waits for power alone (`power_needed`, P3-08: lots too). */
   waitingForPower: number;
-  /** Stage-2 buildings evaluated this month that met every upgrade condition but water (`water_needed`). */
+  /** Lots and buildings evaluated this month whose next step waits for water alone (`water_needed`). */
   waitingForWater: number;
 }
 

@@ -156,8 +156,9 @@ test('the overlay follows the world: a new road recolours only the blocks in its
 test('the inspector says why a tile does not grow: no road, cut-off road, no power, pollution, no demand', async ({ page }) => {
   const errors = await boot(page);
   // No demand: months of 20% housing tax push R demand below the point where even speculative
-  // building stops (D-43); a zoned lot by a road waits. Back to 9% before the town is built: demand
-  // remembers 20% for 90 days (P3-03), so six months pass before demand for homes is back.
+  // building stops (D-43); a zoned lot by a road waits — and without a power plant nothing is built at all
+  // (P3-08). Back to 9% before the town is built: demand remembers 20% for 90 days (P3-03), so six months
+  // pass before demand for homes is back.
   await page.evaluate(() => {
     const c = window.__city!;
     c.dispatch({ type: 'setTaxRate', zone: 'R', rate: 20 });
@@ -165,8 +166,9 @@ test('the inspector says why a tile does not grow: no road, cut-off road, no pow
     c.dispatch({ type: 'buildRoad', path: Array.from({ length: 4 }, (_, k) => ({ x: 34, y: 35 + k })) });
     c.dispatch({ type: 'zone', rect: { x: 35, y: 35, w: 1, h: 1 }, zone: 'R' });
   });
-  expect(await reasons(page, 35, 35)).toEqual(['zone_demand_negative']);
+  expect(await reasons(page, 35, 35)).toEqual(['no_power', 'zone_demand_negative']);
   await expect(page.getByTestId('growth-blockers')).toContainText('No demand for homes');
+  await expect(page.getByTestId('growth-blockers')).toContainText('No power: no working power plant on its roads');
   await page.evaluate(() => {
     const c = window.__city!;
     c.dispatch({ type: 'setTaxRate', zone: 'R', rate: 9 });
@@ -176,9 +178,9 @@ test('the inspector says why a tile does not grow: no road, cut-off road, no pow
 
   await town(page);
   const info = page.getByTestId('growth-blockers');
-  // 1. No road within reach.
+  // 1. No road within reach (off the network: no power either).
   await page.evaluate(() => window.__city!.dispatch({ type: 'zone', rect: { x: 31, y: 20, w: 2, h: 2 }, zone: 'R' }));
-  expect(await reasons(page, 32, 21)).toEqual(['no_road_access']);
+  expect(await reasons(page, 32, 21)).toEqual(['no_road_access', 'no_power']);
   await expect(info).toContainText('No road to the highway within 3 tiles');
   // 2. A road that does not reach the highway.
   await page.evaluate(() => {
@@ -186,40 +188,34 @@ test('the inspector says why a tile does not grow: no road, cut-off road, no pow
     c.dispatch({ type: 'buildRoad', path: Array.from({ length: 5 }, (_, k) => ({ x: 36 + k, y: 24 })) });
     c.dispatch({ type: 'zone', rect: { x: 37, y: 25, w: 3, h: 2 }, zone: 'R' });
   });
-  expect(await reasons(page, 38, 26)).toEqual(['road_not_connected']);
+  expect(await reasons(page, 38, 26)).toEqual(['road_not_connected', 'no_power']);
   await expect(info).toContainText('not connected to the highway');
-  // 3. No power: a young shop next to the street, no plant on its roads after the plant goes.
+  // 3. Pollution: the coal plant four tiles away keeps the homes below the stage-2 threshold (SC4 air, P3-08).
+  const house = await reasons(page, 29, 36);
+  expect(house).toContain('low_desirability');
+  await expect(page.getByTestId('growth-drags')).toContainText('air pollution');
+  await page.getByTestId('info-panel').screenshot({ path: 'test-results/shots/inspector-pollution.png' });
+  // 4. A lot that can develop, by the highway far from the plant: no reasons, "growing normally".
+  await page.evaluate(() => window.__city!.dispatch({ type: 'zone', rect: { x: 50, y: 37, w: 3, h: 1 }, zone: 'R' }));
+  expect(await reasons(page, 51, 37)).toEqual([]);
+  await expect(page.getByTestId('growth-ok')).toHaveText('Growing normally');
+  // 5. No power: a young shop next to the street, no plant on its roads after the plant goes.
   await page.evaluate(() => window.__city!.dispatch({ type: 'bulldoze', rect: { x: 22, y: 35, w: 1, h: 1 } }));
   const shop = await reasons(page, 27, 31);
   expect(shop).toContain('no_power');
   await expect(info.getByTestId('growth-checklist')).toContainText('Stage 2 needs all of these');
   await expect(info).toContainText('No power: no working power plant on its roads');
-  // 4. Pollution: the industry next to the homes keeps them below the stage-2 threshold.
-  const house = await reasons(page, 29, 36);
-  expect(house).toContain('low_desirability');
-  await expect(page.getByTestId('growth-drags')).toContainText('pollution');
-  await page.getByTestId('info-panel').screenshot({ path: 'test-results/shots/inspector-pollution.png' });
-  // 5. Not zoned, and a road.
+  // 6. Not zoned, and a road.
   expect(await reasons(page, 45, 20)).toEqual(['no_zone']);
   expect(await reasons(page, 28, 33)).toEqual(['on_road']);
-  // A lot that can develop: no reasons, "growing normally".
-  const lot = await page.evaluate(() => {
-    const c = window.__city!;
-    for (let x = 29; x <= 31; x++) {
-      for (let y = 30; y < 39; y++) if (c.getTile(x, y)!.building === 0 && c.getBlockers(x, y).length === 0) return [x, y] as const;
-    }
-    return null;
-  });
-  expect(lot).not.toBeNull();
-  await clickTile(page, lot![0], lot![1]);
-  await expect(page.getByTestId('growth-ok')).toHaveText('Growing normally');
   expect(errors).toEqual([]);
 });
 
-test('a low-density house without power: the checklist names power and density, City issues asks for a power plant first (P2-D51)', async ({ page }) => {
-  // The UX review: a new town of low-density homes and industry and no power plant. The inspector named only
-  // the density and City issues said "Raise the density"; medium density bought that way grew nothing, as
-  // stage 2 needs power too. Everything by mouse and HUD buttons; the debug API aims, steps time and reads.
+test('a low-density house without water: the checklist names water and density, City issues asks for a water pump first (P2-D51)', async ({ page }) => {
+  // The UX review: a new town of low-density homes and industry. The inspector named only the density and
+  // City issues said "Raise the density"; medium density bought that way grew nothing, as stage 2 needs a
+  // resource as well — since P3-08 water (power is needed from stage 1: a plant comes first, far from the
+  // homes). Everything by mouse and HUD buttons; the debug API aims, steps time and reads.
   const errors = await boot(page, '?seed=7&speed=0&autosave=0');
   const at = await highwayFrame(page);
   await selectTool(page, 'road');
@@ -229,6 +225,10 @@ test('a low-density house without power: the checklist names power and density, 
   await dragTiles(page, at(31, 1), at(33, 10));
   await selectTool(page, 'zone-i');
   await dragTiles(page, at(27, 1), at(29, 6));
+  // A coal plant by the highway, far beyond its 16 tiles of smoke from the homes.
+  await selectTool(page, 'place-power');
+  await clickAt(page, at(50, -4));
+  expect((await tileInfo(page, at(50, -4))).buildingInfo).toMatchObject({ kind: 'coal_plant', state: 'active' });
   await page.keyboard.press('Escape');
   await advance(page, 8 * 30);
 
@@ -241,47 +241,48 @@ test('a low-density house without power: the checklist names power and density, 
   await expect(list).toHaveAttribute('data-step', '2');
   await expect(list).toContainText('Stage 2 needs all of these');
   await expect(page.getByTestId('growth-ok')).toHaveCount(0);
-  // Every condition of stage 2 is listed, met or not; power and density are both unmet, power first.
+  // Every condition of stage 2 is listed, met or not; water and density are both unmet, water first.
   const lines = await list.locator('li').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check')}:${e.getAttribute('data-code') ?? 'ok'}`));
-  expect(lines.map((l) => l.split(':')[0])).toEqual(['road', 'power', 'density', 'demand', 'desirability', 'age']);
-  expect(lines.slice(0, 3)).toEqual(['road:ok', 'power:no_power', 'density:density_limit']);
+  expect(lines.map((l) => l.split(':')[0])).toEqual(['road', 'power', 'water', 'density', 'demand', 'desirability', 'age']);
+  expect(lines.slice(0, 4)).toEqual(['road:ok', 'power:ok', 'water:no_water', 'density:density_limit']);
   const checks = (await snapshot(page)).selected!.growth!.checks;
   expect(lines).toEqual(checks.map((c) => `${c.code}:${c.blocker?.code ?? 'ok'}`));
-  await expect(list.locator('[data-check="power"]')).toContainText('No power: no working power plant on its roads');
+  await expect(list.locator('[data-check="water"]')).toContainText('No water: no working water pump on its roads');
   await expect(list.locator('[data-check="density"]')).toContainText('Low density: stage 2 needs medium or high density');
   await expect(page.getByTestId('growth-missing')).toHaveText(`${checks.filter((c) => c.blocker).length} missing`);
   await page.getByTestId('info-panel').screenshot({ path: 'test-results/shots/inspector-checklist.png' });
   await page.keyboard.press('Escape');
 
-  // City issues: power first — no "Raise the density" for houses that would not grow with it anyway.
+  // City issues: water first — no "Raise the density" for houses that would not grow with it anyway.
   await page.getByTestId('open-issues').click();
   const panel = page.getByTestId('city-issues');
   await expect(panel).toBeVisible();
   await expect(panel.locator('[data-testid="issue"][data-code="density_limit"]')).toHaveCount(0);
-  const power = panel.locator('[data-testid="issue"][data-code="power_shortage"]');
-  await expect(power).toContainText('Growth waits for power');
-  await expect(power).toContainText('need power to grow, then denser zoning');
-  await expect(power.getByTestId('issue-action')).toHaveText(['Build a coal power plant']);
-  await power.getByTestId('issue-action').click();
+  await expect(panel.locator('[data-testid="issue"][data-code="power_shortage"]')).toHaveCount(0);
+  const water = panel.locator('[data-testid="issue"][data-code="water_shortage"]');
+  await expect(water).toContainText('Growth waits for water');
+  await expect(water).toContainText('need water to grow, then denser zoning');
+  await expect(water.getByTestId('issue-action')).toHaveText(['Build a water pump']);
+  await water.getByTestId('issue-action').click();
   await expect(panel).toHaveCount(0);
-  expect(await snapshot(page)).toMatchObject({ tool: 'place-power', overlay: 'power' });
+  expect(await snapshot(page)).toMatchObject({ tool: 'place-water', overlay: 'water' });
 
-  // A plant by the highway: power is there, and now the density is what the summary and the inspector name.
+  // A pump by the highway: water is there, and now the density is what the summary and the inspector name.
   // The fix bar says so at once; leaving the tool brings the list back by itself (UX review Low 1).
   const site = at(10, 2);
   await clickAt(page, site);
-  expect((await tileInfo(page, site)).buildingInfo).toMatchObject({ kind: 'coal_plant', state: 'active' });
+  expect((await tileInfo(page, site)).buildingInfo).toMatchObject({ kind: 'water_pump', state: 'active' });
   await expect(page.getByTestId('issue-fix')).toHaveAttribute('data-state', 'resolved');
   await page.keyboard.press('Escape');
   await expect(panel).toBeVisible();
-  await expect(panel.getByTestId('issue-resolved')).toContainText('Growth waits for power');
-  await expect(panel.locator('[data-testid="issue"][data-code="power_shortage"]')).toHaveCount(0);
+  await expect(panel.getByTestId('issue-resolved')).toContainText('Growth waits for water');
+  await expect(panel.locator('[data-testid="issue"][data-code="water_shortage"]')).toHaveCount(0);
   const density = panel.locator('[data-testid="issue"][data-code="density_limit"]');
   await expect(density).toContainText('Density holds growth back');
   await expect(density.getByTestId('issue-action')).toHaveText(['Raise the density']);
   await page.getByRole('button', { name: 'Close city issues' }).click();
   await clickTile(page, house!.x, house!.y);
-  await expect(list.locator('[data-check="power"]')).toHaveAttribute('data-testid', 'growth-met');
+  await expect(list.locator('[data-check="water"]')).toHaveAttribute('data-testid', 'growth-met');
   await expect(list.locator('[data-check="density"]')).toHaveAttribute('data-code', 'density_limit');
   expect(errors).toEqual([]);
 });

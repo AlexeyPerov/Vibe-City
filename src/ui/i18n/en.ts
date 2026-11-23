@@ -80,8 +80,8 @@ const densityNames: Record<ZoneDensity, string> = { low: 'Low', medium: 'Medium'
 /** What a density allows, as the end of a sentence. */
 const densityHints: Record<ZoneDensity, string> = {
   low: `grows up to stage ${maxStage.low}`,
-  medium: `grows up to stage ${maxStage.medium} (stage 2 needs power)`,
-  high: `grows up to stage ${maxStage.high}, four neighbours can merge into 2×2 (stage 2 needs power, stage 3 water)`,
+  medium: `grows up to stage ${maxStage.medium} (stage 2 needs water)`,
+  high: `grows up to stage ${maxStage.high}, four neighbours can merge into 2×2 (stage 2 and up need water)`,
 };
 /** The picker button's second line: price and the stage it allows. */
 const densityStages: Record<ZoneDensity, string> = {

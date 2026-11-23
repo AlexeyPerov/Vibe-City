@@ -6,7 +6,7 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import { placeableSpec, type KindRole } from '../../core/config/civic.ts';
 import type { PlacementClearance } from '../../core/rules/cmd-place.ts';
-import type { DesirabilityHarm, FireGain, ParkLift, PlacementEffect, PoliceGain, ServiceGain } from '../../core/sim/placement-effects.ts';
+import type { DesirabilityHarm, FireGain, IndustryHarm, ParkLift, PlacementEffect, PoliceGain, ServiceGain } from '../../core/sim/placement-effects.ts';
 import type { LandfillOutlook, LandfillTerms, PlaceableTerms, PlacementGap, ZoneOutlook } from '../../core/sim/placement.ts';
 import type { AllocatedService, Department, PlaceableKind, ZoneDensity } from '../../core/types.ts';
 import type { DensityChange, ToolFamily, ToolId } from '../../game/tools/index.ts';
@@ -69,12 +69,28 @@ const WORKS_WITHOUT = 'works without a road, power or water';
 /** Residents per patient (AP-22). */
 const PER_PATIENT = Math.round(1 / BALANCE.places.demand.health.R);
 
+/** What a park lifts (P3-08): homes by its Res effect, shops by its Com effect, each fading out at its radius. */
+function parkLine(kind: PlaceableKind): string {
+  const effect = spec(kind).parkEffect;
+  if (!effect) return '';
+  const part = (who: string, e: { strength: number; radius: number }): string | null =>
+    e.strength > 0 ? `${who} +${formatCount(e.strength)} fading out at ${formatCount(e.radius)} tiles` : null;
+  const parts = [part('homes', effect.res), part('shops', effect.com)].filter((x): x is string => x !== null);
+  return `Lifts ${parts.join(', ')} (all parks together: homes +${BALANCE.parks.cap.R}, shops +${BALANCE.parks.cap.C} at most)`;
+}
+
+/** The toolbar hint of a park tool: what it lifts, that it cleans the air, that it needs a road. */
+function parkHint(kind: PlaceableKind): string {
+  const air = spec(kind).air;
+  return `${parkLine(kind)}${air && air.strength < 0 ? '; cleans the air' : ''}; needs a road`;
+}
+
 /** Toolbar tip hint lines of the new tools: what it does and needs. */
 export const newToolHints = {
   density:
     'Drag over zoned lots to change their density, built or not. Buildings stay; one above the new limit stops growing',
-  'place-park': `Lifts nearby homes and shops within ${spec(placed('place-park')).reach} tiles; needs a road`,
-  'place-plaza': `Lifts homes and shops within ${spec(placed('place-plaza')).reach} tiles; needs a road`,
+  'place-park': parkHint(placed('place-park')),
+  'place-plaza': parkHint(placed('place-plaza')),
   'place-police': `Cuts crime: strength ${formatCount(spec(placed('place-police')).strength)} at its centre, fading out at ${spec(placed('place-police')).radius} tiles; works without a road, power or water`,
   'place-fire': `Puts out fires: strength ${formatCount(spec(placed('place-fire')).strength)} at its centre, ${formatCount(spec(placed('place-fire')).strengthEdge)} at ${spec(placed('place-fire')).radius} tiles; works without power or water, without a road at 80%`,
   'place-school': `Teaches ${formatCount(spec(placed('place-school')).places)} pupils from homes within ${spec(placed('place-school')).radius} tiles of its centre; ${WORKS_WITHOUT}`,
@@ -111,7 +127,7 @@ const capacityLines: Partial<Record<KindRole, (capacity: string, radius: number,
   education: (c, r) => `Teaches ${c} pupils within ${formatCount(r)} tiles of its centre`,
   health: (c, r) => `Treats ${c} patients within ${formatCount(r)} tiles of its centre`,
   waste: (c, _r, kind) =>
-    spec(kind).pollution === null
+    spec(kind).output === null
       ? `Recycles up to ${c} units of new waste a month, whole road network`
       : `Burns up to ${c} units a month, whole road network; pollutes nearby`,
 };
@@ -190,7 +206,7 @@ export const toolTexts = {
   placementUpkeep: (t: PlaceableTerms): string => upkeepLine(t.upkeep, t.funding, spec(t.kind).department),
   placementEffect: (t: PlaceableTerms): string | null => {
     const { role } = spec(t.kind);
-    if (role === 'parks') return `Lifts nearby homes and shops within ${t.radius} tiles`;
+    if (role === 'parks') return parkLine(t.kind);
     const line = capacityLines[role];
     if (!line) return null;
     const text = line(formatCount(t.capacity), t.radius, t.kind);
@@ -230,7 +246,7 @@ export const toolTexts = {
     `${tiles(n)} without a road to the highway within ${RADIUS} tiles: ${n === 1 ? 'it takes' : 'they take'} no waste until one is built`,
   /**
    * Zone preview: the lots (amber) that would get no building — with no road in reach, or with a road in
-   * reach that does not reach the highway; zoned and charged all the same.
+   * reach that does not reach the highway; zoned and charged all the same — and the lots without power yet.
    */
   zoneOffNetwork: (o: ZoneOutlook): string[] => {
     const lines: string[] = [];
@@ -245,6 +261,10 @@ export const toolTexts = {
       lines.push(
         `${plural(o.unconnected, 'tile has', 'tiles have')} a road within ${RADIUS} tiles that does not reach the highway: ${they(o.unconnected)} will not develop until it is connected`,
       );
+    }
+    // Nothing is built without power (P3-08): not amber, a plant usually comes next.
+    if (o.unpowered > 0) {
+      lines.push(`${plural(o.unpowered, 'tile has', 'tiles have')} no power yet: nothing is built until a power plant feeds the roads`);
     }
     return lines;
   },
@@ -273,10 +293,10 @@ export const toolTexts = {
     const who = harmed(h);
     return who ? `Pollutes ${who} nearby: up to ${formatSigned(-h.most)} desirability` : null;
   },
-  /** New industry (stage 1, the least it emits): what it would pollute once built. */
-  industryPollutes: (h: DesirabilityHarm): string | null => {
+  /** New industry (at the highest stage its density allows, P3-08): what it would pollute once grown. */
+  industryPollutes: (h: IndustryHarm): string | null => {
     const who = harmed(h);
-    return who ? `Its industry will pollute ${who}: up to ${formatSigned(-h.most)} desirability at stage 1, more as it grows` : null;
+    return who ? `Its industry will pollute ${who}: up to ${formatSigned(-h.most)} desirability at stage ${h.stage}` : null;
   },
   /** New landfill: its nuisance to homes, shops and lots within its radius. */
   landfillNuisance: (h: DesirabilityHarm): string | null => {

@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 import { SAVE_VERSION } from '../../src/persistence/format.ts';
 import {
   advance,
+  clickTile,
   collectConsoleErrors,
   dragTiles,
   gotoGame,
@@ -11,6 +12,7 @@ import {
   highwayFrame,
   selectTool,
   snapshot,
+  tileInfo,
   waitForGame,
 } from './helpers.ts';
 
@@ -30,6 +32,10 @@ test('static build: no debug API without ?debug=1; a save in IndexedDB survives 
 
   await gotoGame(page, { seed: 11, size: 32, speed: 0, autosave: 0 });
   const at = await highwayFrame(page);
+  // Nothing is built without power (P3-08): a coal plant across the highway, beyond its smoke from the zones.
+  await selectTool(page, 'place-power');
+  await clickTile(page, at(26, -4));
+  expect((await tileInfo(page, at(26, -4))).buildingInfo).toMatchObject({ kind: 'coal_plant', state: 'active' });
   await selectTool(page, 'road');
   await dragTiles(page, at(10, 0), at(10, 6));
   await selectTool(page, 'zone-r');

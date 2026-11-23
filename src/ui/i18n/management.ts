@@ -318,6 +318,7 @@ export const servicesTexts = {
   lift: 'Lift',
   liftValue: (tiles: string, mean: string, max: string): string => `${tiles} homes and shops lots, +${mean} on average, up to +${max} desirability`,
   noLift: 'No lot is lifted now',
-  liftCap: (cap: number): string => `All parks together add at most +${cap} to a lot, scaled by funding`,
+  liftCap: (cap: { R: number; C: number }, neglected = false): string =>
+    `All parks together add at most +${cap.R} to a home lot and +${cap.C} to a shop lot, scaled by funding${neglected ? '; below 60% they look run down' : ''}`,
 };
 

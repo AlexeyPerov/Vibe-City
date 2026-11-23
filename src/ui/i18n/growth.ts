@@ -14,9 +14,9 @@ const T = BALANCE.growth.levelThreshold;
 
 const zoneNouns: Record<ZoneKey, string> = { R: 'homes', C: 'shops', I: 'industry' };
 
-/** "stage 2", "a 2×2 merge". */
+/** "stage 2", "a 2×2 merge"; a reason of an empty lot has no stage: its first building (P3-08: power, desirability). */
 function goal(stage: StageKey | undefined): string {
-  return stage === 'big' ? 'a 2×2 merge' : `stage ${stage ?? 2}`;
+  return stage === 'big' ? 'a 2×2 merge' : stage === undefined ? 'a new building' : `stage ${stage}`;
 }
 
 function capital(text: string): string {
@@ -136,13 +136,11 @@ function unmet(c: GrowthCheck, step: GrowthStep, noun: string): string {
 }
 
 const drags: Record<DesirabilityDrag, string> = {
-  pollution: 'pollution',
-  highwayNoise: 'highway noise',
-  abandoned: 'abandoned buildings',
+  air: 'air pollution',
   crime: 'crime',
-  fireRisk: 'fire risk',
-  waste: 'street waste',
+  garbage: 'street waste',
   landfill: 'a landfill nearby',
+  noise: 'highway noise',
   health: 'poor health',
   education: 'low education',
 };
@@ -159,9 +157,9 @@ const overlayNames: Record<OverlayKind, string> = {
 
 const overlayHints: Record<OverlayKind, string> = {
   access: `Lots grow within ${RADIUS} tiles of a road that leads to the highway`,
-  power: `Stage ${BALANCE.growth.requiresFromStage.power} and up needs power along connected roads`,
-  water: `Stage ${BALANCE.growth.requiresFromStage.water} and 2×2 need water; pumps need power`,
-  pollution: 'Industry and power plants pollute; homes nearby lose desirability',
+  power: 'Every building needs power along connected roads: no lot is built without it',
+  water: `Stage ${BALANCE.zoneGrowth.requiresFromStage.water} and up and 2×2 need water; pumps need power`,
+  pollution: 'Power plants, industry and waste plants pollute the air; parks and trees clean it; homes nearby lose desirability',
   desirability: `Stage 2 / 3 / 2×2 needs ${T.R[2]} / ${T.R[3]} / ${T.R.big} (industry ${T.I[2]} / ${T.I[3]} / ${T.I.big})`,
   density: 'Low allows stage 1, medium up to 2, high up to 3 and 2×2; the tint is the zone colour, stronger when denser',
   ...mapTexts.hints,

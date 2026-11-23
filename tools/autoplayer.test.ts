@@ -63,19 +63,21 @@ describe('autoplayer', () => {
     expect(player.session.commandLog.some(({ cmd }) => cmd.type === 'setTaxRate')).toBe(true);
   });
 
-  it('plays the reasonable plan: a district first, power in year 2, water in year 3, a record per month', () => {
+  it('plays the reasonable plan: a district and a power plant at once, water in year 2, a record per month', () => {
+    // Proto-3 (P3-08): nothing is built without power, stage 2 needs water.
     const player = new Autoplayer({ seed: 2, strategy: createStrategy('reasonable') });
     player.runMonths(1);
     const strategy = player.strategy as PlannerStrategy;
-    expect([...strategy.uses.values()].sort()).toEqual(['C', 'I', 'R', 'R']);
+    expect([...strategy.uses.values()].sort()).toEqual(['C', 'I', 'R', 'R', 'utility']);
     const kinds = (): string[] => player.state.buildings.map((b) => b.kind).filter((k) => k === DEFAULT_POWER_KIND || k === DEFAULT_WATER_KIND);
-    player.runMonths(11);
-    expect(kinds()).toEqual([]);
-    // From month 13 it saves up for the plant (the SC4 coal plant costs half the start, P3-00) and builds it within the year.
-    player.runMonths(12);
     expect(kinds()).toEqual([DEFAULT_POWER_KIND]);
+    player.runMonths(11);
+    expect(kinds()).toEqual([DEFAULT_POWER_KIND]);
+    expect(player.state.stats.population).toBeGreaterThan(0);
+    // From month 13 the pump, within the year.
     player.runMonths(12);
     expect(kinds()).toContain(DEFAULT_WATER_KIND);
+    player.runMonths(12);
     expect(player.months).toHaveLength(36);
     const last = player.months.at(-1)!;
     expect(last).toMatchObject({ month: 36, date: '2002-12', population: player.state.stats.population, funds: player.state.economy.funds });
@@ -85,15 +87,13 @@ describe('autoplayer', () => {
 
   // Fifteen years of a city that the SC4 start lets grow larger than before (P3-00): more than vitest's 5 s under load.
   it('plays proto-2 with commands only: density, services, plazas, landfill, funding; records the systems (P2-12)', { timeout: 60_000 }, () => {
-    // Seed 3: the planner cuts funding only when money runs short; since schools and clinics reach 24 tiles
-    // from their centre and work without a road, power and water (P3-07) fewer of them carry the city, and
-    // only seeds 3, 4 and 10 of 1–12 run that short.
+    // The planner cuts funding and borrows only when money runs short. With power from the first month and only
+    // desirable lots counted as room (P3-08) the reasonable cities of seeds 1–12 grow to ~30 000 in 15 years and
+    // never run short: no `setFunding` or `takeLoan` here until P3-15 retunes the balance and the planner.
     const player = new Autoplayer({ seed: 3, strategy: createStrategy('reasonable') });
     player.runYears(15);
     const used = new Set<string>(player.session.commandLog.map(({ cmd }) => (cmd.type === 'placeBuilding' ? cmd.kind : cmd.type)));
-    // No `takeLoan` since the SC4 start of 100 000 (P3-00): this city never runs short; P3-15 teaches the
-    // planner the proto-3 loans.
-    for (const what of ['setZoneDensity', ...SERVICE_KINDS.map(defaultKindOf), 'plaza', 'zoneLandfill', 'setFunding']) {
+    for (const what of ['setZoneDensity', ...SERVICE_KINDS.map(defaultKindOf), 'plaza', 'zoneLandfill']) {
       expect(used.has(what), what).toBe(true);
     }
     // No service building before the city has 1 000 residents (PLAN §6).

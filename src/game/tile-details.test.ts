@@ -92,22 +92,24 @@ describe('describeTile', () => {
   it('says why the tile does not grow (T15, P2-D51): status, the checklist, the chance when nothing blocks, what drags desirability', () => {
     const state = blankGame();
     pinDemand(state, { R: 50 });
-    expect(describeTile(state, 3, 20)?.growth).toEqual({ status: [{ code: 'no_zone' }], next: null, checks: [], chance: null, drags: [] });
+    expect(describeTile(state, 3, 20)?.growth).toEqual({ status: [{ code: 'no_zone' }], next: null, checks: [], chance: null, drags: [], troubleLimit: null });
     zoneRect(state, 'R', 3, 6);
+    place(state, 'wind_turbine', 26, HIGHWAY_ROW + 1); // nothing is built without power (P3-08)
     const lotGrowth = describeTile(state, 3, 6)?.growth;
     expect(lotGrowth).toMatchObject({ status: [], next: 'lot' });
-    expect(lotGrowth?.checks.map((c) => [c.code, c.blocker])).toEqual([['road', null], ['demand', null]]);
+    expect(lotGrowth?.checks.map((c) => [c.code, c.blocker])).toEqual([['road', null], ['power', null], ['demand', null], ['desirability', null]]);
     expect(lotGrowth?.chance).toBeGreaterThan(0);
 
     // A house next to a power plant: the plant's pollution keeps it at stage 1.
     state.tick = 24 * 30;
     place(state, 'coal_plant', 6, HIGHWAY_ROW + 1);
+    place(state, 'water_pump', 22, HIGHWAY_ROW + 1);
     lot(state, 5, HIGHWAY_ROW + 2);
     recomputeFields(state);
     const house = describeTile(state, 5, HIGHWAY_ROW + 2)?.growth;
     expect(house?.status).toEqual([]);
     expect(house?.checks.filter((c) => c.blocker).map((c) => c.blocker!.code)).toEqual(['low_desirability']);
-    expect(house?.drags[0]?.term).toBe('pollution');
+    expect(house?.drags[0]?.term).toBe('air');
     expect(house?.chance).toBeNull();
     setDesirability(state, 90, 5, HIGHWAY_ROW + 2);
     expect(describeTile(state, 5, HIGHWAY_ROW + 2)?.growth?.drags).toEqual([]);
@@ -229,7 +231,7 @@ describe('describeTile: proto-2 diagnostics (P2-11)', () => {
     expect(tile.growth!.checks.find((c) => c.code === 'desirability')).toMatchObject({ value: 5, blocker: { code: 'low_desirability' } });
     const terms = tile.breakdown!.terms;
     for (const d of tile.growth!.drags) expect(d.value).toBe(Math.round(terms[d.term]));
-    expect(tile.growth!.drags.some((d) => d.term === 'waste')).toBe(true);
+    expect(tile.growth!.drags.some((d) => d.term === 'garbage')).toBe(true);
   });
 
   it('a civic building: status, funding, capacity, load and upkeep at its funding; a park its effect', () => {

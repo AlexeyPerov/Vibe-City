@@ -25,7 +25,13 @@ describe('build tool texts (P2-09)', () => {
     expect(en.tools.placementUpkeep(police)).toBe('+$63/month upkeep at 50% police funding'); // 62.5, a half goes up
     // A field, no places (P3-05): strength and radius at 50 % (AP-17: both halve).
     expect(en.tools.placementEffect(police)).toBe('Strength 100 at its centre, fading out at 12 tiles (200 at 100%)');
-    expect(en.tools.placementEffect(placeableTerms('park', full))).toBe('Lifts nearby homes and shops within 4 tiles');
+    // SC4 Res and Com effects (P3-08), each fading out at its radius, under the caps of all parks together.
+    expect(en.tools.placementEffect(placeableTerms('park', full))).toBe(
+      'Lifts homes +50 fading out at 15 tiles, shops +30 fading out at 15 tiles (all parks together: homes +24, shops +20 at most)',
+    );
+    expect(en.tools.placementEffect(placeableTerms('playground', full))).toBe(
+      'Lifts homes +60 fading out at 15 tiles (all parks together: homes +24, shops +20 at most)',
+    );
     expect(en.tools.placementUpkeep(placeableTerms('coal_plant', full))).toBe('+$250/month upkeep');
     expect(en.tools.buildTime(45)).toBe('Ready 45 days after placing');
     expect(en.tools.buildTime(0)).toBeNull();
@@ -56,17 +62,21 @@ describe('New City: local fires from the start (UX review, Medium 3; P3-06 remov
 describe('zone preview warning: lots beyond road reach (UX review, High 2)', () => {
   it('counts the lots with no road in reach and those with an unconnected road apart; none — no line', () => {
     const off = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
-    expect(en.tools.zoneOffNetwork({ tiles: 10, offNetwork: off(6), unconnected: 0 })).toEqual([
+    expect(en.tools.zoneOffNetwork({ tiles: 10, offNetwork: off(6), unconnected: 0, unpowered: 0 })).toEqual([
       '6 tiles have no road to the highway within 3 tiles: they will not develop until one is built',
     ]);
-    expect(en.tools.zoneOffNetwork({ tiles: 10, offNetwork: off(5), unconnected: 4 })).toEqual([
+    expect(en.tools.zoneOffNetwork({ tiles: 10, offNetwork: off(5), unconnected: 4, unpowered: 0 })).toEqual([
       '1 tile has no road to the highway within 3 tiles: it will not develop until one is built',
       '4 tiles have a road within 3 tiles that does not reach the highway: they will not develop until it is connected',
     ]);
-    expect(en.tools.zoneOffNetwork({ tiles: 3, offNetwork: off(1), unconnected: 1 })).toEqual([
+    expect(en.tools.zoneOffNetwork({ tiles: 3, offNetwork: off(1), unconnected: 1, unpowered: 0 })).toEqual([
       '1 tile has a road within 3 tiles that does not reach the highway: it will not develop until it is connected',
     ]);
-    expect(en.tools.zoneOffNetwork({ tiles: 3, offNetwork: [], unconnected: 0 })).toEqual([]);
+    expect(en.tools.zoneOffNetwork({ tiles: 3, offNetwork: [], unconnected: 0, unpowered: 0 })).toEqual([]);
+    // Lots in reach without power yet (P3-08): nothing is built on them until a plant feeds the roads.
+    expect(en.tools.zoneOffNetwork({ tiles: 3, offNetwork: [], unconnected: 0, unpowered: 3 })).toEqual([
+      '3 tiles have no power yet: nothing is built until a power plant feeds the roads',
+    ]);
   });
 });
 
@@ -110,8 +120,8 @@ describe('placement effects (UX review, Medium 2, P2-D55)', () => {
       'While it works: pollutes 9 homes, 5 shops and 12 empty lots nearby: up to -20 desirability',
     );
     expect(en.tools.effect({ ...plant, harm: { ...harm, homes: 0, shops: 0, lots: 0 } }, [])).toBeNull();
-    expect(en.tools.industryPollutes({ ...harm, most: 8 })).toBe(
-      'Its industry will pollute 9 homes, 5 shops and 12 empty lots: up to -8 desirability at stage 1, more as it grows',
+    expect(en.tools.industryPollutes({ ...harm, most: 8, stage: 3 })).toBe(
+      'Its industry will pollute 9 homes, 5 shops and 12 empty lots: up to -8 desirability at stage 3',
     );
     expect(en.tools.landfillNuisance({ ...harm, most: 6 })).toBe('Nuisance to 9 homes, 5 shops and 12 empty lots within 3 tiles: up to -6 desirability');
   });

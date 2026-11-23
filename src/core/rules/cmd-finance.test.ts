@@ -95,11 +95,14 @@ describe('setFunding (P2-03)', () => {
     const state = blankGame();
     stampBuilding(state, { kind: 'park', x: 10, y: HIGHWAY_ROW + 2 });
     const { ctx } = run(state, { type: 'setFunding', department: 'parks', level: 50 });
-    expect(desirabilityTermsAt(state, 11, HIGHWAY_ROW + 2).parks).toBe(4);
-    expect(state.world.desirability[(HIGHWAY_ROW + 2) * state.world.width + 11]).toBe(54);
+    // Res 50 · 14 / 15 next to it, capped at 24, at half funding (P3-08).
+    const at = (HIGHWAY_ROW + 2) * state.world.width + 11;
+    expect(desirabilityTermsAt(state, 11, HIGHWAY_ROW + 2).parks).toBe(12);
+    const half = state.world.desirability[at]!;
+    expect(half).toBe(desirabilityTermsAt(state, 11, HIGHWAY_ROW + 2).total);
     expect(ctx.changes.dirty.tiles.overlays.size).toBeGreaterThan(0);
     run(state, { type: 'setFunding', department: 'parks', level: 0 });
-    expect(state.world.desirability[(HIGHWAY_ROW + 2) * state.world.width + 11]).toBe(50);
+    expect(state.world.desirability[at]).toBe(half - 12);
     // Without parks nothing to refresh: other departments never touch the layer.
     const layer = state.world.desirability.slice();
     expect(run(state, { type: 'setFunding', department: 'police', level: 0 }).ctx.changes.dirty.tiles.overlays.size).toBe(0);

@@ -54,6 +54,7 @@ import {
   OVERLAY_KINDS,
   overlayLegend,
   overlayTileColor,
+  POLLUTION_FULL,
   POLLUTION_RAMP,
   rampColor,
   tileCategory,
@@ -94,8 +95,10 @@ describe('overlay modes', () => {
       expect(legend.key).toBe(mode);
       const at = legend.stops.map((s) => s.at);
       expect(at).toEqual([...at].sort((a, b) => a - b));
-      expect([legend.min, legend.max]).toEqual([0, 100]);
-      expect(legend.stops.at(-1)?.at).toBe(100);
+      // Pollution on the SC4 scale (P3-08): to a coal plant's 200, open beyond; desirability 0..100.
+      expect([legend.min, legend.max]).toEqual([0, mode === 'pollution' ? POLLUTION_FULL : 100]);
+      expect(legend.open).toBe(mode === 'pollution');
+      expect(legend.stops.at(-1)?.at).toBe(100); // in percent of the scale
     }
   });
 });
@@ -146,7 +149,9 @@ describe('tile colours', () => {
     const out = new Float32Array(4);
     rampColor(POLLUTION_RAMP, 0, out, 0);
     expect(out[3]).toBe(0);
-    rampColor(POLLUTION_RAMP, 100, out, 0);
+    rampColor(POLLUTION_RAMP, POLLUTION_FULL, out, 0);
+    expect([...out.slice(0, 3)]).toEqual(rgb(POLLUTION_RAMP.at(-1)!.color).map((c) => Math.fround(c)));
+    rampColor(POLLUTION_RAMP, 255, out, 0); // the layer goes on to 255: the darkest stop holds
     expect([...out.slice(0, 3)]).toEqual(rgb(POLLUTION_RAMP.at(-1)!.color).map((c) => Math.fround(c)));
     const ramp = [
       { at: 0, color: 0x000000, alpha: 0 },
@@ -222,7 +227,7 @@ describe('P2-11 maps', () => {
     expect(result.map((s) => s.kind)).toEqual(['scale', 'categories']);
     expect(result[0]).toMatchObject({ key: 'crime', min: 0, max: 100 });
     expect(overlayLegend('health', 'result').sections[0]).toMatchObject({ key: 'health', max: 100 });
-    expect(overlayLegend('parks').sections[0]).toMatchObject({ key: 'parks', max: BALANCE.parks.cap });
+    expect(overlayLegend('parks').sections[0]).toMatchObject({ key: 'parks', max: BALANCE.parks.cap.R });
     const waste = overlayLegend('waste').sections.filter((s) => s.kind === 'scale');
     expect(waste.map((s) => s.kind === 'scale' && [s.key, s.max, s.open])).toEqual([
       ['waste', WASTE_FULL_EXCESS, true],

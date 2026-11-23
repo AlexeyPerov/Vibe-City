@@ -32,8 +32,8 @@ describe('growth texts', () => {
       'Medium density: a 2×2 merge needs high density on all four lots',
     );
     for (const code of ALL) expect(r({ code, value: 1, required: 2, stage: 2 }, null).length).toBeGreaterThan(10);
-    expect(growthTexts.drags([{ term: 'pollution', value: -21 }, { term: 'highwayNoise', value: -10 }])).toBe(
-      'Pulled down by pollution -21, highway noise -10',
+    expect(growthTexts.drags([{ term: 'air', value: -21 }, { term: 'noise', value: -5 }])).toBe(
+      'Pulled down by air pollution -21, highway noise -5',
     );
     expect(growthTexts.chance(0.004)).toBe('~1% chance each month');
   });

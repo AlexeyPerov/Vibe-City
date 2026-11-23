@@ -15,15 +15,17 @@ import {
   densityFor,
   spawnChance,
   stageRequires,
+  troubleLimit,
   upgradeChance,
 } from './growth-rules.ts';
 import { recomputeUtilities, spareCapacity } from './utilities.ts';
 
 const G = BALANCE.growth;
+const Z = BALANCE.zoneGrowth;
 const DAYS = BALANCE.time.daysPerMonth;
 
 describe('canSpawn', () => {
-  it('names what keeps an empty lot empty', () => {
+  it('names what keeps an empty lot empty: road, power, demand, desirability (proto-3 §7)', () => {
     const state = blankGame();
     const { world } = state;
     const low = G.spawnMinDemand; // speculative building stops here (D-43)
@@ -31,9 +33,12 @@ describe('canSpawn', () => {
     expect(canSpawn(state, idx(world, 3, 6))).toEqual([{ code: 'no_zone' }]);
 
     zoneRect(state, 'R', 3, 6);
+    // No building at all without power (BALANCE §10 P).
+    expect(canSpawn(state, idx(world, 3, 6))).toEqual([{ code: 'no_power' }]);
+    place(state, 'wind_turbine', 24, 5);
     expect(canSpawn(state, idx(world, 3, 6))).toEqual([]);
-    zoneRect(state, 'R', 3, 20); // far from any road
-    expect(canSpawn(state, idx(world, 3, 20))).toEqual([{ code: 'no_road_access' }]);
+    zoneRect(state, 'R', 3, 20); // far from any road: no network, so no power either
+    expect(canSpawn(state, idx(world, 3, 20))).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }]);
 
     zoneRect(state, 'C', 4, 6);
     expect(canSpawn(state, idx(world, 4, 6))).toEqual([{ code: 'zone_demand_negative', value: low, required: low }]);
@@ -42,8 +47,23 @@ describe('canSpawn', () => {
     zoneRect(state, 'I', 5, 20);
     expect(canSpawn(state, idx(world, 5, 20))).toEqual([
       { code: 'no_road_access' },
+      { code: 'no_power' },
       { code: 'zone_demand_negative', value: low - 20, required: low },
     ]);
+
+    // A lot builds only at desirability 50 and above (BALANCE §10, §13 P, X25).
+    setDesirability(state, Z.minDesirability - 1, 3, 6);
+    expect(canSpawn(state, idx(world, 3, 6))).toEqual([{ code: 'low_desirability', value: Z.minDesirability - 1, required: Z.minDesirability }]);
+    setDesirability(state, Z.minDesirability, 3, 6);
+    expect(canSpawn(state, idx(world, 3, 6))).toEqual([]);
+
+    // A plant with nothing to spare: the network shows no power on the lot — a shortage, not a missing plant.
+    for (let x = 0; x < 32; x++) {
+      for (const y of [1, 2, 3]) if (world.building[idx(world, x, y)] === 0 && world.road[idx(world, x, y)] === 0) lot(state, x, y, { kind: 'I', level: 3 });
+    }
+    recomputeUtilities(state);
+    expect(state.stats.powerDemand).toBeGreaterThan(state.stats.powerSupply);
+    expect(canSpawn(state, idx(world, 3, 6))).toEqual([{ code: 'power_shortage' }]);
 
     lot(state, 6, 6);
     expect(canSpawn(state, idx(world, 6, 6))).toEqual([{ code: 'occupied' }]);
@@ -54,23 +74,37 @@ describe('canSpawn', () => {
 });
 
 describe('checkRequirements', () => {
-  it('stage 1 needs road access only; stage 2 adds power, stage 3 and 2×2 add water', () => {
-    expect([1, 2, 3, 'big'].map((s) => stageRequires(s as 1, 'power'))).toEqual([false, true, true, true]);
-    expect([1, 2, 3, 'big'].map((s) => stageRequires(s as 1, 'water'))).toEqual([false, false, true, true]);
+  it('power from stage 1, water from stage 2, a 2×2 both (BALANCE §10, X38)', () => {
+    expect([1, 2, 3, 'big'].map((s) => stageRequires(s as 1, 'power'))).toEqual([true, true, true, true]);
+    expect([1, 2, 3, 'big'].map((s) => stageRequires(s as 1, 'water'))).toEqual([false, true, true, true]);
 
     const state = blankGame();
     const near = lot(state, 3, 6, { level: 3 });
     const far = lot(state, 3, 20);
-    expect(checkRequirements(state, near, 1)).toEqual([]);
-    expect(checkRequirements(state, far)).toEqual([{ code: 'no_road_access' }]);
+    expect(checkRequirements(state, near, 1)).toEqual([{ code: 'no_power' }]);
+    expect(checkRequirements(state, far)).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }]);
     expect(checkRequirements(state, near)).toEqual([{ code: 'no_power' }, { code: 'no_water' }]);
-    expect(checkRequirements(state, near, 2)).toEqual([{ code: 'no_power' }]);
+    expect(checkRequirements(state, near, 2)).toEqual([{ code: 'no_power' }, { code: 'no_water' }]);
+    place(state, 'coal_plant', 24, 5);
+    recomputeUtilities(state);
+    expect(checkRequirements(state, near, 1)).toEqual([]);
+    expect(checkRequirements(state, near, 2)).toEqual([{ code: 'no_water' }]);
+  });
+
+  it('the months a building lasts follow the cause now: 2 without a road, 6 without power or water', () => {
+    expect(troubleLimit([{ code: 'no_road_access' }])).toBe(Z.troubleMonths.road);
+    expect(troubleLimit([{ code: 'no_road_access' }, { code: 'no_power' }])).toBe(2);
+    expect(troubleLimit([{ code: 'no_power' }])).toBe(Z.troubleMonths.resource);
+    expect(troubleLimit([{ code: 'power_shortage' }, { code: 'no_water' }])).toBe(6);
+    expect(Z.troubleMonths).toEqual({ resource: 6, road: 2 });
   });
 
   it('a working network with nothing to spare is a shortage, not a missing plant', () => {
     const state = blankGame();
     place(state, 'coal_plant', 24, 5);
-    const house = lot(state, 3, 6, { level: 2 });
+    place(state, 'water_pump', 22, 5);
+    const house = lot(state, 3, 6, { level: 2 }); // a consumer: stage 1 draws no power until P3-10
+    const small = lot(state, 4, 6);
     recomputeUtilities(state);
     expect(checkRequirements(state, house)).toEqual([]);
     // More consumers than the plant can serve: the farthest ones (our house) go without.
@@ -80,6 +114,8 @@ describe('checkRequirements', () => {
     recomputeUtilities(state);
     expect(state.stats.powerDemand).toBeGreaterThan(state.stats.powerSupply);
     expect(checkRequirements(state, house)).toEqual([{ code: 'power_shortage' }]);
+    // A stage-1 house draws nothing: it keeps power while a plant feeds the network (P3-08 bridge); new lots wait.
+    expect(checkRequirements(state, small)).toEqual([]);
   });
 });
 
@@ -104,22 +140,25 @@ describe('canUpgrade', () => {
       { code: 'too_young', value: 4, required: G.minAgeMonths[2] },
       { code: 'low_desirability', value: 35, required: G.levelThreshold.R[2] },
       { code: 'no_power' },
+      { code: 'no_water' },
     ]);
 
     pinDemand(state, { R: 60 });
     state.tick = G.minAgeMonths[2] * DAYS;
     setDesirability(state, G.levelThreshold.R[2], 3, 6);
     place(state, 'coal_plant', 24, 5);
+    expect(canUpgrade(state, house)).toEqual([{ code: 'no_water' }]);
+    place(state, 'water_pump', 22, 5);
     expect(canUpgrade(state, house)).toEqual([]);
 
     // Spare capacity below the extra need of the next stage: a shortage with the numbers.
-    const extra = BALANCE.buildings.power.R[2];
+    const extra = BALANCE.buildings.power.R[2] - BALANCE.buildings.power.R[1];
     state.stats.powerDemand = state.stats.powerSupply - (extra - 1);
     expect(canUpgrade(state, house)).toEqual([{ code: 'power_shortage', value: extra - 1, required: extra }]);
     expect(spareCapacity(state, 'power')).toBe(extra - 1);
   });
 
-  it('stage 2 → 3 waits for water and for the older age', () => {
+  it('stage 2 → 3 waits for water (its own stage needs it too) and for the older age', () => {
     const state = blankGame();
     place(state, 'coal_plant', 24, 5);
     const house = lot(state, 3, 6, { level: 2 });
@@ -131,6 +170,7 @@ describe('canUpgrade', () => {
       { code: 'too_young', value: G.minAgeMonths[3] - 1, required: G.minAgeMonths[3] },
       { code: 'no_water' },
     ]);
+    expect(checkRequirements(state, house)).toEqual([{ code: 'no_water' }]);
   });
 });
 

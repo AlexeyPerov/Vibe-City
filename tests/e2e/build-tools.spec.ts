@@ -77,7 +77,8 @@ test('services, parks and waste plants: palettes and keys, the preview at the cu
   await hoverTile(page, plaza);
   await expect.poll(async () => (await preview(page))?.cmd).toMatchObject({ kind: 'plaza', x: plaza.x, y: plaza.y });
   expect(await preview(page)).toMatchObject({ severity: 'ok', warnings: [] });
-  await expect(tooltip).toContainText('Lifts nearby homes and shops within 6 tiles');
+  // SC4 Res and Com of the plaza (P3-08): homes +25 fading out at 25 tiles, shops +60 at 15.
+  await expect(tooltip).toContainText('Lifts homes +25 fading out at 25 tiles, shops +60 fading out at 15 tiles');
   const plazaCost = await tooltipCost(page);
   const beforePlaza = await funds(page);
   await page.mouse.down();

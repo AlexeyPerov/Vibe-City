@@ -20,12 +20,14 @@ import {
   type FieldService,
   type ServiceKind,
   type TileIndex,
+  ZoneType,
 } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { fieldOf, peopleOf, type DiagnosticsContext } from './diagnostics.ts';
 import { forecast } from './forecast.ts';
 import { departmentLevel } from './funding.ts';
 import {
+  canSpawn,
   canUpgrade,
   checkRequirements,
   densityBlock,
@@ -283,13 +285,13 @@ function resourceOfBlock(code: GrowthBlockCode): Resource | null {
 }
 
 /**
- * Whether a 1×1 at stage 1 (2) may wait for power (water): the resource of its next stage is missing on its
+ * Whether a 1×1 at stage 1 or 2 may wait for power or water: a resource its next stage needs is missing on its
  * tile, or the network has less to spare than the stage adds — the two checks of `canUpgrade` that give the
  * blocks `waitingOnlyFor` looks for. Cheap, so `canUpgrade` runs only for these (P2-13: ~2 ms on 128×128).
  */
 function nextStageLacks(state: GameState, b: Building): boolean {
-  const r: Resource = b.level === 1 ? 'power' : 'water';
-  return lacksFor(state, b, b.level === 1 ? 2 : 3, r);
+  const next = b.level === 1 ? 2 : 3;
+  return RESOURCES.some((r) => stageRequires(next, r) && lacksFor(state, b, next, r));
 }
 
 /** The resource is missing on the tile of `b`, or the network has less to spare than stage `next` adds. */
@@ -322,6 +324,11 @@ interface GrowthHolds {
   without: Record<Resource, Tally>;
   /** 1×1 whose next stage waits for the resource alone (`waitingOnlyFor`: the monthly "Buildings need power"). */
   waiting: Record<Resource, Tally>;
+  /**
+   * Zoned empty lots with road access whose first building waits for the resource alone (`canSpawn`, proto-3
+   * §7: no building without power), and the first of them (tile order).
+   */
+  lots: Record<Resource, { count: number; example: TileIndex | null }>;
   /** 1×1 at the top stage of their density whose next stage also lacks the resource: denser zoning alone cannot help. */
   denser: Record<Resource, Tally>;
   /** 1×1 at the top stage of their density with demand to grow and the power and water their next stage needs. */
@@ -340,19 +347,26 @@ interface GrowthHolds {
  */
 function growthHolds(state: GameState): GrowthHolds {
   const tallies = (): Record<Resource, Tally> => ({ power: new Tally(), water: new Tally() });
-  const holds: GrowthHolds = { without: tallies(), waiting: tallies(), denser: tallies(), density: new Tally(), low: 0, medium: 0 };
+  const holds: GrowthHolds = {
+    without: tallies(),
+    waiting: tallies(),
+    lots: { power: { count: 0, example: null }, water: { count: 0, example: null } },
+    denser: tallies(),
+    density: new Tally(),
+    low: 0,
+    medium: 0,
+  };
   const min = BALANCE.growth.upgradeMinDemand;
+  waitingLots(state, holds.lots);
   for (const b of state.buildings) {
     if (b.state !== 'active' || !isZoneBuilding(b) || !hasRoadAccess(state, b)) continue;
     const own: Resource[] = [];
-    // Stage 1 needs neither power nor water.
-    if (b.level > 1 || b.w > 1) {
-      for (const block of checkRequirements(state, b)) {
-        const r = resourceOfBlock(block.code);
-        if (r) {
-          holds.without[r].add(state, b, 0, peopleOf(b));
-          own.push(r);
-        }
+    // Every stage needs power since proto-3 (P3-08), stage 2 and up water.
+    for (const block of checkRequirements(state, b)) {
+      const r = resourceOfBlock(block.code);
+      if (r) {
+        holds.without[r].add(state, b, 0, peopleOf(b));
+        own.push(r);
       }
     }
     if (b.w > 1 || b.level >= 3) continue;
@@ -368,11 +382,33 @@ function growthHolds(state: GameState): GrowthHolds {
       if (b.level === 1) holds.low += 1;
       else holds.medium += 1;
     } else if (nextStageLacks(state, b)) {
-      const r = waitingOnlyFor(b, canUpgrade(state, b));
-      if (r) holds.waiting[r].add(state, b, 0, peopleOf(b));
+      // One its own stage lacks already counts as `without` (stage 2 needs water since P3-08).
+      const r = waitingOnlyFor(canUpgrade(state, b));
+      if (r && !own.includes(r)) holds.waiting[r].add(state, b, 0, peopleOf(b));
     }
   }
   return holds;
+}
+
+/**
+ * Zoned empty lots with road access whose first building waits for a resource alone (`canSpawn` blocks of one
+ * resource, `waitingOnlyFor`). Cheap filter first: a lot whose power layer reads 1 and a network with spare power
+ * cannot wait for it.
+ */
+function waitingLots(state: GameState, lots: GrowthHolds['lots']): void {
+  const { world } = state;
+  const { zone, building, access, road } = world;
+  const spare = spareCapacity(state, 'power') >= 1;
+  for (let i = 0; i < zone.length; i++) {
+    const z = zone[i];
+    if (z !== ZoneType.R && z !== ZoneType.C && z !== ZoneType.I) continue;
+    if (building[i] !== 0 || access[i] !== 1 || road[i] !== 0) continue;
+    if (world.power[i] === 1 && spare) continue;
+    const r = waitingOnlyFor(canSpawn(state, i));
+    if (!r) continue;
+    lots[r].count += 1;
+    lots[r].example ??= i;
+  }
 }
 
 /**
@@ -393,15 +429,16 @@ function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
     const off = holds.without[r];
     const wait = holds.waiting[r];
     const dense = holds.denser[r];
-    if (off.count === 0 && wait.count === 0 && dense.count === 0) continue;
+    const lots = holds.lots[r];
+    if (off.count === 0 && wait.count === 0 && dense.count === 0 && lots.count === 0) continue;
     const supply = r === 'power' ? stats.powerSupply : stats.waterSupply;
     const demand = r === 'power' ? stats.powerDemand : stats.waterDemand;
-    // The three groups never share a building: `waiting` and `denser` split on the density, `denser` skips `without`.
+    // The three groups never share a building: `waiting` and `denser` split on the density, both skip `without`.
     const tally = new Tally();
     tally.affected = off.affected + wait.affected + dense.affected;
     tally.count = off.count + wait.count + dense.count;
     tally.amount = Math.max(0, demand - supply);
-    tally.example = off.example ?? wait.example ?? dense.example;
+    tally.example = off.example ?? wait.example ?? dense.example ?? lots.example;
     people[r] = tally.affected;
     out.push(
       problem({
@@ -409,7 +446,7 @@ function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
         severity: off.count > 0 ? 'warning' : 'info',
         tally,
         actions: [{ kind: 'build', target: PRODUCER[r] }],
-        detail: { without: off.count, waiting: wait.count, denser: dense.count, supply, demand },
+        detail: { without: off.count, waiting: wait.count, denser: dense.count, lots: lots.count, supply, demand },
       }),
     );
   }

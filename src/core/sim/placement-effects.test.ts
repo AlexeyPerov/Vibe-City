@@ -10,8 +10,10 @@ import { deserialize, parseSaveText } from '../../persistence/format.ts';
 import { coverageField, sourceStrengthAt, strengthAt, withStations } from './coverage-field.ts';
 import { diagnosticsContext, facilityDiagnostics } from './diagnostics.ts';
 import { capacityOf } from './economy.ts';
-import { pollutionTerm, recomputeFields, recomputePollution, desirabilityTermsAt } from './fields.ts';
-import { parkField, parkShare } from './parks.ts';
+import { airField } from './air.ts';
+import { edgeDistance } from './edge-field.ts';
+import { airTerm, recomputeFields, desirabilityTermsAt } from './fields.ts';
+import { parkEffectAt, parkFields } from './parks.ts';
 import {
   harmBand,
   HARM_BANDS,
@@ -46,29 +48,25 @@ function lossMap(harm: DesirabilityHarm): Map<TileIndex, number> {
 }
 
 /**
- * The pollution term each tile actually lost between two pollution layers (the month close's recompute):
- * the desirability pollution term reads the layer, so this is what the breakdown shows.
+ * The air term each tile actually lost between two air fields (P3-08: desirability reads the signed air, so this
+ * is what the breakdown shows from the next recompute on).
  */
-function actualPollutionLoss(state: GameState, before: Uint8Array): Float64Array {
-  const { zone: zones, pollution } = state.world;
-  const out = new Float64Array(pollution.length);
-  for (let i = 0; i < pollution.length; i++) {
-    out[i] = pollutionTerm(zones[i] ?? 0, before[i] ?? 0) - pollutionTerm(zones[i] ?? 0, pollution[i] ?? 0);
-  }
+function actualAirLoss(state: GameState, before: Float64Array): Float64Array {
+  const { zone: zones } = state.world;
+  const after = airField(state);
+  const out = new Float64Array(after.length);
+  for (let i = 0; i < after.length; i++) out[i] = airTerm(zones[i] ?? 0, before[i] ?? 0) - airTerm(zones[i] ?? 0, after[i] ?? 0);
   return out;
 }
 
-/**
- * The layer rounds the sum before and after: a tile may differ from the source's own contribution by up to
- * one point of pollution (none where the old sum was whole, as on clean land).
- */
-const ROUNDING = Math.abs(BALANCE.desirability.weights.R.pollutionPer) + 1e-9;
+/** The preview and the field add the same stamps: they agree up to floating point. */
+const EXACT = 1e-9;
 
 const fixture = (name: string): GameState =>
   deserialize(parseSaveText(readFileSync(new URL(`../../../fixtures/saves/${name}.json`, import.meta.url), 'utf8')));
 
-describe('pollution footprint of a placement (P2-D55)', () => {
-  it('a power plant: what the month close then adds to the pollution layer and takes off homes, shops and lots', () => {
+describe('pollution footprint of a placement (P2-D55, P3-08)', () => {
+  it('a power plant: what its air then takes off homes, shops and lots', () => {
     const state = blankGame({ funds: 100_000 });
     zone(state, 2, NEAR, 10, 2, 'R');
     zone(state, 10, NEAR + 4, 6, 1, 'C'); // the row right below the 4×4 plant (rows NEAR..NEAR + 3)
@@ -84,10 +82,9 @@ describe('pollution footprint of a placement (P2-D55)', () => {
     const { harm } = effect;
     expect(effect.whileWorking).toBe(false);
     const predicted = lossMap(harm);
-    const before = Uint8Array.from(state.world.pollution);
+    const before = Float64Array.from(airField(state));
     expect(run(state, { type: 'placeBuilding', kind: 'coal_plant', x: 14, y: NEAR }).result.ok).toBe(true);
-    recomputePollution(state);
-    const actual = actualPollutionLoss(state, before);
+    const actual = actualAirLoss(state, before);
     const footprint = new Set<TileIndex>();
     for (let y = NEAR; y < NEAR + plant.h; y++) for (let x = 14; x < 14 + plant.w; x++) footprint.add(at(x, y));
     for (let i = 0; i < actual.length; i++) {
@@ -96,14 +93,13 @@ describe('pollution footprint of a placement (P2-D55)', () => {
         continue;
       }
       const p = predicted.get(i);
-      if (p === undefined) expect(actual[i]!, `tile ${i}`).toBeLessThan(HARM_BANDS[0] + ROUNDING);
-      else expect(Math.abs(actual[i]! - p), `tile ${i}`).toBeLessThanOrEqual(ROUNDING);
+      if (p === undefined) expect(actual[i]!, `tile ${i}`).toBeLessThan(HARM_BANDS[0] + EXACT);
+      else expect(Math.abs(actual[i]! - p), `tile ${i}`).toBeLessThanOrEqual(EXACT);
     }
-    // Every R and C building and empty lot with a tile losing a point or more is counted, the industry is not.
+    // Every R and C building and empty lot with a tile losing a point or more is counted.
     const hit = (i: number): boolean => (predicted.get(i) ?? 0) >= HARM_BANDS[0];
     const homes = state.buildings.filter((b) => b.kind === 'R' && hit(at(b.x, b.y)));
-    expect(homes.length).toBeGreaterThan(0);
-    expect(homes.length).toBeLessThan(5); // the farthest houses are out of its smoke
+    expect(homes.length).toBe(5); // 200 within 16 tiles of its edge: every house of the street
     expect(harm.homes).toBe(homes.length);
     expect(harm.residents).toBe(homes.length * BALANCE.buildings.capacity.R[1]);
     expect(harm.shops).toBe(1);
@@ -113,70 +109,72 @@ describe('pollution footprint of a placement (P2-D55)', () => {
       if ((z === ZoneType.R || z === ZoneType.C) && state.world.building[i] === 0 && hit(i)) lots += 1;
     }
     expect(harm.lots).toBe(lots);
-    // Industry has no pollution weight: its tiles lose nothing, roads and bare land count as homes would.
-    expect(predicted.has(at(21, NEAR))).toBe(false);
+    // Industry minds air little (IM ±5): its tiles lose at most its range; roads and bare land count as homes would.
+    const rangeI = BALANCE.desirability.range.I.air;
+    expect(predicted.get(at(21, NEAR)) ?? 0).toBeLessThanOrEqual(rangeI.plus + rangeI.minus);
     expect(predicted.has(at(15, HIGHWAY_ROW))).toBe(true);
-    // The largest loss: next to the plant, a home loses most of the source's strength times its weight.
+    // The largest loss: next to the plant a home loses the whole range above the tolerance and more.
     const strongest = Math.max(...[...predicted.entries()].filter(([i]) => state.world.zone[i] === ZoneType.R).map(([, l]) => l));
     expect(harm.most).toBe(Math.round(strongest));
-    expect(harm.most).toBeGreaterThan(20);
+    expect(harm.most).toBeGreaterThanOrEqual(50);
   });
 
-  it('caps at the pollution maximum, takes the bands from the loss, leaves out what the placement replaces', () => {
+  it('a tile already at the worst loses nothing more; the bands come from the loss; replaced tiles are left out', () => {
     const state = blankGame({ funds: 100_000 });
     zone(state, 10, NEAR, 2, 1, 'R');
     const house = stampBuilding(state, { x: 10, y: NEAR });
+    stampPlaceable(state, 'coal_plant', 12, NEAR + 6); // 200 on its footprint: (12, NEAR + 5) is at 187.5 already
     recomputeFields(state);
-    state.world.pollution[at(11, NEAR)] = BALANCE.pollution.max;
-    state.world.pollution[at(10, NEAR + 1)] = BALANCE.pollution.max - 5;
     const { w, h } = placeableSpec('coal_plant');
-    const harm = pollutionHarm(state, [{ x: 12, y: NEAR, w, h, ...placedPollution('coal_plant')! }], [at(10, NEAR)]);
+    const harm = pollutionHarm(state, [{ x: 16, y: NEAR, w, h, ...placedPollution('coal_plant')! }], [at(10, NEAR)]);
     const loss = lossMap(harm);
-    expect(loss.has(at(11, NEAR))).toBe(false); // nothing left to add
-    expect(loss.get(at(10, NEAR + 1))).toBeCloseTo(5 * -BALANCE.desirability.weights.R.pollutionPer, 9);
+    expect(loss.has(at(12, NEAR + 5))).toBe(false); // beyond `bad` already: nothing left to take
     expect(loss.has(at(10, NEAR))).toBe(false); // replaced: not counted
+    expect(loss.get(at(11, NEAR))).toBeCloseTo(airTerm(ZoneType.R, airField(state)[at(11, NEAR)]!) - airTerm(ZoneType.R, airField(state)[at(11, NEAR)]! + 200 * (1 - 5 / 16)), 9);
     expect(harm.homes).toBe(0);
     expect(state.buildingIndex.get(house.id)).toBeDefined();
     expect([0.5, 1, 6.9, 7, 20.9, 21, 60].map(harmBand)).toEqual([0, 0, 0, 1, 1, 2, 2]);
     for (const l of harm.losses) expect(l).toBeGreaterThanOrEqual(HARM_BANDS[0]);
   });
 
-  it('the waste-to-energy plant pollutes only while it works; kinds without a source have no pollution effect', () => {
+  it('waste plants pollute only while they work; parks and clean plants have no pollution effect', () => {
     const state = blankGame({ funds: 100_000 });
     const effect = placementEffect(state, 'waste_to_energy', 10, NEAR);
     expect(effect).toMatchObject({ type: 'pollution', whileWorking: true });
     expect(placedPollution('waste_to_energy')).toEqual(BURNER_POLLUTION);
-    expect(placedPollution('waste_to_energy')).toEqual(placeableSpec('waste_to_energy').pollution);
-    // The coal plant keeps the proto-2 plant's source through the bridge (SC4 air 200 / 16 → 90 / 8).
-    expect(placedPollution('coal_plant')).toEqual({ strength: 90, radius: 8 });
+    expect(placedPollution('waste_to_energy')).toEqual(placeableSpec('waste_to_energy').air);
+    // SC4 air 1 : 1 (BALANCE §14–§16): coal 200 / 16, recycling 4 / 3, the pump 1 / 1.
+    expect(placedPollution('coal_plant')).toEqual({ strength: 200, radius: 16 });
     expect(placementEffect(state, 'coal_plant', 10, NEAR)).toMatchObject({ type: 'pollution', whileWorking: false });
+    expect(placedPollution('recycling_center')).toEqual({ strength: 4, radius: 3 });
+    expect(placementEffect(state, 'recycling_center', 10, NEAR)).toMatchObject({ type: 'pollution', whileWorking: true });
+    expect(placedPollution('water_pump')).toEqual({ strength: 1, radius: 1 });
     expect(placedPollution('wind_turbine')).toBeNull();
-    expect(placedPollution('water_pump')).toBeNull();
-    expect(placedPollution('recycling_center')).toBeNull();
-    expect(placementEffect(state, 'water_pump', 10, NEAR)).toBeNull();
-    expect(placementEffect(state, 'recycling_center', 10, NEAR)).toBeNull();
+    expect(placedPollution('large_park')).toBeNull(); // it cleans: its effect is the park line
+    expect(placementEffect(state, 'large_park', 10, NEAR)?.type).toBe('park');
   });
 
-  it('industry on new I lots: what stage-1 buildings there would add, as the month close counts it', () => {
+  it('industry on new I lots: what stage-1 buildings there would add, as the air field counts it', () => {
     const state = blankGame({ funds: 100_000 });
     zone(state, 4, NEAR, 6, 2, 'R');
     for (const x of [4, 6, 8]) stampBuilding(state, { x, y: NEAR });
+    // A coal plant across the highway: the homes are over the tolerance already, so a stage-1 factory costs them.
+    stampPlaceable(state, 'coal_plant', 12, 0);
     recomputeFields(state);
-    const lots = [at(12, NEAR), at(13, NEAR), at(12, NEAR + 1), at(13, NEAR + 1)];
+    const lots = [at(10, NEAR), at(11, NEAR), at(10, NEAR + 1), at(11, NEAR + 1)];
     const harm = industryHarm(state, lots);
     const predicted = lossMap(harm);
     expect(harm.homes).toBeGreaterThan(0);
     for (const i of lots) expect(predicted.has(i)).toBe(false);
-    const before = Uint8Array.from(state.world.pollution);
-    zone(state, 12, NEAR, 2, 2, 'I');
+    const before = Float64Array.from(airField(state));
+    zone(state, 10, NEAR, 2, 2, 'I');
     for (const i of lots) stampBuilding(state, { kind: 'I', x: i % W, y: Math.floor(i / W) });
-    recomputePollution(state);
-    const actual = actualPollutionLoss(state, before);
+    const actual = actualAirLoss(state, before);
     for (let i = 0; i < actual.length; i++) {
       if (lots.includes(i)) continue;
       const p = predicted.get(i);
-      if (p === undefined) expect(actual[i]!, `tile ${i}`).toBeLessThan(HARM_BANDS[0] + ROUNDING);
-      else expect(Math.abs(actual[i]! - p), `tile ${i}`).toBeLessThanOrEqual(ROUNDING);
+      if (p === undefined) expect(actual[i]!, `tile ${i}`).toBeLessThan(HARM_BANDS[0] + EXACT);
+      else expect(Math.abs(actual[i]! - p), `tile ${i}`).toBeLessThanOrEqual(EXACT);
     }
     // Lots that are industrial already add nothing new.
     expect(industryHarm(state, lots).tiles).toEqual([]);
@@ -399,38 +397,38 @@ describe('police gain of a placement (P3-05)', () => {
   });
 });
 
-describe('park lift of a placement (P2-D55)', () => {
-  it('the park term of every home and shop lot it reaches, with it and without it, under the cap and funding', () => {
+describe('park lift of a placement (P2-D55, P3-08)', () => {
+  it('the park term of every home and shop lot it reaches, with it and without it, under the caps and funding', () => {
     const state = blankGame({ funds: 100_000 });
-    zone(state, 2, NEAR, 16, 3, 'R');
-    zone(state, 2, NEAR + 3, 16, 1, 'C');
-    zone(state, 18, NEAR, 2, 3, 'I');
-    // Two plazas across the highway, side by side: the lots between them already get the cap.
+    zone(state, 2, NEAR, 24, 3, 'R');
+    zone(state, 2, NEAR + 3, 24, 1, 'C');
+    zone(state, 26, NEAR, 2, 3, 'I');
+    // Two plazas across the highway, side by side: the lots near them already get the caps.
     stampPlaceable(state, 'plaza', 2, 2);
     stampPlaceable(state, 'plaza', 6, 2);
-    const px = 5;
+    const px = 12;
     const py = NEAR + 1;
-    // The proto-2 reach of the rules (bridge until P3-08), not the SC4 radius.
-    const r = placeableSpec('park').reach;
+    const r = placeableSpec('lawn').radius; // Res 30 / 15, Com 20 / 10
     for (const parks of [100, 50]) {
       applyDepartmentFunding(state, 'parks', parks);
-      const lift = parkLift(state, 'park', px, py);
-      const fieldBefore = parkField(state);
-      const park = stampBuilding(state, { kind: 'park', x: px, y: py });
-      const fieldAfter = parkField(state)!;
-      removeBuilding(state, park.id);
+      const lift = parkLift(state, 'lawn', px, py);
+      const before = parkFields(state);
+      const lawn = stampBuilding(state, { kind: 'lawn', x: px, y: py });
+      const after = parkFields(state)!;
+      removeBuilding(state, lawn.id);
       let lots = 0;
       let lifted = 0;
       let capped = 0;
       let most = 0;
-      for (let y = py - r; y <= py + r; y++) {
-        for (let x = px - r; x <= px + r; x++) {
+      for (let y = 0; y < W; y++) {
+        for (let x = 0; x < W; x++) {
           const i = at(x, y);
           const z = state.world.zone[i];
           if ((z !== ZoneType.R && z !== ZoneType.C) || (x === px && y === py)) continue;
+          const key = z === ZoneType.R ? 'R' : 'C';
+          if (parkEffectAt('lawn', key, edgeDistance({ x: px, y: py, w: 1, h: 1 }, x, y)) <= 0) continue;
           lots += 1;
-          const share = parkShare(z === ZoneType.R ? 'R' : 'C');
-          const gain = ((fieldAfter[i] ?? 0) - (fieldBefore?.[i] ?? 0)) * share;
+          const gain = (after[key][i] ?? 0) - (before?.[key][i] ?? 0);
           if (gain > 1e-9) {
             lifted += 1;
             most = Math.max(most, gain);
@@ -442,7 +440,7 @@ describe('park lift of a placement (P2-D55)', () => {
       expect(lift.capped).toBeGreaterThan(0);
     }
     applyDepartmentFunding(state, 'parks', 0);
-    expect(parkLift(state, 'park', px, py)).toMatchObject({ lifted: 0, capped: 0, most: 0 });
-    expect(placementEffect(state, 'plaza', 10, NEAR)).toMatchObject({ type: 'park', lift: { radius: placeableSpec('plaza').reach } });
+    expect(parkLift(state, 'lawn', px, py)).toMatchObject({ lifted: 0, capped: 0, most: 0 });
+    expect(placementEffect(state, 'plaza', 10, NEAR)).toMatchObject({ type: 'park', lift: { radius: placeableSpec('plaza').radius } });
   });
 });

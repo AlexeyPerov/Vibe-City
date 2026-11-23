@@ -22,7 +22,7 @@ const plural = (n: number, one: string, many: string): string => `${formatCount(
 const months = (n: number): string => plural(n, 'month', 'months');
 const FREE = BALANCE.waste.street.freePerBuilding;
 const CAP = BALANCE.parks.cap;
-const RAMP = BALANCE.social.effects.penaltyRamp;
+const RAMP = BALANCE.desirability.shortageRamp;
 /** The most of crime police prevents (BALANCE §18: 50 %). */
 const SUPPRESSION_MAX = BALANCE.crime.suppression.max;
 /** The most of fires a station puts out (AP-10: 95 %). */
@@ -60,7 +60,7 @@ const mapNames: Record<MapKind, string> = {
 };
 
 const mapHints: Record<MapKind, string> = {
-  parks: `Working parks lift homes and shops nearby, all together at most +${CAP} desirability; industry gets none`,
+  parks: `Working parks lift homes and shops nearby, all together at most +${CAP.R} on homes and +${CAP.C} on shops; industry gets none`,
   police: `Coverage: the strength of the police field (at ${BALANCE.crime.suppression.full}+ it prevents the most, half of crime). Result: crime 0–100, bred by homes`,
   fire: `Coverage: the strength of the fire field (${BALANCE.fire.covered} at a station's edge; from ${BALANCE.fire.extinguish.full} it puts out ${Math.round(BALANCE.fire.extinguish.max * 100)}% of fires). Result: fire risk 0–100 — flammability left unprotected (no water and street waste raise it)`,
   education: `Coverage: who has a school place. Result: education 0–100 of homes (new homes start at ${BALANCE.social.neutral.education})`,
@@ -93,9 +93,9 @@ export interface ScaleText {
 }
 
 const scales: Record<ScaleKey, ScaleText> = {
-  pollution: { title: 'Pollution, 0–100', ends: ['Clean', 'Heavy'] },
+  pollution: { title: 'Air pollution (a coal plant 200)', ends: ['Clean', 'Heavy'] },
   desirability: { title: 'Desirability, 0–100', ends: ['Low', 'High'] },
-  parks: { title: `Park lift, desirability points (max +${CAP})`, ends: ['None', 'Most'] },
+  parks: { title: `Park lift, desirability points (homes max +${CAP.R}, shops +${CAP.C})`, ends: ['None', 'Most'] },
   crime: { title: 'Crime, 0–100', ends: ['Safe', 'High'] },
   police: { title: `Police strength (full effect from ${BALANCE.crime.suppression.full})`, ends: ['Weak', 'Full'] },
   fireStrength: { title: `Fire strength (cover from ${BALANCE.fire.covered}, full from ${BALANCE.fire.extinguish.full})`, ends: ['Weak', 'Full'] },
@@ -137,27 +137,21 @@ export const mapTexts = {
 
 const termNames: Record<Exclude<keyof DesirabilityTerms, 'weights' | 'total'>, string> = {
   base: 'Base',
-  road: 'By a road',
-  trees: 'Trees',
-  pollution: 'Pollution',
-  shops: 'Shops nearby',
-  customers: 'Customers nearby',
-  highwayNoise: 'Highway noise',
-  logistics: 'Near the highway',
-  abandoned: 'Abandoned buildings',
-  parks: 'Parks',
+  air: 'Air pollution',
+  crime: 'Crime',
+  garbage: 'Street waste',
   health: 'Health of the district',
   education: 'Education of the district',
-  crime: 'Crime',
-  fireRisk: 'Fire risk',
-  waste: 'Street waste',
-  socialCap: 'Cap on services and waste',
+  parks: 'Parks',
+  noise: 'Highway noise',
+  customers: 'Customers nearby',
+  logistics: 'Near the highway',
   landfill: 'Landfill nearby',
 };
 /** Terms shown in the breakdown, in this order. */
 export const BREAKDOWN_TERMS = Object.keys(termNames) as (keyof typeof termNames)[];
 /** Terms the service shortage factor scales (when negative). */
-export const SCALED_TERMS: readonly (keyof typeof termNames)[] = ['health', 'education', 'crime', 'fireRisk'];
+export const SCALED_TERMS: readonly (keyof typeof termNames)[] = ['health', 'education', 'crime'];
 
 const stopReasons: Record<StoppedReason, string> = {
   no_road: 'no road to the highway within reach',
@@ -306,9 +300,15 @@ export const inspectorTexts = {
     p.lots === 0
       ? `No homes or shops within ${p.radius} tiles to lift`
       : `Adds up to +${p.ownMax.toFixed(1)} desirability to ${plural(p.lots, 'home or shop lot', 'home and shop lots')} within ${p.radius} tiles`,
-  parkRule: (p: ParkDiagnostics): string =>
-    `+${p.bonus} next to it at 100% funding, less with distance; now at ${p.funding}%. Shops get ${Math.round(BALANCE.parks.zoneShare.C * 100)}%, industry none`,
-  parkTerm: (p: ParkDiagnostics): string => `There the parks term is +${p.termMean.toFixed(1)} on average: all parks together, at most +${p.cap}`,
+  parkRule: (p: ParkDiagnostics): string => {
+    const part = (who: string, e: { strength: number; radius: number }): string | null =>
+      e.strength > 0 ? `${who} +${formatCount(e.strength)} fading out at ${formatCount(e.radius)} tiles` : null;
+    const parts = [part('homes', p.res), part('shops', p.com)].filter((x): x is string => x !== null);
+    const run = p.neglected ? ' (below 60% the parks look run down)' : '';
+    return `${parts.length > 0 ? parts.join(', ') : 'Lifts nothing'} at 100% funding; now at ${p.funding}%${run}. Industry gets none`;
+  },
+  parkTerm: (p: ParkDiagnostics): string =>
+    `There the parks term is +${p.termMean.toFixed(1)} on average: all parks together, at most +${p.cap.R} on homes and +${p.cap.C} on shops`,
   parkIdle: (status: string): string =>
     `Adds nothing now: ${status === 'construction' ? 'still being built' : status === 'unfunded' ? 'parks funding is 0%' : 'no road to the highway within reach'}`,
   parkLots: (n: number): string => `${plural(n, 'home or shop lot', 'home and shop lots')} in reach`,
@@ -405,6 +405,9 @@ function shortageBody(p: CityProblem, what: 'power' | 'water'): string {
   // Low or medium lots whose next stage lacks it too: the resource first, a denser zone after (P2-D51).
   const denser = d.denser ?? 0;
   if (denser > 0) parts.push(`${plural(denser, 'building needs', 'buildings need')} ${what} to grow, then denser zoning`);
+  // Zoned lots get no building at all without power (P3-08).
+  const lots = d.lots ?? 0;
+  if (lots > 0) parts.push(`${plural(lots, 'zoned lot waits', 'zoned lots wait')} for ${what} to be built on at all`);
   const who = parts.length > 0 ? `${parts.join('; ')}.` : `Buildings lack ${what}.`;
   const producer = what === 'power' ? 'power plant' : 'water pump';
   const supply = d.supply ?? 0;

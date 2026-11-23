@@ -13,8 +13,9 @@ describe('street waste pressure (GAME_DESIGN §5.1)', () => {
     const free = W.street.freePerBuilding;
     expect(streetWastePressure(0)).toEqual({ excess: 0, desirability: 0, health: 0, fireRisk: 0 });
     expect(streetWastePressure(free)).toEqual({ excess: 0, desirability: 0, health: 0, fireRisk: 0 });
-    expect(streetWastePressure(free + 3)).toEqual({ excess: 3, desirability: -3, health: -3, fireRisk: 3 });
-    expect(streetWastePressure(10_000)).toEqual({ excess: 10_000 - free, desirability: W.street.desirabilityMax, health: W.street.healthMax, fireRisk: W.street.fireRiskMax });
+    // Desirability: the garbage term of a home lot (P3-08), −50 from 20 units above the threshold.
+    expect(streetWastePressure(free + 3)).toEqual({ excess: 3, desirability: -7.5, health: -3, fireRisk: 3 });
+    expect(streetWastePressure(10_000)).toEqual({ excess: 10_000 - free, desirability: -50, health: W.street.healthMax, fireRisk: W.street.fireRiskMax });
   });
 
   it('lists the buildings above the threshold in id order', () => {
@@ -27,15 +28,14 @@ describe('street waste pressure (GAME_DESIGN §5.1)', () => {
 });
 
 describe('pollution and nuisance sources (GAME_DESIGN §5.3)', () => {
-  it('a working waste-to-energy plant pollutes, a stopped one does not; landfill tiles by their fill; recycling never', () => {
-    // The SC4 air of the waste-to-energy plant (250 / 20) through the bridge (× 0.45, × 0.5): stronger and
-    // wider than the proto-2 incinerator's 70 / 7.
-    expect(BURNER_POLLUTION).toEqual({ strength: 113, radius: 10 });
+  it('working waste plants pollute with their SC4 air, stopped ones do not; landfill tiles by their fill', () => {
+    // The SC4 air of the waste-to-energy plant (BALANCE §14, §16 P: 250 / 20) and of recycling (4 / 3), P3-08.
+    expect(BURNER_POLLUTION).toEqual({ strength: 250, radius: 20 });
     const state = blankGame({ funds: 100_000 });
     stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     const inc = stampPlaceable(state, 'waste_to_energy', 18, HIGHWAY_ROW - 4); // tiles 18..21, 0..3
-    stampPlaceable(state, 'recycling_center', 22, HIGHWAY_ROW - 2); // tiles 22..24, 2..3
+    const rec = stampPlaceable(state, 'recycling_center', 22, HIGHWAY_ROW - 2); // tiles 22..24, 2..3
     recomputeUtilities(state);
     run(state, { type: 'zoneLandfill', rect: { x: 4, y: 6, w: 3, h: 1 } });
     const t = idx(state.world, 4, 6);
@@ -44,9 +44,10 @@ describe('pollution and nuisance sources (GAME_DESIGN §5.3)', () => {
       { tile: t + 1, stored: W.landfill.capacityPerTile / 2, remainder: 0 },
     ];
     expect(wastePollutionSources(state)).toEqual([
-      { x: inc.x, y: inc.y, w: 4, h: 4, ...BURNER_POLLUTION },
-      { x: 4, y: 6, w: 1, h: 1, strength: W.landfill.pollution.strengthFull, radius: W.landfill.pollution.radius },
-      { x: 5, y: 6, w: 1, h: 1, strength: W.landfill.pollution.strengthFull / 2, radius: W.landfill.pollution.radius },
+      { x: inc.x, y: inc.y, w: 4, h: 4, ...BURNER_POLLUTION, landfill: false },
+      { x: rec.x, y: rec.y, w: 3, h: 2, strength: 4, radius: 3, landfill: false },
+      { x: 4, y: 6, w: 1, h: 1, strength: W.landfill.pollution.strengthFull, radius: W.landfill.pollution.radius, landfill: true },
+      { x: 5, y: 6, w: 1, h: 1, strength: W.landfill.pollution.strengthFull / 2, radius: W.landfill.pollution.radius, landfill: true },
     ]);
     run(state, { type: 'setFunding', department: 'waste', level: 0 });
     expect(wastePollutionSources(state)).toHaveLength(2); // landfills pollute by fill whatever the funding

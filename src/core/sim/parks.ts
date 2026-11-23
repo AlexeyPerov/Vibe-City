@@ -1,21 +1,27 @@
-// Parks (GAME_DESIGN proto-2 §2; the eight park kinds of proto-3, GAME_DESIGN proto-3 §2): a working park
-// raises the desirability of the R/C tiles around it. Until P3-08 brings the SC4 Res / Com effects, each
-// kind has a proto-2 bonus and reach (`bridge.parkBonus`, catalog `reach`; DECISIONS P3-D09). The effect is derived (ARCHITECTURE proto-2 §2): a pure function of the buildings, road
-// access and parks funding, never saved and never touching the RNG. fields.ts adds it to desirability
-// as the `parks` term; `refreshParkEffect` (fields.ts) applies a change at once — a park finished,
-// bulldozed, cut off from the roads or unfunded — without the rest of the month close.
+// Parks (GAME_DESIGN proto-3 §9, P3-08; BALANCE §24): the eight park kinds of the catalog lift the desirability of
+// the lots around them — the SC4 Res effect lifts homes (R), the Com effect shops (C), industry gets nothing until
+// proto-5's high-tech. Each effect puts its catalog strength on every tile of the park's footprint and falls
+// linearly to 0 at its radius from the footprint's edge (the rule of air, air.ts: Euclidean between tile centres,
+// the tile next to the footprint is 1 away). The effects of all working parks add up per tile and zone, the sum
+// is capped (`parks.cap`: R 24, C 20), then scaled by parks funding (`funding / 100`). Parks funding below
+// `parks.neglectedBelow` (60 %) makes them look neglected (`parksNeglected`, drawn by P3-12).
 //
-// Per tile: Σ over working parks of `bonus · min(1, (reach + 1 − d) / reach)` for `d ≤ reach`, where
-// `d` is the Chebyshev distance from the nearest footprint tile, so every park counts once, a 2×2 too.
-// The sum is capped at `parks.cap`, then scaled by parks funding and by the share of the tile's zone
-// (industry gets none). Upkeep does not depend on any of this: a park costs while it stands (P2-03).
+// A park works when it is finished, has road access (the rule of zone buildings) and parks funding is above 0
+// (`parkStatus`). Its air (cleaning, negative) is air.ts's and counts once it is finished, road or not.
+//
+// Derived (ARCHITECTURE proto-2 §2): a pure function of the buildings, road access and parks funding, never saved
+// and never touching the RNG. fields.ts adds it to desirability as the `parks` term; `refreshParkEffect`
+// (fields.ts) applies a change at once — a park finished, bulldozed, cut off from the roads or unfunded —
+// without the rest of the month close. Upkeep does not depend on any of this: a park costs while it stands.
 
 import { BALANCE } from '../config/balance.ts';
+import type { ParkEffect } from '../config/balance-proto3.ts';
 import { kindsOfRole, placeableSpec } from '../config/civic.ts';
 import type { FacilityStatus } from '../contracts.ts';
 import type { GameState } from '../state.ts';
-import type { CivicKind, ZoneKey } from '../types.ts';
+import { zoneKeyOf, type CivicKind, type ZoneKey } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
+import { edgeDistance, edgeFalloff, stampEdgeSource } from './edge-field.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 
 const PK = BALANCE.parks;
@@ -28,9 +34,22 @@ export function isParkKind(kind: string): kind is ParkKind {
   return (PARK_KINDS as readonly string[]).includes(kind);
 }
 
-/** Proto-2 bonus of a park kind next to its footprint (desirability points; the bridge until P3-08). */
-export function parkBonusOf(kind: ParkKind): number {
-  return BALANCE.bridge.parkBonus[kind];
+/** The zones a park lifts: R by its Res effect, C by its Com effect. */
+export type ParkZone = Extract<ZoneKey, 'R' | 'C'>;
+export const PARK_ZONES: readonly ParkZone[] = ['R', 'C'];
+
+const NO_EFFECT: ParkEffect = { strength: 0, radius: 0 };
+
+/** The SC4 effect of a park kind on the lots of `zone` (BALANCE §24): Res on R, Com on C, nothing on I. */
+export function parkEffectOf(kind: ParkKind, zone: ZoneKey): ParkEffect {
+  const effect = placeableSpec(kind).parkEffect;
+  if (!effect || zone === 'I') return NO_EFFECT;
+  return zone === 'R' ? effect.res : effect.com;
+}
+
+/** The most the parks together add to a lot of `zone` before funding (`parks.cap`: R 24, C 20, I 0). */
+export function parkCap(zone: ZoneKey): number {
+  return PK.cap[zone];
 }
 
 export type ParkBuilding = Building & { kind: ParkKind };
@@ -73,99 +92,124 @@ export function workingParkIds(state: GameState): number[] {
   return workingParks(state).map((b) => b.id);
 }
 
-/** Chebyshev distance from tile (x, y) to the nearest tile of the footprint (0 on it). */
-export function footprintDistance(b: Pick<Building, 'x' | 'y' | 'w' | 'h'>, x: number, y: number): number {
-  const right = b.x + b.w - 1;
-  const bottom = b.y + b.h - 1;
-  const dx = x < b.x ? b.x - x : x > right ? x - right : 0;
-  const dy = y < b.y ? b.y - y : y > bottom ? y - bottom : 0;
-  return Math.max(dx, dy);
+/** Parks funding below which parks look neglected (BALANCE §24 P: under 60 %); the drawing is P3-12's. */
+export function isNeglectedFunding(funding: number): boolean {
+  return funding < PK.neglectedBelow;
+}
+
+/** Whether the city's parks look neglected now: parks funding below `parks.neglectedBelow`. */
+export function parksNeglected(state: GameState): boolean {
+  return isNeglectedFunding(state.economy.funding.parks);
+}
+
+/** What one park of `kind` adds to a lot of `zone` `d` tiles from its footprint, before the cap and funding. */
+export function parkEffectAt(kind: ParkKind, zone: ZoneKey, d: number): number {
+  const { strength, radius } = parkEffectOf(kind, zone);
+  return strength === 0 ? 0 : strength * edgeFalloff(d, radius);
 }
 
 /**
- * What one park of `kind` adds at distance `d` from its footprint, before the cap and funding: the full
- * bonus next to it, falling linearly to 0 just past the radius (one step of `bonus / radius` a tile).
+ * The park term of a lot of `zone` from the sum of the effects that reach it: capped at `parks.cap`, times parks
+ * funding (`funding` in percent). `parkFields`, `parkEffectsAt` and the placement preview use this one expression.
  */
-export function parkBonusAt(kind: ParkKind, d: number): number {
-  const { reach: radius } = placeableSpec(kind);
-  if (d > radius) return 0;
-  const bonus = parkBonusOf(kind);
-  // Multiply first: whole balance numbers give exact steps (8, 6, 4, 2 for a park).
-  return radius === 0 ? bonus : Math.min(bonus, (bonus * (radius + 1 - d)) / radius);
+export function parkTerm(sum: number, funding: number, zone: ZoneKey): number {
+  return sum > 0 ? Math.min(parkCap(zone), sum) * (funding / 100) : 0;
 }
 
-/** Share of the park effect a tile gets by the zone whose desirability weights it uses (I: none). */
-export function parkShare(zone: ZoneKey): number {
-  return PK.zoneShare[zone];
+/** The park term of every tile for R and C lots: the capped sum of the working parks' effects × funding. */
+export interface ParkFields {
+  R: Float64Array;
+  C: Float64Array;
 }
 
-/** Adds the bonus of one park to every tile it reaches (clipped to the map). */
-function stampPark(field: Float64Array, width: number, height: number, b: ParkBuilding): void {
-  const { reach: radius } = placeableSpec(b.kind);
-  for (let y = Math.max(0, b.y - radius); y <= Math.min(height - 1, b.y + b.h - 1 + radius); y++) {
-    for (let x = Math.max(0, b.x - radius); x <= Math.min(width - 1, b.x + b.w - 1 + radius); x++) {
-      const i = y * width + x;
-      field[i] = (field[i] ?? 0) + parkBonusAt(b.kind, footprintDistance(b, x, y));
+/** Raw sums (before the cap and funding) of the effects of `parks` on every tile, per zone. */
+export function parkSums(state: GameState, parks: readonly ParkBuilding[]): ParkFields {
+  const { width, height } = state.world;
+  const sums: ParkFields = { R: new Float64Array(width * height), C: new Float64Array(width * height) };
+  for (const b of parks) {
+    for (const zone of PARK_ZONES) {
+      const { strength, radius } = parkEffectOf(b.kind, zone);
+      stampEdgeSource(width, height, sums[zone], b, strength, radius);
     }
   }
+  return sums;
 }
 
+/** What the fields were made of: working parks (id, kind, place) and parks funding. */
+interface ParkCache {
+  key: string;
+  fields: ParkFields | null;
+}
+
+const cache = new WeakMap<GameState, ParkCache>();
+
 /**
- * The park effect of every tile for a zone share of 1: the sum over working parks, capped at
- * `parks.cap`, times parks funding. `null` when no park works (nothing to add, nothing allocated).
+ * The park term of every tile for R and C lots now (`null` when no park works). Kept per state: rebuilt only when
+ * the working parks, their places, parks funding or the map size changed (the arrays must not be written).
  */
-export function parkField(state: GameState): Float64Array | null {
+export function parkFields(state: GameState): ParkFields | null {
   const parks = workingParks(state);
-  if (parks.length === 0) return null;
-  const { width, height } = state.world;
-  const field = new Float64Array(width * height);
-  for (const b of parks) stampPark(field, width, height, b);
   const funding = state.economy.funding.parks;
-  for (let i = 0; i < field.length; i++) {
-    const sum = field[i] ?? 0;
-    if (sum > 0) field[i] = parkTerm(sum, funding);
+  const { width, height } = state.world;
+  let key = `${width}x${height}@${funding}`;
+  for (const b of parks) key += `|${b.id},${b.kind},${b.x},${b.y}`;
+  const known = cache.get(state);
+  if (known && known.key === key) return known.fields;
+  let fields: ParkFields | null = null;
+  if (parks.length > 0) {
+    fields = parkSums(state, parks);
+    for (const zone of PARK_ZONES) {
+      const f = fields[zone];
+      for (let i = 0; i < f.length; i++) f[i] = parkTerm(f[i] ?? 0, funding, zone);
+    }
   }
-  return field;
+  cache.set(state, { key, fields });
+  return fields;
 }
 
-/**
- * The park effect of a tile for a zone share of 1 from the sum of the bonuses that reach it: capped at
- * `parks.cap`, times parks funding (`funding` in percent). `parkField`, `parkEffectAt` and the placement
- * preview (`placement-effects.ts`) use this one expression.
- */
-export function parkTerm(sum: number, funding: number): number {
-  return sum > 0 ? Math.min(PK.cap, sum) * (funding / 100) : 0;
+/** The zone whose park effect a tile of `zone` layer value `code` gets: its zone, R without one (as desirability). */
+export function parkZoneOf(code: number): ZoneKey {
+  return zoneKeyOf(code) ?? 'R';
 }
 
-/** One working park that reaches a tile and what it adds there before the cap and funding. */
+/** The park term of tile `i` for a lot of `zone` from `fields` (0 for I or without parks). */
+export function parkTermOf(fields: ParkFields | null, zone: ZoneKey, i: number): number {
+  if (!fields || zone === 'I') return 0;
+  return fields[zone][i] ?? 0;
+}
+
+/** One working park that reaches a tile and what it adds there, per zone, before the cap and funding. */
 export interface ParkContribution {
   id: number;
   kind: ParkKind;
-  /** Chebyshev distance from the nearest footprint tile. */
+  /** Euclidean distance from the nearest footprint tile (`edgeDistance`). */
   distance: number;
-  bonus: number;
+  R: number;
+  C: number;
 }
 
-/** How the park effect of tile (x, y) adds up (inspector, tests): the same terms as `parkField`. */
-export interface ParkEffect {
-  /** Working parks within reach, in id order. */
+/** How the park effect of tile (x, y) adds up (inspector, tests): the same terms as `parkFields`. */
+export interface ParkEffects {
+  /** Working parks that reach it, in id order. */
   contributions: ParkContribution[];
-  /** Σ bonus of the contributions. */
-  sum: number;
-  /** min(sum, `parks.cap`) times parks funding: the value of `parkField` at the tile. */
-  value: number;
+  /** Σ of the contributions per zone. */
+  sum: { R: number; C: number };
+  /** min(sum, cap) × parks funding per zone: the value of `parkFields` at the tile. */
+  value: { R: number; C: number };
 }
 
-export function parkEffectAt(state: GameState, x: number, y: number): ParkEffect {
+export function parkEffectsAt(state: GameState, x: number, y: number): ParkEffects {
   const contributions: ParkContribution[] = [];
-  let sum = 0;
+  const sum = { R: 0, C: 0 };
   for (const b of workingParks(state)) {
-    const distance = footprintDistance(b, x, y);
-    const bonus = parkBonusAt(b.kind, distance);
-    if (bonus <= 0) continue;
-    contributions.push({ id: b.id, kind: b.kind, distance, bonus });
-    sum += bonus;
+    const distance = edgeDistance(b, x, y);
+    const R = parkEffectAt(b.kind, 'R', distance);
+    const C = parkEffectAt(b.kind, 'C', distance);
+    if (R <= 0 && C <= 0) continue;
+    contributions.push({ id: b.id, kind: b.kind, distance, R, C });
+    sum.R += R;
+    sum.C += C;
   }
-  const value = parkTerm(sum, state.economy.funding.parks);
-  return { contributions, sum, value };
+  const funding = state.economy.funding.parks;
+  return { contributions, sum, value: { R: parkTerm(sum.R, funding, 'R'), C: parkTerm(sum.C, funding, 'C') } };
 }

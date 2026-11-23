@@ -24,7 +24,7 @@ const ROLE_TOOL: Record<Exclude<KindRole, 'parks' | 'waste'>, ToolId> = {
 function toolOfKind(kind: (typeof PLACEABLE_KINDS)[number]): ToolId {
   const spec = placeableSpec(kind);
   if (spec.role === 'parks') return spec.w * spec.h === 1 ? 'place-park' : 'place-plaza';
-  if (spec.role === 'waste') return spec.pollution === null ? 'place-recycling' : 'place-incinerator';
+  if (spec.role === 'waste') return spec.output === null ? 'place-recycling' : 'place-incinerator';
   return ROLE_TOOL[spec.role];
 }
 

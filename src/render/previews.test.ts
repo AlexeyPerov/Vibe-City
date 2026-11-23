@@ -16,8 +16,9 @@ describe('effectArea (P2-08 for P2-09)', () => {
     // (31.5, 31) of the 3×2 police station, (30.5, 31) of the 1×2 fire station.
     expect(effectArea('police_station', 30, 30, 128, 128)).toEqual({ x: 7, y: 7, w: 49, h: 48 });
     expect(effectArea('fire_station', 30, 30, 128, 128)).toEqual({ x: 6, y: 7, w: 49, h: 48 });
-    const p = placeableSpec('park').reach;
-    expect(effectArea('park', 10, 10, 64, 64)).toEqual({ x: 10 - p, y: 10 - p, w: 1 + 2 * p, h: 1 + 2 * p });
+    // A park (P3-08): the tiles its larger effect reaches from the footprint's edge, the radius itself excluded.
+    const p = placeableSpec('park').radius - 1;
+    expect(effectArea('park', 20, 20, 64, 64)).toEqual({ x: 20 - p, y: 20 - p, w: 1 + 2 * p, h: 1 + 2 * p });
     expect(effectArea('coal_plant', 10, 10, 64, 64)).toBeNull();
   });
 });

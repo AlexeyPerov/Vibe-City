@@ -22,7 +22,7 @@ import {
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-/** An empty zoned lot away from the map edge and a 2×2 of four R/C/I buildings (reading the map to aim only). */
+/** An empty zoned lot away from the map edge and a 2×2 of four stage-1 houses (reading the map to aim only). */
 async function sites(page: Page): Promise<{ lot: Tile; block: Tile; houses: number[] }> {
   return page.evaluate(() => {
     const c = window.__city!;
@@ -35,7 +35,8 @@ async function sites(page: Page): Promise<{ lot: Tile; block: Tile; houses: numb
         if (!lot && t.zone >= 1 && t.zone <= 3 && t.building === 0 && t.road === 0) lot = { x, y };
         const four = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([dx, dy]) => c.getTile(x + dx!, y + dy!)!);
         const houses = four.map((f) => f.buildingInfo);
-        if (!block && four.every((f) => f.road === 0) && houses.every((b) => b && ['R', 'C', 'I'].includes(b.kind) && b.w === 1)) {
+        // Four houses (P3-08: the regrown starter town has shops and factories in blocks of four too).
+        if (!block && four.every((f) => f.road === 0) && houses.every((b) => b && b.kind === 'R' && b.w === 1 && b.level === 1)) {
           block = { x, y, houses: houses.map((b) => b!.id) };
         }
       }

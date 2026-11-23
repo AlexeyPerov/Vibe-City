@@ -284,15 +284,19 @@ function distribute(state: GameState, resource: Resource, producers: readonly Bu
 
 /**
  * The layer of one resource: consumers show whether they are served, producers whether they work,
- * everything else in the network (empty lots, stage 1, roads) shows 1 while spare capacity is left
- * (GAME_DESIGN §7, item 4). A building's value covers its whole footprint. `working`: producers that
- * work, by position.
+ * everything else in the network (empty lots, roads) shows 1 while spare capacity is left (GAME_DESIGN §7,
+ * item 4). An R/C/I building that draws none of it (stage 1 power, stage 1–2 water: proto-2's tables until
+ * P3-10, AP-08) shows 1 while a working producer feeds its network, spare or not: proto-3 needs power from
+ * stage 1 and water from stage 2 (P3-08), and a network at its capacity must not cut off the buildings that
+ * take nothing from it — only new lots wait for spare capacity. A building's value covers its whole footprint.
+ * `working`: producers that work, by position.
  */
 function buildLayer(state: GameState, d: Distribution, resource: Resource, working: Uint8Array, inNet: Uint8Array): Uint8Array {
   const { world, buildings } = state;
   const { width, accessNet } = world;
   const layer = new Uint8Array(accessNet.length);
   const reach = d.flow.spare > 0 ? 1 : 0;
+  const fed = d.flow.producers > 0 ? 1 : 0;
   if (reach) for (let i = 0; i < layer.length; i++) if (accessNet[i] === HIGHWAY_NET) layer[i] = 1;
   for (let k = 0; k < buildings.length; k++) {
     const b = buildings[k]!;
@@ -300,6 +304,7 @@ function buildLayer(state: GameState, d: Distribution, resource: Resource, worki
     let value: number;
     if (producesFor(b.kind) === resource) value = working[k]!;
     else if (served !== -1) value = served;
+    else if (isZoneKey(b.kind)) value = fed && inNet[k] ? 1 : 0;
     else if (b.w === 1 && b.h === 1) continue; // the tile already shows the network
     else value = reach && inNet[k] ? 1 : 0;
     for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) layer[y * width + x] = value;

@@ -1,6 +1,7 @@
 // Starting numbers of the proto-2 systems (GAME_DESIGN proto-2 §1–§6), spread into BALANCE (balance.ts)
 // before the proto-3 numbers (balance-proto3.ts). Proto-3 removed from here what it replaced: the civic
-// catalog (now the SC4 catalog), the park bonuses (its bridge) and the v1 transition (P3-D02).
+// catalog (now the SC4 catalog), the park bonuses, the desirability effects of the indicators (P3-08) and the
+// v1 transition (P3-D02).
 // Fixed by P2-00 so that every contract has concrete values; P2-12 tunes them against PLAN §6 and
 // records the final table. Changing a number is tuning; changing what a number means is a rule
 // change and needs a DECISIONS entry. Nothing here is read by the simulation before its owner task
@@ -22,16 +23,7 @@ export const PROTO2_BALANCE = {
   /** Budget history (closed months kept) and forecast length (GAME_DESIGN §4.2). Owner: P2-03. */
   finance: { historyMonths: 120, forecastMonths: 12 },
 
-  /**
-   * Park effect on R/C desirability (GAME_DESIGN §2). The bonus and reach of each kind are the proto-3
-   * bridge (`bridge.parkBonus`, `bridge.parkReach`, balance-proto3.ts) until P3-08. Owner: P2-02.
-   */
-  parks: {
-    /** All park terms of one tile together. */
-    cap: 15,
-    /** Share of the bonus by zone of the tile; industry gets none. */
-    zoneShare: { R: 1, C: 0.75, I: 0 },
-  },
+  // Park effect on R/C desirability: `parks` in balance-proto3.ts (P3-08: SC4 Res / Com effects, caps 24 / 20).
 
   // Service demand: pupils and patients per resident are `places.demand` in balance-proto3.ts (P3-07); police
   // and fire have none since P3-05, P3-06 (coverage fields, no places: `coverage`, `crime` and `fire` there).
@@ -48,33 +40,16 @@ export const PROTO2_BALANCE = {
     /** Share of the gap to the target closed each month: value += (target − value) · rate. */
     rate: { education: 0.08, health: 0.25 },
     /**
-     * What pollution on its tile takes off the health target of a home, per point, and the floor of that
-     * target (P2-04; SC4's scale of pollution and its share of health — P3-08, AP-12). The targets at
-     * coverage 0 and 1 are `places.target` in balance-proto3.ts (P3-07, AP-15).
+     * The floor of a home's health target (P2-04). The targets at coverage 0 and 1 are `places.target` in
+     * balance-proto3.ts (P3-07, AP-15); what pollution takes off them is `air.healthPer` there (P3-08, AP-12).
      */
     target: {
-      health: { pollutionPer: -0.25, min: 10 },
+      health: { min: 10 },
     },
     // Crime 0..100 of R/C/I: `crime` in balance-proto3.ts (P3-05: bred by homes, suppressed by the police field).
     // Fire risk 0..100 of R/C/I: from flammability and the fire field (`fire` in balance-proto3.ts, P3-06).
-    /**
-     * Desirability terms at the extremes of each indicator (P2-06), capped together. Education and
-     * health give the bonus at 100 and the penalty at 0 (linear on each side of `neutral`); crime and
-     * fire risk give `value / 100` of the penalty. The tile reads the neighbourhood: the mean of the
-     * active buildings with a footprint tile within Chebyshev `radius` (P2-D21). Industry gets none.
-     */
-    effects: {
-      radius: 3,
-      health: { R: 6, C: 0 },
-      education: { R: 5, C: 4 },
-      crime: { R: -10, C: -6 },
-      fireRisk: { R: -6, C: -4 },
-      /** Positive terms together; penalties (services after the ramp, plus street waste) together. */
-      maxBonus: 12,
-      maxPenalty: -20,
-      /** Shortage penalties scale from 0 at `from` residents to full at `to`; bonuses always apply. */
-      penaltyRamp: { from: 1000, to: 5000 },
-    },
+    // Desirability terms of health, education and crime: `desirability` in balance-proto3.ts (P3-08: SC4 ranges,
+    // the district and the shortage ramp moved there; fire risk is no desirability term in SC4).
   },
 
   // Local fires: `fire` in balance-proto3.ts (P3-06: flammability, hotspots, putting out by the fire field).
@@ -85,8 +60,11 @@ export const PROTO2_BALANCE = {
     fixedPoint: 1000,
     /** Generation a month, milli-units per unit of capacity (resident or job) of an active building. */
     generationMilli: { R: 40, C: 60, I: 120 },
-    /** Street backlog of a building up to `freePerBuilding` units is harmless; every unit above costs. */
-    street: { freePerBuilding: 4, desirabilityPer: -1, desirabilityMax: -15, healthPer: -1, healthMax: -20, fireRiskPer: 1, fireRiskMax: 20 },
+    /**
+     * Street backlog of a building up to `freePerBuilding` units is harmless; every unit above costs health and
+     * adds fire risk. Its desirability term is `desirability.curves.garbage` in balance-proto3.ts (P3-08).
+     */
+    street: { freePerBuilding: 4, healthPer: -1, healthMax: -20, fireRiskPer: 1, fireRiskMax: 20 },
     landfill: {
       // Zoning price and upkeep per tile: `money.landfill` (balance-proto3.ts, P3-01).
       /** Units one tile holds and accepts a month (× waste funding). */

@@ -1,19 +1,19 @@
-// What services, social indicators and waste do to desirability (GAME_DESIGN proto-2 §3.3, §5.1, §5.3;
-// P2-06, P2-D21). A tile reads its neighbourhood: the mean over the footprint tiles of buildings
-// within Chebyshev `social.effects.radius`, so a police station helps a district — homes and the lots
-// around them — not only the buildings it serves. Terms by the tile's zone weights (no zone: R):
-// - health, education (of active R): a bonus above `neutral` up to the effect at 100, a penalty below
-//   it down to the negative effect at 0;
-// - crime, fire risk (of active R/C/I): `value / 100` of the (negative) effect — crime as `cityCrime`
-//   gives it (bred by homes, suppressed by the police field, proto-3 P3-05), fire risk as `fireRiskOf`
-//   (flammability against the fire field, P3-06). Fire risk here leaves street waste out — waste has its
-//   own term, so one backlog is not charged twice;
-// - waste: street backlog pressure of R/C/I buildings (any state) and street piles, by
-//   `streetWastePressure` — not ramped, the threshold per building lets a small town build collection;
-// - socialCap: bonuses together at most `maxBonus`, penalties together at least `maxPenalty`;
-// - landfill: the nuisance of the nearest landfill tile within its radius, falling linearly (R and C).
-// Shortage penalties (negative health, education, crime and fire terms) are scaled by the population
-// ramp (0 up to 1 000 residents, full from 5 000); bonuses always apply.
+// What crime, health, education, street waste and landfills do to desirability (GAME_DESIGN proto-3 §8, P3-08;
+// proto-2 §3.3, §5.1, §5.3, P2-06, P2-D21). A tile reads its district: the mean over the footprint tiles of
+// buildings within Chebyshev `desirability.district`, so police and schools help a district — homes and the lots
+// around them — not only the buildings they serve. Each term follows its SC4 curve (`factorTerm`,
+// desirability-curves.ts, AP-11) between the zone's most and least (BALANCE §13: R§§, Cs§§, IM):
+// - crime (of active R/C/I, as `cityCrime` gives it: bred by homes, suppressed by the police field, P3-05):
+//   + below the tolerance, − above; R and C ±50, I ±25;
+// - health, education (of active R): + above the neutral value of new homes, − below; R ±8 and ±20, C and I none;
+// - garbage: the mean street backlog above the harmless one of R/C/I footprint tiles (any state) and street
+//   piles — 0 when clean, down to −50 (R, C) or −5 (I); not ramped, the threshold per building lets a small
+//   town build collection. P3-09 replaces the source (the amount at the building);
+// - landfill: the nuisance of the nearest landfill tile within its radius, falling linearly (R and C; proto-2
+//   until P3-09 brings SC4's NIMBY).
+// No building of the kind in the district: the term is 0 (nobody lives or works there to judge). Negative
+// crime, health and education terms are scaled by the population ramp (0 up to 1 000 residents, full from
+// 5 000: `desirability.shortageRamp`); bonuses always apply.
 //
 // Derived (ARCHITECTURE §2): a pure function of buildings, layers, funding, stats and the waste store.
 // Desirability (saved) is what growth reads, so recomputing after a load changes nothing.
@@ -22,48 +22,26 @@ import { BALANCE } from '../config/balance.ts';
 import type { GameState } from '../state.ts';
 import { isZoneKey, ZoneType, type ZoneKey } from '../types.ts';
 import { squareSum, summedArea, type SummedArea } from '../world/summed-area.ts';
-import { coverageField, footprintStrength } from './coverage-field.ts';
-import { fireRiskOf, flammabilityOf } from './fires.ts';
-import { ordinanceFactor } from './ordinances.ts';
+import { factorTerm, garbageTerm } from './desirability-curves.ts';
 import { cityCrime } from './social.ts';
 import { streetWastePressure } from './waste-effects.ts';
 
-const S = BALANCE.social;
-const E = S.effects;
+const D = BALANCE.desirability;
 const L = BALANCE.waste.landfill.desirability;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/** Share of shortage penalties at `population` residents: 0 up to `penaltyRamp.from`, 1 from `to`. */
+/** Share of shortage penalties at `population` residents: 0 up to `shortageRamp.from`, 1 from `to`. */
 export function penaltyRamp(population: number): number {
-  const { from, to } = E.penaltyRamp;
+  const { from, to } = D.shortageRamp;
   return clamp((population - from) / (to - from), 0, 1);
 }
 
 /** Factor of shortage penalties now: the population ramp. */
 export function shortageFactor(state: Pick<GameState, 'stats'>): number {
   return penaltyRamp(state.stats.population);
-}
-
-/**
- * Term of an indicator 0..max around `neutral`: `effect` at max, `−effect` at 0, linear on each side.
- */
-export function indicatorTerm(value: number, neutral: number, effect: number): number {
-  if (effect === 0 || value === neutral) return 0;
-  return value > neutral ? (effect * (value - neutral)) / (S.max - neutral) : (effect * (value - neutral)) / neutral;
-}
-
-/** Term of a risk 0..100: `effect` (≤ 0) times its share. */
-export function riskTerm(value: number, effect: number): number {
-  return effect === 0 || value === 0 ? 0 : (effect * value) / 100;
-}
-
-type Effects = { readonly R: number; readonly C: number };
-
-function effectOf(table: Effects, zone: ZoneKey): number {
-  return zone === 'I' ? 0 : table[zone];
 }
 
 /** Landfill nuisance reaches R and C. */
@@ -99,9 +77,9 @@ interface Mean {
 export interface SocialInputs {
   /** Active R footprint tiles: health, education. */
   homes: Mean | null;
-  /** Active R/C/I footprint tiles: crime, fire risk (without street waste). */
-  risks: Mean | null;
-  /** R/C/I footprint tiles (any state) and street piles: desirability pressure of the backlog. */
+  /** Active R/C/I footprint tiles: crime. */
+  crime: Mean | null;
+  /** R/C/I footprint tiles (any state) and street piles: units of backlog above the harmless one. */
   waste: Mean | null;
   /** Landfill tiles. */
   landfill: SummedArea | null;
@@ -157,7 +135,7 @@ function prefix(width: number, height: number, sums: Float64Array): SummedArea {
   return { width, height, sums };
 }
 
-/** Prepares the social terms of every tile from the state and the police and fire fields of the moment. */
+/** Prepares the social terms of every tile from the state and the police field of the moment (crime). */
 export function socialInputs(state: GameState): SocialInputs {
   const { world } = state;
   const { width, height } = world;
@@ -169,21 +147,17 @@ export function socialInputs(state: GameState): SocialInputs {
       ? new Tables(width, height, 1)
       : null;
   let homes: Tables | null = null;
-  let risks: Tables | null = null;
+  let crime: Tables | null = null;
   const crimes = cityCrime(state).byId;
-  const fire = coverageField(state, 'fire');
-  const ordinance = ordinanceFactor(state, 'flammability');
   for (const b of state.buildings) {
     if (!isZoneKey(b.kind)) continue;
-    if (waste) waste.stamp(b.x, b.y, b.w, b.h, b.waste > free ? streetWastePressure(b.waste).desirability : 0);
+    if (waste) waste.stamp(b.x, b.y, b.w, b.h, streetWastePressure(b.waste).excess);
     if (b.state !== 'active') continue;
     if (b.kind === 'R') (homes ??= new Tables(width, height, 2)).stamp(b.x, b.y, b.w, b.h, b.health, b.education);
-    const crime = crimes.get(b.id) ?? 0;
-    const risk = fireRiskOf(flammabilityOf(state, b, { waste: false, ordinance }), footprintStrength(fire, b));
-    (risks ??= new Tables(width, height, 2)).stamp(b.x, b.y, b.w, b.h, crime, risk);
+    (crime ??= new Tables(width, height, 1)).stamp(b.x, b.y, b.w, b.h, crimes.get(b.id) ?? 0);
   }
   if (waste) {
-    for (const p of state.waste.street) waste.stamp(p.tile % width, Math.floor(p.tile / width), 1, 1, streetWastePressure(p.amount).desirability);
+    for (const p of state.waste.street) waste.stamp(p.tile % width, Math.floor(p.tile / width), 1, 1, streetWastePressure(p.amount).excess);
   }
   let landfill: SummedArea | null = null;
   const { zone } = world;
@@ -192,31 +166,28 @@ export function socialInputs(state: GameState): SocialInputs {
   if (cells) landfill = summedArea(width, height, cells);
   return {
     homes: homes ? (homes as Tables).mean() : null,
-    risks: risks ? (risks as Tables).mean() : null,
+    crime: crime ? (crime as Tables).mean() : null,
     waste: waste ? waste.mean() : null,
     landfill,
     factor: shortageFactor(state),
   };
 }
 
-/** The social part of a tile's desirability (see the header); `total` is their sum. */
+/** The social part of a tile's desirability (see the header); `socialTermsAt` returns their sum. */
 export interface SocialTerms {
+  crime: number;
   health: number;
   education: number;
-  crime: number;
-  fireRisk: number;
-  waste: number;
-  /** ≤ 0: what the common caps take off the terms above. */
-  socialCap: number;
+  garbage: number;
   landfill: number;
 }
 
 export function emptySocialTerms(): SocialTerms {
-  return { health: 0, education: 0, crime: 0, fireRisk: 0, waste: 0, socialCap: 0, landfill: 0 };
+  return { crime: 0, health: 0, education: 0, garbage: 0, landfill: 0 };
 }
 
 /**
- * The square window of radius `E.radius` around a tile, clipped to the map, as the four corner offsets
+ * The square window of radius `D.district` around a tile, clipped to the map, as the four corner offsets
  * into a summed-area table: every table of one recompute has the same size, so a tile computes them once.
  */
 const win = { a: 0, b: 0, c: 0, d: 0 };
@@ -239,48 +210,36 @@ function windowSum(t: SummedArea): number {
   return (s[win.a] ?? 0) - (s[win.b] ?? 0) - (s[win.c] ?? 0) + (s[win.d] ?? 0);
 }
 
+/** A negative term scaled by the population ramp `f`; a positive one as it is. */
+function ramped(term: number, f: number): number {
+  return term < 0 ? (f === 0 ? 0 : term * f) : term;
+}
+
 /** Writes the social terms of tile (x, y) with the weights of `zone` into `out`; returns their sum. */
 export function socialTermsAt(inp: SocialInputs, x: number, y: number, zone: ZoneKey, out: SocialTerms): number {
-  const r = E.radius;
   const f = inp.factor;
   let health = 0;
   let education = 0;
   let crime = 0;
-  let fireRisk = 0;
-  let waste = 0;
-  const any = inp.homes ?? inp.risks ?? inp.waste;
-  if (any) setWindow(any, x, y, r);
-  if (zone !== 'I') {
-    const homes = inp.homes;
-    const n = homes ? windowSum(homes.count) : 0;
-    if (homes && n > 0) {
-      health = indicatorTerm(windowSum(homes.values[0]!) / n, S.neutral.health, effectOf(E.health, zone));
-      education = indicatorTerm(windowSum(homes.values[1]!) / n, S.neutral.education, effectOf(E.education, zone));
-    }
-    const risks = inp.risks;
-    const m = risks ? windowSum(risks.count) : 0;
-    if (risks && m > 0) {
-      crime = riskTerm(windowSum(risks.values[0]!) / m, effectOf(E.crime, zone));
-      fireRisk = riskTerm(windowSum(risks.values[1]!) / m, effectOf(E.fireRisk, zone));
-    }
-    // Shortage penalties follow the population ramp; bonuses do not.
-    if (health < 0) health = f === 0 ? 0 : health * f;
-    if (education < 0) education = f === 0 ? 0 : education * f;
-    if (crime < 0) crime = f === 0 ? 0 : crime * f;
-    if (fireRisk < 0) fireRisk = f === 0 ? 0 : fireRisk * f;
+  let garbage = 0;
+  const any = inp.homes ?? inp.crime ?? inp.waste;
+  if (any) setWindow(any, x, y, D.district);
+  const homes = inp.homes;
+  const n = homes && zone === 'R' ? windowSum(homes.count) : 0;
+  if (homes && n > 0) {
+    health = ramped(factorTerm('health', zone, windowSum(homes.values[0]!) / n), f);
+    education = ramped(factorTerm('education', zone, windowSum(homes.values[1]!) / n), f);
   }
+  const m = inp.crime ? windowSum(inp.crime.count) : 0;
+  if (inp.crime && m > 0) crime = ramped(factorTerm('crime', zone, windowSum(inp.crime.values[0]!) / m), f);
   if (inp.waste) {
-    const n = windowSum(inp.waste.count);
-    if (n > 0) waste = windowSum(inp.waste.values[0]!) / n;
+    const k = windowSum(inp.waste.count);
+    if (k > 0) garbage = garbageTerm(zone, windowSum(inp.waste.values[0]!) / k);
   }
+  out.crime = crime;
   out.health = health;
   out.education = education;
-  out.crime = crime;
-  out.fireRisk = fireRisk;
-  out.waste = waste;
-  const bonus = (health > 0 ? health : 0) + (education > 0 ? education : 0);
-  const penalty = (health < 0 ? health : 0) + (education < 0 ? education : 0) + crime + fireRisk + waste;
-  out.socialCap = Math.min(bonus, E.maxBonus) - bonus + (Math.max(penalty, E.maxPenalty) - penalty);
+  out.garbage = garbage;
   out.landfill = inp.landfill && landfillShare(zone) > 0 ? landfillNuisanceAt(zone, landfillDistance(inp.landfill, x, y)) : 0;
-  return out.health + out.education + out.crime + out.fireRisk + out.waste + out.socialCap + out.landfill;
+  return out.crime + out.health + out.education + out.garbage + out.landfill;
 }

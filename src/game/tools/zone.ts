@@ -5,10 +5,10 @@
 // Lots beyond road reach are zoned and paid for like any other, but get no building until a road
 // connected to the highway comes within the access radius: the preview draws them amber and the
 // tooltip counts them, telling apart lots with an unconnected road nearby (`zoneOutlook`).
-// Industrial zoning also shows what its industry would pollute once it stands — each new I lot a stage-1
-// building, the least it will emit (`industryHarm`, P2-D55): the footprint and the homes, shops and lots.
+// Industrial zoning also shows what its industry would pollute once it stands — each new I lot a building of
+// the highest stage its density allows (`industryHarm`, P2-D55, P3-08): the footprint and the homes, shops and lots.
 
-import { industryHarm } from '../../core/sim/placement-effects.ts';
+import { industryHarm, type IndustryHarm } from '../../core/sim/placement-effects.ts';
 import { zoneOutlook } from '../../core/sim/placement.ts';
 import type { ZoneKey } from '../../core/types.ts';
 import { rectFromCorners } from './geometry.ts';
@@ -27,7 +27,10 @@ function zoneTool(id: ToolId, zone: ZoneKey): Tool {
       // Also when the money is short, like the landfill: the player still learns which lots would idle.
       if (result.affected.length === 0) return null;
       const lots = result.affected;
-      const harm = zone !== 'I' ? null : memo ? memo.get(`industry:${JSON.stringify(target.cmd)}`, () => industryHarm(state, lots)) : industryHarm(state, lots);
+      const cmd = target.cmd;
+      const density = cmd.type === 'zone' ? (cmd.density ?? 'low') : 'low';
+      const make = (): IndustryHarm => industryHarm(state, lots, density);
+      const harm = zone !== 'I' ? null : memo ? memo.get(`industry:${JSON.stringify(cmd)}`, make) : make();
       return { type: 'zone', outlook: zoneOutlook(state, lots), harm };
     },
   };

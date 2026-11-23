@@ -430,12 +430,13 @@ export type CityProblemCode =
   /** Active R/C/I without a road to the highway: no service reaches them, their waste is not collected. */
   | 'no_road_access'
   /**
-   * R/C/I in the network left without power for their stage (`detail.without`), stage-1 buildings that
-   * would grow now but for power (`detail.waiting`), and stage-1 buildings on low lots whose stage 2 needs
-   * power and then denser zoning (`detail.denser`, P2-D51); `detail.supply`, `detail.demand`.
+   * R/C/I in the network left without power for their stage (`detail.without`; every stage needs it since
+   * proto-3 P3-08), 1×1 buildings that would grow now but for power (`detail.waiting`), buildings on low lots
+   * whose next stage needs power and then denser zoning (`detail.denser`, P2-D51), zoned lots with road access
+   * whose first building waits for power alone (`detail.lots`, P3-08); `detail.supply`, `detail.demand`.
    */
   | 'power_shortage'
-  /** The same for water: stage-3 and 2×2 R/C/I without water, stage 2 waiting for it, stage 2 on medium lots. */
+  /** The same for water: stage-2 and up and 2×2 R/C/I without water, stage 1 waiting for it, stage 1 on low lots (P3-08). */
   | 'water_shortage'
   /**
    * Power plants and water pumps that do not work for `reason`: `no_road` (not on the network), `no_power`

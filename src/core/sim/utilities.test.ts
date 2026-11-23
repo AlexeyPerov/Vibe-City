@@ -63,8 +63,9 @@ function closeMonth(state: GameState): ReturnType<typeof stepTick>['events'] {
 }
 
 describe('consumptionOf', () => {
-  it('follows the stage tables; only active buildings draw; a pump draws power', () => {
+  it('follows the stage tables (proto-2 network units until P3-10); only active buildings draw; a pump draws power', () => {
     const b = { kind: 'R', level: 1, w: 1, h: 1, state: 'active' } as const;
+    // Stage 1 needs power and stage 2 water since P3-08, but draws none until P3-10 (AP-08).
     expect(consumptionOf(b, 'power')).toBe(0);
     expect(consumptionOf({ ...b, level: 2 }, 'power')).toBe(BALANCE.buildings.power.R[2]);
     expect(consumptionOf({ ...b, level: 2 }, 'water')).toBe(0);

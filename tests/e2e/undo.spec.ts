@@ -84,13 +84,17 @@ test('once a building appears on the zoned lots the undo is refused with the rea
   const errors = collectConsoleErrors(page);
   await gotoGame(page, { seed: 7, speed: 0, autosave: 0 });
   const at = await highwayFrame(page);
+  // Nothing is built without power (P3-08): a coal plant by the highway, beyond its 16 tiles of smoke.
+  await selectTool(page, 'place-power');
+  await clickTile(page, at(50, -4));
+  expect((await tileInfo(page, at(50, -4))).buildingInfo).toMatchObject({ kind: 'coal_plant', state: 'active' });
   await selectTool(page, 'road');
   await dragTiles(page, at(20, 0), at(20, 10));
   await selectTool(page, 'zone-r');
   await dragTiles(page, at(18, 1), at(19, 10));
   const zoned = await funds(page);
   await expect(undoButton(page)).toHaveAttribute('data-blocked', 'false');
-  expect((await snapshot(page)).undo).toMatchObject({ action: { type: 'zone', zone: 'R', tiles: 20 }, more: 1 });
+  expect((await snapshot(page)).undo).toMatchObject({ action: { type: 'zone', zone: 'R', tiles: 20 }, more: 2 });
 
   // Builders come (time steps through the debug API): the zoning cannot be undone any more.
   let tick = 0;

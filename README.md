@@ -71,8 +71,9 @@ first steps** at the top of the Controls window (`?`) brings it back.
    develops only within **3 tiles** of a connected road. Lots beyond that show **yellow** in the
    preview, and the tooltip counts them — "no road to the highway within 3 tiles", or a road nearby
    that does not reach the highway; you can still zone them (and pay for them), but nothing is built
-   there until a connected road comes close. Industrial zoning also shades the homes and shops its
-   factories will pollute (see 8). While a zone tool is active, pick the
+   there until a connected road comes close; the tooltip also counts lots without power yet — nothing is
+   built anywhere before a power plant feeds the roads. Industrial zoning also shades the homes and shops
+   its factories will pollute at the stage the density allows (see 8). While a zone tool is active, pick the
    **density** above the toolbar (or step it with `-` and `=`): low lets buildings reach stage 1,
    medium stage 2, high stage 3 and 2×2 merges; denser zoning costs more per tile. Each button shows its
    price and stage, and a power or water mark where those stages need them. The **density brush**
@@ -96,12 +97,17 @@ first steps** at the top of the Controls window (`?`) brings it back.
    tabs or another bar switch the zone; the same bar, `×` or `Esc` close it. It and the Budget or
    Services panel take turns.
 4. Build a **power plant** (`P`) and a **water pump** (`U`) by a connected road. Power and water
-   travel along the road network. Without power a building cannot reach stage 2, without water it
-   cannot reach stage 3; a town with no power at all stays at about a thousand people.
-5. Buildings grow through 3 stages (houses → apartments → towers, workshops → factories). Four
-   stage-3 neighbours with strong demand and high desirability can merge into a 2×2 landmark.
-   Pollution (industry, power plants), highway noise and abandoned buildings lower desirability;
-   trees, shops nearby (for homes) and customers nearby (for shops) raise it.
+   travel along the road network. Nothing is built without power, and without water a building stays at
+   stage 1 (SimCity 4). A building that loses what its stage needs is abandoned or drops a stage after
+   **6 months** without power or water and after **2 months** without a road. Keep the coal plant away
+   from homes: its smoke reaches 16 tiles.
+5. Buildings grow through 3 stages (houses → apartments → towers, workshops → factories). An empty lot
+   is built on only at **desirability 50** or more. Four stage-3 neighbours with strong demand and high
+   desirability can merge into a 2×2 landmark. Desirability starts at 50 and follows SimCity 4's factors
+   for the zone: air pollution (homes mind it most, industry hardly), crime, street waste, education and
+   health of the district (homes), parks (homes up to +24, shops up to +20), highway noise (homes),
+   customers nearby (shops) and the highway nearby (industry). Air comes from power plants, industry,
+   waste plants and a little from homes and shops; trees and parks clean it.
 6. **Budget** sets the residential, commercial and industrial tax rates (0–20 %, 9 % to start and
    neutral). Income follows the rate at once; demand reads the highest rate of the last 90 days, so a
    raise bites at once and a cut helps only after three months. Below 9 % a zone's demand gains up to
@@ -153,14 +159,14 @@ first steps** at the top of the Controls window (`?`) brings it back.
    without blocking — if it would stand idle: no road to the highway within 3 tiles, no spare power or
    water, its department funded at 0 %. Service buildings take 45–60 days to build. Prices and upkeep
    are in the table below.
-   - **What it will do around it.** A **power plant** or an **incinerator** shows its smoke before you
+   - **What it will do around it.** A **power plant** or a **waste plant** shows its smoke before you
      buy it: a charcoal shade over the tiles around it where homes and shops would lose desirability
      (darker where they lose more; homes in it are veiled), and the tooltip says *Pollutes 9 homes, 5
-     shops and 12 empty lots nearby: up to -20 desirability* — the building's own pollution added to
-     today's pollution map, as the next month's update will count it (an incinerator pollutes only while
-     it works). Far from homes the smoke is still drawn, and no line comes. Industrial zoning shows the
-     same for the industry it will grow (at stage 1, the least it will pollute), a landfill its nuisance
-     within 3 tiles. A **school or clinic** says how many more pupils or patients it would serve — *Would
+     shops and 12 empty lots nearby: up to -20 desirability* — the building's own air added to today's,
+     as the next month's update will count it (a waste plant pollutes only while it works). Far from
+     homes the smoke is still drawn, and no line comes. Industrial zoning shows the same for the
+     industry it will grow (at the highest stage its density allows), a landfill its nuisance within 3
+     tiles. A **school or clinic** says how many more pupils or patients it would serve — *Would
      treat 149 more patients*, "of 230 in its reach without health care now" when its places or nearer
      ones leave some short; *Everyone within 24 tiles already has health care* when it would add
      nothing. A **police station** says in how many homes its strength would cut crime — *Would cut
@@ -172,7 +178,7 @@ first steps** at the top of the Controls window (`?`) brings it back.
      today's funding — exact for the city as it is, people elsewhere that a relieved station can now take
      included ("Once it works:" when it lacks a road, power or water). A **park** or **plaza** says how
      many home and shop lots it would lift and by how much at most; lots that already get the most parks
-     give (15) are counted apart.
+     give (+24 homes, +20 shops) are counted apart.
    - **Building over zoned land and houses.** Parks, public buildings, plants and pumps go straight onto
      zoned lots: the empty lots (and an empty landfill tile) under them lose their zone as part of the
      placement, free — the tooltip says *Clears the zone of 3 lots* — and an Undo brings the zones back.
@@ -204,7 +210,7 @@ first steps** at the top of the Controls window (`?`) brings it back.
      services window) is its places for the pupils or patients who want them, 5 of 5 when everyone has one;
      overcrowded schools and clinics may go on strike. Police lowers crime, fire stations put
      out fires, schools raise education slowly (years) and clinics raise health faster (months);
-     crime, fire risk, poor education and health and street waste lower a district's desirability,
+     crime, poor education and health and street waste lower a district's desirability, low crime and
      good education and health raise it. Shortage penalties start at 1,000 residents and reach full
      strength at 5,000, so a small town needs no services yet.
    - **Local fires** (an option of **New**), from the first month. Every building has a *flammability*
@@ -234,7 +240,7 @@ first steps** at the top of the Controls window (`?`) brings it back.
      around it; once its waste has decomposed (a full tile takes about eight game years after it stops
      taking waste) the zone can be removed.
 9. Things go wrong? **Overlays** (bottom left, `O` cycles them) show road access, power, water,
-   pollution, desirability and zone density, and — in the second row — the city maps: **parks** (the
+   air pollution (SimCity 4's scale: a coal plant puts 200 on its footprint), desirability and zone density, and — in the second row — the city maps: **parks** (the
    lift they give each lot), **police**, **fire**, **schools** and **hospitals**, and **waste**. A
    service map has two views, switched in its legend: *Coverage* shows what each building really gets —
    served in full, in reach but with no places left, out of reach, only stopped buildings in reach, no
@@ -250,11 +256,11 @@ first steps** at the top of the Controls window (`?`) brings it back.
    twelve maps, named, beside it (from the keyboard too: `Enter` opens it on the current map, `Esc`
    closes it); a legend taller than the room under the top bar scrolls instead of covering it.
    **Inspect** (`Q`) a tile: the info panel answers *"Why isn't it growing?"* with a checklist of
-   everything the next step needs — *Stage 2 needs all of these*: a road to the highway, power (from
-   stage 2), water (from stage 3), a density that allows the stage, demand, desirability and age, each
-   ticked or crossed with its numbers (a merge into 2×2 needs four stage-3 neighbours in a square; an
-   empty lot needs a road and demand). Every cross must go, and the list runs in the order to fix
-   them: a low-density house in a town without a power plant shows power crossed first, then the
+   everything the next step needs — *Stage 2 needs all of these*: a road to the highway, power, water
+   (from stage 2), a density that allows the stage, demand, desirability and age, each ticked or crossed
+   with its numbers (a merge into 2×2 needs four stage-3 neighbours in a square; an empty lot needs a
+   road, power, demand and desirability 50). Every cross must go, and the list runs in the order to fix
+   them: a low-density house in a town without a water pump shows water crossed first, then the
    density. A building losing its stage says so above the list; with nothing crossed it shows the
    monthly chance. The panel also shows the lot's density and the stage it allows. For a home or a workplace it lists each service (served, no places left, out of
    reach…; muted, with a note, while a missing service costs nothing yet — below 1,000 residents),
@@ -321,8 +327,8 @@ tooltip always shows the exact price before you pay.
 | Zoning low / medium / high | $5 / $10 / $20 a tile | — | — | Lots grow up to stage 1 / 2 / 3 and 2×2 |
 | Coal power plant (4×4) | $10,000 | $250 | $450 | 500 power along connected roads |
 | Water pump | $1,400 | $350 | $100 | 250 water; needs 1 power |
-| Small park | $40 | $5 | $10 | Lifts homes and shops within 4 tiles, up to +8 |
-| Plaza (2×2) | $210 | $25 | $20 | Lifts homes and shops within 6 tiles, up to +12 |
+| Small park | $40 | $5 | $10 | Homes +50 and shops +30 next to it, fading out at 15 tiles; cleans the air |
+| Plaza (2×2) | $210 | $25 | $20 | Homes +25 fading out at 25 tiles, shops +60 at 15 |
 | Police station (3×2) | $250 | $125 | $20 | Strength 200 at its centre, fading out at 24 tiles; needs no road, power or water |
 | Fire station (1×2) | $250 | $125 | $20 | Strength 200 at its centre, 50 at 24 tiles; needs no power or water, 80 % without a road |
 | Primary school (2×2) | $300 | $400 | $30 | 500 pupils within 24 tiles of its centre; needs no road, power or water |
@@ -332,7 +338,8 @@ tooltip always shows the exact price before you pay.
 | Waste-to-energy plant (4×4) | $25,000 | $1,000 | $2,250 | Burns 500 units a month; pollutes |
 | Loan | $5,000–$200,000 in steps of $5,000 | $123 per $10,000 | — | up to 10 loans and $2,000,000 owed; 120 months at 8.5 % a year, equal monthly payments |
 
-All parks together add at most +15 to a lot (shops get three quarters, industry nothing). Taxes bring
+All parks together add at most +24 to a home lot and +20 to a shop lot, scaled by parks funding (below
+60 % they look run down); industry gets nothing. Taxes bring
 $7 a resident, $8.50 a shop job and $7 a factory job a month at 100 % in the smallest buildings and up
 to 30 % less in the largest; at the starting 9 % that is about $0.44–0.77 a month each.
 

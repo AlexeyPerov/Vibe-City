@@ -177,13 +177,15 @@ describe('merging', () => {
     }
   });
 
-  it('a 2×2 without the conditions of stage 3 is abandoned after troubleMonthsLimit months', () => {
+  it('a 2×2 without power and water is abandoned after six months (BALANCE §10)', () => {
     const state = blankGame();
     const tower = lot(state, 4, 5, { level: 3, w: 2, h: 2 });
     pinDemand(state, { R: 100 });
     runMonths(state, 1); // evaluated once a month, at its top-left tile only
     expect(tower).toMatchObject({ state: 'active', troubleMonths: 1 });
-    runMonths(state, G.troubleMonthsLimit - 1);
+    runMonths(state, BALANCE.zoneGrowth.troubleMonths.resource - 2);
+    expect(tower).toMatchObject({ state: 'active', troubleMonths: BALANCE.zoneGrowth.troubleMonths.resource - 1 });
+    runMonths(state, 1);
     expect(tower).toMatchObject({ state: 'abandoned', level: 3, w: 2, troubleMonths: 0 });
   });
 });

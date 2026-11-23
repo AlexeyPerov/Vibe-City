@@ -279,7 +279,9 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
     const lot = loneZone[3]!;
     await clickTile(page, lot);
     await expect(page.getByTestId('info-coords')).toHaveText(`Tile ${lot.x}, ${lot.y}`);
-    await expect(page.getByTestId('growth-reason')).toHaveAttribute('data-code', 'road_not_connected');
+    // Off the network a lot has no power either (P3-08): the road comes first.
+    await expect(page.getByTestId('growth-reason').first()).toHaveAttribute('data-code', 'road_not_connected');
+    await expect(page.getByTestId('growth-reason').nth(1)).toHaveAttribute('data-code', 'no_power');
     await expect(page.getByTestId('growth-blockers')).toContainText('not connected to the highway');
     await page.keyboard.press('Escape');
   });

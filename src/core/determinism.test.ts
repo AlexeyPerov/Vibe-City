@@ -26,7 +26,8 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   [0, road(10, 20, 50, 20)], // crosses a vertical highway
   [1, { type: 'zone', rect: { x: 11, y: 10, w: 4, h: 9 }, zone: 'R', density: 'high' }],
   [1, { type: 'zone', rect: { x: 11, y: 21, w: 12, h: 2 }, zone: 'C', density: 'medium' }],
-  [1, { type: 'placeBuilding', kind: 'coal_plant', x: 6, y: 11 }], // 4×4 on x 6..9: touches road x = 10
+  // A gas plant (SC4 air 60 / 12), not coal right beside the homes: P3-08 homes do not grow in a coal plant's smoke.
+  [1, { type: 'placeBuilding', kind: 'gas_plant', x: 6, y: 24 }], // 4×4 on x 6..9, y 24..27: touches road x = 10
   [1, { type: 'placeBuilding', kind: 'water_pump', x: 8, y: 15 }],
   [2, { type: 'placeBuilding', kind: 'park', x: 9, y: 9 }], // P2-02: next to road x = 10, by the R zone
   [15, { type: 'setTaxRate', zone: 'R', rate: 9 }],
@@ -47,7 +48,7 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   [700, { type: 'setTaxRate', zone: 'R', rate: 6 }],
   // Water again: stage 3 (P2-01: high zoning costs more; proto-3 prices, paid from the SC4 starting funds).
   [700, { type: 'placeBuilding', kind: 'water_pump', x: 8, y: 15 }],
-  [710, { type: 'placeBuilding', kind: 'fire_station', x: 6, y: 24 }], // P2-04/P2-06: lowers the fire risk nearby
+  [710, { type: 'placeBuilding', kind: 'fire_station', x: 8, y: 37 }], // P2-04/P2-06: lowers the fire risk nearby
   [1500, { type: 'setTaxRate', zone: 'C', rate: 20 }], // C demand collapses: abandonment
   [2400, { type: 'setTaxRate', zone: 'C', rate: 7 }], // and recovers: abandoned shops are cleared
 ];
@@ -110,6 +111,8 @@ describe('determinism', () => {
     session.step(10);
     session.dispatch({ type: 'setTaxRate', zone: 'R', rate: 12 });
     session.dispatch(road(30, 1, 30, 62));
+    // Nothing is built without power (P3-08): a gas plant on the road, away from the homes.
+    session.dispatch({ type: 'placeBuilding', kind: 'gas_plant', x: 31, y: 44 });
     session.step(50);
     session.setSpeed(0);
     session.dispatch({ type: 'setTaxRate', zone: 'C', rate: 2 }); // applied immediately while paused
@@ -132,6 +135,7 @@ describe('determinism', () => {
     expect(session.commandLog.map((e) => e.cmd.type)).toEqual([
       'setTaxRate',
       'buildRoad',
+      'placeBuilding',
       'setTaxRate',
       'zone',
       'zone',

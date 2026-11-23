@@ -49,7 +49,8 @@ describe('zoneDiagnostics (P2-11)', () => {
     }
     // The southern houses: street waste over the harmless backlog, with its penalties.
     const south = zoneDiagnostics(state, ctx, far[0]!);
-    expect(south.backlog).toMatchObject({ units: 12, free: W.street.freePerBuilding, reachable: true, desirability: -8, health: -8, fireRisk: 8 });
+    // Desirability: the garbage term of a home lot with 8 units too many (P3-08: −50 from 20).
+    expect(south.backlog).toMatchObject({ units: 12, free: W.street.freePerBuilding, reachable: true, desirability: -20, health: -8, fireRisk: 8 });
     expect(south.services.find((s) => s.service === 'health')!.gap).toBe('out_of_range');
   });
 
@@ -214,10 +215,14 @@ describe('parkDiagnostics (P2-11)', () => {
       term += t;
       most = Math.max(most, t);
     }
-    // One park: its own contribution is the whole term.
+    // One park: the parks term is its own contribution, capped (R 24, C 20, P3-08).
     expect(d.termMean).toBeCloseTo(term / 9, 9);
-    expect(d.ownMean).toBeCloseTo(term / 9, 9);
-    expect(d.ownMax).toBeCloseTo(most, 9);
+    expect(d.ownMean).toBeGreaterThanOrEqual(d.termMean);
+    expect(d.ownMax).toBeCloseTo(50 * (1 - Math.sqrt(5) / 15)); // Res 50 / 15 on the R lot at (9, row + 3)
+    expect(most).toBe(BALANCE.parks.cap.R);
+    expect(d).toMatchObject({ radius: 15, res: { strength: 50, radius: 15 }, com: { strength: 30, radius: 15 }, cap: { R: 24, C: 20 }, neglected: false });
+    applyDepartmentFunding(state, 'parks', 50);
+    expect(parkDiagnostics(state, park).neglected).toBe(true);
     applyDepartmentFunding(state, 'parks', 0);
     expect(parkDiagnostics(state, park)).toMatchObject({ lots: 9, ownMax: 0, termMean: 0 });
   });

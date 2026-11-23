@@ -14,7 +14,7 @@ import { isFieldService, isZoneKey, RoadType, ZoneType, zoneKeyOf, type ServiceK
 import type { Building } from '../world/buildings.ts';
 import type { CoverageField } from './coverage-field.ts';
 import { fieldOf, type DiagnosticsContext } from './diagnostics.ts';
-import { isParkBuilding, parkField, parkShare } from './parks.ts';
+import { isParkBuilding, parkFields, parkTermOf, parkZoneOf } from './parks.ts';
 import { facilityStatus } from './services.ts';
 
 /** Maps of P2-11 in the order of the overlay buttons (after the first prototype's and density). */
@@ -138,19 +138,18 @@ function serviceMap(state: GameState, ctx: DiagnosticsContext, service: ServiceK
   stampFacilities(state, data, (b) => serviceOfKind(b.kind) === service);
 }
 
-/** The parks term of every tile as desirability adds it: the park field times the tile zone's share. */
+/** The parks term of every tile as desirability adds it: the Res sum on R, the Com sum on C (capped, funded), none on I. */
 function parksMap(state: GameState, data: MapData): void {
-  const field = parkField(state);
+  const fields = parkFields(state);
   const { zone, road } = state.world;
-  if (field) {
-    for (let i = 0; i < field.length; i++) {
-      const lift = field[i] ?? 0;
-      if (lift <= 0 || road[i] !== RoadType.None) continue;
+  if (fields) {
+    for (let i = 0; i < zone.length; i++) {
+      if (road[i] !== RoadType.None) continue;
       // Tiles without a zone use the R weights, as in fields.ts; landfill tiles too.
-      const share = parkShare(zoneKeyOf(zone[i] ?? 0) ?? 'R');
-      if (share <= 0) continue;
+      const lift = parkTermOf(fields, parkZoneOf(zone[i] ?? 0), i);
+      if (lift <= 0) continue;
       data.cells[i] = MapCell.value;
-      data.values[i] = lift * share;
+      data.values[i] = lift;
     }
   }
   stampFacilities(state, data, isParkBuilding);

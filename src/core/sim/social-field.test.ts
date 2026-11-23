@@ -2,17 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
-import { ZoneType } from '../types.ts';
+import { ZoneType, type ZoneKey } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { setZone } from '../world/density.ts';
+import { curveTerm, factorTerm, garbageTerm } from './desirability-curves.ts';
 import { desirabilityTermsAt, recomputeFields } from './fields.ts';
-import { fireRiskOf, flammabilityOf } from './fires.ts';
-import { homeCrime } from './social.ts';
-import { indicatorTerm, penaltyRamp, riskTerm, shortageFactor, socialInputs, socialTermsAt, emptySocialTerms } from './social-field.ts';
+import { cityCrime, homeCrime, suppressedCrime } from './social.ts';
+import { emptySocialTerms, penaltyRamp, shortageFactor, socialInputs, socialTermsAt } from './social-field.ts';
 import { recomputeUtilities } from './utilities.ts';
 import { wasteMonthly } from './waste.ts';
 
-const E = BALANCE.social.effects;
+const D = BALANCE.desirability;
 const N = BALANCE.social.neutral;
 const ROW = HIGHWAY_ROW + 1;
 
@@ -29,7 +29,34 @@ function street(): { state: GameState; houses: Building[] } {
 
 const at = (state: GameState, x: number, y = ROW) => desirabilityTermsAt(state, x, y);
 
-describe('terms (GAME_DESIGN §3.3)', () => {
+describe('curves (GAME_DESIGN proto-3 §8, AP-11)', () => {
+  it('0 at the tolerance, the least at `bad`, the same slope towards the most, flat beyond', () => {
+    const curve = { tolerance: 20, bad: 80 };
+    expect(curveTerm(20, curve, 50, 50)).toBe(0);
+    expect(curveTerm(50, curve, 50, 50)).toBe(-25);
+    expect(curveTerm(80, curve, 50, 50)).toBe(-50);
+    expect(curveTerm(200, curve, 50, 50)).toBe(-50);
+    expect(curveTerm(0, curve, 50, 50)).toBeCloseTo(50 / 3);
+    expect(curveTerm(-40, curve, 50, 50)).toBe(50);
+    expect(curveTerm(-1000, curve, 50, 25)).toBe(50);
+    // An indicator: higher is better.
+    expect(curveTerm(85, { tolerance: 40, bad: 0 }, 20, 20)).toBe(20);
+    expect(curveTerm(25, { tolerance: 40, bad: 0 }, 20, 20)).toBeCloseTo(-7.5);
+  });
+
+  it('the ranges of the middle class of each zone (BALANCE §13 P: R§§, Cs§§, IM)', () => {
+    const extreme = (factor: 'air' | 'crime' | 'garbage' | 'health' | 'education', zone: ZoneKey): number => factorTerm(factor, zone, factor === 'health' || factor === 'education' ? 0 : 1e6);
+    expect((['R', 'C', 'I'] as const).map((z) => extreme('air', z))).toEqual([-50, -15, -5]);
+    expect((['R', 'C', 'I'] as const).map((z) => extreme('crime', z))).toEqual([-50, -50, -25]);
+    expect((['R', 'C', 'I'] as const).map((z) => extreme('garbage', z))).toEqual([-50, -50, -5]);
+    expect((['R', 'C', 'I'] as const).map((z) => extreme('health', z))).toEqual([-8, 0, 0]);
+    expect((['R', 'C', 'I'] as const).map((z) => extreme('education', z))).toEqual([-20, 0, 0]);
+    // Garbage has no plus: nothing is better than a clean street.
+    expect(garbageTerm('R', 0)).toBe(0);
+    expect(garbageTerm('R', 10)).toBe(-25);
+    expect(garbageTerm('C', 30)).toBe(-50);
+  });
+
   it('the shortage ramp: 0 up to 1 000 residents, linear, full from 5 000; it is the shortage factor', () => {
     expect([0, 1000, 3000, 5000, 9000].map(penaltyRamp)).toEqual([0, 0, 0.5, 1, 1]);
     const state = blankGame();
@@ -37,15 +64,6 @@ describe('terms (GAME_DESIGN §3.3)', () => {
     expect(shortageFactor(state)).toBe(1);
     state.stats.population = 3000;
     expect(shortageFactor(state)).toBe(0.5);
-  });
-
-  it('indicators give the bonus at 100 and the penalty at 0; risks give their share of the penalty', () => {
-    expect(indicatorTerm(N.health, N.health, 6)).toBe(0);
-    expect(indicatorTerm(100, N.health, 6)).toBe(6);
-    expect(indicatorTerm(0, N.health, 6)).toBe(-6);
-    expect(indicatorTerm(75, 50, 6)).toBe(3);
-    expect(riskTerm(0, -10)).toBe(0);
-    expect(riskTerm(50, -10)).toBe(-5);
   });
 });
 
@@ -55,64 +73,59 @@ describe('services and indicators on desirability', () => {
     for (const h of houses) Object.assign(h, { health: 30, education: 20 });
     state.stats.population = 900;
     const small = at(state, 10);
-    expect([small.health, small.education, small.crime, small.fireRisk]).toEqual([0, 0, 0, 0]);
+    expect([small.health, small.education, small.crime]).toEqual([0, 0, 0]);
     state.stats.population = 5000;
     const big = at(state, 10);
-    expect(big.health).toBeCloseTo(indicatorTerm(30, N.health, E.health.R));
-    expect(big.education).toBeCloseTo(indicatorTerm(20, N.education, E.education.R));
+    expect(big.health).toBeCloseTo(factorTerm('health', 'R', 30));
+    expect(big.education).toBeCloseTo(factorTerm('education', 'R', 20));
     // Crime of these homes: bred by their education 20 without unemployment (P3-05), no police.
-    expect(big.crime).toBeCloseTo(riskTerm(Math.round(homeCrime(20, 0)), E.crime.R));
-    // Fire risk (P3-06): a stage-1 house with water, flammability 45, no fire station: 18.
-    expect(fireRiskOf(flammabilityOf(state, houses[0]!, { waste: false }), 0)).toBe(18);
-    expect(big.fireRisk).toBeCloseTo(riskTerm(18, E.fireRisk.R));
+    expect(big.crime).toBeCloseTo(factorTerm('crime', 'R', Math.round(homeCrime(20, 0))));
+    expect(big.crime).toBeLessThan(-15);
     expect(big.total).toBeLessThan(small.total);
-    // Healthy, educated homes help even a hamlet.
+    // Healthy, educated homes help even a hamlet: the whole SC4 range of schools, most of health's.
     for (const h of houses) Object.assign(h, { health: 100, education: 100 });
     state.stats.population = 0;
     const bonus = at(state, 10);
-    expect(bonus.health + bonus.education + bonus.socialCap).toBe(Math.min(E.maxBonus, E.health.R + E.education.R));
-    expect(bonus.crime).toBe(0);
+    expect(bonus.education).toBe(D.range.R.education.plus);
+    expect(bonus.health).toBe(D.range.R.health.plus);
+    // Their crime is low (education 100: no criminals): a plus, not ramped.
+    expect(bonus.crime).toBeCloseTo(factorTerm('crime', 'R', 0));
+    expect(bonus.crime).toBeGreaterThan(0);
   });
 
-  it('the neighbourhood: a tile reads the buildings within the radius, industry gets nothing, far land nothing', () => {
+  it('the district: a tile reads the buildings within the radius; shops and industry ignore homes\' health; far land nothing', () => {
     const { state } = street();
     state.stats.population = 5000;
-    expect(at(state, 10, ROW + E.radius).crime).toBeLessThan(0); // an empty lot in the district
-    expect(at(state, 10, ROW + E.radius + 1).crime).toBe(0);
+    expect(at(state, 10, ROW + D.district).crime).toBeLessThan(0); // an empty lot in the district
+    expect(at(state, 10, ROW + D.district + 1).crime).toBe(0);
     setZone(state.world, ROW * state.world.width + 22, ZoneType.I, 'low');
     expect(at(state, 22).weights).toBe('I');
-    expect(at(state, 22).crime).toBe(0);
+    expect(at(state, 22).crime).toBeCloseTo(factorTerm('crime', 'I', Math.round(homeCrime(BALANCE.social.neutral.education, 0))));
+    expect(at(state, 22).health).toBe(0);
+    setZone(state.world, ROW * state.world.width + 22, ZoneType.C, 'low');
+    expect(at(state, 22).education).toBe(0);
   });
 
-  it('a police station lowers the crime term of the district: at full strength by half (P3-05)', () => {
-    const { state } = street();
-    state.stats.population = 5000;
-    const before = at(state, 12).crime;
-    stampPlaceable(state, 'police_station', 10, ROW + 2);
-    recomputeUtilities(state);
-    const after = at(state, 12).crime;
-    expect(after).toBeGreaterThan(before);
-    expect(after).toBeCloseTo(before * (1 - BALANCE.crime.suppression.max), 0);
-  });
-
-  it('penalties together stop at maxPenalty; the cap shows as its own term', () => {
+  it('a police station lowers the crime of the district: at full strength by half (P3-05)', () => {
     const { state, houses } = street();
     state.stats.population = 5000;
-    for (const h of houses) Object.assign(h, { health: 0, education: 0, waste: 500 });
-    const t = at(state, 10);
-    const raw = t.health + t.education + t.crime + t.fireRisk + t.waste;
-    expect(raw).toBeLessThan(E.maxPenalty);
-    expect(raw + t.socialCap).toBeCloseTo(E.maxPenalty);
+    const before = cityCrime(state).byId.get(houses[8]!.id)!;
+    stampPlaceable(state, 'police_station', 10, ROW + 2);
+    recomputeUtilities(state);
+    const after = cityCrime(state).byId.get(houses[8]!.id)!;
+    expect(after).toBe(suppressedCrime(homeCrime(N.education, 0), 200));
+    expect(at(state, 12).crime).toBeGreaterThan(factorTerm('crime', 'R', before));
   });
 
   it('the terms add up to the layer value and the inputs are pure (same answer twice, state unchanged)', () => {
     const { state } = street();
     state.stats.population = 3000;
     recomputeFields(state);
-    const t = at(state, 10);
-    const sum = t.base + t.road + t.trees + t.pollution + t.shops + t.customers + t.highwayNoise + t.logistics +
-      t.abandoned + t.parks + t.health + t.education + t.crime + t.fireRisk + t.waste + t.socialCap + t.landfill;
+    const { total, weights, ...terms } = at(state, 10);
+    expect(weights).toBe('R');
+    const sum = Object.values(terms).reduce((a, b) => a + b, 0);
     expect(Math.round(Math.min(100, Math.max(0, sum)))).toBe(state.world.desirability[ROW * state.world.width + 10]);
+    expect(total).toBe(state.world.desirability[ROW * state.world.width + 10]);
     const inp = socialInputs(state);
     const a = emptySocialTerms();
     const b = emptySocialTerms();
@@ -126,24 +139,25 @@ describe('waste on desirability (GAME_DESIGN §5.1, §5.3)', () => {
     const { state, houses } = street();
     const clean = at(state, 10).total;
     for (const h of houses) h.waste = BALANCE.waste.street.freePerBuilding;
-    expect(at(state, 10).waste).toBe(0); // at the threshold: harmless
+    expect(at(state, 10).garbage).toBe(0); // at the threshold: harmless
     for (const h of houses) h.waste = BALANCE.waste.street.freePerBuilding + 6;
     const dirty = at(state, 10);
-    expect(dirty.waste).toBe(6 * BALANCE.waste.street.desirabilityPer);
+    // The district of (10, ROW): 7 × 7 tiles, 7 houses with 6 units too many each, the rest clean land without a building.
+    expect(dirty.garbage).toBeCloseTo(garbageTerm('R', 6));
     expect(dirty.total).toBeLessThan(clean);
     // A landfill by the highway takes the backlog: the district recovers.
     expect(run(state, { type: 'zoneLandfill', rect: { x: 4, y: ROW + 2, w: 8, h: 1 } }).result.ok).toBe(true);
     wasteMonthly(state);
     expect(houses.every((h) => h.waste === 0)).toBe(true);
-    expect(at(state, 10).waste).toBe(0);
-    expect(at(state, 18).total).toBeGreaterThan(dirty.total);
+    expect(at(state, 10).garbage).toBe(0);
+    expect(at(state, 10).total).toBeGreaterThan(dirty.total); // even with the landfill's nuisance two rows away
   });
 
   it('a street pile counts where it lies', () => {
     const { state } = street();
     state.waste.street.push({ tile: (ROW + 2) * state.world.width + 25, amount: 30 });
-    expect(at(state, 25, ROW + 2).waste).toBeLessThan(0);
-    expect(at(state, 10).waste).toBe(0);
+    expect(at(state, 25, ROW + 2).garbage).toBeLessThan(0);
+    expect(at(state, 10).garbage).toBe(0);
   });
 
   it('landfill zoning is a local nuisance of R and C, falling with distance, gone when dezoned', () => {

@@ -165,8 +165,10 @@ describe('what a placement would do around it (UX review, Medium 2, P2-D55)', ()
     const refused = previewOf(state, 'place-power', 11, HIGHWAY_ROW);
     expect(refused.info?.type === 'placement' && refused.info.effect).toBeNull();
     expect(previewTiles(state.world, refused).harm).toEqual([[], [], []]);
-    // A pump does not pollute.
-    expect(previewOf(state, 'place-water', 11, NEAR).info).toMatchObject({ effect: null });
+    // A pump (SC4 air 1 / 1) pollutes only its own tile: no footprint around it.
+    const pump = previewOf(state, 'place-water', 11, NEAR);
+    expect(pump.info).toMatchObject({ effect: { type: 'pollution', harm: { tiles: [] } } });
+    expect(previewTiles(state.world, pump).harm).toEqual([[], [], []]);
   });
 
   it('a police station among homes with none: it would cut the crime of all it reaches; a park lifts the lots around it', () => {
@@ -180,8 +182,8 @@ describe('what a placement would do around it (UX review, Medium 2, P2-D55)', ()
     expect(effect.gain).toMatchObject({ strength: 200, radius: 24, inReach: 6, homes: 6, residents });
     expect(previewTiles(state.world, p).harm).toEqual([[], [], []]);
     const park = previewOf(state, 'place-park', 8, NEAR + 2);
-    expect(park.info).toMatchObject({ effect: { type: 'park', lift: { radius: placeableSpec('park').reach } } });
-    expect(placeableSpec('park').reach).toBe(4);
+    expect(park.info).toMatchObject({ effect: { type: 'park', lift: { radius: placeableSpec('park').radius } } });
+    expect(placeableSpec('park').radius).toBe(15);
     const lift = park.info?.type === 'placement' && park.info.effect?.type === 'park' ? park.info.effect.lift : null;
     expect(lift!.lifted).toBeGreaterThan(0);
   });

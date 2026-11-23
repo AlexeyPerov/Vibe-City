@@ -16,7 +16,7 @@
 
 import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, defaultKindOf, placeableSpec } from '../../core/config/civic.ts';
 import type { Command, CommandOf } from '../../core/rules/commands.ts';
-import { workingParks } from '../../core/sim/parks.ts';
+import { parkSums, workingParks } from '../../core/sim/parks.ts';
 import { placementEffect, serviceBase, type EffectContext, type PlacementEffect } from '../../core/sim/placement-effects.ts';
 import { placementOutlook, type PlacementOutlook } from '../../core/sim/placement.ts';
 import type { GameState } from '../../core/state.ts';
@@ -33,7 +33,7 @@ function effectOf(state: GameState, cmd: CommandOf<'placeBuilding'>, outlook: Pl
   const ctx: EffectContext = { replaced: cmd.replace ? outlook.clearance : null };
   if (memo) {
     ctx.serviceBase = (service) => memo.get(`service:${service}`, () => serviceBase(state, service));
-    ctx.parks = () => memo.get('parks', () => workingParks(state));
+    ctx.parkSums = () => memo.get('parkSums', () => parkSums(state, workingParks(state)));
   }
   const make = (): PlacementEffect | null => placementEffect(state, cmd.kind, cmd.x, cmd.y, ctx);
   return memo ? memo.get(`effect:${cmd.kind}:${cmd.x},${cmd.y}:${cmd.replace ? 'replace' : ''}`, make) : make();

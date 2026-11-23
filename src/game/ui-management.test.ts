@@ -6,7 +6,7 @@ import { hashState } from '../core/hash.ts';
 import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlant } from '../core/rules/test-helpers.ts';
 import { forecast } from '../core/sim/forecast.ts';
 import { loanSchedule, newLoan, operatingExpenses } from '../core/sim/finance.ts';
-import { parkEffectAt, parkShare } from '../core/sim/parks.ts';
+import { parkEffectsAt } from '../core/sim/parks.ts';
 import { allocateServices, fireCoverage, policeCoverage, policeShare } from '../core/sim/services.ts';
 import { allocationGrade } from '../core/sim/service-allocation.ts';
 import { wasteCapacities } from '../core/sim/waste.ts';
@@ -340,7 +340,7 @@ describe('services window', () => {
     expect(watched(bridge).services!.waste.lastMonth).toBeNull();
   });
 
-  it('parks: the lift of R and C tiles is the inspector`s park effect times the zone share', () => {
+  it('parks: the lift of R and C tiles is the inspector`s park effect for the zone (Res on R, Com on C)', () => {
     const { session, bridge } = setup();
     const p = watched(bridge).services!.parks;
     const { world } = session.state;
@@ -351,7 +351,7 @@ describe('services window', () => {
       for (let x = 0; x < world.width; x++) {
         const z = world.zone[y * world.width + x];
         if (z !== ZoneType.R && z !== ZoneType.C) continue;
-        const lift = parkEffectAt(session.state, x, y).value * parkShare(z === ZoneType.R ? 'R' : 'C');
+        const lift = parkEffectsAt(session.state, x, y).value[z === ZoneType.R ? 'R' : 'C'];
         if (lift <= 0) continue;
         tiles += 1;
         sum += lift;
@@ -359,7 +359,7 @@ describe('services window', () => {
       }
     }
     expect(tiles).toBeGreaterThan(0);
-    expect(p).toMatchObject({ parks: 1, plazas: 1, buildings: 2, statuses: { working: 2 }, tiles, max, cap: BALANCE.parks.cap, funding: 100 });
+    expect(p).toMatchObject({ parks: 1, plazas: 1, buildings: 2, statuses: { working: 2 }, tiles, max, cap: { R: 24, C: 20 }, funding: 100, neglected: false });
     expect(p.mean).toBeCloseTo(sum / tiles, 10);
     bridge.setFunding('parks', 0);
     expect(watched(bridge).services!.parks).toMatchObject({ tiles: 0, statuses: { unfunded: 2, working: 0 } });

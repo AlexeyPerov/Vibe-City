@@ -456,6 +456,141 @@ export const PROTO3_BALANCE = {
     },
   },
 
+  // ------------------------------------------------------------------ P3-08: growth, desirability, air, parks (GAME_DESIGN §7–§9)
+
+  /**
+   * What R/C/I need to appear, keep their stage and grow (`core/sim/growth-rules.ts`, GAME_DESIGN §7):
+   * - `requiresFromStage`: power from stage 1 — no building at all without it (BALANCE §10 P: «без
+   *   электричества застройки нет ни на одной стадии»), water from stage 2 — the medium-density band of the
+   *   middle class (BALANCE §10 P, X38: one threshold until the wealth classes of proto-5); a merged 2×2 needs both;
+   * - `troubleMonths`: months in a row without what its stage needs before a building drops a stage (stage 1
+   *   and a 2×2: is abandoned) — 6 without power or water, 2 without a road (BALANCE §10 P); the counter is one
+   *   (`Building.troubleMonths`), the limit is that of the cause now;
+   * - `minDesirability`: an empty lot gets a building only at desirability ≥ 50 (BALANCE §10, §13 P, X25).
+   */
+  zoneGrowth: { requiresFromStage: { power: 1, water: 2 }, troubleMonths: { resource: 6, road: 2 }, minDesirability: 50 },
+
+  /**
+   * Air pollution (`core/sim/air.ts`, GAME_DESIGN §8; BALANCE §17 P): a source puts its full strength on every
+   * tile of its footprint and falls linearly to 0 at its radius from the footprint's edge (Euclidean between tile
+   * centres: a tile next to the footprint is 1 away, the tile `radius` away gets 0); sources add up, negative ones
+   * (parks, trees) clean; nothing crosses the map edge. The SC4 scale, not normalised (a coal plant 200 on its
+   * footprint). Sources: the catalog's `air` of stations, the pump, recycling and the waste-to-energy plant while
+   * they work, of finished parks (negative), and R/C/I by stage:
+   * - `zones`: strength and radius of an active R/C/I building by stage — AP-12 from the growable exemplars
+   *   (BALANCE §17, research 04 «растущие здания»: a house 1 / 3, apartments 6 / 4, a tower 6 / 6; a small shop
+   *   1 / 3, a drive-in 7 / 4; IM 14 / 11 for 53 jobs, a large plant 49 / 20), scaled to the residents and jobs
+   *   of our stages (`buildings.capacity`: 8 / 20 / 45 / 220 homes, 6 / 14 / 26 / 120 factory jobs): strength
+   *   about 0.3 a job, radius about 1.5 √jobs for industry (2 / 4, 4 / 6, 8 / 8, 35 / 16);
+   * - `trees`: −2 a tree tile within `radius` (Chebyshev) of a tile, at most −7 a tile (BALANCE §17 P: −2 a
+   *   sapling, up to −7 a group) — radius 1 AP-12;
+   * - `layerMax`: what the pollution layer (map, health, inspector) keeps of the sum, 0..255 — AP-12: SC4 names no
+   *   maximum of a tile (BALANCE §17 ?), our layer is a byte; below 0 (clean air) it shows 0;
+   * - `healthPer`: health target points per point of the layer on a home's tile — AP-12 (SC4 subtracts the
+   *   pollution of the tile from HQ with an unknown factor, BALANCE §17 P/?): −0.1, so a home on a coal plant's
+   *   footprint (200) loses 20 (proto-2: −0.25 on its 0–100 scale, its plant 90 → −22.5).
+   * The ordinances multiply the positive sources: `airPollution` every one (Clean Air, Emission Checks ×0.90),
+   * `landfillAir` the landfill tiles (BALANCE §7 E).
+   */
+  air: {
+    zones: {
+      R: { strength: { 1: 1, 2: 2, 3: 3, big: 6 }, radius: { 1: 3, 2: 3, 3: 4, big: 5 } },
+      C: { strength: { 1: 1, 2: 2, 3: 3, big: 7 }, radius: { 1: 3, 2: 3, 3: 4, big: 5 } },
+      I: { strength: { 1: 2, 2: 4, 3: 8, big: 35 }, radius: { 1: 4, 2: 6, 3: 8, big: 16 } },
+    },
+    trees: { per: -2, max: -7, radius: 1 },
+    layerMax: 255,
+    healthPer: -0.1,
+  },
+
+  /**
+   * Desirability of R, C and I (`core/sim/fields.ts`, GAME_DESIGN §8): `base` 50 plus one term per factor, the
+   * sum clamped to 0..`max` and rounded (AP-11). What a term adds at most (`plus`) and takes at most (`minus`)
+   * is SC4's for the middle class of the zone (BALANCE §13 P, p. 107): R the R§§ column, C Cs§§, I IM. Its shape
+   * is AP-11 (SC4 gives only the extremes and «a tolerance threshold of the type», desirability-curves.ts): the
+   * term is 0 at the factor's `tolerance` and moves linearly with one slope on both sides — −minus at `bad`, +plus
+   * as far on the other side (`curves`), flat beyond:
+   * - `air`: the signed air of the tile (`air.ts`; trees and parks take it below 0): 0 at 20 (homes of stage 1–2
+   *   breathe 10–20 of their own), −minus at 150 (four tiles from a coal plant; a home eight tiles away, 100,
+   *   loses 31 against a clean one); a clean lot +8 on R, trees around it +10;
+   * - `crime`: the mean crime 0–100 of the active R/C/I with a footprint tile within `district` tiles (Chebyshev,
+   *   proto-2 P2-D21): 0 at 20, −minus at 80 (20 % criminals); homes without a school (52) −27 on R, with a school
+   *   (13) +6, with a school and full police (6.5) +11; no such building near: 0;
+   * - `garbage`: the mean street backlog above the harmless one (`waste.street.freePerBuilding`) of the R/C/I
+   *   tiles and street piles in the district, units — 0 when clean (nothing is better than clean), −minus from
+   *   20 units; the source is proto-2's backlog until P3-09 (GAME_DESIGN §13: by the amount at the building);
+   * - `health`, `education`: the mean of the active homes in the district, 0–100 — 0 at the neutral value of new
+   *   homes (`social.neutral`: 50 and 40), −minus at 0: a school's 85 gives R +20 (the whole SC4 range), no school
+   *   (25) −7.5, a clinic's 85 +5.6; none near: 0;
+   * - `parks`: the Res sum on R, the Com sum on C, capped (`parks` below; I: none until proto-5's IHT);
+   * - `noise` (R): next to the highway −minus; the other half (quiet streets) comes with traffic (proto-6);
+   * - `customers` (C): +plus at `customers.full` residents of active homes within `customers.radius`, linear
+   *   from 0; the negative half (no shoppers driving by) comes with trips (proto-6);
+   * - `logistics` (I): +plus with the highway within `logistics.radius` (Chebyshev); the negative half (a long
+   *   freight trip) comes with trips (proto-6).
+   * Negative crime, health and education terms are scaled by `shortageRamp` — 0 up to 1 000 residents, full from
+   * 5 000 (proto-2 P2-06): a town has no police or schools before it has people. The landfill nuisance stays
+   * proto-2's (`waste.landfill.desirability`, −8 within 3) until P3-09 brings SC4's (−100 within 32, BALANCE §13 P).
+   * Not in proto-3: land value (+10, proto-5), commute and freight trips (±10, ±15, proto-6), radiation (proto-4).
+   */
+  desirability: {
+    base: 50,
+    max: 100,
+    district: 3,
+    shortageRamp: { from: 1000, to: 5000 },
+    curves: {
+      air: { tolerance: 20, bad: 150 },
+      crime: { tolerance: 20, bad: 80 },
+      garbage: { tolerance: 0, bad: 20 },
+      health: { tolerance: 50, bad: 0 },
+      education: { tolerance: 40, bad: 0 },
+    },
+    range: {
+      R: {
+        air: { plus: 50, minus: 50 },
+        crime: { plus: 50, minus: 50 },
+        garbage: { plus: 50, minus: 50 },
+        health: { plus: 8, minus: 8 },
+        education: { plus: 20, minus: 20 },
+        noise: 5,
+        customers: 0,
+        logistics: 0,
+      },
+      C: {
+        air: { plus: 15, minus: 15 },
+        crime: { plus: 50, minus: 50 },
+        garbage: { plus: 50, minus: 50 },
+        health: { plus: 0, minus: 0 },
+        education: { plus: 0, minus: 0 },
+        noise: 0,
+        customers: 24,
+        logistics: 0,
+      },
+      I: {
+        air: { plus: 5, minus: 5 },
+        crime: { plus: 25, minus: 25 },
+        garbage: { plus: 5, minus: 5 },
+        health: { plus: 0, minus: 0 },
+        education: { plus: 0, minus: 0 },
+        noise: 0,
+        customers: 0,
+        logistics: 15,
+      },
+    },
+    customers: { radius: 6, full: 400 },
+    logistics: { radius: 4 },
+  },
+
+  /**
+   * Parks (`core/sim/parks.ts`, GAME_DESIGN §9; BALANCE §24 P): a working park's Res effect lifts R lots and its Com
+   * effect C lots — the catalog strength on its footprint, falling linearly to 0 at its radius from the footprint's
+   * edge (the rule of air) — summed over the parks and capped at `cap` (R 24: Res YIMBY of R§§; C 20: Com YIMBY of
+   * Cs§§ — BALANCE §13, §24 P; I 0 until IHT, proto-5); the capped sum × parks funding / 100 («эффект
+   * пропорционален funding», BALANCE §24 P). Below `neglectedBelow` % the parks look neglected (BALANCE §24 P; P3-12
+   * draws it, `parksNeglected`). A finished park cleans the air with its catalog `air` whatever its road or funding.
+   */
+  parks: { cap: { R: 24, C: 20, I: 0 }, neglectedBelow: 60 },
+
   // ------------------------------------------------------------------ P3-00: bridge (DECISIONS P3-D09)
 
   /**
@@ -478,20 +613,8 @@ export const PROTO3_BALANCE = {
      * 20 larger, waste plants 45; utilities work at once.
      */
     buildDays: { police: 45, fire: 45, education: 60, health: 60, parksSmall: 10, parksLarge: 20, waste: 45, power: 0, water: 0 },
-    /**
-     * Proto-2 park bonus (desirability points) and reach (Chebyshev tiles) by kind — bridge until P3-08
-     * (SC4 Res and Com effects, `catalog.parks`). Park and plaza keep the proto-2 values (8 / 4, 12 / 6);
-     * the others ≈ 0.16 × max(Res, Com) strength and ¼ of the larger radius.
-     */
-    parkBonus: { lawn: 5, park: 8, playground: 10, square: 8, green: 10, plaza: 12, large_park: 12, large_plaza: 13 },
-    parkReach: { lawn: 4, park: 4, playground: 4, square: 4, green: 8, plaza: 6, large_park: 11, large_plaza: 8 },
-    /**
-     * Proto-2 pollution field (0–100, Euclidean from the footprint centre) per SC4 air strength and radius
-     * — bridge until P3-08 (SC4 scale, fall-off from the footprint edge, AP-12): the coal plant's 200 / 16
-     * are the proto-2 plant's 90 / 8. Sources as in proto-2: power plants and the waste plant that burns.
-     */
-    pollutionStrength: 0.45,
-    pollutionReach: 0.5,
+    // Park bonus and reach of proto-2 and the proto-2 pollution field: gone with P3-08 (SC4 Res / Com effects and
+    // air from the footprint's edge: `parks`, `air` above).
     /** Proto-2 recycling: waste units a month at 100 % funding (≤ 40 % of new waste) — bridge until P3-09. */
     recyclingCapacity: 250,
     /** Proto-2 incinerator: units burnt a month at 100 % — bridge until P3-09; equals SC4's 500 t (X33). */

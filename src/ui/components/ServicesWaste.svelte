@@ -102,7 +102,7 @@
         {/if}
       </dd>
     </dl>
-    <p class="note">{t.liftCap(parks.cap)}</p>
+    <p class="note">{t.liftCap(parks.cap, parks.neglected)}</p>
     <CardActions id="services-parks" buildHint={en.tools.names['place-park']} onbuild={() => onbuild('place-park')} onmap={() => onmap('parks')} {onfunding} />
   </section>
 </div>

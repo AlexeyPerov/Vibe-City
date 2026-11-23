@@ -4,7 +4,7 @@ import { kindsOfRole, PLACEABLE_KINDS, placeableSpec } from '../config/civic.ts'
 import { nextInt, seedRng } from '../rng.ts';
 import { recomputeRoadNetwork } from '../rules/roads.ts';
 import { validateCommand } from '../rules/validate.ts';
-import { blankGame, HIGHWAY_ROW, run } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampPlaceable } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { CIVIC_KINDS, DEPARTMENTS, RoadType, UTILITY_KINDS, type TileIndex } from '../types.ts';
 import { createWorld, idx } from '../world/world.ts';
@@ -77,7 +77,7 @@ describe('placeableTerms', () => {
           funding: level,
           capacity: effectiveCapacity(spec.capacity, level),
           nominal: spec.capacity,
-          radius: spec.reach,
+          radius: spec.radius,
           buildDays: spec.buildDays,
         });
       }
@@ -168,7 +168,10 @@ describe('reachRect', () => {
     // tiles from the centre (31.5, 31) of a 3×2 at (30, 30).
     expect(reachRect('police_station', 30, 30, 64, 64)).toEqual({ x: 7, y: 7, w: 49, h: 48 });
     expect(reachRect('police_headquarters', 0, 0, 32, 32)).toEqual({ x: 0, y: 0, w: 32, h: 32 });
-    expect(reachRect('park', 0, 0, 32, 32)).toEqual({ x: 0, y: 0, w: 1 + placeableSpec('park').reach, h: 1 + placeableSpec('park').reach });
+    // A park (P3-08): the tiles its larger effect reaches from the footprint's edge — Res 50 / 15 of the small
+    // park: 14 tiles beyond it (the 15th gets 0).
+    expect(reachRect('park', 0, 0, 32, 32)).toEqual({ x: 0, y: 0, w: 15, h: 15 });
+    expect(reachRect('large_park', 10, 10, 128, 128)).toEqual({ x: 0, y: 0, w: 10 + 3 + 44, h: 10 + 3 + 44 });
     for (const kind of [...UTILITY_KINDS, ...kindsOfRole('waste')]) {
       expect(reachRect(kind, 10, 10, 64, 64), kind).toBeNull();
     }
@@ -240,7 +243,12 @@ describe('zoneOutlook: new lots beyond road reach (UX review, High 2)', () => {
     expect(o.tiles).toBe(R + 2);
     expect(o.offNetwork).toEqual([idx(state.world, 6, HIGHWAY_ROW + R + 1), idx(state.world, 6, HIGHWAY_ROW + R + 2)]);
     expect(o.unconnected).toBe(0);
-    expect(zoneOutlook(state, [])).toEqual({ tiles: 0, offNetwork: [], unconnected: 0 });
+    // No power plant: the lots in reach of the road have no power yet (P3-08), the off-network ones count apart.
+    expect(o.unpowered).toBe(R);
+    expect(zoneOutlook(state, [])).toEqual({ tiles: 0, offNetwork: [], unconnected: 0, unpowered: 0 });
+    stampPlaceable(state, 'wind_turbine', 20, NEAR);
+    recomputeUtilities(state);
+    expect(zoneOutlook(state, tiles).unpowered).toBe(0);
   });
 
   it('is the rule growth uses: a lot off the network is exactly one `canSpawn` refuses for road access', () => {
@@ -271,7 +279,7 @@ describe('zoneOutlook: new lots beyond road reach (UX review, High 2)', () => {
     roadDown(state, 10, HIGHWAY_ROW + 1, 19);
     const far = tiles.filter((i) => (i % 32) - 10 > R);
     expect(far.length).toBeGreaterThan(0);
-    expect(zoneOutlook(state, tiles)).toEqual({ tiles: tiles.length, offNetwork: far, unconnected: 0 });
+    expect(zoneOutlook(state, tiles)).toMatchObject({ tiles: tiles.length, offNetwork: far, unconnected: 0 });
   });
 
   it('countNearUnconnectedRoad equals unconnectedRoadNear tile by tile on random road maps', () => {

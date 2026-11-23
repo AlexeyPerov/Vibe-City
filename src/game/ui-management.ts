@@ -27,7 +27,7 @@ import {
   type LoanScheduleRow,
 } from '../core/sim/finance.ts';
 import { forecast } from '../core/sim/forecast.ts';
-import { isParkBuilding, parkField, parkShare } from '../core/sim/parks.ts';
+import { isParkBuilding, parkCap, parkFields, parkTermOf, parksNeglected } from '../core/sim/parks.ts';
 import { coverageSources } from '../core/sim/coverage-field.ts';
 import { allocationGrade } from '../core/sim/service-allocation.ts';
 import { allocateServices, cityCoverage, facilityStatus, fireCoverage, fireShare, policeCoverage, policeShare, type CityServices } from '../core/sim/services.ts';
@@ -288,12 +288,14 @@ export interface ParksView extends FacilityCount {
   funding: number;
   parks: number;
   plazas: number;
+  /** Parks funding below `parks.neglectedBelow`: the parks look run down (P3-12 draws it). */
+  neglected: boolean;
   /** R and C tiles the working parks lift, and the mean and largest lift there (desirability points). */
   tiles: number;
   mean: number;
   max: number;
-  /** All park terms of one tile together are capped here (before funding and the zone share). */
-  cap: number;
+  /** All parks together add at most this to an R and a C lot (before funding). */
+  cap: { R: number; C: number };
 }
 
 export interface ServicesView {
@@ -391,21 +393,18 @@ export function wasteView(state: GameState, lastMonth: WasteMassReport | null = 
   };
 }
 
-/** Desirability the park field adds on R and C tiles: the `parks` term of `fields.ts` (field × zone share). */
+/** Desirability the parks add on R and C tiles: the `parks` term of `fields.ts` (Res on R, Com on C). */
 export function parksView(state: GameState): ParksView {
   const parkBuildings = state.buildings.filter(isParkBuilding);
-  const field = parkField(state);
+  const fields = parkFields(state);
   const { zone } = state.world;
-  const shareR = parkShare('R');
-  const shareC = parkShare('C');
   let tiles = 0;
   let sum = 0;
   let max = 0;
-  if (field) {
+  if (fields) {
     for (let i = 0; i < zone.length; i++) {
       const code = zone[i];
-      const share = code === ZoneType.R ? shareR : code === ZoneType.C ? shareC : 0;
-      const lift = share === 0 ? 0 : (field[i] ?? 0) * share;
+      const lift = code === ZoneType.R ? parkTermOf(fields, 'R', i) : code === ZoneType.C ? parkTermOf(fields, 'C', i) : 0;
       if (lift <= 0) continue;
       tiles += 1;
       sum += lift;
@@ -415,13 +414,14 @@ export function parksView(state: GameState): ParksView {
   return {
     ...countOf(state, parkBuildings),
     funding: state.economy.funding.parks,
+    neglected: parksNeglected(state),
     // Until P3-13 shows every park kind: the small ones (1×1, the park tool) and the larger ones (the plaza tool).
     parks: parkBuildings.filter((b) => b.w * b.h === 1).length,
     plazas: parkBuildings.filter((b) => b.w * b.h > 1).length,
     tiles,
     mean: tiles > 0 ? sum / tiles : 0,
     max,
-    cap: BALANCE.parks.cap,
+    cap: { R: parkCap('R'), C: parkCap('C') },
   };
 }
 

@@ -30,6 +30,7 @@ import {
   clearChance,
   isZoneBuilding,
   spawnChance,
+  troubleLimit,
   upgradeChance,
   waitingOnlyFor,
   type GrowthBlock,
@@ -39,7 +40,6 @@ import { emitNotification } from './notifications.ts';
 import { isParkBuilding, parkStatus } from './parks.ts';
 import type { SimSystem } from './tick.ts';
 
-const G = BALANCE.growth;
 const N = BALANCE.notifications;
 
 /**
@@ -62,32 +62,39 @@ export function completeConstructions(state: GameState, ctx: ApplyContext): void
   if (parks) refreshParkEffect(state, ctx);
 }
 
+/** Counts lots and buildings whose next step waits for power or water alone, for the monthly hints. */
+function countWaiting(state: GameState, blocks: readonly GrowthBlock[]): void {
+  const resource = waitingOnlyFor(blocks);
+  if (resource === 'power') state.growth.waitingForPower += 1;
+  else if (resource === 'water') state.growth.waitingForWater += 1;
+}
+
 /** Empty lot: a stage-1 construction site with `spawnChance` once `canSpawn` has no objections. */
 function evaluateLot(state: GameState, ctx: ApplyContext, i: TileIndex): void {
   const zone = zoneKeyOf(state.world.zone[i] ?? 0);
-  if (!zone || canSpawn(state, i).length > 0) return;
+  if (!zone) return;
+  const blocks = canSpawn(state, i);
+  if (blocks.length > 0) {
+    countWaiting(state, blocks);
+    return;
+  }
   if (nextFloat(state.rng) < spawnChance(state, zone, state.world.desirability[i] ?? 0)) {
     spawnBuilding(state, ctx, i, zone);
   }
 }
 
-/** Counts buildings held back by power (stage 1) or water (stage 2) alone, for the monthly hints. */
-function countWaiting(state: GameState, b: ZoneBuilding, blocks: readonly GrowthBlock[]): void {
-  const resource = waitingOnlyFor(b, blocks);
-  if (resource === 'power') state.growth.waitingForPower += 1;
-  else if (resource === 'water') state.growth.waitingForWater += 1;
-}
-
 /**
  * An active building, in the order of GAME_DESIGN §6.3: requirements of its stage (`troubleMonths`),
- * a drop after `troubleMonthsLimit` months, an upgrade (1×1 stage 1–2) or a merge (stage 3), and
- * decline when demand for its zone is low. At most one change per building per month.
+ * a drop once they count the limit of the cause now (`troubleLimit`: 2 months without a road, 6 without power
+ * or water, proto-3 §7), an upgrade (1×1 stage 1–2) or a merge (stage 3), and decline when demand for its zone
+ * is low. At most one change per building per month.
  */
 export function evaluateBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
   const big = b.w > 1;
-  b.troubleMonths = checkRequirements(state, b).length === 0 ? 0 : b.troubleMonths + 1;
-  if (b.troubleMonths >= G.troubleMonthsLimit) {
-    // A 2×2 is not downgraded, and stage 1 only lacks road access: both are abandoned (D-07).
+  const failing = checkRequirements(state, b);
+  b.troubleMonths = failing.length === 0 ? 0 : b.troubleMonths + 1;
+  if (failing.length > 0 && b.troubleMonths >= troubleLimit(failing)) {
+    // A 2×2 is not downgraded, and stage 1 has no stage below: both are abandoned (D-07).
     if (!big && b.level > 1) downgradeBuilding(state, ctx, b);
     else abandonBuilding(state, ctx, b);
     return;
@@ -97,7 +104,7 @@ export function evaluateBuilding(state: GameState, ctx: ApplyContext, b: ZoneBui
     if (blocks.length === 0) {
       if (nextFloat(state.rng) < upgradeChance(state, b.kind)) return upgradeBuilding(state, ctx, b);
     } else {
-      countWaiting(state, b, blocks);
+      countWaiting(state, blocks);
     }
   } else if (!big && tryMerge(state, ctx, b)) {
     return;
@@ -130,7 +137,7 @@ export function growthDaily(state: GameState, ctx: ApplyContext): void {
 
 /**
  * The monthly summary (GAME_DESIGN §11), first of the monthly steps: `buildings_abandoned` with the
- * month's count, `power_needed` / `water_needed` when enough buildings wait only for that resource.
+ * month's count, `power_needed` / `water_needed` when enough lots and buildings wait only for that resource.
  */
 export function growthMonthly(state: GameState, ctx: ApplyContext): void {
   const { abandonedThisMonth, waitingForPower, waitingForWater } = state.growth;

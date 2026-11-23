@@ -7,8 +7,8 @@
 // it, so they cannot disagree. Several kinds share a service: ask `kindsOf(service)`, never "the" kind.
 //
 // Until their proto-3 owners rewrite the systems, the proto-2 rules read the record's bridge fields
-// (`buildDays`, `needs`, `powerUse`, `waterUse`, `capacity`, `reach`, `pollution`, DECISIONS P3-D09; the four
-// services left `capacity` and `reach` with P3-05–P3-07),
+// (`buildDays`, `needs`, `powerUse`, `waterUse`, `capacity`, DECISIONS P3-D09; the four services left `capacity`
+// and `reach` with P3-05–P3-07, parks `reach` and the plants `pollution` with P3-08: SC4 `parkEffect` and `air`),
 // derived here from the SC4 numbers through `BALANCE.bridge`. Pure data: no procgen or render imports.
 // R/C/I are not here: they grow, and their numbers are the stage tables of `BALANCE.buildings`.
 
@@ -58,12 +58,6 @@ export interface StationOutput {
   amount: number;
 }
 
-/** A source of the proto-2 pollution field (0–100, Euclidean from the footprint centre): bridge until P3-08. */
-export interface PollutionSource {
-  strength: number;
-  radius: number;
-}
-
 export interface PlaceableSpec {
   kind: PlaceableKind;
   class: 'utility' | 'civic';
@@ -89,15 +83,21 @@ export interface PlaceableSpec {
   /** Police and fire: SC4 strength at the centre of the footprint and at the edge of `radius`; 0 for other kinds. */
   strength: number;
   strengthEdge: number;
-  /** SC4 radius in tiles (Euclidean from the footprint centre) of police, fire, schools and health; 0 for other kinds. */
+  /**
+   * SC4 radius in tiles: of police, fire, schools and health Euclidean from the footprint's centre; of a park the
+   * larger of its Res and Com radii, from the footprint's edge (P3-08); 0 for other kinds.
+   */
   radius: number;
   /** Schools and health: SC4 places (pupils, patients) at 100 %; 0 for other kinds. */
   places: number;
   /** Stations: power or water a month at 100 % (the waste plant: the most its burning can give); `null` otherwise. */
   output: StationOutput | null;
-  /** SC4 air pollution (negative: parks clean the air); `null` when SC4 gives none. */
+  /**
+   * SC4 air pollution: strength on the footprint and radius from its edge (`core/sim/air.ts`, P3-08); negative:
+   * parks clean the air; `null` when SC4 gives none.
+   */
   air: AirSource | null;
-  /** Parks: SC4 effect on R (`res`) and C (`com`); `null` for other kinds. */
+  /** Parks: SC4 effect on R (`res`) and C (`com`), strength on the footprint and radius from its edge (P3-08); `null` for other kinds. */
   parkEffect: { res: ParkEffect; com: ParkEffect } | null;
   /** SC4 power (MWh) and water (m³) it consumes a month. */
   consumption: { power: number; water: number };
@@ -118,13 +118,6 @@ export interface PlaceableSpec {
    * `radius` since P3-05, P3-06; schools and health: `places` within `radius` since P3-07).
    */
   capacity: number;
-  /**
-   * Proto-2 reach of a park: Chebyshev tiles from the nearest footprint tile; 0 — the whole road network,
-   * or no reach of this kind (the four services: `radius`, Euclidean from the centre, P3-05–P3-07).
-   */
-  reach: number;
-  /** Source of the proto-2 pollution field while active (power plants, the burning waste plant); `null` otherwise. */
-  pollution: PollutionSource | null;
 }
 
 const CAT = BALANCE.catalog;
@@ -138,11 +131,6 @@ function rows<T>(table: Readonly<Record<string, T>>): [PlaceableKind, T][] {
 /** Proto-2 network units of `amount` SC4 units: at least 1 when the building needs the resource, 0 when it does not. */
 function networkUse(needed: boolean, amount: number, unitsPer: number): number {
   return needed ? Math.max(1, Math.ceil(amount * unitsPer)) : 0;
-}
-
-function bridgePollution(air: AirSource): PollutionSource | null {
-  const strength = Math.round(air.strength * BR.pollutionStrength);
-  return strength > 0 ? { strength, radius: Math.round(air.radius * BR.pollutionReach) } : null;
 }
 
 function nonzeroAir(air: AirSource): AirSource | null {
@@ -197,8 +185,6 @@ function base(n: Common, needs: PlaceableSpec['needs'], buildDays: number, draws
     powerUse: networkUse(draws.power, n.power, BR.powerUnitsPerMWh),
     waterUse: networkUse(draws.water, n.water, BR.waterUnitsPerM3),
     capacity: 0,
-    reach: 0,
-    pollution: null,
   };
 }
 
@@ -261,12 +247,12 @@ function serviceSpecs(): PlaceableSpec[] {
 }
 
 function parkSpecs(): PlaceableSpec[] {
-  const reach: Readonly<Record<string, number>> = BR.parkReach;
   return rows<ParkNumbers>(CAT.parks).map(([kind, n]) => ({
     ...base({ ...n, kind, role: 'parks' }, NEEDS_ROAD, n.w * n.h === 1 ? BR.buildDays.parksSmall : BR.buildDays.parksLarge),
     air: nonzeroAir(n.air),
     parkEffect: { res: { ...n.res }, com: { ...n.com } },
-    reach: reach[kind] ?? 0,
+    // What a park reaches: the larger of its Res and Com radii from the footprint's edge (P3-08).
+    radius: Math.max(n.res.radius, n.com.radius),
   }));
 }
 
@@ -279,7 +265,6 @@ function stationSpecs(): PlaceableSpec[] {
       output: { resource: 'power', amount: n.output },
       air: nonzeroAir(n.air),
       capacity: Math.round(n.output * BR.powerUnitsPerMWh),
-      pollution: bridgePollution(n.air),
     });
   }
   for (const [kind, n] of rows<StationNumbers>(CAT.water)) {
@@ -303,7 +288,6 @@ function stationSpecs(): PlaceableSpec[] {
     output: { resource: 'power', amount: wte.output },
     air: nonzeroAir(wte.air),
     capacity: BR.burnCapacity,
-    pollution: bridgePollution(wte.air),
   });
   return out;
 }
@@ -350,6 +334,12 @@ export function serviceOfKind(kind: BuildingKind | string): ServiceKind | null {
 /** Kinds that produce power or water for the road network: utilities with an output. */
 export function producesFor(kind: BuildingKind | string): 'power' | 'water' | null {
   return isUtilityKind(kind) ? (CATALOG[kind].output?.resource ?? null) : null;
+}
+
+/** A waste kind that burns waste for power: the waste-to-energy plant (recycling has no output). */
+export function burnsWaste(kind: BuildingKind | string): boolean {
+  const spec = catalogSpec(kind);
+  return spec !== null && spec.role === 'waste' && spec.output !== null;
 }
 
 /** Utility kinds by the resource they produce, in catalog order. */

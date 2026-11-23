@@ -125,6 +125,11 @@ export interface TileGrowth {
   checks: GrowthCheck[];
   /** Monthly chance of the next step when nothing blocks it; `null` when no step is possible. */
   chance: number | null;
+  /**
+   * A building failing its stage: the months of trouble its cause allows (`troubleLimit`: 2 without a road, 6
+   * without power or water, P3-08); `null` otherwise.
+   */
+  troubleLimit: number | null;
   /** What pulls the tile's desirability down, worst first — only when low desirability is a reason. */
   drags: { term: DesirabilityDrag; value: number }[];
 }
@@ -150,7 +155,7 @@ export interface TileDetails {
   tree: boolean;
   power: boolean;
   water: boolean;
-  /** 0..100, as of the end of last month. */
+  /** Air pollution of the pollution layer, SC4 scale 0..255, as of the last recompute (P3-08). */
   pollution: number;
   desirability: number;
   /** R/C/I lot or building: its density and the stage it allows (the building's footprint for a building). */
@@ -182,6 +187,7 @@ function describeGrowth(state: GameState, x: number, y: number, terms: Desirabil
     next: report.next,
     checks: report.checks,
     chance: growthChance(state, x, y, blockers),
+    troubleLimit: report.troubleLimit,
     drags: low ? desirabilityDrags(state, x, y, terms) : [],
   };
 }

@@ -29,7 +29,9 @@ import {
   RESOURCES,
   spawnChance,
   spawnDemand,
+  spawnDesirability,
   stageRequires,
+  troubleLimit,
   upgradeBlocks,
   upgradeBounds,
   upgradeChance,
@@ -108,6 +110,11 @@ export interface GrowthReport {
   next: GrowthStep | null;
   /** Every condition of `next`, in `GROWTH_CHECKS` order; all met: only chance stands before the step. */
   checks: GrowthCheck[];
+  /**
+   * A building failing its own stage: the months of trouble its cause allows before it drops a stage or is
+   * abandoned (`troubleLimit`: 2 without a road, 6 without power or water); `null` otherwise.
+   */
+  troubleLimit: number | null;
 }
 
 /** The checklist line each growth block belongs to (`null`: the block is a status, not a condition). */
@@ -282,29 +289,34 @@ function mergeChecks(state: GameState, b: ZoneBuilding): GrowthCheck[] {
 
 function buildingReport(state: GameState, b: ZoneBuilding): GrowthReport {
   const mark = (blocker: Blocker): Blocker => markNoPower(state, b.kind, blocker);
-  if (b.state === 'construction') return { status: [{ code: 'under_construction', value: Math.max(0, b.readyAt - state.tick) }], next: null, checks: [] };
+  if (b.state === 'construction') {
+    return { status: [{ code: 'under_construction', value: Math.max(0, b.readyAt - state.tick) }], next: null, checks: [], troubleLimit: null };
+  }
   const demand = state.economy.demand[b.kind];
   if (b.state === 'abandoned') {
-    // Cleared by the city once its zone is wanted again; without road access it would only decay again.
+    // Cleared by the city once its zone is wanted again; without road access or power it would only decay again.
     const status: Blocker[] = [{ code: 'abandoned', value: demand, required: G.abandonedSelfClear.demandAbove }];
     for (const block of checkRequirements(state, b, 1)) status.push({ ...refine(state, block, b), stage: 1 });
-    return { status, next: null, checks: [] };
+    return { status, next: null, checks: [], troubleLimit: null };
   }
   const stage = stageKeyOf(b);
-  const status: Blocker[] = checkRequirements(state, b).map((block) => ({ ...refine(state, block, b), stage, decline: true }));
+  const failing = checkRequirements(state, b);
+  const limit = failing.length > 0 ? troubleLimit(failing) : null;
+  const status: Blocker[] = failing.map((block) => ({ ...refine(state, block, b), stage, decline: true }));
   if (abandonChance(state, b.kind) > 0) status.push(mark({ code: 'zone_demand_negative', value: demand, required: G.abandon.demandBelow, stage, decline: true }));
-  if (stage === 'big') return { status: [...status, { code: 'max_level', stage }], next: null, checks: [] };
+  if (stage === 'big') return { status: [...status, { code: 'max_level', stage }], next: null, checks: [], troubleLimit: limit };
   if (b.level < 3) {
     const next = b.level === 1 ? 2 : 3;
-    return { status, next, checks: upgradeChecks(state, b, next) };
+    return { status, next, checks: upgradeChecks(state, b, next), troubleLimit: limit };
   }
-  return { status, next: 'big', checks: mergeChecks(state, b) };
+  return { status, next: 'big', checks: mergeChecks(state, b), troubleLimit: limit };
 }
 
 /**
  * Why tile (x, y) does not develop:
  * - an empty lot: no zone (`no_zone`) or a road (`on_road`) as the status, else the checklist of a first
- *   building (`canSpawn`: road access, demand above `spawnMinDemand`; desirability only sets the chance);
+ *   building (`canSpawn`, proto-3 §7: road access, power with spare capacity, demand above `spawnMinDemand`,
+ *   desirability of at least `zoneGrowth.minDesirability`; above it desirability only sets the chance);
  * - a zone building: construction or abandonment; the requirements of its stage it no longer meets and
  *   demand low enough for abandonment (`decline`); then the checklist of its next stage — road, the
  *   stage's power and water with spare capacity, density, demand, desirability, age (`upgradeBlocks`
@@ -314,20 +326,27 @@ function buildingReport(state: GameState, b: ZoneBuilding): GrowthReport {
  * - utilities and civic buildings never grow: nothing.
  */
 export function growthReport(state: GameState, x: number, y: number): GrowthReport {
-  const none: GrowthReport = { status: [], next: null, checks: [] };
+  const none: GrowthReport = { status: [], next: null, checks: [], troubleLimit: null };
   const { world } = state;
   if (!inBounds(world, x, y)) return none;
   const b = getBuildingAt(state, x, y);
   if (b) return isZoneBuilding(b) ? buildingReport(state, b) : none;
   const i = idx(world, x, y);
-  if (world.road[i] !== RoadType.None) return { status: [{ code: 'on_road' }], next: null, checks: [] };
+  if (world.road[i] !== RoadType.None) return { status: [{ code: 'on_road' }], next: null, checks: [], troubleLimit: null };
   const zone = zoneKeyOf(world.zone[i] ?? 0);
   const blocks = canSpawn(state, i);
   if (!zone || blocks.some((block) => CHECK_OF[block.code] === null)) {
-    return { status: blocks.filter((block) => CHECK_OF[block.code] === null).map((block) => ({ code: block.code })), next: null, checks: [] };
+    return { status: blocks.filter((block) => CHECK_OF[block.code] === null).map((block) => ({ code: block.code })), next: null, checks: [], troubleLimit: null };
   }
   const rect = { x, y, w: 1, h: 1 };
-  return { status: [], next: 'lot', checks: checklist(state, { zone, rect, codes: ['road', 'demand'], blocks, bounds: { demand: spawnDemand(state, zone) } }) };
+  const checks = checklist(state, {
+    zone,
+    rect,
+    codes: ['road', ...resourceChecks(1), 'demand', 'desirability'],
+    blocks,
+    bounds: { demand: spawnDemand(state, zone), desirability: spawnDesirability(state, i) },
+  });
+  return { status: [], next: 'lot', checks, troubleLimit: null };
 }
 
 /**
@@ -363,10 +382,10 @@ export function growthChance(
 }
 
 /**
- * Desirability terms that can pull a tile down (GAME_DESIGN §8; proto-2 §3.3, §5: crime, fire risk,
- * street waste, the landfill nuisance, education and health below neutral).
+ * Desirability terms that can pull a tile down (GAME_DESIGN proto-3 §8): air pollution, crime, street
+ * garbage, the landfill nuisance, highway noise, education and health below neutral.
  */
-export const DESIRABILITY_DRAGS = ['pollution', 'highwayNoise', 'abandoned', 'crime', 'fireRisk', 'waste', 'landfill', 'health', 'education'] as const;
+export const DESIRABILITY_DRAGS = ['air', 'crime', 'garbage', 'landfill', 'noise', 'health', 'education'] as const;
 export type DesirabilityDrag = (typeof DESIRABILITY_DRAGS)[number];
 
 /**

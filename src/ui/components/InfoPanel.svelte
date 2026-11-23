@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { TileDetails } from '../../game/ui-bridge.ts';
-  import { cssColor, LANDFILL_COLOR } from '../../render/overlay-modes.ts';
+  import { cssColor, LANDFILL_COLOR, POLLUTION_FULL } from '../../render/overlay-modes.ts';
   import { formatCount, formatMoney } from '../format.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
@@ -147,7 +147,7 @@
     {#if tile.breakdown}<DesirabilityBreakdown breakdown={tile.breakdown} shortage={tile.shortage} />{/if}
     <div class="meter" data-testid="info-pollution">
       <span>{t.pollution}</span>
-      <span class="track"><span class="fill bad-fill" style:width={`${tile.pollution}%`}></span></span>
+      <span class="track"><span class="fill bad-fill" style:width={`${Math.min(100, (tile.pollution * 100) / POLLUTION_FULL)}%`}></span></span>
       <span class="num value">{tile.pollution}</span>
     </div>
   </InfoSection>
