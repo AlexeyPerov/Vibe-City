@@ -12,9 +12,11 @@ import { operatingExpenses, upkeepAtFunding } from './finance.ts';
 import { completeConstructions } from './growth.ts';
 import { parkStatus, type ParkBuilding } from './parks.ts';
 import { coverageField } from './coverage-field.ts';
+import { allocate, allocationGrade, facilityGrade, type AllocationConsumer } from './service-allocation.ts';
 import {
   allocateService,
   allocateServices,
+  allocationFacility,
   cityCoverage,
   facilityShortages,
   facilityStatus,
@@ -24,6 +26,9 @@ import {
   policeShare,
   serviceCoverage,
   serviceDemandOf,
+  serviceGrade,
+  servicePlaces,
+  serviceRadius,
 } from './services.ts';
 import { stepTick, type SimSystem } from './tick.ts';
 import { consumptionOf, recomputeUtilities } from './utilities.ts';
@@ -49,18 +54,18 @@ function service(state: GameState, kind: CivicKind, x: number, y: number, extra:
 }
 
 /** Pupils of one merged 2×2 R: round(220 · 0.18). */
-const PUPILS_BIG = Math.round(BALANCE.buildings.capacity.R.big * BALANCE.services.demand.education.R);
+const PUPILS_BIG = Math.round(BALANCE.buildings.capacity.R.big * BALANCE.places.demand.education.R);
 
 /**
- * The quarter of the 0/50/100% comparison: a primary school (2×2) at x 2..3 under the highway and seven 2×2 houses
- * 1..13 tiles from it (7 · 40 = 280 pupils, the school takes 500), plus one 17 tiles away — beyond its
- * radius of 14. Power and water cover everything.
+ * The quarter of the 0/50/100% comparison: a primary school (2×2, centre (3, ROW + 1)) at x 2..3 under the
+ * highway and seven 2×2 houses whose centres are 2..14 tiles from its centre (7 · 40 = 280 pupils, the school
+ * takes 500), plus one 26 tiles away — beyond its radius of 24. Power and water cover everything.
  */
 function schoolQuarter(): { state: GameState; school: Building; near: Building[]; far: Building } {
   const state = poweredTown();
   const school = service(state, 'primary_school', 2, ROW);
   const near = [4, 6, 8, 10, 12, 14, 16].map((x) => stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, level: 3 }));
-  const far = stampBuilding(state, { kind: 'R', x: 20, y: ROW, w: 2, h: 2, level: 3 });
+  const far = stampBuilding(state, { kind: 'R', x: 28, y: ROW, w: 2, h: 2, level: 3 });
   recomputeUtilities(state);
   return { state, school, near, far };
 }
@@ -107,11 +112,12 @@ describe('the four service buildings (GAME_DESIGN §3.1)', () => {
     expect(operatingExpenses(state).education).toBe(0);
   });
 
-  it('status: the first reason wins — construction, no road, no power, no water, unfunded', () => {
+  it('status: the first reason wins — construction, no road, no power, no water, unfunded (what the catalog needs)', () => {
     const state = blankGame();
-    const site = service(state, 'clinic', 2, ROW, { state: 'construction', readyAt: 60 });
-    const remote = service(state, 'clinic', 2, 20); // no road within reach
-    const dark = service(state, 'clinic', 6, ROW);
+    // The recycling centre still needs a road, power and water (until P3-09); the services need none.
+    const site = service(state, 'recycling_center', 2, ROW, { state: 'construction', readyAt: 60 });
+    const remote = service(state, 'recycling_center', 2, 20); // no road within reach
+    const dark = service(state, 'recycling_center', 6, ROW);
     expect([site, remote, dark].map((b) => facilityStatus(state, b))).toEqual(['construction', 'no_road', 'no_power']);
     stampPlant(state);
     recomputeUtilities(state);
@@ -119,7 +125,7 @@ describe('the four service buildings (GAME_DESIGN §3.1)', () => {
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     recomputeUtilities(state);
     expect(facilityStatus(state, dark)).toBe('working');
-    run(state, setFunding('health', 0));
+    run(state, { type: 'setFunding', department: 'waste', level: 0 });
     expect(facilityStatus(state, dark)).toBe('unfunded');
     expect(facilityStatus(state, remote)).toBe('no_road'); // the earlier reason still wins
     expect(() => facilityStatus(state, stampBuilding(state, { x: 20, y: 20 }))).toThrow(/not a civic building/);
@@ -145,8 +151,9 @@ describe('service demand (GAME_DESIGN §3.2)', () => {
       ({ kind, level, w: big ? 2 : 1, h: big ? 2 : 1, state: 'active' }) as Building;
     // Education, health (police and fire have no places since P3-05, P3-06).
     expect(ALLOCATED_SERVICES).toEqual(['education', 'health']);
-    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('R', 1), s))).toEqual([1, 8]); // 8 · 0.18 = 1.44
-    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('R', 3, true), s))).toEqual([40, 220]);
+    // Pupils 0.18 and patients one in 8 a resident (AP-22): 8 · 0.18 = 1.44, 8 / 8 = 1; 220 · 0.18 = 39.6, 220 / 8 = 27.5.
+    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('R', 1), s))).toEqual([1, 1]);
+    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('R', 3, true), s))).toEqual([40, 28]);
     expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('C', 2), s))).toEqual([0, 0]);
     expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('I', 3, true), s))).toEqual([0, 0]);
     expect(serviceDemandOf({ ...at('R', 3), state: 'construction' }, 'health')).toBe(0);
@@ -156,25 +163,9 @@ describe('service demand (GAME_DESIGN §3.2)', () => {
 });
 
 describe('allocation in the city', () => {
-  it('a facility outside the network or without power or water serves nobody, but its upkeep is due', () => {
-    for (const setup of ['no_road', 'no_power', 'no_water'] as const) {
-      const state = blankGame();
-      if (setup !== 'no_power') stampPlant(state);
-      const school = service(state, 'primary_school', 2, setup === 'no_road' ? 20 : ROW);
-      stampBuilding(state, { kind: 'R', x: 6, y: setup === 'no_road' ? 20 : ROW });
-      stampBuilding(state, { kind: 'R', x: 8, y: ROW });
-      recomputeUtilities(state);
-      const a = allocateService(state, 'education');
-      expect(allocationIssue(a)).toBeNull();
-      expect(a.facilities).toEqual([{ id: school.id, status: setup, nominal: placeableSpec('primary_school').capacity, effective: 0, served: 0 }]);
-      expect(a.served).toBe(0);
-      expect(operatingExpenses(state).education).toBe(placeableSpec('primary_school').upkeep);
-    }
-  });
-
-  it('funding 0/50/100% changes capacity, who is served and upkeep — by the shared formulas', () => {
+  it('funding 0/50/100% changes places, radius, who is served and upkeep — by the shared formulas', () => {
     const { state, near, far } = schoolQuarter();
-    const nominal = placeableSpec('primary_school').capacity;
+    const nominal = placeableSpec('primary_school').places;
     const rows = [100, 50, 0].map((level) => {
       expect(run(state, setFunding('education', level)).result.ok).toBe(true);
       const a = allocateService(state, 'education');
@@ -185,37 +176,41 @@ describe('allocation in the city', () => {
     const full = placeableSpec('primary_school').upkeep;
     expect(rows.map((r) => [r.level, r.effective, r.served, r.upkeep])).toEqual([
       [100, nominal, 7 * PUPILS_BIG, upkeepAtFunding(full, 100)],
-      [50, nominal / 2, nominal / 2, upkeepAtFunding(full, 50)],
+      [50, nominal / 2, 6 * PUPILS_BIG, upkeepAtFunding(full, 50)],
       [0, 0, 0, upkeepAtFunding(full, 0)],
     ]);
     // 400 at 100% (SC4 Elementary School), proportional to funding: nothing at 0% (P3-02).
     expect(rows.map((r) => r.upkeep)).toEqual([400, 200, 0]);
-    // 100%: everyone in reach is served; the far house is out of range whatever the funding.
+    // 100%: everyone within 24 tiles is served; the far house is out of range whatever the funding.
     expect(rows[0]!.gaps).toEqual([...Array(7).fill('none'), 'out_of_range']);
-    // 50%: the six nearest are served, the seventh gets the 10 places left.
-    expect(rows[1]!.gaps).toEqual([...Array(6).fill('none'), 'over_capacity', 'out_of_range']);
-    // 0%: the school stands unfunded — a different cause than a shortage of places.
+    // 50%: the buses reach 12 tiles (AP-17): the six nearest are served, the seventh (14 tiles) is out of reach.
+    expect(rows[1]!.gaps).toEqual([...Array(6).fill('none'), 'out_of_range', 'out_of_range']);
+    // 0%: the school stands unfunded — a different cause than a shortage of places; it would reach 24 tiles.
     expect(rows[2]!.gaps).toEqual([...Array(7).fill('not_working'), 'out_of_range']);
 
     run(state, setFunding('education', 50));
     const half = allocateService(state, 'education');
-    expect(half.consumers.find((c) => c.id === near[6]!.id)).toMatchObject({ served: nominal / 2 - 6 * PUPILS_BIG, gap: 'over_capacity' });
+    expect(half.consumers.find((c) => c.id === near[6]!.id)).toMatchObject({ served: 0, gap: 'out_of_range' });
     expect(half.consumers.find((c) => c.id === far.id)).toMatchObject({ served: 0, gap: 'out_of_range' });
-    expect(cityCoverage(half)).toBe(250 / 320);
+    expect(cityCoverage(half)).toBe(240 / 320);
   });
 
   it('two schools share one quarter without anyone going over 100%', () => {
-    const { state } = schoolQuarter();
-    service(state, 'primary_school', 22, ROW); // reaches the far house and part of the quarter
-    run(state, setFunding('education', 25)); // 125 places each
+    const { state, near } = schoolQuarter();
+    // A second school below the row of houses (centre (11, ROW + 3)); at 25 %: 125 places and 6 tiles each.
+    const second = service(state, 'primary_school', 10, ROW + 2);
+    run(state, setFunding('education', 25));
     const a = allocateService(state, 'education');
     expect(allocationIssue(a)).toBeNull();
-    expect(a.facilities.map((f) => [f.effective, f.served])).toEqual([
-      [125, 125],
-      [125, 125],
+    // The first reaches the houses 2, 4 and 6 tiles away; the second those at x 6..14 and fills up first.
+    expect(a.facilities.map((f) => [f.places, f.effective, f.served, f.users])).toEqual([
+      [125, 125, 80, 80],
+      [125, 125, 125, 160],
     ]);
-    expect(a.served).toBe(250);
+    expect(a.served).toBe(205);
+    expect(a.consumers.find((c) => c.id === near[5]!.id)).toMatchObject({ served: 5, gap: 'over_capacity' });
     for (const c of a.consumers) expect(c.served).toBeLessThanOrEqual(c.demand);
+    expect(second.id).toBe(a.facilities[1]!.id);
   });
 
   it('an empty city: no demand, no facilities, finite numbers, full coverage by definition', () => {
@@ -257,14 +252,14 @@ describe('police without places (P3-05, GAME_DESIGN proto-3 §10)', () => {
     expect(facilityShortages(state, dark)).toEqual([]);
     expect(consumptionOf(dark, 'power')).toBe(placeableSpec('police_post').powerUse);
     expect(consumptionOf(dark, 'power')).toBeGreaterThan(0);
-    // Funding 0 % stops it; a site is being built; a school without power is stopped, not short.
+    // Funding 0 % stops it; a site is being built; a recycling centre without power is stopped, not short.
     run(state, setFunding('police', 0));
     expect(facilityStatus(state, dark)).toBe('unfunded');
     const site = service(state, 'police_headquarters', 10, ROW, { state: 'construction', readyAt: 60 });
     expect(facilityStatus(state, site)).toBe('construction');
     expect(facilityShortages(state, site)).toEqual([]);
-    const school = service(state, 'primary_school', 14, 20);
-    expect(facilityShortages(state, school)).toEqual([]);
+    const recycling = service(state, 'recycling_center', 14, 20);
+    expect(facilityShortages(state, recycling)).toEqual([]);
   });
 
   it('is not allocated; its coverage is the share of residents at full strength (≥ 100)', () => {
@@ -324,5 +319,117 @@ describe('fire without places (P3-06, GAME_DESIGN proto-3 §11)', () => {
     expect(fireShare(c)).toBeCloseTo(2 / 3, 10);
     expect(serviceCoverage(state, 'fire')).toBe(fireShare(c));
     expect(fireShare(fireCoverage(blankGame()))).toBe(1);
+  });
+});
+
+describe('schools and health (P3-07, GAME_DESIGN proto-3 §12)', () => {
+  const home = (id: number, x: number, y: number, size: 1 | 2, demand = 10): AllocationConsumer => ({ id, x, y, w: size, h: size, demand, road: true });
+
+  it('a primary school gives 500 places within 24 tiles, a medical centre 3 000 within 37 — from the centre of the footprint', () => {
+    const state = blankGame();
+    const school = allocationFacility(state, service(state, 'primary_school', 2, 10)); // centre (3, 11)
+    expect(school).toMatchObject({ status: 'working', nominal: 500, places: 500, effective: 500, radius: 24 });
+    const centre = allocationFacility(state, service(state, 'medical_center', 2, 20)); // centre (3.5, 21.5)
+    expect(centre).toMatchObject({ status: 'working', nominal: 3000, places: 3000, effective: 3000, radius: 37 });
+    // 2×2 homes centred (27, 11) and (28, 11): 24 and 25 tiles from the school's centre — flat inside, nothing
+    // beyond; one next to it takes 490 of the 500 places first.
+    const b = allocate('education', [school], [home(1, 26, 10, 2), home(2, 27, 10, 2), home(3, 3, 11, 2, 490)]);
+    expect(b.consumers.map((c) => [c.served, c.gap])).toEqual([
+      [10, 'none'],
+      [0, 'out_of_range'],
+      [490, 'none'],
+    ]);
+    // 1×1 homes centred (40.5, 21.5) and (41.5, 21.5): 37 and 38 tiles from the medical centre's.
+    const m = allocate('health', [centre], [home(1, 40, 21, 1, 3000), home(2, 41, 21, 1, 5)]);
+    expect(m.consumers.map((c) => [c.served, c.gap])).toEqual([
+      [3000, 'none'],
+      [0, 'out_of_range'],
+    ]);
+  });
+
+  it('two schools are one service and a clinic and a medical centre another: one demand each, never above 100 %', () => {
+    const { state } = schoolQuarter();
+    service(state, 'secondary_school', 20, ROW + 3);
+    service(state, 'clinic', 2, ROW + 3);
+    service(state, 'medical_center', 6, ROW + 3);
+    const all = allocateServices(state);
+    expect(all.education.facilities.map((f) => f.nominal)).toEqual([500, 750]);
+    expect(all.health.facilities.map((f) => f.nominal)).toEqual([500, 3000]);
+    for (const s of ALLOCATED_SERVICES) {
+      expect(allocationIssue(all[s])).toBeNull();
+      for (const c of all[s].consumers) expect(c.coverage).toBeLessThanOrEqual(1);
+      expect(cityCoverage(all[s])).toBe(1);
+    }
+  });
+
+  it('funding (AP-17): staff 50 % halves the places, buses or ambulances 50 % halve the radius; above 100 % little more', () => {
+    expect(servicePlaces('primary_school', 50)).toBe(250);
+    expect(servicePlaces('primary_school', 110)).toBe(546); // +9.4 %
+    expect(servicePlaces('primary_school', 120)).toBe(550); // +10 %
+    expect(servicePlaces('medical_center', 50)).toBe(1500);
+    expect(servicePlaces('clinic', 100, BALANCE.strikes.efficiency)).toBe(100); // a strike leaves 20 %
+    expect(servicePlaces('police_station', 100)).toBe(0);
+    expect(serviceRadius('primary_school', 50)).toBe(12);
+    expect(serviceRadius('medical_center', 50)).toBe(18.5);
+    expect(serviceRadius('clinic', 120)).toBeCloseTo(26.4, 6);
+    expect(serviceRadius('fire_station', 100)).toBe(0);
+
+    const state = blankGame();
+    const b = service(state, 'primary_school', 2, 10);
+    run(state, { type: 'setBuildingFunding', id: b.id, fleetFunding: 50 });
+    expect(allocationFacility(state, b)).toMatchObject({ places: 500, effective: 500, radius: 12 });
+    run(state, { type: 'setBuildingFunding', id: b.id, funding: 50, fleetFunding: 100 });
+    expect(allocationFacility(state, b)).toMatchObject({ places: 250, effective: 250, radius: 24 });
+  });
+
+  it('works without a road, power and water, and shows what it lacks; only construction and 0 % stop it', () => {
+    const state = blankGame({ highwayRow: null });
+    const school = service(state, 'primary_school', 2, 10);
+    const clinic = service(state, 'clinic', 20, 10);
+    for (const x of [5, 7, 9]) stampBuilding(state, { kind: 'R', x, y: 10, level: 2 });
+    for (const b of [school, clinic]) {
+      expect(facilityStatus(state, b)).toBe('working');
+      expect(facilityShortages(state, b)).toEqual(['no_road', 'no_power', 'no_water']);
+      expect(consumptionOf(b, 'power')).toBeGreaterThan(0); // it draws power and water once the networks give them
+    }
+    // The school teaches; the homes have no road themselves, so they get nobody (a rule of the homes, not the school).
+    const a = allocateService(state, 'education');
+    expect(a.facilities[0]).toMatchObject({ status: 'working', effective: 500 });
+    expect(a.consumers.map((c) => c.gap)).toEqual(['no_road', 'no_road', 'no_road']);
+    const withRoad = blankGame(); // highway on row 4: the homes on row 5 have a road, the school on row 20 none
+    const far = service(withRoad, 'primary_school', 2, 20);
+    for (const x of [5, 7, 9]) stampBuilding(withRoad, { kind: 'R', x, y: ROW, level: 2 });
+    expect(facilityShortages(withRoad, far)).toEqual(['no_road', 'no_power', 'no_water']);
+    const served = allocateService(withRoad, 'education');
+    expect(served.consumers.map((c) => c.gap)).toEqual(['none', 'none', 'none']);
+    expect(served.served).toBe(3 * serviceDemandOf({ kind: 'R', level: 2, w: 1, h: 1, state: 'active' }, 'education'));
+    // Construction and 0 % funding stop it; the stopped one reaches its catalog radius (who it would serve).
+    run(withRoad, { type: 'setBuildingFunding', id: far.id, funding: 0 });
+    expect(facilityStatus(withRoad, far)).toBe('unfunded');
+    expect(allocationFacility(withRoad, far)).toMatchObject({ places: 0, effective: 0, radius: 24 });
+    expect(allocateService(withRoad, 'education').consumers.map((c) => c.gap)).toEqual(['not_working', 'not_working', 'not_working']);
+    const site = service(withRoad, 'clinic', 20, 20, { state: 'construction', readyAt: 60 });
+    expect(facilityStatus(withRoad, site)).toBe('construction');
+    expect(facilityShortages(withRoad, site)).toEqual([]);
+  });
+
+  it('overcrowded: the grade drops below 5 and coverage falls in proportion; the department grade is what strikes read', () => {
+    const { state, school } = schoolQuarter();
+    // A dense row more: 7 · 40 + 6 · 40 = 520 pupils within 24 tiles for 500 places, then fund it at 50 %.
+    for (const x of [4, 6, 8, 10, 12, 14]) stampBuilding(state, { kind: 'R', x, y: ROW + 2, w: 2, h: 2, level: 3 });
+    run(state, { type: 'setBuildingFunding', id: school.id, funding: 50 });
+    const a = allocateService(state, 'education');
+    const f = a.facilities[0]!;
+    expect(f).toMatchObject({ places: 250, effective: 250, served: 250 });
+    expect(f.users).toBe(13 * PUPILS_BIG); // 520: everyone in its reach
+    expect(facilityGrade(f)).toBeCloseTo((5 * 250) / 520, 12);
+    const inReach = a.consumers.filter((c) => c.gap !== 'out_of_range').reduce((n, c) => n + c.demand, 0);
+    expect(a.served / inReach).toBeCloseTo(facilityGrade(f)! / 5, 12);
+    expect(serviceGrade(state, 'education')).toEqual(allocationGrade(a));
+    // A strike serves 20 %, but the grade (and so the end of the strike) does not fall with it.
+    state.economy.strikes.education = { untilTick: 9999 };
+    const onStrike = allocateService(state, 'education');
+    expect(onStrike.facilities[0]).toMatchObject({ places: 250, effective: 50, served: 50 });
+    expect(allocationGrade(onStrike).grade).toBeCloseTo(allocationGrade(a).grade, 12);
   });
 });

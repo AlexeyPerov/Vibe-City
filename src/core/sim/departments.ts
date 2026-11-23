@@ -39,8 +39,8 @@ export interface DepartmentEffect {
   working: number;
   /**
    * What the working buildings can do at `level`. Police: the sum of their strength at the centre
-   * (coverage field, P3-05: funding curve and strike), rounded. Other services: the sum of
-   * `effectiveCapacity` in the service's units (risk-weighted capacity, pupils, residents). Waste: units a
+   * (coverage field, P3-05: funding curve and strike), rounded. Schools and health: the sum of their places
+   * this month (P3-07: staff funding curve and strike) in pupils or patients. Waste: units a
    * month — recycling + incineration + landfill intake (`wasteCapacities`). Parks: `null`, the park effect
    * itself scales with `level`.
    */

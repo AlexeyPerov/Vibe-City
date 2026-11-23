@@ -39,7 +39,7 @@ import {
   type ZoneBuilding,
 } from './growth-rules.ts';
 import { coverageSource, footprintStrength, sourceStrengthAt, type CoverageSource } from './coverage-field.ts';
-import { footprintsDistance } from './service-allocation.ts';
+import { centreDistance2, withinRadius } from './service-allocation.ts';
 import { facilityStatus } from './services.ts';
 import { shortageFactor } from './social-field.ts';
 import { hasResource, inNetwork, spareCapacity, type Resource } from './utilities.ts';
@@ -133,13 +133,16 @@ interface Stopped {
   reason: StoppedReason;
 }
 
-/** The status of the nearest stopped facility of `service` that reaches `b` (distance, then id). */
-function stoppedReasonFor(state: GameState, service: ServiceKind, b: Building, stopped: readonly Stopped[]): StoppedReason | null {
+/**
+ * The status of the nearest stopped facility of `service` that reaches `b` at its catalog radius — the reach
+ * the allocation gives a facility that does not work (`allocationFacility`) — by distance between the
+ * centres, then id.
+ */
+function stoppedReasonFor(service: ServiceKind, b: Building, stopped: readonly Stopped[]): StoppedReason | null {
   let best: { d: number; id: number; reason: StoppedReason } | null = null;
   for (const { f, kind, reason } of stopped) {
-    if (serviceOfKind(kind) !== service) continue;
-    const d = footprintsDistance(f, b);
-    if (d > placeableSpec(kind).reach) continue;
+    if (serviceOfKind(kind) !== service || !withinRadius(f, b, placeableSpec(kind).radius)) continue;
+    const d = centreDistance2(f, b);
     if (!best || d < best.d || (d === best.d && f.id < best.id)) best = { d, id: f.id, reason };
   }
   return best?.reason ?? null;
@@ -229,7 +232,7 @@ function serviceProblems(state: GameState, ctx: DiagnosticsContext, stopped: rea
       if (c.gap === 'over_capacity') over.add(state, b, unserved, unserved);
       else if (c.gap === 'out_of_range') range.add(state, b, unserved, unserved);
       else {
-        const reason = stoppedReasonFor(state, service, b, stopped);
+        const reason = stoppedReasonFor(service, b, stopped);
         if (reason) byReason.get(reason)!.add(state, b, unserved, 0);
       }
     }

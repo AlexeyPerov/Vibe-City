@@ -45,7 +45,7 @@ const capacityUnits: Record<Department, string> = {
   police: 'strength',
   fire: 'strength',
   education: 'pupils',
-  health: 'residents',
+  health: 'patients',
   parks: '',
   waste: 'units a month',
 };
@@ -53,8 +53,8 @@ const capacityUnits: Record<Department, string> = {
 const capacityHints: Record<Department, string> = {
   police: 'Strength of the working stations at their centres, added up; it fades out at the edge of their radius',
   fire: `Strength of the working stations at their centres, added up; it falls to a quarter at the edge of their radius (${BALANCE.fire.covered} for a station at 100%)`,
-  education: 'Pupils the working schools can teach',
-  health: 'Residents the working clinics can treat',
+  education: `Pupils the working schools can teach this month (at their funding; on strike ${Math.round(BALANCE.strikes.efficiency * 100)}%)`,
+  health: `Patients the working clinics and medical centers can treat this month (one in ${Math.round(1 / BALANCE.places.demand.health.R)} residents is a patient)`,
   parks: 'Parks lift the desirability of nearby homes and shops in proportion to funding',
   waste: 'Waste the city can take a month: recycling, incineration and landfill intake',
 };
@@ -103,7 +103,7 @@ const servedUnits: Record<ServiceKind, string> = {
   police: 'residents with full police',
   fire: 'buildings in fire cover',
   education: 'pupils',
-  health: 'residents',
+  health: 'patients',
 };
 
 const unservedHints: Record<UnservedReason, string> = {
@@ -125,7 +125,7 @@ const serviceNames: Record<ServiceKind, string> = {
   police: 'Police',
   fire: 'Fire protection',
   education: 'Schools',
-  health: 'Clinics',
+  health: 'Health care',
 };
 
 const serviceBuildings: Record<ServiceKind, [string, string]> = {
@@ -134,6 +134,9 @@ const serviceBuildings: Record<ServiceKind, [string, string]> = {
   education: ['school', 'schools'],
   health: ['clinic', 'clinics'],
 };
+
+/** The places grade 0–5 of schools or health (P3-07), one decimal: "4.2 of 5". */
+const gradeText = (grade: number): string => `${(Math.floor(grade * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} of 5`;
 
 export const budgetTexts = {
   tabs: { overview: 'Overview', funding: 'Funding', loan: 'Loan', forecast: 'Forecast', history: 'History' } as Record<BudgetTab, string>,
@@ -275,6 +278,11 @@ export const servicesTexts = {
   allServed: 'Everyone in need is served',
   unitNames: capacityUnits,
   servedUnits,
+  /** Schools and health (P3-07): places for the users of the working buildings, 5 when everyone has one. */
+  grade: 'Grade',
+  gradeOf: gradeText,
+  gradeHint: (service: ServiceKind): string =>
+    `Places of the working ${serviceBuildings[service][1]} (at their funding) for the ${servedUnits[service]} within their reach: 5 when there is a place for everyone. Below 5 they may go on strike; at 4 a strike ends`,
 
   wasteTitle: 'Waste',
   generation: 'Made a month',

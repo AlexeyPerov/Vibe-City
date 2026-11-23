@@ -1,6 +1,8 @@
 // What a building or a landfill would have at a spot if it stood there now (P2-09 tool preview,
 // ARCHITECTURE proto-2 §3): monthly upkeep at the department's current funding, capacity at that
-// funding (police: the strength of its field, P3-05), reach, and what it would lack to work. Nothing here is a formula of its own: upkeep is
+// funding (police and fire: the strength of their field, P3-05, P3-06; schools and health: places and the
+// radius of their buses or ambulances, P3-07), reach, and what it would lack to work. Nothing here is a
+// formula of its own: upkeep is
 // `upkeepAtFunding` of one building, and for landfill the change of the waste line (`lineUpkeepChange`,
 // the line is rounded once a month as the close rounds it, P3-D04),
 // capacity `effectiveCapacity`, and the needs are those of `facilityStatus` (road access, power and
@@ -20,10 +22,10 @@ import { RoadType, type PlaceableKind, type TileIndex, type TileRect } from '../
 import { footprintTiles, type Building } from '../world/buildings.ts';
 import type { World } from '../world/world.ts';
 import { effectiveCapacity, exactUpkeepAtFunding, kindUpkeepAt, lineUpkeepChange, roundMoney, upkeepAtFunding } from './finance.ts';
-import { coverageSource, sourceBox } from './coverage-field.ts';
+import { sourceBox } from './coverage-field.ts';
 import { fundingEffect, initialFunding } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
-import { serviceCapacity } from './services.ts';
+import { servicePlaces, serviceRadius } from './services.ts';
 import { inNetwork, spareCapacity, type Resource } from './utilities.ts';
 
 /** Why a building at a spot would not work once finished: the `facilityStatus` reasons it can know now. */
@@ -39,15 +41,17 @@ export interface PlaceableTerms {
   /** Funding percent of its department; `null` for utilities (fixed upkeep, fixed output). */
   funding: number | null;
   /**
-   * Capacity at that funding (`effectiveCapacity`) once working; utilities: their output; police: the
-   * strength at the centre of its field (P3-05, the `coverage` curve), rounded.
+   * Capacity at that funding (`effectiveCapacity`) once working; utilities: their output; police and fire:
+   * the strength at the centre of its field (P3-05, the `coverage` curve), rounded; schools and health: places
+   * at the staff funding a new one starts with (`servicePlaces`, P3-07).
    */
   capacity: number;
-  /** Capacity at 100% funding (the catalog's); police: its catalog strength. */
+  /** Capacity at 100% funding (the catalog's); police and fire: its catalog strength; schools and health: places. */
   nominal: number;
   /**
-   * Chebyshev reach from the nearest footprint tile; 0 — the whole road network (or no reach). Police: the
-   * radius of its field at that funding, tiles from the centre (Euclidean), one decimal.
+   * Chebyshev reach of a park from the nearest footprint tile; 0 — the whole road network (or no reach).
+   * Police and fire: the radius of its field at that funding; schools and health: the radius at the bus or
+   * ambulance funding a new one starts with (`serviceRadius`) — tiles from the centre (Euclidean), one decimal.
    */
   radius: number;
   /** Days of construction before it works (0: at once, the utilities). */
@@ -57,7 +61,8 @@ export interface PlaceableTerms {
 /**
  * A placeable kind at the city's funding levels: price, upkeep and capacity as the month close counts
  * them. A new building starts at its department's level (`initialFunding`, P3-02), staff and fleet; a
- * service's capacity follows its funding curve (`serviceCapacity`), a waste plant's is linear.
+ * school's or clinic's places follow their funding curve (`servicePlaces`, its radius `serviceRadius`), a
+ * waste plant's is linear.
  */
 export function placeableTerms(kind: PlaceableKind, funding: Readonly<FundingLevels>): PlaceableTerms {
   const spec = placeableSpec(kind);
@@ -74,12 +79,17 @@ export function placeableTerms(kind: PlaceableKind, funding: Readonly<FundingLev
     const radius = Math.round(spec.radius * factor * 10) / 10;
     return { kind, cost: spec.cost, upkeep, funding: level, capacity, nominal: spec.strength, radius, buildDays: spec.buildDays };
   }
+  if (spec.service) {
+    // Schools and health (P3-07): places by the staff funding curve, the radius by the bus or ambulance one.
+    const radius = Math.round(serviceRadius(kind, start.fleetFunding) * 10) / 10;
+    return { kind, cost: spec.cost, upkeep, funding: level, capacity: servicePlaces(kind, staff), nominal: spec.places, radius, buildDays: spec.buildDays };
+  }
   return {
     kind,
     cost: spec.cost,
     upkeep,
     funding: level,
-    capacity: level === null ? spec.capacity : spec.service ? serviceCapacity(kind, staff) : effectiveCapacity(spec.capacity, staff),
+    capacity: level === null ? spec.capacity : effectiveCapacity(spec.capacity, staff),
     nominal: spec.capacity,
     radius: spec.reach,
     buildDays: spec.buildDays,
@@ -88,18 +98,17 @@ export function placeableTerms(kind: PlaceableKind, funding: Readonly<FundingLev
 
 /**
  * What a kind placed with its top-left tile at (x, y) would reach: its footprint grown by the catalog
- * radius (Chebyshev distance from the nearest footprint tile, GAME_DESIGN §2–§3), clipped to a
+ * reach of a park (Chebyshev distance from the nearest footprint tile, GAME_DESIGN §2–§3), clipped to a
  * `width × height` map; `null` without a radius (utilities and waste plants serve the whole network).
- * Police and fire (P3-05, P3-06): the square around the circle of its catalog radius — the tiles whose
- * centres its field may reach.
+ * The four services (P3-05–P3-07): the square around the circle of its catalog radius from the centre of
+ * its footprint — the tiles whose centres its field, or its buses and ambulances, may reach.
  */
 export function reachRect(kind: PlaceableKind, x: number, y: number, width: number, height: number): TileRect | null {
   const { reach: r, w, h, service, radius } = placeableSpec(kind);
-  if (service === 'police' || service === 'fire') {
-    const source = coverageSource(kind, { x, y, w, h }, 1, 0);
-    if (!source) return null;
-    const box = sourceBox(source, width, height);
-    return box.x1 >= box.x0 && box.y1 >= box.y0 && radius > 0 ? { x: box.x0, y: box.y0, w: box.x1 - box.x0 + 1, h: box.y1 - box.y0 + 1 } : null;
+  if (service) {
+    if (radius <= 0) return null;
+    const box = sourceBox({ cx: x + w / 2, cy: y + h / 2, radius }, width, height);
+    return box.x1 >= box.x0 && box.y1 >= box.y0 ? { x: box.x0, y: box.y0, w: box.x1 - box.x0 + 1, h: box.y1 - box.y0 + 1 } : null;
   }
   if (r <= 0) return null;
   const x0 = Math.max(0, x - r);

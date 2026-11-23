@@ -52,7 +52,7 @@ export function buildingUpkeepOf(state: GameState, b: Pick<Building, 'kind' | 'f
 
 /**
  * Working capacity of something with `nominal` capacity at `funding` percent, linear: whole units, rounded
- * down. Waste plants and landfills (until P3-09); services follow their curves (`serviceCapacity`).
+ * down. Waste plants and landfills (until P3-09); schools and health follow their curves (`servicePlaces`).
  */
 export function effectiveCapacity(nominal: number, funding: number): number {
   return Math.floor((nominal * funding) / 100);

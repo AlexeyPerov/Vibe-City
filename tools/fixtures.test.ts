@@ -24,12 +24,13 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * the proto-2 rules through the bridge, DECISIONS P3-D09), again by P3-01 (SC4 zoning, road and landfill
  * prices, P3-D13) and by every later task that changed what they grow (P3-05: police as a field, crime
  * from homes, P3-D17; P3-06: fire as a field, fires by flammability and hotspots, every building drawing
- * from the incident stream each month, P3-D18); P3-15 regrows them for the proto-3 systems.
+ * from the incident stream each month, P3-D18; P3-07: schools and clinics with SC4 places within a radius
+ * of their centre, working without a road, power and water, P3-D19); P3-15 regrows them for the proto-3 systems.
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: '02d58a905889632a' },
-  'stress-64': { hash: '2da78e27daf1a88a' },
-  'stress-128': { hash: 'a9197d5b75f6b7a1' },
+  'demo-64': { hash: '2503d0913966088f' },
+  'stress-64': { hash: 'b4cb130346cf91f5' },
+  'stress-128': { hash: 'e239a419d8fc044e' },
   'e2e-start': { hash: 'bf536a2ad626d562' },
   'e2e-fire': { hash: 'b90de0f6bcc913ad' },
   'e2e-town-32': { hash: 'f33fb18969ff52f0' },

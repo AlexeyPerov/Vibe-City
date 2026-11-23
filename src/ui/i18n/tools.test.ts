@@ -117,19 +117,19 @@ describe('placement effects (UX review, Medium 2, P2-D55)', () => {
   });
 
   it('services: how many more it would serve, against those in reach who go without; nobody new — a muted line', () => {
-    const gain = { service: 'health', capacity: 4000, radius: 16, gain: 1840, served: 1900, demandInReach: 3000, unservedInReach: 2300 } as const;
-    expect(en.tools.serves(gain)).toEqual({ text: 'Would treat 1,840 more residents of 2,300 in its reach without health care now', tone: 'gain' });
-    expect(en.tools.serves({ ...gain, unservedInReach: 1840 })?.text).toBe('Would treat 1,840 more residents');
+    const gain = { service: 'health', capacity: 3000, radius: 37, gain: 1840, served: 1900, demandInReach: 3000, unservedInReach: 2300 } as const;
+    expect(en.tools.serves(gain)).toEqual({ text: 'Would treat 1,840 more patients of 2,300 in its reach without health care now', tone: 'gain' });
+    expect(en.tools.serves({ ...gain, unservedInReach: 1840 })?.text).toBe('Would treat 1,840 more patients');
     expect(en.tools.serves({ ...gain, service: 'education', gain: 320, unservedInReach: 320 })?.text).toBe('Would teach 320 more pupils');
     expect(en.tools.serves({ ...gain, gain: 0, unservedInReach: 0 })).toEqual({
-      text: 'Everyone within 16 tiles already has health care: it would serve nobody new',
+      text: 'Everyone within 37 tiles already has health care: it would serve nobody new',
       tone: 'muted',
     });
-    expect(en.tools.serves({ ...gain, gain: 0, demandInReach: 0, unservedInReach: 0 })).toEqual({ text: 'Nobody within 16 tiles needs a clinic yet', tone: 'muted' });
+    expect(en.tools.serves({ ...gain, gain: 0, demandInReach: 0, unservedInReach: 0 })).toEqual({ text: 'Nobody within 37 tiles needs a clinic yet', tone: 'muted' });
     expect(en.tools.serves({ ...gain, capacity: 0 })).toBeNull(); // 0% funding: the warning says it
     const effect = { type: 'service', gain } as const;
     expect(en.tools.effect(effect, ['no_power', 'no_water'])?.text).toBe(
-      'Once it works: would treat 1,840 more residents of 2,300 in its reach without health care now',
+      'Once it works: would treat 1,840 more patients of 2,300 in its reach without health care now',
     );
     expect(en.tools.effect(effect, ['unfunded'])?.text).toBe(en.tools.serves(gain)!.text);
   });

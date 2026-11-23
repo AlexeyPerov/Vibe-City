@@ -33,17 +33,8 @@ export const PROTO2_BALANCE = {
     zoneShare: { R: 1, C: 0.75, I: 0 },
   },
 
-  /**
-   * Service demand (GAME_DESIGN §3.2). Owner: P2-04. Police and fire have none since proto-3 P3-05, P3-06
-   * (coverage fields, no places: `coverage`, `crime` and `fire` in balance-proto3.ts).
-   */
-  services: {
-    /** Demand units of an active R/C/I building per unit of its capacity, rounded to a whole unit. */
-    demand: {
-      education: { R: 0.18, C: 0, I: 0 },
-      health: { R: 1, C: 0, I: 0 },
-    },
-  },
+  // Service demand: pupils and patients per resident are `places.demand` in balance-proto3.ts (P3-07); police
+  // and fire have none since P3-05, P3-06 (coverage fields, no places: `coverage`, `crime` and `fire` there).
 
   /** Social indicators (GAME_DESIGN §3.3). Owners: P2-04 (values), P2-06 (effects). */
   social: {
@@ -56,9 +47,13 @@ export const PROTO2_BALANCE = {
     neutral: { education: 40, health: 50 },
     /** Share of the gap to the target closed each month: value += (target − value) · rate. */
     rate: { education: 0.08, health: 0.25 },
+    /**
+     * What pollution on its tile takes off the health target of a home, per point, and the floor of that
+     * target (P2-04; SC4's scale of pollution and its share of health — P3-08, AP-12). The targets at
+     * coverage 0 and 1 are `places.target` in balance-proto3.ts (P3-07, AP-15).
+     */
     target: {
-      education: { unserved: 25, served: 85 },
-      health: { unserved: 45, served: 85, pollutionPer: -0.25, min: 10 },
+      health: { pollutionPer: -0.25, min: 10 },
     },
     // Crime 0..100 of R/C/I: `crime` in balance-proto3.ts (P3-05: bred by homes, suppressed by the police field).
     // Fire risk 0..100 of R/C/I: from flammability and the fire field (`fire` in balance-proto3.ts, P3-06).

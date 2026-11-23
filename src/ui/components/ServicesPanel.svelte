@@ -96,6 +96,10 @@
                 {@render bar(s.load, 'load')}<span class="num">{formatShare(s.load)}</span>
               {:else}—{/if}
             </dd>
+            {#if s.grade !== null}
+              <dt>{t.grade}</dt>
+              <dd class="num" data-testid={`service-${s.service}-grade`} data-tip={t.gradeHint(s.service)}>{t.gradeOf(s.grade)}</dd>
+            {/if}
           </dl>
           {#if s.demand > s.served}
             <p class="unserved-title">{t.unservedTitle}</p>

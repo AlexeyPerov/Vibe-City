@@ -64,6 +64,10 @@ export const newToolCosts = {
 
 const spec = placeableSpec;
 const NEEDS_ALL = 'needs a road, power and water';
+/** Police, fire, schools and health (P3-05–P3-07). */
+const WORKS_WITHOUT = 'works without a road, power or water';
+/** Residents per patient (AP-22). */
+const PER_PATIENT = Math.round(1 / BALANCE.places.demand.health.R);
 
 /** Toolbar tip hint lines of the new tools: what it does and needs. */
 export const newToolHints = {
@@ -73,8 +77,8 @@ export const newToolHints = {
   'place-plaza': `Lifts homes and shops within ${spec(placed('place-plaza')).reach} tiles; needs a road`,
   'place-police': `Cuts crime: strength ${formatCount(spec(placed('place-police')).strength)} at its centre, fading out at ${spec(placed('place-police')).radius} tiles; works without a road, power or water`,
   'place-fire': `Puts out fires: strength ${formatCount(spec(placed('place-fire')).strength)} at its centre, ${formatCount(spec(placed('place-fire')).strengthEdge)} at ${spec(placed('place-fire')).radius} tiles; works without power or water, without a road at 80%`,
-  'place-school': `Teaches ${formatCount(spec(placed('place-school')).capacity)} pupils within ${spec(placed('place-school')).reach} tiles; ${NEEDS_ALL}`,
-  'place-hospital': `Treats ${formatCount(spec(placed('place-hospital')).capacity)} residents within ${spec(placed('place-hospital')).reach} tiles; ${NEEDS_ALL}`,
+  'place-school': `Teaches ${formatCount(spec(placed('place-school')).places)} pupils from homes within ${spec(placed('place-school')).radius} tiles of its centre; ${WORKS_WITHOUT}`,
+  'place-hospital': `Treats ${formatCount(spec(placed('place-hospital')).places)} patients (one in ${PER_PATIENT} residents) within ${spec(placed('place-hospital')).radius} tiles of its centre; ${WORKS_WITHOUT}`,
   landfill: `Drag a rectangle. A tile holds ${formatCount(landfill.capacityPerTile)} units of waste and takes ${formatCount(landfill.intakePerTile)} a month; needs a road. It cannot be cleared while it holds waste`,
   'place-recycling': `Recycles up to ${formatCount(spec(placed('place-recycling')).capacity)} units of new waste a month for the whole road network; ${NEEDS_ALL}`,
   'place-incinerator': `Burns up to ${formatCount(spec(placed('place-incinerator')).capacity)} units of waste a month for the whole road network and pollutes; ${NEEDS_ALL}`,
@@ -104,8 +108,8 @@ const capacityLines: Partial<Record<KindRole, (capacity: string, radius: number,
   water: (c) => `${c} water along connected roads`,
   police: (c, r) => `Strength ${c} at its centre, fading out at ${formatCount(r)} tiles`,
   fire: (c, r, kind) => `Strength ${c} at its centre, fading to ${Math.round((100 * spec(kind).strengthEdge) / spec(kind).strength)}% of it at ${formatCount(r)} tiles`,
-  education: (c, r) => `Teaches ${c} pupils within ${r} tiles`,
-  health: (c, r) => `Treats ${c} residents within ${r} tiles`,
+  education: (c, r) => `Teaches ${c} pupils within ${formatCount(r)} tiles of its centre`,
+  health: (c, r) => `Treats ${c} patients within ${formatCount(r)} tiles of its centre`,
   waste: (c, _r, kind) =>
     spec(kind).pollution === null
       ? `Recycles up to ${c} units of new waste a month, whole road network`
@@ -156,7 +160,7 @@ function harmed(h: Pick<DesirabilityHarm, 'homes' | 'shops' | 'lots'>): string |
 /** What a service building gives, as "Would …" + the number (`ServiceGain` units; police and fire: `PoliceGain`, `FireGain`). */
 const serviceGains: Record<AllocatedService, (n: string) => string> = {
   education: (n) => `teach ${n} more pupils`,
-  health: (n) => `treat ${n} more residents`,
+  health: (n) => `treat ${n} more patients`,
 };
 
 /** What people in reach go without, and who needs it ("needs a school"). */

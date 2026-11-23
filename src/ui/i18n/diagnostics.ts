@@ -38,7 +38,7 @@ const serviceBuilding: Record<ServiceKind, [string, string]> = {
   health: ['clinic', 'clinics'],
 };
 /** What a service's demand counts (police and fire: the strength of their field, no places since P3-05, P3-06). */
-const serviceUnits: Record<ServiceKind, string> = { police: 'strength', fire: 'strength', education: 'pupils', health: 'residents' };
+const serviceUnits: Record<ServiceKind, string> = { police: 'strength', fire: 'strength', education: 'pupils', health: 'patients' };
 const departmentNames: Record<Department, string> = { police: 'Police', fire: 'Fire', education: 'Education', health: 'Health', parks: 'Parks', waste: 'Waste' };
 
 const kindNames: Record<BuildingKind, string> = {
@@ -64,7 +64,7 @@ const mapHints: Record<MapKind, string> = {
   police: `Coverage: the strength of the police field (at ${BALANCE.crime.suppression.full}+ it prevents the most, half of crime). Result: crime 0–100, bred by homes`,
   fire: `Coverage: the strength of the fire field (${BALANCE.fire.covered} at a station's edge; from ${BALANCE.fire.extinguish.full} it puts out ${Math.round(BALANCE.fire.extinguish.max * 100)}% of fires). Result: fire risk 0–100 — flammability left unprotected (no water and street waste raise it)`,
   education: `Coverage: who has a school place. Result: education 0–100 of homes (new homes start at ${BALANCE.social.neutral.education})`,
-  health: `Coverage: who a clinic treats. Result: health 0–100 of homes (new homes start at ${BALANCE.social.neutral.health})`,
+  health: `Coverage: who a clinic or medical center treats. Result: health 0–100 of homes (new homes start at ${BALANCE.social.neutral.health})`,
   waste: `Street waste above ${FREE} units a building lowers the block's desirability and health; landfills by fill`,
 };
 
@@ -276,12 +276,22 @@ export const inspectorTexts = {
       : 'At its limit: people in reach go short. Build another one nearby',
   wasteOverloaded: 'Ran at its limit last month while waste stayed on the streets',
   reach: (radius: number): string => `Reach: ${radius} tiles`,
+  /**
+   * Schools and health (P3-07): the radius its buses or ambulances reach from its centre, and that it works
+   * without a road, power and water.
+   */
+  placesRadius: (radius: number, service: ServiceKind): string =>
+    `Takes ${service === 'education' ? 'pupils' : 'patients'} from homes within ${radius.toLocaleString('en-US', { maximumFractionDigits: 1 })} tiles of its centre (${service === 'education' ? 'buses' : 'ambulances'})`,
+  grade: 'Grade',
+  /** Its places for its users (P3-07): "4.2 of 5: 500 places for 595 pupils". */
+  gradeValue: (grade: number, places: number, users: number, unit: string): string =>
+    `${(Math.floor(grade * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} of 5: ${formatCount(places)} places for ${formatCount(Math.round(users))} ${unit}`,
   /** Police and fire (P3-05, P3-06): the radius of its field, from the centre of the building. */
   fieldRadius: (radius: number, service: ServiceKind = 'police'): string =>
     service === 'fire'
       ? `Strength falls to a quarter at ${radius.toLocaleString('en-US', { maximumFractionDigits: 1 })} tiles from its centre; beyond, fires burn buildings out`
       : `Strength fades out at ${radius.toLocaleString('en-US', { maximumFractionDigits: 1 })} tiles from its centre`,
-  /** What a building that works without them lacks (police and fire work without a road, power and water; fire without a road at 80 %). */
+  /** What a building that works without them lacks (police, fire, schools and health work without a road, power and water; fire without a road at 80 %). */
   worksWithout: (shortages: readonly string[], service: ServiceKind | null = null): string =>
     `Works without ${shortages.map((x) => (x === 'no_road' ? 'a road' : x === 'no_power' ? 'power' : 'water')).join(' and ')}, but has none here${
       service === 'fire' && shortages.includes('no_road') ? `: without a road at ${Math.round(BALANCE.coverage.noRoad.fire * 100)}% strength and radius` : ''

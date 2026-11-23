@@ -1,8 +1,9 @@
 // Strikes (GAME_DESIGN proto-3 §3, P3-02, ARCHITECTURE §5 step 3): police and fire strike when their
-// buildings are funded below 100 %, schools and health when they are overcrowded (the places grade below
-// 5 of 5). A striking department works at 20 % (`strikeFactor`, funding.ts) for up to 18 months; the
-// strike ends sooner once the mean funding of its buildings is back to 90 % (schools and health: the grade
-// to 4 of 5), or when the department has no finished building left. Numbers: `BALANCE.strikes` (AP-04).
+// buildings are funded below 100 %, schools and health when they are overcrowded (the places grade of the
+// department below 5 of 5: `allocationGrade`, service-allocation.ts, P3-07). A striking department works
+// at 20 % (`strikeFactor`, funding.ts) for up to 18 months; the strike ends sooner once the mean funding of
+// its buildings is back to 90 % (schools and health: the grade to 4 of 5), or when the department has no
+// finished building left. Numbers: `BALANCE.strikes` (AP-04).
 //
 // Decided once a month, at the close, after the services are allocated (`strikesSystem`): the close of
 // month M reads M's funding and load and the strike acts from the next allocation on (the UI at once, the
@@ -12,15 +13,17 @@
 // strike the same way, and a save/load in between changes nothing.
 
 import { BALANCE } from '../config/balance.ts';
-import { catalogSpec } from '../config/civic.ts';
 import type { ServiceAllocation } from '../contracts.ts';
 import { hash32, nextFloat, seedRng } from '../rng.ts';
 import type { GameState } from '../state.ts';
-import { SERVICE_KINDS, type PlaceableKind, type ServiceKind } from '../types.ts';
+import { SERVICE_KINDS, type ServiceKind } from '../types.ts';
 import { monthIndexOf } from './clock.ts';
-import { fundingEffect, meanFunding, wholeUnits } from './funding.ts';
+import { meanFunding } from './funding.ts';
+import { allocationGrade, GRADE_MAX } from './service-allocation.ts';
 import { allocateService } from './services.ts';
 import type { SimSystem } from './tick.ts';
+
+export { GRADE_MAX, placesGrade, type PlacesLoad } from './service-allocation.ts';
 
 const S = BALANCE.strikes;
 
@@ -34,9 +37,6 @@ export type PlacesStrikeService = Extract<ServiceKind, 'education' | 'health'>;
 export function strikesOverPlaces(service: ServiceKind): service is PlacesStrikeService {
   return service === 'education' || service === 'health';
 }
-
-/** The top of the places grade: places for every user. */
-export const GRADE_MAX = 5;
 
 /**
  * Chance a month that a department not on strike starts one (AP-04): `chance · shortfall^power`,
@@ -58,46 +58,12 @@ export function gradeShortfall(grade: number): number {
 }
 
 /**
- * The places grade, 0..5 (BALANCE §5: "places / users", 5 of 5 when every user has a place): `5 · places /
- * users`, at most 5; 5 without users.
- */
-export function placesGrade(places: number, users: number): number {
-  return users <= 0 ? GRADE_MAX : GRADE_MAX * Math.min(1, places / users);
-}
-
-/** Places a department has and the users that want them. */
-export interface PlacesLoad {
-  places: number;
-  users: number;
-}
-
-/**
- * Places and users of schools or health from an allocation — the interim source of the grade until P3-07
- * gives each school and clinic its SC4 grade (DECISIONS P3-D14). Places: the capacity of the working
- * buildings at their funding (`fundingEffect`), without the strike — a strike does not overcrowd its
- * own schools, or no strike could end before its term. Users: the demand of buildings within reach of a
- * working building (coverage gap `none` or `over_capacity`), whoever serves them.
- */
-export function placesLoad(state: GameState, allocation: ServiceAllocation): PlacesLoad {
-  let places = 0;
-  for (const f of allocation.facilities) {
-    if (f.status !== 'working') continue;
-    const b = state.buildingIndex.get(f.id);
-    const spec = b ? catalogSpec(b.kind) : null;
-    if (b && spec) places += wholeUnits(spec.capacity, fundingEffect(b.kind as PlaceableKind, b.funding));
-  }
-  let users = 0;
-  for (const c of allocation.consumers) if (c.gap === 'none' || c.gap === 'over_capacity') users += c.demand;
-  return { places, users };
-}
-
-/**
- * The grade a strike of schools or health reads (the hook of P3-07): `placesGrade` of `placesLoad` of
- * the service's allocation, the given one (the month close's) or a fresh one.
+ * The grade a strike of schools or health reads (P3-07): the department's places grade from the allocation
+ * of its service — the given one (the month close's) or a fresh one (`allocationGrade`: places of the working
+ * buildings at their funding without the strike over their users, BALANCE §5).
  */
 export function placesGradeOf(state: GameState, service: PlacesStrikeService, allocation?: ServiceAllocation): number {
-  const { places, users } = placesLoad(state, allocation ?? allocateService(state, service));
-  return placesGrade(places, users);
+  return allocationGrade(allocation ?? allocateService(state, service)).grade;
 }
 
 /**

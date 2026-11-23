@@ -18,6 +18,8 @@
 //
 // Effect coverage (P2-D19) of the allocated services (schools, health): served / demand for a building
 // with demand of the service, 1 for a building without demand that a working facility reaches, 0 otherwise.
+// The targets at coverage 0 and 1 are AP-15 (`places.target`, P3-07); the health ordinances multiply the
+// health target before pollution and street waste take their share.
 //
 // Carrying indicators over (records keep whole points; P2-06 calls these in growth):
 // - an upgrade (more residents on the same record): newcomers arrive neutral — `grownIndicators`;
@@ -56,23 +58,27 @@ function roundHalfAway(value: number): number {
   return Math.sign(value) * Math.round(Math.abs(value));
 }
 
+const TARGET = BALANCE.places.target;
+
 /**
  * The education an R building tends to with education coverage `coverage` (0..1): from
- * `target.education.unserved` without a school to `served` at full coverage, whole points.
+ * `places.target.education.unserved` without a school to `served` at full coverage (AP-15), whole points.
  */
 export function educationTarget(coverage: number): number {
-  const { unserved, served } = S.target.education;
+  const { unserved, served } = TARGET.education;
   return points(unserved + (served - unserved) * clamp(coverage, 0, 1));
 }
 
 /**
- * The health an R building tends to: from `unserved` to `served` by health coverage, minus
- * `pollutionPer` per point of pollution on its tile, plus `extra` (≤ 0: street waste, P2-05/P2-06);
- * never below `target.health.min`, whole points.
+ * The health an R building tends to (GAME_DESIGN proto-3 §12, AP-15): from `places.target.health.unserved`
+ * to `served` by health coverage, times the health ordinances (`ordinance`: `ordinanceFactor(state,
+ * 'healthTarget')`, ×1.10 each), minus `pollutionPer` per point of pollution on its tile, plus `extra` (≤ 0:
+ * street waste, P2-05/P2-06); never below `social.target.health.min`, whole points.
  */
-export function healthTarget(coverage: number, pollution: number, extra = 0): number {
-  const { unserved, served, pollutionPer, min } = S.target.health;
-  const value = unserved + (served - unserved) * clamp(coverage, 0, 1) + pollutionPer * pollution + extra;
+export function healthTarget(coverage: number, pollution: number, extra = 0, ordinance = 1): number {
+  const { unserved, served } = TARGET.health;
+  const { pollutionPer, min } = S.target.health;
+  const value = (unserved + (served - unserved) * clamp(coverage, 0, 1)) * ordinance + pollutionPer * pollution + extra;
   return points(Math.max(min, value));
 }
 
@@ -259,16 +265,18 @@ export function wasteHealthExtra(b: Building): number {
 }
 
 /**
- * One monthly step of health of every active R building towards its target: health coverage, the
- * pollution of its anchor tile and `extra(b)` (≤ 0) — by default the penalty of its street backlog.
+ * One monthly step of health of every active R building towards its target: health coverage, the health
+ * ordinances in force (`ordinanceFactor(state, 'healthTarget')`), the pollution of its anchor tile and
+ * `extra(b)` (≤ 0) — by default the penalty of its street backlog.
  */
 export function updateHealth(state: GameState, services: CityServices, extra: (b: Building) => number = wasteHealthExtra): void {
   const coverage = coverageMap(services.health);
+  const ordinance = ordinanceFactor(state, 'healthTarget');
   const { world } = state;
   for (const b of state.buildings) {
     if (!hasIndicators(b)) continue;
     const pollution = world.pollution[b.y * world.width + b.x] ?? 0;
-    b.health = stepIndicator(b.health, healthTarget(coverage.get(b.id) ?? 0, pollution, extra(b)), S.rate.health);
+    b.health = stepIndicator(b.health, healthTarget(coverage.get(b.id) ?? 0, pollution, extra(b), ordinance), S.rate.health);
   }
 }
 

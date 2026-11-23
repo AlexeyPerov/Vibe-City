@@ -102,9 +102,9 @@ describe('cityProblems (P2-11)', () => {
         expect({ count: entries[0]!.count, affected: entries[0]!.affected, amount: entries[0]!.amount }, `${code} ${service}`).toEqual(expected);
       }
     }
-    // At 10% the clinic has 400 places: 8 of the 20 houses next to it (45 residents each) are served in
-    // full, one partly, 11 not at all; the southern 6 are out of its reach.
-    expect(find(list, 'service_over_capacity', { service: 'health' })).toMatchObject({ count: 12, affected: 12 * 45, amount: 20 * 45 - 400 });
+    // At 10% the clinic has 50 places: 8 of the 20 houses next to it (6 patients of 45 residents each) are
+    // served in full, one partly, 11 not at all; the southern 6 are out of its reach (14.4 tiles, P3-07).
+    expect(find(list, 'service_over_capacity', { service: 'health' })).toMatchObject({ count: 12, affected: 12 * 45, amount: 20 * 6 - 50 });
     expect(find(list, 'service_out_of_range', { service: 'health' }).count).toBe(6);
     // Police has no places (P3-05): no overload; the unfunded station would reach every house, so they all
     // count under its stop, none as out of reach.
@@ -124,17 +124,23 @@ describe('cityProblems (P2-11)', () => {
     const list = problems(state);
     const road = find(list, 'facility_not_working', { reason: 'no_road' });
     const unfunded = find(list, 'facility_not_working', { reason: 'unfunded' });
+    // The park without a road; the unfunded police station and the school at 0 % (it would work without a road, P3-07).
     expect(road.count).toBe(1);
-    expect(unfunded.count).toBe(1);
+    expect(unfunded.count).toBe(2);
     // Every consumer the allocation leaves `not_working` is counted under the reason of the stopped
-    // facility that reaches it: the school (no road) for education; every house the unfunded police
-    // station's field would reach at full funding for police (P3-05) — all 26.
+    // facility that reaches it: the school for education (all 26 houses within its catalog radius of 24);
+    // every house the unfunded police station's field would reach at full funding for police (P3-05) — all 26.
     const education = gapCount(state, 'education', 'not_working');
-    expect(education.count).toBeGreaterThan(0);
-    expect(road.affected).toBe(education.affected);
+    expect(education.count).toBe(26);
     expect(unfunded).toMatchObject({ affected: 26 * 45, detail: { buildings: 26 } });
+    expect(unfunded.amount).toBe(education.amount + 26 * 45);
+    // A park serves nobody: it stands for nothing but its upkeep.
+    expect(road).toMatchObject({ affected: 0, detail: { buildings: 0 } });
     expect(road.actions).toEqual([{ kind: 'build', target: 'road' }]);
-    expect(unfunded.actions).toEqual([{ kind: 'funding', department: 'police' }]);
+    expect(unfunded.actions).toEqual([
+      { kind: 'funding', department: 'education' },
+      { kind: 'funding', department: 'police' },
+    ]);
     expect(road.exampleTile).not.toBeNull();
   });
 
@@ -155,14 +161,16 @@ describe('cityProblems (P2-11)', () => {
     expect(waste.actions[0]).toEqual({ kind: 'build', target: 'landfill' });
     expect(waste.detail.tiles).toBe(4);
 
-    // Without water and power the fixes are a pump and a plant.
+    // Without water and power the fixes are a pump and a plant (a recycling centre needs both until P3-09;
+    // a clinic works without them, P3-07).
     const dry = blankGame();
     stampPlant(dry);
-    civic(dry, 'clinic', 2, HIGHWAY_ROW + 1);
+    civic(dry, 'recycling_center', 2, HIGHWAY_ROW + 1);
+    civic(dry, 'clinic', 6, HIGHWAY_ROW + 1);
     recomputeUtilities(dry);
-    expect(find(problems(dry), 'facility_not_working', { reason: 'no_water' }).actions).toEqual([{ kind: 'build', target: DEFAULT_WATER_KIND }]);
+    expect(find(problems(dry), 'facility_not_working', { reason: 'no_water' })).toMatchObject({ count: 1, actions: [{ kind: 'build', target: DEFAULT_WATER_KIND }] });
     const dark = blankGame();
-    civic(dark, 'clinic', 2, HIGHWAY_ROW + 1);
+    civic(dark, 'recycling_center', 2, HIGHWAY_ROW + 1);
     recomputeUtilities(dark);
     expect(find(problems(dark), 'facility_not_working', { reason: 'no_power' }).actions).toEqual([{ kind: 'build', target: DEFAULT_POWER_KIND }]);
   });

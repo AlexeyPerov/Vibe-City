@@ -160,9 +160,9 @@ first steps** at the top of the Controls window (`?`) brings it back.
      today's pollution map, as the next month's update will count it (an incinerator pollutes only while
      it works). Far from homes the smoke is still drawn, and no line comes. Industrial zoning shows the
      same for the industry it will grow (at stage 1, the least it will pollute), a landfill its nuisance
-     within 3 tiles. A **service building** says how many more people it would serve — *Would treat
-     1,189 more residents*, "of 2,300 in its reach without health care now" when its capacity or nearer
-     stations leave some short; *Everyone within 16 tiles already has health care* when it would add
+     within 3 tiles. A **school or clinic** says how many more pupils or patients it would serve — *Would
+     treat 149 more patients*, "of 230 in its reach without health care now" when its places or nearer
+     ones leave some short; *Everyone within 24 tiles already has health care* when it would add
      nothing. A **police station** says in how many homes its strength would cut crime — *Would cut
      crime in 34 homes (812 residents) by up to 21* — with the crime of every home it reaches counted
      with and without it. A **fire station** says how many buildings would have more of their fires put
@@ -191,15 +191,19 @@ first steps** at the top of the Controls window (`?`) brings it back.
      work without power or water and police without a road (a marker shows what they lack); a fire
      station without a road gives 80 % of its strength and radius. Crime is bred by homes (less
      with better education, more with unemployment) and carried by the shops and factories among them;
-     police prevents up to half of it, all it can from strength 100. Schools and hospitals serve a limited
-     number of people within their radius, nearest first: a school teaches
-     500 pupils within 14 (about one resident in five is a pupil), a hospital treats 4,000 residents
-     within 16. A building out of reach of every station is *out of reach* — spare places elsewhere do
-     not help it; one in reach of a station whose places are taken is *over capacity*. A
-     service building of these works only when it is built, has a road to the highway, power and water,
-     and its department's funding is above 0 %; its capacity follows the funding (50 % funding, half the
-     places; for police and fire, half the strength and radius). Police lowers crime, fire stations put
-     out fires, schools raise education slowly (years) and hospitals raise health faster (months);
+     police prevents up to half of it, all it can from strength 100. Schools and clinics (proto-3, SimCity 4
+     numbers) have places for the homes whose centre lies within their radius of their own centre, nearest
+     first: a primary school teaches 500 pupils within 24 tiles (about one resident in five is a pupil), a
+     clinic treats 500 patients within 24 (one resident in eight is a patient). A building out of reach of
+     every school or clinic is *out of reach* — spare places elsewhere do not help it; one in reach of
+     those whose places are taken is *over capacity*, and nobody is served twice. Like police and fire,
+     schools and clinics work without a road, power and water (a marker shows what they lack); only
+     construction and 0 % funding stop them. Their funding sets the places (50 % funding, half the places;
+     above 100 % barely more) and the reach of their buses or ambulances (50 %, half the radius); for police
+     and fire it sets half the strength and radius. A school's or clinic's *grade* (the inspector and the
+     services window) is its places for the pupils or patients who want them, 5 of 5 when everyone has one;
+     overcrowded schools and clinics may go on strike. Police lowers crime, fire stations put
+     out fires, schools raise education slowly (years) and clinics raise health faster (months);
      crime, fire risk, poor education and health and street waste lower a district's desirability,
      good education and health raise it. Shortage penalties start at 1,000 residents and reach full
      strength at 5,000, so a small town needs no services yet.
@@ -321,8 +325,8 @@ tooltip always shows the exact price before you pay.
 | Plaza (2×2) | $210 | $25 | $20 | Lifts homes and shops within 6 tiles, up to +12 |
 | Police station (3×2) | $250 | $125 | $20 | Strength 200 at its centre, fading out at 24 tiles; needs no road, power or water |
 | Fire station (1×2) | $250 | $125 | $20 | Strength 200 at its centre, 50 at 24 tiles; needs no power or water, 80 % without a road |
-| Primary school (2×2) | $300 | $400 | $30 | 500 pupils within 14 tiles |
-| Clinic (2×2) | $400 | $400 | $40 | 4,000 residents within 16 tiles |
+| Primary school (2×2) | $300 | $400 | $30 | 500 pupils within 24 tiles of its centre; needs no road, power or water |
+| Clinic (2×2) | $400 | $400 | $40 | 500 patients (one in 8 residents) within 24 tiles of its centre; needs no road, power or water |
 | Landfill | $40 a tile | $4 a tile | — | Holds 2,500 units, takes 50 a month |
 | Recycling center (3×2) | $5,000 | $350 | $450 | Up to 250 units of new waste a month |
 | Waste-to-energy plant (4×4) | $25,000 | $1,000 | $2,250 | Burns 500 units a month; pollutes |

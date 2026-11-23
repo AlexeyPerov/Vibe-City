@@ -3,9 +3,10 @@ import { advance, clickTile, collectConsoleErrors, gotoGame, snapshot, view, typ
 
 // Diagnostics (P2-11): the city maps with their legends, the inspector of civic buildings and landfills,
 // the city summary with a jump to the worst place and the fix, and alerts that are not repeated every
-// month. demo-64 (regrown in P3-05) has five police and five fire stations, six primary schools, four
-// clinics, plazas, a recycling center and landfill tiles; its fire, schools and clinics fall short of the
-// city in places (overloads, out of reach); police covers it as a field of strength (no places, P3-05).
+// month. demo-64 (regrown in P3-07) has four police and three fire stations, four primary schools, four
+// clinics, plazas, a recycling center, a waste-to-energy plant and landfill tiles; its schools and clinics fall
+// short of the city in places (overloads, out of reach); police and fire cover it as fields of strength (no
+// places, P3-05, P3-06).
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -86,7 +87,13 @@ test('the city maps: buttons, legends with units, coverage and result views', as
   // Colour vision (P2-D59): the states where nothing serves a building, and a stopped station, are striped.
   const striped = await legend.locator('[data-testid="legend-item"][data-pattern="stripes"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-key')));
   expect(striped).toEqual(['out_of_range', 'not_working', 'no_road', 'facility_down']);
-  expect((await view(page)).overlay.patterned).toBeGreaterThan(0);
+  // Every home of the regrown demo city is within 24 tiles of a school (P3-07); some are out of reach of
+  // every clinic: their stripes are on the health map.
+  await page.getByTestId('overlay-health').click();
+  await expect(legend).toHaveAttribute('data-mode', 'health');
+  await expect.poll(async () => (await view(page)).overlay.patterned).toBeGreaterThan(0);
+  await page.getByTestId('overlay-education').click();
+  await expect(legend).toHaveAttribute('data-mode', 'education');
   await page.getByTestId('legend-view-result').click();
   await expect(legend).toHaveAttribute('data-view', 'result');
   await expect(legend.locator('[data-testid="legend-scale"][data-key="education"]')).toBeVisible();
@@ -121,14 +128,17 @@ test('the inspector of a fire station and of a landfill tile: status, field, upk
   await expect(info.getByTestId('info-facility')).toContainText('Strength falls to a quarter at 24 tiles from its centre');
   await expect(info.getByTestId('info-upkeep')).toHaveText(`$${details.upkeep}/month`);
   await expect(info.getByTestId('info-overloaded')).toHaveCount(0);
-  // The clinic at (27, 35) gives all it has while houses in its reach go short: the overload marker's rule
-  // (demo-64 as regrown by P3-06).
-  await clickTile(page, { x: 27, y: 35 });
+  // The primary school at (34, 42) gives all it has while homes in its reach go short: the overload marker's
+  // rule (demo-64 as regrown by P3-07) — more users than places, its grade below 5.
+  await clickTile(page, { x: 34, y: 42 });
   await expect(info.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
-  const clinic = (await snapshot(page)).selected!.building!;
-  expect(clinic.kind).toBe('clinic');
-  expect(clinic.facility!.overloaded).toBe(true);
+  const school = (await snapshot(page)).selected!.building!;
+  expect(school.kind).toBe('primary_school');
+  expect(school.facility).toMatchObject({ overloaded: true, nominal: 500, effective: 500, served: 500, radius: 24 });
+  expect(school.facility!.grade!).toBeLessThan(5);
   await expect(info.getByTestId('info-overloaded')).toBeVisible();
+  await expect(info.getByTestId('info-grade')).toContainText(`of 5: 500 places for ${Math.round(school.facility!.users!).toLocaleString('en-US')} pupils`);
+  await expect(info.getByTestId('info-facility')).toContainText('Takes pupils from homes within 24 tiles of its centre');
   // A police station (P3-05): no places and no overload — the strength at its centre and the radius of
   // its field.
   await clickTile(page, { x: 32, y: 40 });

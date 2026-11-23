@@ -37,10 +37,18 @@
       <dt>{t.serves}</dt>
       <dd class="num" data-testid="info-serves">{t.servesValue(f.served, f.demandInReach, unit)}</dd>
     {/if}
+    {#if f && f.grade !== null && f.places !== null && f.users !== null}
+      <dt>{t.grade}</dt>
+      <dd class="num" data-testid="info-grade">{t.gradeValue(f.grade, f.places, f.users, unit)}</dd>
+    {/if}
     <dt>{en.info.upkeep}</dt>
     <dd class="num" data-testid="info-upkeep">{t.upkeep(building.upkeep, building.upkeepFull)}</dd>
   </dl>
-  {#if f && f.radius > 0}<p class="small">{f.service === 'police' || f.service === 'fire' ? t.fieldRadius(f.radius, f.service) : t.reach(f.radius)}</p>{/if}
+  {#if f && f.radius > 0}
+    <p class="small">
+      {f.service === 'police' || f.service === 'fire' ? t.fieldRadius(f.radius, f.service) : f.service ? t.placesRadius(f.radius, f.service) : t.reach(f.radius)}
+    </p>
+  {/if}
   {#if f && f.shortages.length > 0}<p class="small warn" data-testid="info-shortages">{t.worksWithout(f.shortages, f.service)}</p>{/if}
   {#if f && building.kind === 'recycling_center'}<p class="small">{t.recyclingNote}</p>{/if}
   {#if f?.service && others > 0}

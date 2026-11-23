@@ -16,8 +16,8 @@ import {
 } from './diagnostics.ts';
 import { civic, troubleTown } from './diagnostics-fixtures.ts';
 import { lot, roadColumn } from './growth-fixtures.ts';
-import { footprintsDistance } from './service-allocation.ts';
-import { allocateServices } from './services.ts';
+import { withinRadius } from './service-allocation.ts';
+import { allocateServices, servicePlaces } from './services.ts';
 import { cityRisks, educationTarget } from './social.ts';
 import { decomposeLandfills } from './waste.ts';
 import { desirabilityTermsAt } from './fields.ts';
@@ -59,7 +59,7 @@ describe('zoneDiagnostics (P2-11)', () => {
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     civic(state, 'primary_school', 2, HIGHWAY_ROW + 1);
     const shop = lot(state, 5, HIGHWAY_ROW + 1, { kind: 'C' });
-    const far = lot(state, 26, HIGHWAY_ROW + 1, { kind: 'C' });
+    const far = lot(state, 28, HIGHWAY_ROW + 1, { kind: 'C' }); // 25.5 tiles from the school's centre
     recomputeUtilities(state);
     const school = (id: number) => zoneDiagnostics(state, diagnosticsContext(state), state.buildingIndex.get(id)!).services.find((s) => s.service === 'education')!;
     expect(school(shop.id)).toMatchObject({ demand: 0, gap: 'not_needed', reached: true, coverage: 1, strength: null });
@@ -113,18 +113,18 @@ describe('zoneDiagnostics (P2-11)', () => {
 });
 
 describe('facilityDiagnostics (P2-11)', () => {
-  it('status, funding, capacity, what it serves of the demand in its reach, overload', () => {
+  it('status, funding, capacity, what it serves of the demand in its reach, its grade, overload', () => {
     const { state, police, school, hospital } = troubleTown();
     const ctx = diagnosticsContext(state);
     const d = facilityDiagnostics(state, ctx, hospital);
     const spec = placeableSpec('clinic');
     const a = allocateServices(state).health;
-    // Independent: the demand of consumers with a road within its reach.
+    // Independent: the demand of consumers with a road within its radius (14.4 at 60 % ambulances) of its centre.
     let demand = 0;
     let unserved = 0;
     for (const c of a.consumers) {
       const b = state.buildingIndex.get(c.id)!;
-      if (c.gap === 'no_road' || footprintsDistance(police, b) > spec.reach) continue;
+      if (c.gap === 'no_road' || !withinRadius(hospital, b, 14.4)) continue;
       demand += c.demand;
       unserved += c.demand - c.served;
     }
@@ -133,18 +133,44 @@ describe('facilityDiagnostics (P2-11)', () => {
       shortages: [],
       department: 'health',
       funding: 10,
-      nominal: spec.capacity,
-      effective: effectiveCapacity(spec.capacity, 10),
+      nominal: spec.places,
+      effective: servicePlaces('clinic', 10),
       served: a.facilities[0]!.served,
       demandInReach: demand,
       unservedInReach: unserved,
+      places: 50,
+      users: demand,
       overloaded: true,
-      radius: spec.reach,
+      radius: 14.4,
       upkeepFull: spec.upkeep,
     });
+    expect(d.grade).toBeCloseTo((5 * 50) / demand, 12);
     expect(d.upkeep).toBeLessThan(spec.upkeep);
-    expect(facilityDiagnostics(state, ctx, school)).toMatchObject({ status: 'no_road', effective: 0, served: 0, overloaded: false });
-    expect(facilityDiagnostics(state, ctx, police)).toMatchObject({ status: 'unfunded', funding: 0, effective: 0, radius: 0 });
+    // The school works without a road (P3-07); its own funding at 0 % stops it.
+    expect(facilityDiagnostics(state, ctx, school)).toMatchObject({ status: 'unfunded', shortages: ['no_road', 'no_power', 'no_water'], effective: 0, served: 0, radius: 0, grade: null, overloaded: false });
+    expect(facilityDiagnostics(state, ctx, police)).toMatchObject({ status: 'unfunded', funding: 0, effective: 0, radius: 0, grade: null });
+  });
+
+  it('schools and health (P3-07): places and radius at their funding, works without a road, power and water', () => {
+    const state = blankGame({ highwayRow: null });
+    const school = civic(state, 'secondary_school', 2, 2);
+    const ctx = diagnosticsContext(state);
+    expect(facilityDiagnostics(state, ctx, school)).toMatchObject({
+      status: 'working',
+      shortages: ['no_road', 'no_power', 'no_water'],
+      service: 'education',
+      nominal: 750,
+      effective: 750,
+      radius: 32,
+      served: 0,
+      places: 750,
+      users: 0,
+      grade: 5,
+      overloaded: false,
+    });
+    school.fleetFunding = 50;
+    school.funding = 110;
+    expect(facilityDiagnostics(state, diagnosticsContext(state), school)).toMatchObject({ effective: servicePlaces('secondary_school', 110), radius: 16 });
   });
 
   it('police (P3-05): strength at its centre and the radius of its field at its funding, what it works without', () => {

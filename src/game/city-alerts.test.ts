@@ -103,9 +103,9 @@ describe('CityAlerts (P2-11)', () => {
     const { state } = troubleTown();
     const ctx = diagnosticsContext(state);
     const overload = alertConditions(state, ctx).find((c) => c.slot === 'overload:health')!;
-    // 500 residents unserved of 1 170 needed: well above 25 and 5%.
-    expect(overload).toMatchObject({ raise: true, measure: 500 });
-    applyDepartmentFunding(state, 'health', 60); // 2 400 places for 900 next to it: none left short
+    // 70 patients unserved of 156 needed (50 places for the 120 next to it): well above 25 and 5%.
+    expect(overload).toMatchObject({ raise: true, measure: 70 });
+    applyDepartmentFunding(state, 'health', 60); // 300 places for 120 next to it (radius 14.4): none left short
     expect(alertConditions(state, diagnosticsContext(state)).some((c) => c.slot === 'overload:health')).toBe(false);
     // Police has no places (P3-05): it never overloads.
     expect(alertConditions(state, ctx).some((c) => c.slot === 'overload:police')).toBe(false);

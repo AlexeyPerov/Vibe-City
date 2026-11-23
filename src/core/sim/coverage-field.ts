@@ -97,8 +97,8 @@ export function sourceStrengthAt(s: CoverageSource, x: number, y: number): numbe
   return s.strength - ((s.strength - s.edge) * Math.sqrt(d2)) / s.radius;
 }
 
-/** The tiles a source may reach, clipped to the map: inclusive column and row ranges. */
-export function sourceBox(s: CoverageSource, width: number, height: number): { x0: number; y0: number; x1: number; y1: number } {
+/** The tiles a source (or any circle around a footprint centre) may reach, clipped to the map: inclusive column and row ranges. */
+export function sourceBox(s: Pick<CoverageSource, 'cx' | 'cy' | 'radius'>, width: number, height: number): { x0: number; y0: number; x1: number; y1: number } {
   return {
     x0: Math.max(0, Math.ceil(s.cx - s.radius - 0.5)),
     y0: Math.max(0, Math.ceil(s.cy - s.radius - 0.5)),

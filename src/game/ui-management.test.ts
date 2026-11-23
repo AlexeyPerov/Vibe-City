@@ -8,6 +8,7 @@ import { forecast } from '../core/sim/forecast.ts';
 import { loanSchedule, newLoan, operatingExpenses } from '../core/sim/finance.ts';
 import { parkEffectAt, parkShare } from '../core/sim/parks.ts';
 import { allocateServices, fireCoverage, policeCoverage, policeShare } from '../core/sim/services.ts';
+import { allocationGrade } from '../core/sim/service-allocation.ts';
 import { wasteCapacities } from '../core/sim/waste.ts';
 import type { GameState } from '../core/state.ts';
 import { DEPARTMENTS, SERVICE_KINDS, ZoneType, type PlaceableKind } from '../core/types.ts';
@@ -155,7 +156,7 @@ describe('budget window: the numbers are the core numbers', () => {
       }
       const waste = s.services!.waste.capacities;
       expect(waste.recycling + waste.incineration + waste.intake).toBe(previews[5]!.capacity);
-      expect(s.services!.services.find((x) => x.service === 'education')!.capacity).toBe(level === 0 ? 0 : (placeableSpec('primary_school').capacity * level) / 100);
+      expect(s.services!.services.find((x) => x.service === 'education')!.capacity).toBe(level === 0 ? 0 : (placeableSpec('primary_school').places * level) / 100);
       session.step(DAYS);
       const report = session.state.economy.lastMonth!;
       for (const p of previews) expect(report.expenses[p.department], `${p.department} paid at ${level}%`).toBe(p.upkeep);
@@ -295,8 +296,11 @@ describe('services window', () => {
       const unserved = Object.values(v.unserved).reduce((n, x) => n + x, 0);
       expect(unserved).toBe(a.demand - a.served);
       expect(Object.values(v.statuses).reduce((n, x) => n + x, 0)).toBe(v.facilities);
+      // The places grade of the department (P3-07): what a strike reads.
+      expect(v.grade).toBe(v.statuses.working > 0 ? allocationGrade(a).grade : null);
     }
     expect(s.services.map((v) => v.service)).toEqual([...SERVICE_KINDS]);
+    expect(s.services.slice(0, 2).map((v) => v.grade)).toEqual([null, null]);
     // Police: strength instead of places — residents with full police of all, the rest weak or without.
     const c = policeCoverage(session.state);
     expect(s.services[0]).toMatchObject({ statuses: { working: 2 }, nominal: 400, capacity: 400, demand: c.residents, served: c.protected, load: null });
@@ -311,7 +315,7 @@ describe('services window', () => {
 
     bridge.setFunding('education', 0);
     const off = watched(bridge).services!.services[2]!;
-    expect(off).toMatchObject({ capacity: 0, served: 0, statuses: { unfunded: 1, working: 0 } });
+    expect(off).toMatchObject({ capacity: 0, served: 0, grade: null, statuses: { unfunded: 1, working: 0 } });
     expect(off.unserved.not_working).toBeGreaterThan(0); // the houses by the road; the far row has `no_road`
     expect(off.unserved.not_working + off.unserved.no_road).toBe(off.demand);
     expect(off.unserved.no_road).toBe(s.services[2]!.unserved.no_road);

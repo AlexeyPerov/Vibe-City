@@ -2,9 +2,12 @@
 // the maps, the inspector and the alerts are checked against independent counts on it.
 //
 // 32×32, highway on row 4, a power plant and a water pump at its right end, a street down column 10.
-// - clinic (`hospital`) at (11, 6), health funded at 10%: the 20 houses next to it ask for more than it has
-//   (`over_capacity`); 6 houses further south (rows 24–29) are beyond its radius (`out_of_range`);
-// - school at (24, 20), 14 tiles from any road: `no_road`, the houses in its radius are `not_working`;
+// - clinic (`hospital`) at (11, 6), health funded at 10% (50 places) with its ambulances at 60% (radius
+//   14.4, P3-07): the 20 houses next to it ask for more than it has (`over_capacity`); 6 houses further
+//   south (rows 24–29, 17.5 tiles and more from its centre) are beyond its radius (`out_of_range`);
+// - school at (24, 20) with its own funding at 0%: `unfunded` (proto-3 P3-07: schools work without a road),
+//   every house within its catalog radius (24) is `not_working`;
+// - park at (24, 24), 14 tiles from any road: `no_road`;
 // - police station at (6, 6) with police funded at 0%: `unfunded` — its field would reach every house
 //   (radius 24), so none has police (proto-3 P3-05: police has no places, the clinic took its place
 //   as the overloaded facility);
@@ -27,7 +30,10 @@ export interface TroubleTown {
   state: GameState;
   /** The police station, unfunded. */
   police: Building;
+  /** The school, its own funding at 0%. */
   school: Building;
+  /** A park without a road. */
+  park: Building;
   /** The clinic, at its limit. */
   hospital: Building;
   /** The 20 houses by the clinic (rows 9–18, columns 8 and 12). */
@@ -49,6 +55,7 @@ export function troubleTown(): TroubleTown {
   roadColumn(state, 10, HIGHWAY_ROW + 1, 31);
   const hospital = civic(state, 'clinic', 11, 6);
   const school = civic(state, 'primary_school', 24, 20);
+  const park = civic(state, 'park', 24, 24);
   const police = civic(state, 'police_station', 6, 6);
   const near: Building[] = [];
   for (let y = 9; y <= 18; y++) for (const x of [8, 12]) near.push(lot(state, x, y, { level: 3 }));
@@ -65,8 +72,10 @@ export function troubleTown(): TroubleTown {
     .sort((a, b) => a - b)
     .map((tile) => ({ tile, stored: BALANCE.waste.landfill.capacityPerTile, remainder: 0 }));
   applyDepartmentFunding(state, 'health', 10);
+  hospital.fleetFunding = 60;
   applyDepartmentFunding(state, 'police', 0);
+  school.funding = 0;
   recomputeUtilities(state);
   state.stats = { ...state.stats, ...computeStats(state) };
-  return { state, police, school, hospital, near, far, landfillTiles };
+  return { state, police, school, park, hospital, near, far, landfillTiles };
 }

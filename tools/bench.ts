@@ -32,7 +32,7 @@ import { hashState } from '../src/core/hash.ts';
 import type { Command } from '../src/core/rules/commands.ts';
 import { computeStats } from '../src/core/sim/economy.ts';
 import { hasRoadAccess } from '../src/core/sim/growth-rules.ts';
-import { allocate, footprintsDistance, type AllocationConsumer, type AllocationFacility } from '../src/core/sim/service-allocation.ts';
+import { allocate, withinRadius, type AllocationConsumer, type AllocationFacility } from '../src/core/sim/service-allocation.ts';
 import { buildField, COVERAGE_SERVICES, coverageSources } from '../src/core/sim/coverage-field.ts';
 import { findHotspots, fireHazard } from '../src/core/sim/fires.ts';
 import { serviceDemandOf, serviceFacilities } from '../src/core/sim/services.ts';
@@ -204,7 +204,7 @@ function servicePairs(state: GameState): ServicePairs[] {
     let admissible = 0;
     for (const f of facilities) {
       if (f.status !== 'working' || f.effective === 0) continue;
-      for (const c of consumers) if (c.road && c.demand > 0 && footprintsDistance(f, c) <= f.radius) admissible++;
+      for (const c of consumers) if (c.road && c.demand > 0 && withinRadius(f, c, f.radius)) admissible++;
     }
     const a = allocate(service, facilities, consumers);
     return {
@@ -266,13 +266,13 @@ function lcg(seed: number): () => number {
 
 /**
  * One service on a synthetic map: a consumer (10 units) on 60 % of the tiles, `facilities` clinics of the
- * catalogue at random places (police has no places since P3-05) — with 25 every clinic is over capacity,
+ * catalogue at random places (radius 24 from the centre, P3-07; police and fire have no places) — with 25 every clinic is over capacity,
  * with 400 their reaches overlap many times. The admissible pairs follow facilities × the consumers within
  * their radius, not facilities × all consumers.
  */
 function allocationScaling(): ScalingResult[] {
   const out: ScalingResult[] = [];
-  const spec = { ...placeableSpec('clinic'), radius: placeableSpec('clinic').reach };
+  const spec = placeableSpec('clinic');
   for (const size of [128, 256]) {
     const rnd = lcg(size);
     const consumers: AllocationConsumer[] = [];
@@ -285,12 +285,13 @@ function allocationScaling(): ScalingResult[] {
         w: 2,
         h: 2,
         status: 'working',
-        nominal: spec.capacity,
-        effective: spec.capacity,
+        nominal: spec.places,
+        places: spec.places,
+        effective: spec.places,
         radius: spec.radius,
       }));
       let admissible = 0;
-      for (const f of facilities) for (const c of consumers) if (footprintsDistance(f, c) <= f.radius) admissible++;
+      for (const f of facilities) for (const c of consumers) if (withinRadius(f, c, f.radius)) admissible++;
       allocate('health', facilities, consumers);
       out.push({
         size,

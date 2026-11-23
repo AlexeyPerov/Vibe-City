@@ -63,13 +63,13 @@ describe('proto-2 and proto-3 contracts (P2-00, P3-00)', () => {
 
   it('allocation: nobody over 100%, facilities and consumers add up, a stopped facility has no capacity', () => {
     const a: ServiceAllocation = {
-      service: 'police',
+      service: 'education',
       demand: 30,
       served: 25,
       facilities: [
-        { id: 7, status: 'working', nominal: 20, effective: 20, served: 20 },
-        { id: 9, status: 'working', nominal: 20, effective: 10, served: 5 },
-        { id: 11, status: 'no_power', nominal: 20, effective: 0, served: 0 },
+        { id: 7, status: 'working', nominal: 20, places: 20, effective: 20, served: 20, users: 20 },
+        { id: 9, status: 'working', nominal: 20, places: 10, effective: 10, served: 5, users: 5 },
+        { id: 11, status: 'unfunded', nominal: 20, places: 0, effective: 0, served: 0, users: 0 },
       ],
       consumers: [
         { id: 1, demand: 20, served: 20, coverage: 1, gap: 'none' },
@@ -79,7 +79,11 @@ describe('proto-2 and proto-3 contracts (P2-00, P3-00)', () => {
     };
     expect(allocationIssue(a)).toBeNull();
     expect(allocationIssue({ ...a, consumers: [{ ...a.consumers[0]!, served: 21 }, a.consumers[1]!] })).toMatch(/consumer 1/);
-    expect(allocationIssue({ ...a, facilities: [{ ...a.facilities[2]!, effective: 5 }] })).toMatch(/no_power but has capacity/);
+    expect(allocationIssue({ ...a, facilities: [{ ...a.facilities[2]!, effective: 5 }] })).toMatch(/unfunded but has places or users/);
+    expect(allocationIssue({ ...a, facilities: [a.facilities[0]!, a.facilities[1]!, { ...a.facilities[2]!, users: 3 }] })).toMatch(/unfunded but has places or users/);
+    // Users (P3-07): at least what it serves, finite; places whole.
+    expect(allocationIssue({ ...a, facilities: [{ ...a.facilities[0]!, users: 19 }, a.facilities[1]!, a.facilities[2]!] })).toMatch(/fewer users/);
+    expect(allocationIssue({ ...a, facilities: [{ ...a.facilities[0]!, places: 2.5 }, a.facilities[1]!, a.facilities[2]!] })).toMatch(/facility 7/);
     expect(allocationIssue({ ...a, served: 26 })).toMatch(/totals/);
     expect(allocationIssue({ ...a, facilities: a.facilities.slice(1) })).toMatch(/facilities served 5/);
     // Coverage and gap follow what was served.

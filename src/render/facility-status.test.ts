@@ -88,8 +88,8 @@ describe('overload', () => {
     recomputeUtilities(state);
     // 280 pupils, the school takes 500 at full funding: enough.
     expect(overloadedServices(state, allocateServices(state)).has(school.id)).toBe(false);
-    // At 50% it takes 250: the nearest houses are served, the rest are over capacity.
-    expect(run(state, { type: 'setFunding', department: 'education', level: 50 }).result.ok).toBe(true);
+    // Its staff at 50% (buses at 100 %, P3-07) take 250: the nearest houses are served, the rest are over capacity.
+    expect(run(state, { type: 'setBuildingFunding', id: school.id, funding: 50 }).result.ok).toBe(true);
     expect(overloadedServices(state, allocateServices(state)).has(school.id)).toBe(true);
     expect(facilityVisuals(state, overloadedServices(state, allocateServices(state)))[0]?.marker).toBe('overloaded');
   });

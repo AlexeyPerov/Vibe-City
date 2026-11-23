@@ -31,7 +31,8 @@ import { buildingUpkeepOf, effectiveCapacity, roundMoney } from './finance.ts';
 import { fundingOf } from './funding.ts';
 import { densityAllows, hasRoadAccess, MERGE_DENSITY } from './growth-rules.ts';
 import { isParkBuilding, parkBonusAt, parkBonusOf, parkField, parkShare, footprintDistance } from './parks.ts';
-import { footprintsDistance } from './service-allocation.ts';
+import { facilityGrade, withinRadius } from './service-allocation.ts';
+import { ordinanceFactor } from './ordinances.ts';
 import { coverageField, coverageSource, footprintStrength, sourceStrengthAt, stationFactor, type CoverageField, type CoverageService } from './coverage-field.ts';
 import { extinguishChance, fireHazard, hotspotOf, type FireHazard, type Hotspot } from './fires.ts';
 import { allocateServices, allocationFacility, facilityShortages, facilityStatus, type CityServices, type FacilityShortage } from './services.ts';
@@ -261,7 +262,7 @@ export function zoneDiagnostics(state: GameState, ctx: DiagnosticsContext, b: Bu
     flammability: b.state === 'construction' ? null : Math.round(ctx.hazard.flammability.get(b.id) ?? 0),
     hotspot: b.state === 'construction' ? null : hotspotOf(ctx.hazard, b),
     education: home ? { value: b.education, target: educationTarget(cover('education')) } : null,
-    health: home ? { value: b.health, target: healthTarget(cover('health'), pollution, wasteHealthExtra(b)) } : null,
+    health: home ? { value: b.health, target: healthTarget(cover('health'), pollution, wasteHealthExtra(b), ordinanceFactor(state, 'healthTarget')) } : null,
     backlog: backlogOf(state, b),
     density: densityLimit(state, b, b),
   };
@@ -283,42 +284,46 @@ export interface FacilityDiagnostics {
   /**
    * Capacity at 100% funding and now (0 unless working), in the service's units or waste units a month.
    * Police and fire: strength at the centre of its field (P3-05, P3-06), at 100 % and now (funding curve,
-   * strike and, for fire, the road factor).
+   * strike and, for fire, the road factor). Schools and health: places at 100 % and this month (staff
+   * funding curve and strike, P3-07).
    */
   nominal: number;
   effective: number;
   /**
-   * Chebyshev reach from the footprint; 0 for parks' own rule (see `ParkDiagnostics`) and waste plants.
-   * Police and fire: the radius of its field now, tiles from the centre (Euclidean), one decimal.
+   * 0 for parks' own rule (see `ParkDiagnostics`) and waste plants. Police and fire: the radius of their
+   * field now; schools and health: the radius they take pupils or patients from at their bus or ambulance
+   * funding (P3-07) — tiles from the centre (Euclidean), one decimal.
    */
   radius: number;
   service: ServiceKind | null;
-  /** Service facilities: units it serves now (`null` for other kinds). */
+  /** Schools and health: units it serves now (`null` for other kinds). */
   served: number | null;
-  /** Service facilities: demand of the consumers with a road within its radius, and what of it is unserved. */
+  /** Schools and health: demand of the consumers with a road within its radius, and what of it is unserved. */
   demandInReach: number | null;
   unservedInReach: number | null;
+  /**
+   * Schools and health (P3-07): its places without the strike, its users (what it serves plus its share of
+   * the demand unmet in its radius) and its grade 0–5 (`facilityGrade`); `null` for other kinds or while it
+   * does not work.
+   */
+  places: number | null;
+  users: number | null;
+  grade: number | null;
   /** Works at its limit while people it reaches go short (the overload marker, P2-08). */
   overloaded: boolean;
 }
 
 /**
  * Service facilities giving all they can while a consumer within their radius goes short of places
- * (`over_capacity`): the facility is the bottleneck, not the distance. The overload marker (P2-08)
- * and the inspector read this one rule.
+ * (`over_capacity`): the facility is the bottleneck, not the distance — it has more users than it serves
+ * (P3-07: its users are what it serves plus its share of the demand unmet in its radius). The overload
+ * marker (P2-08) and the inspector read this one rule.
  */
-export function overloadedServices(state: GameState, services: CityServices): Set<number> {
+export function overloadedServices(_state: GameState, services: CityServices): Set<number> {
   const out = new Set<number>();
   for (const service of ALLOCATED_SERVICES) {
-    const a = services[service];
-    const short = a.consumers.filter((c) => c.gap === 'over_capacity').map((c) => state.buildingIndex.get(c.id)).filter((b) => b !== undefined);
-    if (short.length === 0) continue;
-    for (const f of a.facilities) {
-      if (f.status !== 'working' || f.effective <= 0 || f.served < f.effective) continue;
-      const b = state.buildingIndex.get(f.id);
-      if (!b || !isCivicKind(b.kind)) continue;
-      const radius = placeableSpec(b.kind).reach;
-      if (short.some((c) => footprintsDistance(b, c) <= radius)) out.add(f.id);
+    for (const f of services[service].facilities) {
+      if (f.status === 'working' && f.effective > 0 && f.served >= f.effective && f.users > f.served + 1e-9) out.add(f.id);
     }
   }
   return out;
@@ -359,10 +364,6 @@ export function facilityDiagnostics(
   const funding = fundingOf(state, b);
   const status = facilityStatus(state, b);
   const service = serviceOf(b.kind);
-  let served: number | null = null;
-  let demandInReach: number | null = null;
-  let unservedInReach: number | null = null;
-  let overloaded = false;
   const shortages = facilityShortages(state, b);
   if (service === 'police' || service === 'fire') {
     // No places: the field's strength at its centre and its radius, at its funding, the strike and (fire)
@@ -384,24 +385,48 @@ export function facilityDiagnostics(
       served: null,
       demandInReach: null,
       unservedInReach: null,
+      places: null,
+      users: null,
+      grade: null,
       overloaded: false,
     };
   }
   if (service) {
+    // Schools and health (P3-07): places in a radius from the centre, at its funding, strike and buses.
     const a = ctx.services[service];
-    served = a.facilities.find((f) => f.id === b.id)?.served ?? 0;
-    demandInReach = 0;
-    unservedInReach = 0;
+    const facility = allocationFacility(state, b);
+    const load = a.facilities.find((f) => f.id === b.id);
+    const working = status === 'working';
+    let demandInReach = 0;
+    let unservedInReach = 0;
     for (const c of a.consumers) {
       const consumer = state.buildingIndex.get(c.id);
-      if (!consumer || c.gap === 'no_road' || footprintsDistance(b, consumer) > spec.reach) continue;
+      if (!working || !consumer || c.gap === 'no_road' || !withinRadius(b, consumer, facility.radius)) continue;
       demandInReach += c.demand;
       unservedInReach += c.demand - c.served;
     }
-    overloaded = overloadedServices(state, ctx.services).has(b.id);
-  } else if (spec.role === 'waste') {
-    overloaded = overloadedWastePlants(state, wasteReport).has(b.id);
+    return {
+      kind: b.kind,
+      status,
+      shortages,
+      department,
+      funding,
+      upkeep: roundMoney(buildingUpkeepOf(state, b)),
+      upkeepFull: spec.upkeep,
+      nominal: spec.places,
+      effective: load?.effective ?? facility.effective,
+      radius: working ? Math.round(facility.radius * 10) / 10 : 0,
+      service,
+      served: load?.served ?? 0,
+      demandInReach,
+      unservedInReach,
+      places: working ? (load?.places ?? facility.places) : null,
+      users: working ? (load?.users ?? 0) : null,
+      grade: load ? facilityGrade(load) : null,
+      overloaded: overloadedServices(state, ctx.services).has(b.id),
+    };
   }
+  const overloaded = spec.role === 'waste' && overloadedWastePlants(state, wasteReport).has(b.id);
   return {
     kind: b.kind,
     status,
@@ -411,12 +436,15 @@ export function facilityDiagnostics(
     upkeep: roundMoney(buildingUpkeepOf(state, b)),
     upkeepFull: spec.upkeep,
     nominal: spec.capacity,
-    effective: service ? allocationFacility(state, b).effective : status === 'working' ? effectiveCapacity(spec.capacity, funding) : 0,
+    effective: status === 'working' ? effectiveCapacity(spec.capacity, funding) : 0,
     radius: spec.reach,
     service,
-    served,
-    demandInReach,
-    unservedInReach,
+    served: null,
+    demandInReach: null,
+    unservedInReach: null,
+    places: null,
+    users: null,
+    grade: null,
     overloaded,
   };
 }

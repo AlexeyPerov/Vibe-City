@@ -9,10 +9,9 @@ import type { TilePatternPlugin } from './tile-pattern-plugin.ts';
 
 describe('effectArea (P2-08 for P2-09)', () => {
   it('grows the footprint by the catalog reach, clipped to the map, oblong footprints included; none for utilities', () => {
-    const r = placeableSpec('primary_school').reach;
-    expect(r).toBeGreaterThan(0);
-    expect(effectArea('primary_school', 30, 30, 64, 64)).toEqual({ x: 30 - r, y: 30 - r, w: 2 + 2 * r, h: 2 + 2 * r });
-    expect(effectArea('primary_school', 0, 0, 64, 64)).toEqual({ x: 0, y: 0, w: 2 + r, h: 2 + r });
+    // Schools and health (P3-07): the square around the circle of 24 tiles from the centre (31, 31) of a 2×2.
+    expect(effectArea('primary_school', 30, 30, 64, 64)).toEqual({ x: 7, y: 7, w: 48, h: 48 });
+    expect(effectArea('primary_school', 0, 0, 64, 64)).toEqual({ x: 0, y: 0, w: 25, h: 25 });
     // Police and fire (P3-05, P3-06): the square around the circle of the field, 24 tiles from the centre:
     // (31.5, 31) of the 3×2 police station, (30.5, 31) of the 1×2 fire station.
     expect(effectArea('police_station', 30, 30, 128, 128)).toEqual({ x: 7, y: 7, w: 49, h: 48 });

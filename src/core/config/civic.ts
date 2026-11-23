@@ -7,7 +7,8 @@
 // it, so they cannot disagree. Several kinds share a service: ask `kindsOf(service)`, never "the" kind.
 //
 // Until their proto-3 owners rewrite the systems, the proto-2 rules read the record's bridge fields
-// (`buildDays`, `needs`, `powerUse`, `waterUse`, `capacity`, `reach`, `pollution`, DECISIONS P3-D09),
+// (`buildDays`, `needs`, `powerUse`, `waterUse`, `capacity`, `reach`, `pollution`, DECISIONS P3-D09; the four
+// services left `capacity` and `reach` with P3-05–P3-07),
 // derived here from the SC4 numbers through `BALANCE.bridge`. Pure data: no procgen or render imports.
 // R/C/I are not here: they grow, and their numbers are the stage tables of `BALANCE.buildings`.
 
@@ -112,14 +113,14 @@ export interface PlaceableSpec {
   powerUse: number;
   waterUse: number;
   /**
-   * Output at 100 % in proto-2 units: power or water of a utility (network units), places of a service
-   * in the proto-2 allocation, waste units a month of a waste plant; 0 for parks, police and fire (a
-   * coverage field of `strength` and `radius` since P3-05, P3-06).
+   * Output at 100 % in proto-2 units: power or water of a utility (network units), waste units a month of
+   * a waste plant; 0 for parks and the four services (police and fire: a coverage field of `strength` and
+   * `radius` since P3-05, P3-06; schools and health: `places` within `radius` since P3-07).
    */
   capacity: number;
   /**
-   * Proto-2 reach of an allocated service or park: Chebyshev tiles from the nearest footprint tile; 0 — the
-   * whole road network, or no reach of this kind (police and fire: `radius`, Euclidean from the centre, P3-05, P3-06).
+   * Proto-2 reach of a park: Chebyshev tiles from the nearest footprint tile; 0 — the whole road network,
+   * or no reach of this kind (the four services: `radius`, Euclidean from the centre, P3-05–P3-07).
    */
   reach: number;
   /** Source of the proto-2 pollution field while active (power plants, the burning waste plant); `null` otherwise. */
@@ -201,9 +202,12 @@ function base(n: Common, needs: PlaceableSpec['needs'], buildDays: number, draws
   };
 }
 
-/** Proto-2 services, recycling and the incinerator needed a road, power and water (bridge until P3-07, P3-09). */
+/** Recycling and the waste-to-energy plant need a road, power and water (bridge until P3-09). */
 const NEEDS_ALL = { road: true, power: true, water: true } as const;
-/** Police and fire work without a road, power and water (GAME_DESIGN proto-3 §10–§11, P3-05, P3-06); they still draw them when they can. */
+/**
+ * Police, fire, schools and health work without a road, power and water (GAME_DESIGN proto-3 §10–§12,
+ * P3-05–P3-07); they still draw them when they can.
+ */
 const NEEDS_NONE = { road: false, power: false, water: false } as const;
 const DRAWS_ALL = { power: true, water: true } as const;
 /** Parks and power plants needed a road (to the network they feed or that reaches them). */
@@ -241,15 +245,15 @@ function serviceSpecs(): PlaceableSpec[] {
   ];
   for (const [service, table] of places) {
     for (const [kind, n] of rows(table)) {
+      // Places in a radius from the centre (P3-07): no proto-2 capacity or reach; they work without a road,
+      // power and water (SC4) and draw them when they can, like police and fire.
       out.push({
-        ...base({ ...n, kind, role: service }, NEEDS_ALL, BR.buildDays[service]),
+        ...base({ ...n, kind, role: service }, NEEDS_NONE, BR.buildDays[service], DRAWS_ALL),
         buildingFunding: true,
         fleetShare: n.fleetUpkeep / n.upkeep,
         radius: n.radius,
         places: n.places,
         service,
-        capacity: Math.round(n.places * BR.serviceCapacity[service]),
-        reach: Math.round(n.radius * BR.serviceReach[service]),
       });
     }
   }

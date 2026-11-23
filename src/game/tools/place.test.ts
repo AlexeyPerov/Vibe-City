@@ -49,8 +49,13 @@ describe('civic placement tools (P2-09)', () => {
 
   it('warns before buying what will not work, without blocking: no road, power or water, no funding', () => {
     const state = blankGame({ funds: 100_000 });
-    expect(previewOf(state, 'place-hospital', 10, NEAR)).toMatchObject({ severity: 'ok', warnings: ['no_power', 'no_water'] });
-    expect(previewOf(state, 'place-school', 10, 20)).toMatchObject({ severity: 'ok', warnings: ['no_road', 'no_power', 'no_water'] });
+    expect(previewOf(state, 'place-recycling', 10, NEAR)).toMatchObject({ severity: 'ok', warnings: ['no_power', 'no_water'] });
+    expect(previewOf(state, 'place-recycling', 10, 20)).toMatchObject({ severity: 'ok', warnings: ['no_road', 'no_power', 'no_water'] });
+    // Schools and health work without a road, power and water (P3-07): nothing to warn about.
+    expect(previewOf(state, 'place-hospital', 10, NEAR)).toMatchObject({ severity: 'ok', warnings: [] });
+    expect(previewOf(state, 'place-school', 10, 20)).toMatchObject({ severity: 'ok', warnings: [] });
+    applyDepartmentFunding(state, 'education', 0);
+    expect(previewOf(state, 'place-school', 10, 20)).toMatchObject({ severity: 'ok', warnings: ['unfunded'] });
     expect(previewOf(state, 'place-park', 10, NEAR)).toMatchObject({ severity: 'ok', warnings: [] });
     applyDepartmentFunding(state, 'parks', 0);
     expect(previewOf(state, 'place-plaza', 10, NEAR)).toMatchObject({ severity: 'ok', warnings: ['unfunded'] });
@@ -120,12 +125,12 @@ describe('civic placement tools (P2-09)', () => {
   });
 
   it('not enough money: blocked and named, but the warnings still show what it would lack', () => {
-    const clinic = placeableSpec('clinic');
-    const state = blankGame({ funds: clinic.cost - 1 });
-    const p = previewOf(state, 'place-hospital', 10, NEAR);
+    const plant = placeableSpec('recycling_center');
+    const state = blankGame({ funds: plant.cost - 1 });
+    const p = previewOf(state, 'place-recycling', 10, NEAR);
     expect(p).toMatchObject({ severity: 'blocked', issue: 'insufficient_funds', warnings: ['no_power', 'no_water'] });
     expect(p.okTiles).toEqual([]);
-    expect(p.badTiles).toHaveLength(clinic.w * clinic.h);
+    expect(p.badTiles).toHaveLength(plant.w * plant.h);
     expect(run(state, p.cmd).spent).toBe(0);
     expect(state.buildings).toHaveLength(0);
   });

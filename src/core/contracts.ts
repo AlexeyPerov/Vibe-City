@@ -239,14 +239,21 @@ export type FacilityStatus = 'working' | 'construction' | 'no_road' | 'no_power'
 export interface FacilityLoad {
   id: number;
   status: FacilityStatus;
-  /** Catalog capacity at 100% funding. */
+  /** Catalog places at 100% funding. */
   nominal: number;
   /**
-   * Capacity at its funding and strike while working (`serviceCapacity`, P3-02: up to +10 % above 100 %
-   * funding, so it may exceed `nominal`), else 0.
+   * Places at its staff funding without the strike while working (`servicePlaces`, P3-02: up to +10 % above
+   * 100 % funding, so it may exceed `nominal`), else 0 — what its grade counts (P3-07).
    */
+  places: number;
+  /** Places this month: `places` with its department's strike while working, else 0. */
   effective: number;
   served: number;
+  /**
+   * Who uses it (P3-07): what it serves plus an equal share of the demand still unmet in its radius among
+   * the working facilities that reach it; ≥ `served`, not whole. Its grade is `placesGrade(places, users)`.
+   */
+  users: number;
 }
 
 /**
@@ -262,7 +269,7 @@ export const COVERAGE_GAPS: readonly CoverageGap[] = ['none', 'no_road', 'out_of
 export interface ConsumerCoverage {
   /** R/C/I building id. */
   id: number;
-  /** Whole demand units (`services.demand`), ≥ 1: buildings without demand are not consumers. */
+  /** Whole demand units (`places.demand`: pupils, patients), ≥ 1: buildings without demand are not consumers. */
   demand: number;
   served: number;
   /** served / demand, 0..1. */
@@ -272,9 +279,9 @@ export interface ConsumerCoverage {
 }
 
 /**
- * Result of one service's monthly allocation: pairs facility–consumer within the radius, by distance,
- * then facility id, then consumer id; each step takes min(remaining capacity, unmet demand), so a
- * consumer is never served twice and coverage never exceeds 1. Derived, not saved.
+ * Result of one service's monthly allocation: pairs facility–consumer within the radius (Euclidean between
+ * footprint centres, P3-07), by distance, then facility id, then consumer id; each step takes min(remaining
+ * places, unmet demand), so a consumer is never served twice and coverage never exceeds 1. Derived, not saved.
  */
 export interface ServiceAllocation {
   service: ServiceKind;
@@ -312,8 +319,9 @@ export function allocationIssue(a: ServiceAllocation): string | null {
   }
   let given = 0;
   for (const f of a.facilities) {
-    if (!isWhole(f.nominal) || !isWhole(f.effective) || !isWhole(f.served, 0, f.effective)) return `facility ${f.id}: served outside 0..effective`;
-    if (f.status !== 'working' && f.effective !== 0) return `facility ${f.id}: ${f.status} but has capacity`;
+    if (!isWhole(f.nominal) || !isWhole(f.places) || !isWhole(f.effective) || !isWhole(f.served, 0, f.effective)) return `facility ${f.id}: served outside 0..effective`;
+    if (!Number.isFinite(f.users) || f.users < f.served - 1e-9) return `facility ${f.id}: fewer users than served`;
+    if (f.status !== 'working' && (f.effective !== 0 || f.places !== 0 || f.users !== 0)) return `facility ${f.id}: ${f.status} but has places or users`;
     given += f.served;
   }
   if (!ascendingIds(a.consumers.map((c) => c.id)) || !ascendingIds(a.facilities.map((f) => f.id)) || !ascendingIds(a.reached)) {

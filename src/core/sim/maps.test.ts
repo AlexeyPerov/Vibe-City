@@ -35,7 +35,7 @@ describe('mapData (P2-11)', () => {
     const police0 = mapData(state, 'police', 'coverage', ctx);
     expect(police0.cells[police.y * state.world.width + police.x]).toBe(MapCell.facility_down);
     expect([...police0.cells].filter((c) => c === MapCell.value)).toEqual([]);
-    // The school has no road: shown as stopped on its map.
+    // The school is unfunded (it would work without a road, P3-07): shown as stopped on its map.
     const school = mapData(state, 'education', 'coverage', ctx);
     expect(school.cells[20 * state.world.width + 24]).toBe(MapCell.facility_down);
   });

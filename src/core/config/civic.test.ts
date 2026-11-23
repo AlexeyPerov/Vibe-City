@@ -101,8 +101,8 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
       expect(DEPARTMENTS).toContain(s.department);
       expect(s.expenseLine).toBe(s.department);
       expect(EXPENSE_LINES).toContain(s.expenseLine);
-      // Police and fire work without a road (P3-05, P3-06); every other civic kind needs one.
-      expect(s.needs.road).toBe(s.role !== 'police' && s.role !== 'fire');
+      // Police, fire, schools and health work without a road (P3-05–P3-07); every other civic kind needs one.
+      expect(s.needs.road).toBe(s.service === null);
     }
     expect(DEPARTMENTS.flatMap(kindsOfDepartment).sort()).toEqual([...CIVIC_KINDS].sort());
     expect(kindsOfRole('parks')).toEqual(['lawn', 'park', 'playground', 'square', 'green', 'plaza', 'large_park', 'large_plaza']);
@@ -158,20 +158,23 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
     expect(placeableSpec('coal_plant').capacity).toBe(500);
     expect(placeableSpec('water_pump').capacity).toBe(250);
     expect(placeableSpec('coal_plant').pollution).toEqual({ strength: 90, radius: 8 });
-    // Service places and reach of the proto-2 buildings; police and fire left the bridge with P3-05, P3-06 (fields).
+    // The services left the bridge's places and reach: police and fire with P3-05, P3-06 (fields), schools and
+    // health with P3-07 (SC4 places within the SC4 radius from the centre).
     expect(placeableSpec('police_station')).toMatchObject({ capacity: 0, reach: 0, strength: 200, radius: 24, buildDays: 45 });
     expect(placeableSpec('fire_station')).toMatchObject({ capacity: 0, reach: 0, strength: 200, strengthEdge: 50, radius: 24, buildDays: 45 });
-    expect(placeableSpec('primary_school')).toMatchObject({ capacity: 500, reach: 14, buildDays: 60 });
-    expect(placeableSpec('clinic')).toMatchObject({ capacity: 4000, reach: 16, buildDays: 60 });
+    expect(placeableSpec('primary_school')).toMatchObject({ capacity: 0, reach: 0, places: 500, radius: 24, buildDays: 60 });
+    expect(placeableSpec('medical_center')).toMatchObject({ capacity: 0, reach: 0, places: 3000, radius: 37, buildDays: 60 });
+    expect(BALANCE.bridge).not.toHaveProperty('serviceCapacity');
+    expect(BALANCE.bridge).not.toHaveProperty('serviceReach');
     expect(placeableSpec('recycling_center').capacity).toBe(BALANCE.bridge.recyclingCapacity);
     expect(placeableSpec('waste_to_energy').capacity).toBe(BALANCE.bridge.burnCapacity);
     expect(placeableSpec('park')).toMatchObject({ reach: 4, buildDays: 10 });
     expect(placeableSpec('plaza')).toMatchObject({ reach: 6, buildDays: 20 });
-    // A kind needs a resource exactly when it draws some — except police and fire, which draw both and need
-    // neither (P3-05, P3-06); parks and plants need only a road.
+    // A kind needs a resource exactly when it draws some — except the four services, which draw both and need
+    // neither (P3-05–P3-07); parks and plants need only a road.
     for (const kind of PLACEABLE_KINDS) {
       const s = placeableSpec(kind);
-      if (s.role === 'police' || s.role === 'fire') {
+      if (s.service !== null) {
         expect(s.needs, kind).toEqual({ road: false, power: false, water: false });
         expect(s.powerUse > 0 && s.waterUse > 0, kind).toBe(true);
         continue;

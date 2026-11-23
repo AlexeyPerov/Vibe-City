@@ -583,11 +583,14 @@ export class PlannerStrategy implements Strategy {
       // Police has no places (P3-05): it should reach homes without full police, at least the residents a
       // proto-2 station held times `minUse`, within half its radius (where its strength is at least half).
       // Fire likewise (P3-06): R/C/I out of fire cover, by their residents and jobs, within the square inside
-      // its circle (its whole radius gives at least the edge strength, 50).
+      // its circle (its whole radius gives at least the edge strength, 50). Schools and health (P3-07): the
+      // unserved pupils or patients within the square inside the circle of its radius, at least its places
+      // times `minUse`.
+      const inside = Math.floor(spec.radius * Math.SQRT1_2);
       const spot =
         s === 'police' ? this.#serviceSpot(ctx, unprotectedHomes(state), kind, Math.floor(spec.radius / 2), POLICE_STATION_RESIDENTS * plan.minUse, s)
-        : s === 'fire' ? this.#serviceSpot(ctx, uncoveredBuildings(state), kind, Math.floor(spec.radius * Math.SQRT1_2), POLICE_STATION_RESIDENTS * plan.minUse, s)
-        : this.#serviceSpot(ctx, unservedOf(state, services[s]), kind, spec.reach, spec.capacity * plan.minUse, s);
+        : s === 'fire' ? this.#serviceSpot(ctx, uncoveredBuildings(state), kind, inside, POLICE_STATION_RESIDENTS * plan.minUse, s)
+        : this.#serviceSpot(ctx, unservedOf(state, services[s]), kind, inside, spec.places * plan.minUse, s);
       if (!spot) continue;
       if (!this.#canPayEssential(ctx, spec.cost + (spot.block ? this.#streetsCost(ctx, spot.block) : 0))) return !saving(coverage);
       if (spot.block && !this.#claimBlock(ctx, 'civic', false, spot.block)) return !saving(coverage);

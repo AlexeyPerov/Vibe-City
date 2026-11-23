@@ -33,6 +33,7 @@ import { stepTick, type SimSystem } from './tick.ts';
 import { recomputeUtilities, utilitiesSystem } from './utilities.ts';
 
 const S = BALANCE.social;
+const T = BALANCE.places.target;
 const ROW = HIGHWAY_ROW + 1;
 const DAYS = BALANCE.time.daysPerMonth;
 
@@ -64,21 +65,28 @@ function isMonotone(values: readonly number[], direction: 1 | -1): boolean {
   return values.every((v, k) => k === 0 || (v - values[k - 1]!) * direction >= 0);
 }
 
-describe('targets (GAME_DESIGN §3.3)', () => {
+describe('targets (GAME_DESIGN §3.3, proto-3 §12, AP-15)', () => {
   it('education goes from unserved to served with coverage, whole points', () => {
-    expect([0, 0.5, 1].map(educationTarget)).toEqual([S.target.education.unserved, 55, S.target.education.served]);
+    expect([0, 0.5, 1].map(educationTarget)).toEqual([T.education.unserved, 55, T.education.served]);
     expect(educationTarget(1 / 3)).toBe(45);
     expect(educationTarget(-1)).toBe(25);
     expect(educationTarget(2)).toBe(85);
   });
 
   it('health: coverage, minus pollution, plus extra; never below the floor', () => {
-    expect(healthTarget(0, 0)).toBe(45);
-    expect(healthTarget(1, 0)).toBe(85);
+    expect(healthTarget(0, 0)).toBe(T.health.unserved);
+    expect(healthTarget(1, 0)).toBe(T.health.served);
     expect(healthTarget(1, 100)).toBe(60);
     expect(healthTarget(0, 100)).toBe(20);
     expect(healthTarget(0, 100, -50)).toBe(S.target.health.min);
     expect(healthTarget(0.5, 10, -4.4)).toBe(Math.round(65 - 2.5 - 4.4));
+  });
+
+  it('the health ordinances multiply the target before pollution and street waste, never above 100', () => {
+    expect(healthTarget(1, 0, 0, 1.1)).toBe(94); // 85 · 1.1 = 93.5
+    expect(healthTarget(1, 0, 0, 1.1 * 1.1)).toBe(100); // 102.85, capped
+    expect(healthTarget(0, 0, 0, 1.1)).toBe(50); // 49.5: also the share without a clinic (CPR training)
+    expect(healthTarget(1, 40, -5, 1.1)).toBe(Math.round(93.5 - 10 - 5));
   });
 });
 
@@ -142,7 +150,7 @@ describe('education and health over time in a city', () => {
     }
     expect(isMonotone(off, -1)).toBe(true);
     expect(off.at(-1)!).toBeLessThan(off[0]!);
-    expect(off.at(-1)!).toBeGreaterThanOrEqual(S.target.education.unserved);
+    expect(off.at(-1)!).toBeGreaterThanOrEqual(T.education.unserved);
 
     const on: number[] = [off.at(-1)!];
     closeMonth(state, [{ type: 'setFunding', department: 'education', level: 100 }]);
@@ -159,31 +167,49 @@ describe('education and health over time in a city', () => {
     }
   });
 
-  it('losing water stops the clinic: health falls towards the unserved target, recovers with a new pump', () => {
+  it('losing water does not stop the clinic (P3-07); unfunding does: health falls towards the unserved target, recovers when funded', () => {
     const { state, houses, pump } = serviceTown();
     for (let m = 0; m < 6; m++) closeMonth(state);
     const served = houses[1]!.health;
     expect(served).toBeGreaterThanOrEqual(78);
 
     closeMonth(state, [{ type: 'bulldoze', rect: { x: pump.x, y: pump.y, w: 1, h: 1 } }]);
-    expect(allocateServices(state).health.facilities[0]?.status).toBe('no_water');
-    const down: number[] = [served, houses[1]!.health];
+    expect(allocateServices(state).health.facilities[0]?.status).toBe('working');
+    expect(houses[1]!.health).toBeGreaterThanOrEqual(served);
+
+    const before = houses[1]!.health;
+    closeMonth(state, [{ type: 'setFunding', department: 'health', level: 0 }]);
+    expect(allocateServices(state).health.facilities[0]?.status).toBe('unfunded');
+    const down: number[] = [before, houses[1]!.health];
     for (let m = 0; m < 5; m++) {
       closeMonth(state);
       down.push(houses[1]!.health);
     }
     expect(isMonotone(down, -1)).toBe(true);
     expect(down.at(-1)!).toBeLessThan(60);
-    expect(down.at(-1)!).toBeGreaterThanOrEqual(S.target.health.unserved);
+    expect(down.at(-1)!).toBeGreaterThanOrEqual(T.health.unserved);
 
-    stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     const up: number[] = [down.at(-1)!];
-    for (let m = 0; m < 6; m++) {
+    closeMonth(state, [{ type: 'setFunding', department: 'health', level: 100 }]);
+    up.push(houses[1]!.health);
+    for (let m = 0; m < 5; m++) {
       closeMonth(state);
       up.push(houses[1]!.health);
     }
     expect(isMonotone(up, 1)).toBe(true);
     expect(up.at(-1)!).toBeGreaterThanOrEqual(78);
+  });
+
+  it('a health ordinance raises the health homes tend to (cpr_training: ×1.10), from the month it is in force', () => {
+    const { state, houses } = serviceTown();
+    for (let m = 0; m < 12; m++) closeMonth(state);
+    expect(houses[1]!.health).toBe(T.health.served);
+    state.economy.ordinances = ['cpr_training'];
+    for (let m = 0; m < 12; m++) closeMonth(state);
+    expect(houses[1]!.health).toBe(Math.round(T.health.served * 1.1));
+    state.economy.ordinances = ['cpr_training', 'free_clinics'];
+    for (let m = 0; m < 12; m++) closeMonth(state);
+    expect(houses[1]!.health).toBe(100);
   });
 
   it('only active R records move; sites, abandoned houses, C/I and civic buildings keep their values', () => {
@@ -201,8 +227,8 @@ describe('education and health over time in a city', () => {
     const state = blankGame();
     const house = stampBuilding(state, { kind: 'R', x: 6, y: ROW });
     for (let m = 0; m < 24; m++) closeMonth(state);
-    expect(house.education).toBe(S.target.education.unserved);
-    expect(house.health).toBe(S.target.health.unserved);
+    expect(house.education).toBe(T.education.unserved);
+    expect(house.health).toBe(T.health.unserved);
 
     const empty = createNewGame({ seed: 3, size: 32 });
     const services = socialMonthly(empty);

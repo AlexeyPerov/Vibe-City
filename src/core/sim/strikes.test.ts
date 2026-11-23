@@ -11,13 +11,13 @@ import type { GameState } from '../state.ts';
 import { SERVICE_KINDS, type ServiceKind } from '../types.ts';
 import { isMonthStart, monthIndexOf } from './clock.ts';
 import { coverageSources } from './coverage-field.ts';
-import { allocateService, serviceCapacity } from './services.ts';
+import { allocationGrade } from './service-allocation.ts';
+import { allocateService, servicePlaces } from './services.ts';
 import {
   fundingShortfall,
   gradeShortfall,
   placesGrade,
   placesGradeOf,
-  placesLoad,
   strikeChance,
   strikeDraw,
   strikeInputs,
@@ -211,26 +211,26 @@ describe('schools and health strike over the places grade', () => {
     }
   });
 
-  it('the interim grade (until P3-07): places of the working buildings at their funding, without the strike; users within reach', () => {
+  it('the grade (P3-07): places of the working buildings at their funding, without the strike, over their users', () => {
     const state = blankGame({ funds: 1_000_000 });
-    stampPlant(state);
-    stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
     const school = stampPlaceable(state, 'primary_school', 0, ROW);
     for (let x = 2; x < 32; x++) {
       stampBuilding(state, { kind: 'R', x, y: ROW, level: 3 });
       stampBuilding(state, { kind: 'R', x, y: ROW + 1, level: 3 });
     }
-    recomputeUtilities(state);
     run(state, { type: 'setBuildingFunding', id: school.id, funding: 20 });
     const a = allocateService(state, 'education');
-    const load = placesLoad(state, a);
-    expect(load.places).toBe(serviceCapacity('primary_school', 20));
+    const load = allocationGrade(a);
+    expect(load.places).toBe(servicePlaces('primary_school', 20));
     const inReach = a.consumers.filter((c) => c.gap === 'none' || c.gap === 'over_capacity').reduce((n, c) => n + c.demand, 0);
     expect(load.users).toBe(inReach);
     expect(load.users).toBeGreaterThan(load.places);
     const grade = placesGradeOf(state, 'education');
     expect(grade).toBeCloseTo(placesGrade(load.places, load.users), 12);
+    expect(grade).toBe(load.grade);
     expect(grade).toBeLessThan(5);
+    // The strike inputs read it (no interim estimate any more).
+    expect(strikeInputs(state).education.grade).toBe(grade);
     // A strike does not lower its own grade; funding does.
     state.economy.strikes.education = { untilTick: 999 * MONTH };
     expect(placesGradeOf(state, 'education')).toBeCloseTo(grade, 12);
@@ -238,6 +238,27 @@ describe('schools and health strike over the places grade', () => {
     expect(placesGradeOf(state, 'education')).toBeLessThan(grade);
     school.funding = 100;
     expect(placesGradeOf(state, 'education')).toBe(5);
+  });
+
+  it('an overcrowded clinic strikes in a closing city and ends the strike once it is relieved (grade ≥ 4)', () => {
+    const state = blankGame({ funds: 1_000_000 });
+    state.meta.seed = 3;
+    stampPlant(state);
+    stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
+    const clinic = stampPlaceable(state, 'clinic', 0, ROW);
+    for (let x = 2; x < 26; x++) for (let y = ROW; y < ROW + 3; y++) stampBuilding(state, { kind: 'R', x, y, level: 3 });
+    recomputeUtilities(state);
+    // Staff at 20 %: 100 places for the patients of ~70 homes (6 each) — a grade near 1, a strike likely soon.
+    run(state, { type: 'setBuildingFunding', id: clinic.id, funding: 20 });
+    expect(placesGradeOf(state, 'health')).toBeLessThan(2);
+    let started = -1;
+    for (let m = 0; m < 60 && started < 0; m++) if (closeMonth(state).events.some((e) => e.kind === 'strikeStarted')) started = m;
+    expect(started).toBeGreaterThanOrEqual(0);
+    expect(state.economy.strikes.health).not.toBeNull();
+    // Full staff funding: 500 places for them, the grade is 5 again and the strike ends at the next close.
+    clinic.funding = 100;
+    expect(placesGradeOf(state, 'health')).toBe(5);
+    expect(closeMonth(state).events).toEqual([{ kind: 'strikeEnded', service: 'health', reason: 'recovered' }]);
   });
 });
 

@@ -8,9 +8,10 @@
 //   (`pollutionTerm`): the source's own contribution from the next month close on, not a re-simulation
 //   of the month (growth, other sources and the rounding of the layer are left as they are);
 // - landfill nuisance: `landfillNuisanceAt` of the nearest landfill tile, with and without the new ones;
-// - services: the allocation (`allocate`) of the service with the building added — finished, working at
-//   today's funding — against the allocation without it: exact for the city of the moment, including
-//   people a nearer station frees capacity for elsewhere;
+// - schools and health (P3-07): the allocation (`allocate`) of the service with the building added —
+//   finished, working at the funding a new one starts with and today's strike, its radius from its centre at
+//   its bus or ambulance funding — against the allocation without it: exact for the city of the moment,
+//   including people a nearer building frees places for elsewhere;
 // - police (P3-05): the police field with the station added (`plannedSource`) against the field now, and
 //   the crime of every home it reaches with and without it (`homeCrime`, `suppressedCrime`: the rule of
 //   `cityCrime`);
@@ -35,12 +36,11 @@ import { capacityOf } from './economy.ts';
 import { extinguishChance } from './fires.ts';
 import { pollutionSourceOf, pollutionTerm, stampSource, weightsKeyOf, type PollutionSource } from './fields.ts';
 import { footprintDistance, isParkKind, parkBonusAt, parkShare, parkTerm, workingParks, type ParkBuilding, type ParkKind } from './parks.ts';
-import { placeableTerms } from './placement.ts';
-import { allocate, footprintsDistance, type AllocationConsumer, type AllocationFacility } from './service-allocation.ts';
-import { serviceConsumers, serviceFacilities } from './services.ts';
+import { allocate, withinRadius, type AllocationConsumer, type AllocationFacility } from './service-allocation.ts';
+import { serviceConsumers, serviceFacilities, servicePlaces, serviceRadius } from './services.ts';
 import { homeCrime, suppressedCrime } from './social.ts';
 import { landfillDistance, landfillNuisanceAt } from './social-field.ts';
-import { initialFunding } from './funding.ts';
+import { initialFunding, strikeFactor } from './funding.ts';
 import { ordinanceFactor } from './ordinances.ts';
 import { BURNER_POLLUTION } from './waste-effects.ts';
 
@@ -268,8 +268,9 @@ export function serviceBase(state: GameState, service: AllocatedService): Servic
 /** What a building of an allocated service would add to its service if it stood finished and working at a spot now. */
 export interface ServiceGain {
   service: AllocatedService;
-  /** Its capacity at today's funding (`effectiveCapacity`). */
+  /** Its places this month at the funding a new one starts with and today's strike (`servicePlaces`). */
   capacity: number;
+  /** Its radius at the bus or ambulance funding a new one starts with, tiles from its centre (`serviceRadius`). */
   radius: number;
   /**
    * Units the city would serve more (served with it − served without it): those it reaches that go short
@@ -284,10 +285,11 @@ export interface ServiceGain {
 }
 
 /**
- * `kind` (a service building) with its top-left tile at (x, y), as if finished and working at today's
- * funding: the service's allocation with it against the allocation now. `replaced`: ids of R/C/I
+ * `kind` (a school or health building) with its top-left tile at (x, y), as if finished and working at the
+ * funding a new one starts with (staff and buses or ambulances, `initialFunding`) and today's strike of its
+ * department: the service's allocation with it against the allocation now. `replaced`: ids of R/C/I
  * buildings it takes down (Shift) — they are gone. `base`: `serviceBase` of the moment, when the caller
- * keeps one. `null` for kinds without a service.
+ * keeps one. `null` for kinds without places.
  */
 export function serviceGain(
   state: GameState,
@@ -301,7 +303,8 @@ export function serviceGain(
   const service = spec.service;
   if (!service || !isAllocatedService(service)) return null;
   const b = base ?? serviceBase(state, service);
-  const { capacity } = placeableTerms(kind, state.economy.funding);
+  const start = initialFunding(state.economy.funding, kind);
+  const radius = serviceRadius(kind, start.fleetFunding);
   const facility: AllocationFacility = {
     id: state.nextBuildingId,
     x,
@@ -309,9 +312,10 @@ export function serviceGain(
     w: spec.w,
     h: spec.h,
     status: 'working',
-    nominal: spec.capacity,
-    effective: capacity,
-    radius: spec.reach,
+    nominal: spec.places,
+    places: servicePlaces(kind, start.funding),
+    effective: servicePlaces(kind, start.funding, strikeFactor(state, service)),
+    radius,
   };
   const gone = replaced.length > 0 ? new Set(replaced) : null;
   let before = b.allocation.served;
@@ -322,14 +326,22 @@ export function serviceGain(
       before -= b.served[ci]!;
       return;
     }
-    if (!c.road || c.demand === 0 || footprintsDistance(facility, c) > spec.reach) return;
+    if (!c.road || c.demand === 0 || !withinRadius(facility, c, radius)) return;
     demandInReach += c.demand;
     unservedInReach += c.demand - b.served[ci]!;
   });
   const consumers = gone ? b.consumers.filter((c) => !gone.has(c.id)) : b.consumers;
   const after = allocate(service, [...b.facilities, facility], consumers);
   const own = after.facilities.find((f) => f.id === facility.id)?.served ?? 0;
-  return { service, capacity, radius: spec.reach, gain: after.served - before, served: own, demandInReach, unservedInReach };
+  return {
+    service,
+    capacity: facility.effective,
+    radius: Math.round(radius * 10) / 10,
+    gain: after.served - before,
+    served: own,
+    demandInReach,
+    unservedInReach,
+  };
 }
 
 // ---------------------------------------------------------------- police (P3-05)

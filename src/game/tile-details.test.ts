@@ -6,7 +6,7 @@ import { lot, pinDemand, place, roadColumn, setDesirability, zoneRect } from '..
 import { desirabilityTermsAt, recomputeFields } from '../core/sim/fields.ts';
 import { shortageView } from '../core/sim/diagnostics.ts';
 import { troubleTown } from '../core/sim/diagnostics-fixtures.ts';
-import { upkeepAtFunding } from '../core/sim/finance.ts';
+import { kindUpkeepAt, upkeepAtFunding } from '../core/sim/finance.ts';
 import { allocateServices } from '../core/sim/services.ts';
 import { recomputeUtilities } from '../core/sim/utilities.ts';
 import { describeTile } from './tile-details.ts';
@@ -162,16 +162,17 @@ describe('describeTile', () => {
     const status = (): unknown => describeTile(state, 2, HIGHWAY_ROW + 2)?.building?.status;
     const police = () => describeTile(state, 5, HIGHWAY_ROW + 2)?.building;
     const fire = () => describeTile(state, 8, HIGHWAY_ROW + 2)?.building;
-    expect(status()).toBe('no_power');
-    // Police and fire work without power and water (P3-05, P3-06): they say what they lack.
+    const clinic = () => describeTile(state, 2, HIGHWAY_ROW + 2)?.building;
+    // Police, fire and clinics work without power and water (P3-05–P3-07): they say what they lack.
+    expect(clinic()).toMatchObject({ status: 'working', facility: { shortages: ['no_power', 'no_water'], effective: 500, radius: 24, grade: 5 } });
     expect(police()).toMatchObject({ status: 'working', facility: { shortages: ['no_power', 'no_water'] } });
     expect(fire()).toMatchObject({ status: 'working', facility: { shortages: ['no_power', 'no_water'], effective: 200, radius: 24 } });
     stampPlant(state);
     recomputeUtilities(state);
-    expect(status()).toBe('no_water');
+    expect(clinic()).toMatchObject({ status: 'working', facility: { shortages: ['no_water'] } });
     stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
     recomputeUtilities(state);
-    expect(describeTile(state, 2, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'working', upkeep: placeableSpec('clinic').upkeep });
+    expect(clinic()).toMatchObject({ status: 'working', upkeep: placeableSpec('clinic').upkeep, facility: { shortages: [] } });
     expect(police()).toMatchObject({ status: 'working', facility: { shortages: [] } });
     expect(fire()).toMatchObject({ status: 'working', facility: { shortages: [] } });
     applyDepartmentFunding(state, 'health', 0);
@@ -235,9 +236,12 @@ describe('describeTile: proto-2 diagnostics (P2-11)', () => {
     const { state, police, school, hospital } = troubleTown();
     const p = describeTile(state, hospital.x, hospital.y)!.building!;
     expect(p.facility).toMatchObject({ status: 'working', funding: 10, overloaded: true });
-    expect(p.upkeep).toBe(Math.round(placeableSpec('clinic').upkeep * 0.1));
+    // Staff at 10 %, ambulances at 60 % (P3-07): 300 · 0.1 + 100 · 0.6.
+    expect(p.upkeep).toBe(Math.round(kindUpkeepAt('clinic', 10, 60)));
+    expect(p.upkeep).toBe(90);
     expect(p.upkeepFull).toBe(placeableSpec('clinic').upkeep);
-    expect(describeTile(state, school.x, school.y)!.building!.facility!.status).toBe('no_road');
+    expect(p.facility).toMatchObject({ places: 50, radius: 14.4 });
+    expect(describeTile(state, school.x, school.y)!.building!.facility!.status).toBe('unfunded');
     expect(describeTile(state, police.x + 1, police.y + 1)!.building!.facility!.status).toBe('unfunded');
     expect(describeTile(state, police.x, police.y)!.building!.upkeep).toBe(upkeepAtFunding(placeableSpec('police_station').upkeep, 0));
     expect(describeTile(state, hospital.x, hospital.y)!.breakdown).toBeNull();

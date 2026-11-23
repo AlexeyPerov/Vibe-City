@@ -428,6 +428,34 @@ export const PROTO3_BALANCE = {
     maxPerMonth: 3,
   },
 
+  // ------------------------------------------------------------------ P3-07: schools and health (GAME_DESIGN §12)
+
+  /**
+   * Places of schools and health (`core/sim/services.ts`, `service-allocation.ts`). The two schools are one
+   * service (education) with one need, the clinic and the medical centre another (health) — BALANCE §23 P
+   * (RH: one type, they do not add up); places are the catalog's pupils and patients, SC4 1 : 1.
+   * - `demand`: pupils and patients a month per resident of an active home (shops and factories need none),
+   *   rounded per building — AP-22 (SC4 counts pupils by age and does not say who a patient is): pupils
+   *   0.18 a resident (the proto-2 share: a primary school's 500 pupils ≈ 2 800 residents), patients 1 in 8
+   *   (a clinic's 500 patients ≈ 4 000 residents — the proto-2 hospital and the P3-00 bridge; a medical
+   *   centre's 3 000 ≈ 24 000);
+   * - `target`: the education and health a home tends to at coverage 0 and 1 (linear between), on the
+   *   proto-2 scale 0–100 — AP-15 (SC4 boosts EQ 24 and HQ 11.52 on 0–200 against a decay of 0.2 a month,
+   *   BALANCE §22–§23 P, with no unit we can carry). The health ordinances multiply the health target
+   *   (`ordinanceFactor(state, 'healthTarget')`, ×1.10 each — BALANCE §7 E) before the pollution and street
+   *   waste terms (`social.target.health`, proto-2 until P3-08) take their share.
+   */
+  places: {
+    demand: {
+      education: { R: 0.18, C: 0, I: 0 },
+      health: { R: 0.125, C: 0, I: 0 },
+    },
+    target: {
+      education: { unserved: 25, served: 85 },
+      health: { unserved: 45, served: 85 },
+    },
+  },
+
   // ------------------------------------------------------------------ P3-00: bridge (DECISIONS P3-D09)
 
   /**
@@ -442,18 +470,8 @@ export const PROTO3_BALANCE = {
      */
     powerUnitsPerMWh: 1 / 12,
     waterUnitsPerM3: 1 / 80,
-    /**
-     * Proto-2 allocation capacity per unit of the SC4 quantity — bridge until P3-07 (education, health);
-     * police and fire left it with P3-05 and P3-06 (a coverage field, no places): proto-2 hospitals served
-     * 4 000 residents where the clinic has 500 patients.
-     */
-    serviceCapacity: { education: 1, health: 8 },
-    /**
-     * Proto-2 reach (Chebyshev tiles from the footprint) per tile of the SC4 radius (Euclidean from the
-     * centre) — bridge until P3-07 (police and fire left it with P3-05, P3-06): the proto-2 reach of the
-     * predecessor kind (school 14, hospital 16) over the SC4 radius of its successor (24).
-     */
-    serviceReach: { education: 14 / 24, health: 16 / 24 },
+    // Service capacity and reach of proto-2: gone with P3-05 (police), P3-06 (fire) and P3-07 (schools and
+    // health: SC4 places and radius, `places` above).
     /**
      * Days of construction (proto-2 GAME_DESIGN §3.1) by role — bridge until a proto-3 rule replaces it
      * (SC4 gives no construction times): police and fire 45, education and health 60, parks 10 for 1×1 and

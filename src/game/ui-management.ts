@@ -29,6 +29,7 @@ import {
 import { forecast } from '../core/sim/forecast.ts';
 import { isParkBuilding, parkField, parkShare } from '../core/sim/parks.ts';
 import { coverageSources } from '../core/sim/coverage-field.ts';
+import { allocationGrade } from '../core/sim/service-allocation.ts';
 import { allocateServices, cityCoverage, facilityStatus, fireCoverage, fireShare, policeCoverage, policeShare, type CityServices } from '../core/sim/services.ts';
 import { catalogSpec } from '../core/config/civic.ts';
 import { cityGenerationMilli, streetWaste, wasteCapacities, wastePlants, type WasteCapacities } from '../core/sim/waste.ts';
@@ -247,6 +248,12 @@ export interface ServiceView {
   coverage: number;
   /** served / capacity; `null` without capacity. */
   load: number | null;
+  /**
+   * Schools and health (P3-07): the department's places grade 0–5 — places of the working buildings at their
+   * funding (without the strike) for their users (`allocationGrade`), what a strike reads; `null` for police
+   * and fire and without a working building.
+   */
+  grade: number | null;
   /** Demand left unserved, by the consumer's reason. */
   unserved: Record<UnservedReason, number>;
 }
@@ -329,7 +336,7 @@ function fieldView(state: GameState, service: FieldService): ServiceView {
     unserved.over_capacity = c.reached - c.covered;
     [demand, served, coverage] = [c.buildings, c.covered, fireShare(c)];
   }
-  return { service, funding: state.economy.funding[service], facilities, statuses, nominal, capacity, demand, served, coverage, load: null, unserved };
+  return { service, funding: state.economy.funding[service], facilities, statuses, nominal, capacity, demand, served, coverage, load: null, grade: null, unserved };
 }
 
 /** `services`: the allocation of this moment when the caller already has one (the snapshot shares it, P2-13). */
@@ -348,6 +355,7 @@ export function serviceViews(state: GameState, services?: CityServices): Service
     }
     const unserved = Object.fromEntries(UNSERVED_REASONS.map((r) => [r, 0])) as Record<UnservedReason, number>;
     for (const c of a.consumers) if (c.gap !== 'none') unserved[c.gap] += c.demand - c.served;
+    const grade = statuses.working > 0 ? allocationGrade(a).grade : null;
     return {
       service,
       funding: state.economy.funding[service],
@@ -359,6 +367,7 @@ export function serviceViews(state: GameState, services?: CityServices): Service
       served: a.served,
       coverage: cityCoverage(a),
       load: capacity > 0 ? a.served / capacity : null,
+      grade,
       unserved,
     };
   });

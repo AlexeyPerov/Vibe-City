@@ -230,7 +230,8 @@ describe('service gain of a placement (P2-D55)', () => {
     const before = allocateService(state, 'health');
     expect(before.consumers.some((c) => c.gap === 'out_of_range')).toBe(true);
     const gain = serviceGain(state, 'clinic', 26, NEAR + 2)!;
-    expect(gain).toMatchObject({ service: 'health', capacity: placeableSpec('clinic').capacity, radius: placeableSpec('clinic').reach });
+    // 500 places within 24 tiles of its centre (P3-07).
+    expect(gain).toMatchObject({ service: 'health', capacity: placeableSpec('clinic').places, radius: placeableSpec('clinic').radius });
     expect(gain.gain).toBeGreaterThan(0);
     expect(gain.unservedInReach).toBe(gain.gain); // capacity to spare: everyone short in its reach
     stampWorking(state, 'health', 26, NEAR + 2);
@@ -255,14 +256,29 @@ describe('service gain of a placement (P2-D55)', () => {
       stampBuilding(state, { x, y: NEAR + 1, level: 3 });
     }
     stampWorking(state, 'health', 14, NEAR + 2);
+    // Its ambulances at 100 % (24 tiles), its staff at 20 % (100 places): more patients in reach than places.
+    state.buildings.at(-1)!.fleetFunding = 100;
     const before = allocateService(state, 'health');
     expect(before.consumers.some((c) => c.gap === 'over_capacity')).toBe(true);
     const base = serviceBase(state, 'health');
+    // The new one starts at the department's 20 % for both: 100 places within 4.8 tiles.
     const gain = serviceGain(state, 'clinic', 6, NEAR + 2, base)!;
-    expect(gain.capacity).toBeLessThan(placeableSpec('clinic').capacity);
+    expect(gain).toMatchObject({ capacity: 100, radius: 4.8 });
     stampWorking(state, 'health', 6, NEAR + 2);
     expect(allocateService(state, 'health').served - before.served).toBe(gain.gain);
     expect(gain.served).toBeGreaterThanOrEqual(gain.gain - 1e-9);
+  });
+
+  it('a new school or clinic of a striking department counts at 20 % of its places, its radius untouched', () => {
+    const state = blankGame({ funds: 100_000 });
+    zone(state, 0, NEAR, W, 2, 'R');
+    for (let x = 0; x < W; x += 2) stampBuilding(state, { x, y: NEAR, level: 3 });
+    expect(serviceGain(state, 'clinic', 6, NEAR + 2)).toMatchObject({ capacity: 500, radius: 24 });
+    state.economy.strikes.health = { untilTick: 9999 };
+    const gain = serviceGain(state, 'clinic', 6, NEAR + 2)!;
+    expect(gain).toMatchObject({ capacity: 100, radius: 24 });
+    stampWorking(state, 'health', 6, NEAR + 2);
+    expect(allocateService(state, 'health').facilities[0]).toMatchObject({ places: 500, effective: 100, served: gain.served });
   });
 
   it('with Shift the houses it replaces are gone: the gain is on the homes that stay', () => {

@@ -466,7 +466,7 @@ describe('UiBridge city summary and alerts (P2-11)', () => {
     expect(bridge.update(1000)).toBe(true);
     const after = bridge.snapshot.issueSummary;
     expect(after.count).toBeLessThan(before.count);
-    expect(bulldoze(town.school).ok).toBe(true); // the school without a road goes too
+    expect(bulldoze(town.park).ok).toBe(true); // the park without a road goes too
     expect(bridge.update(1100)).toBe(true);
     expect(bridge.snapshot.issueSummary).toEqual(after); // too soon
     expect(bridge.update(1000 + DETAILS_INTERVAL_MS)).toBe(true);
@@ -477,6 +477,7 @@ describe('UiBridge city summary and alerts (P2-11)', () => {
 
   it('a month close turns a new cause into one alert with its tile; a loaded city is the silent baseline', () => {
     const town = troubleTown();
+    town.school.funding = 100; // only the police station stands unfunded
     const session = new GameSession(town.state, { speed: 0 });
     const bridge = new UiBridge(session);
     session.step(BALANCE.time.daysPerMonth);

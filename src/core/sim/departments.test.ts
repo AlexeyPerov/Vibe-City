@@ -95,7 +95,7 @@ describe('departmentEffect (P2-10 funding preview)', () => {
     const state = city();
     run(state, { type: 'setFunding', department: 'education', level: 0 });
     expect(departmentEffect(state, 'education')).toMatchObject({ working: 0, capacity: 0 });
-    expect(departmentEffect(state, 'education', 50)).toMatchObject({ working: 1, capacity: placeableSpec('primary_school').capacity / 2 });
+    expect(departmentEffect(state, 'education', 50)).toMatchObject({ working: 1, capacity: placeableSpec('primary_school').places / 2 });
   });
 
   it('changes nothing: same hash, same funding table, invalid levels refused', () => {

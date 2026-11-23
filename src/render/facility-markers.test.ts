@@ -102,10 +102,12 @@ describe('FacilityMarkers', () => {
 
   it('recomputes overload at most every interval while the city grows, at once on a month close', () => {
     const state = poweredTown();
-    civic(state, 'primary_school', 2, ROW);
+    const school = civic(state, 'primary_school', 2, ROW);
     for (const x of [4, 6, 8, 10, 12, 14, 16]) stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, level: 3 });
     recomputeUtilities(state);
-    run(state, { type: 'setFunding', department: 'education', level: 50 });
+    // Its staff at 50 % (buses at 100 %, P3-07): 250 places for 280 pupils.
+    const halfStaff = () => run(state, { type: 'setBuildingFunding', id: school, funding: 50 });
+    halfStaff();
     const { markers, emit, advance } = setup(state);
     markers.update();
     expect(markers.counts().overloaded).toBe(1);
@@ -118,7 +120,7 @@ describe('FacilityMarkers', () => {
     // More houses: throttled until the interval has passed or a month closes.
     for (const x of [18, 20, 22, 24]) stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, level: 3 });
     recomputeUtilities(state);
-    run(state, { type: 'setFunding', department: 'education', level: 50 });
+    halfStaff();
     markers.update();
     expect(markers.counts().overloaded).toBe(1);
     run(state, { type: 'setFunding', department: 'education', level: 100 });

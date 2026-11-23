@@ -69,13 +69,14 @@ async function closeServices(page: Page): Promise<void> {
   await expect(page.getByTestId('services-panel')).toHaveCount(0);
 }
 
-test('resource outage: bulldozed water pumps stop civic buildings; the summary leads to new pumps and they work again', async ({ page }) => {
+test('resource outage: bulldozed water pumps leave homes, schools and clinics dry; they keep working and say so; new pumps bring the water back', async ({ page }) => {
   const errors = await boot(page, 'demo-64');
   const pumps = await buildingsOfKind(page, 'water_pump');
   expect(pumps.length).toBeGreaterThan(1);
-  // Police and fire work without water (P3-05, P3-06): the buildings a dry network stops are schools and clinics.
-  const civic = (await Promise.all(CIVIC.filter((k) => k !== 'police_station' && k !== 'fire_station').map((k) => buildingsOfKind(page, k)))).flat();
-  /** Civic buildings without water on their tile (the network's answer, which `facilityStatus` reads). */
+  // Police, fire, schools and clinics work without water (P3-05–P3-07): a dry network leaves them working,
+  // with the shortage on their status.
+  const civic = (await Promise.all(CIVIC.filter((k) => k === 'primary_school' || k === 'clinic').map((k) => buildingsOfKind(page, k)))).flat();
+  /** Schools and clinics without water on their tile (the network's answer, which `facilityShortages` reads). */
   const dry = async (): Promise<Placed[]> => {
     const out: Placed[] = [];
     for (const b of civic) if ((await tileInfo(page, b)).water === 0) out.push(b);
@@ -84,11 +85,12 @@ test('resource outage: bulldozed water pumps stop civic buildings; the summary l
   expect(await dry()).toEqual([]);
   const before = await snapshot(page);
 
-  // The bulldozer over pumps, the last first, until the water supply drops below the demand (demo-64 has
-  // more than it needs: one pump less may not be enough); the price is the one in the tooltip.
+  // The bulldozer over pumps, the last first, until a school or a clinic is left dry (demo-64 has more water
+  // than it needs, and the network keeps it for the buildings nearest the pumps); the price is the one in
+  // the tooltip. One pump stays.
   await selectTool(page, 'bulldoze');
   const removed: Placed[] = [];
-  for (const pump of [...pumps].reverse()) {
+  for (const pump of [...pumps].reverse().slice(0, pumps.length - 1)) {
     await aimAt(page, pump);
     await hoverTile(page, pump);
     await expect.poll(async () => (await preview(page))?.result.cost ?? 0).toBeGreaterThan(0);
@@ -96,51 +98,50 @@ test('resource outage: bulldozed water pumps stop civic buildings; the summary l
     expect(await applyAt(page, pump)).toBe(cost);
     expect((await tileInfo(page, pump)).buildingInfo).toBeNull();
     removed.push(pump);
-    const s = await snapshot(page);
-    if (s.water.demand > s.water.supply) break;
+    if ((await dry()).length > 0) break;
   }
-  expect(removed.length).toBeLessThan(pumps.length);
   const cut = await snapshot(page);
   expect(cut.water.supply).toBeLessThan(before.water.supply);
   expect(cut.water.demand).toBeGreaterThan(cut.water.supply);
   const stopped = await dry();
   expect(stopped.length).toBeGreaterThan(0);
 
-  // The inspector of a stopped building says why and what fixes it; the services window counts it.
+  // The inspector of a dry school or clinic: working, and what it lacks; the services window counts it working.
   const victim = stopped[0]!;
   await inspect(page, victim);
-  await expect(page.getByTestId('info-facility')).toHaveAttribute('data-status', 'no_water');
-  await expect(page.getByTestId('info-fix')).toHaveText('Build a water pump');
+  await expect(page.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
+  await expect(page.getByTestId('info-shortages')).toContainText('Works without water');
   const service = (await snapshot(page)).selected!.building!.facility!.service!;
   await page.getByTestId('open-services').click();
-  await expect(page.getByTestId(`service-${service}`)).toContainText('no water');
+  await expect(page.getByTestId(`service-${service}`)).not.toContainText('no water');
   await closeServices(page);
 
-  // A month later: one alert for the cause, however many buildings it stops; the summary has its fix.
+  // A month later: nothing stopped, so no alert of stopped buildings; homes and shops left without water are
+  // a cause of the summary, with its fix and the water map (playtest observation 3).
   await advance(page, 30);
-  const alerts = await notificationsOf(page, 'facilities_stopped');
-  expect(alerts).toHaveLength(1);
-  // The month's growth may leave more of them dry than right after the bulldozer: count them at the close.
-  const dryNow = await dry();
-  expect(dryNow.length).toBeGreaterThanOrEqual(stopped.length);
-  expect(alerts[0]!.params).toMatchObject({ reason: 'no_water', count: dryNow.length });
+  expect(await notificationsOf(page, 'facilities_stopped')).toEqual([]);
   await page.getByTestId('open-issues').click();
-  const issue = page.getByTestId('issue').and(page.locator('[data-reason="no_water"]'));
-  await expect(issue).toContainText('Civic buildings without water');
-  // Homes and shops left without water are a cause of their own, with the water map (playtest observation 3).
   const shortage = page.getByTestId('issue').and(page.locator('[data-code="water_shortage"]'));
   await expect(shortage).toContainText('Buildings without water');
   const now = await snapshot(page);
   const listed = now.issues!.find((p) => p.code === 'water_shortage')!;
   expect(listed.detail).toMatchObject({ supply: now.water.supply, demand: now.water.demand });
   expect(listed.detail.without).toBeGreaterThan(0);
+  expect(now.issues!.some((p) => p.code === 'facility_not_working' && p.reason === 'no_water')).toBe(false);
   await shortage.getByTestId('issue-action').click();
   await expect(page.getByTestId('city-issues')).toHaveCount(0);
   expect(await snapshot(page)).toMatchObject({ tool: 'place-water', overlay: 'water' });
-  await page.getByTestId('open-issues').click();
-  await issue.getByTestId('issue-action').click();
-  await expect(page.getByTestId('city-issues')).toHaveCount(0);
-  expect((await snapshot(page)).tool).toBe('place-water');
+
+  // Four pumps cost more than the town has left: a loan from the budget first (P3-03), then the pump tool again.
+  const short = await funds(page);
+  await page.getByTestId('open-budget').click();
+  await expect(page.getByTestId('budget-panel')).toBeVisible();
+  await page.getByTestId('budget-tab-loan').click();
+  await page.getByTestId('take-loan').click();
+  await expect.poll(() => funds(page)).toBeGreaterThan(short);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('budget-panel')).toHaveCount(0);
+  if ((await snapshot(page)).tool !== 'place-water') await selectTool(page, 'place-water');
 
   // New pumps where the old ones stood, for the previewed price: the buildings have water again.
   for (const pump of removed) {
@@ -155,74 +156,19 @@ test('resource outage: bulldozed water pumps stop civic buildings; the summary l
   expect(await dry()).toEqual([]);
   await inspect(page, victim);
   await expect(page.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
-
-  // The next close sums the recovery up once; the stop is not announced again.
-  await advance(page, 30);
-  const recovered = await notificationsOf(page, 'recovered');
-  expect(recovered.map((n) => String(n.params.items)).join(',')).toContain('stopped:no_water');
-  expect(await notificationsOf(page, 'facilities_stopped')).toHaveLength(1);
+  await expect(page.getByTestId('info-shortages')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
 test('service overload: clinics at 50% funding run out of places; full funding gives them back', async ({ page }) => {
-  // Three clinics, eleven month closes, every clinic inspected and four budget visits on software WebGL:
-  // ~56 s alone, past the default minute under a full run (P3-04 and P3-05 saw it time out there).
+  // Every clinic inspected, two month closes and three budget visits on software WebGL: slow under a full
+  // run (P3-04 and P3-05 saw the longer version time out there).
   test.slow();
   const errors = await boot(page, 'demo-64');
   const health = async () => (await snapshot(page)).services!.services.find((s) => s.service === 'health')!;
 
-  // demo-64 starts short of clinic places: City issues points there, and its fix — clinics by the worst
-  // place, for the previewed price — gives the city room to spare. Three clinics since P3-00, each by the
-  // worst place the core names at that moment: the regrown demo city (~12 000 residents) is short in more
-  // than one district and outgrows one clinic within the months below. The city then grows into them for
-  // nine months, past the alerts' cooldown, so that a new overload is news again.
-  expect((await health()).unserved.over_capacity).toBeGreaterThan(0);
-  await page.getByTestId('open-issues').click();
-  const short = page.locator('[data-testid="issue"][data-code="service_over_capacity"][data-service="health"]');
-  await expect(short).toContainText('Health care: no places left');
-  const worstNow = async (): Promise<number | null> =>
-    (await snapshot(page)).issues?.find((p) => p.code === 'service_over_capacity' && p.service === 'health')?.exampleTile ?? null;
-  let worst = (await worstNow())!;
-  await short.getByTestId('issue-action').last().click();
-  expect(await snapshot(page)).toMatchObject({ tool: 'place-hospital', overlay: 'health', overlayView: 'coverage' });
-  for (let k = 0; k < 3; k++) {
-    // The nearest free, unzoned 2×2 with a road in reach (reading the map only to aim the mouse).
-    const spot = await page.evaluate((tile) => {
-      const c = window.__city!;
-      const n = c.getSnapshot().mapSize;
-      const ex = { x: tile % n, y: Math.floor(tile / n) };
-      let best: { x: number; y: number; d: number } | null = null;
-      for (let y = 0; y < n - 1; y++) {
-        for (let x = 0; x < n - 1; x++) {
-          let free = true;
-          let road = false;
-          for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
-            const t = c.getTile(x + dx, y + dy)!;
-            if (t.zone !== 0 || t.road !== 0 || t.building !== 0) free = false;
-            if (t.access === 1) road = true;
-          }
-          const d = Math.max(Math.abs(x - ex.x), Math.abs(y - ex.y));
-          if (free && road && (!best || d < best.d)) best = { x, y, d };
-        }
-      }
-      return best;
-    }, worst);
-    expect(spot, 'room for a clinic near the overloaded one').not.toBeNull();
-    const site: Tile = { x: spot!.x, y: spot!.y };
-    await aimAt(page, site);
-    await hoverTile(page, site);
-    await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'clinic', x: site.x, y: site.y });
-    expect((await preview(page))!.warnings).toEqual([]);
-    const clinicCost = await tooltipCost(page);
-    expect(await applyAt(page, site)).toBe(clinicCost);
-    worst = (await worstNow()) ?? worst;
-  }
-  // The demo city's player cut health to 80 % in a lean month (as regrown by P3-05): the player funds the
-  // clinics in full again, so the city has all the places it built.
-  if ((await snapshot(page)).funding.health < 100) await setFundingInBudget(page, 'health', 100);
-  // Month by month: the alerts look at the city once per batch of time, and the cooldown counts months.
-  for (let m = 0; m < 9; m++) await advance(page, 30);
-
+  // demo-64 (regrown by P3-07: clinics take patients within 24 tiles of their centre) has places for every
+  // patient within reach of a clinic at full funding: no clinic is short, nothing to announce.
   const base = await health();
   expect(base.capacity).toBe(base.nominal);
   expect(base.unserved.over_capacity).toBeLessThan(0.02 * base.demand); // no overload alert now
@@ -246,13 +192,17 @@ test('service overload: clinics at 50% funding run out of places; full funding g
   expect(most, 'need in reach of the calm clinic').toBeGreaterThan(halfPlaces);
   await inspect(page, calm!);
   await expect(page.getByTestId('info-overloaded')).toHaveCount(0);
+  await expect(page.getByTestId('info-grade')).toContainText('5.0 of 5');
 
-  // Funding to 50% in the budget window: half the capacity, the rest of the need goes unserved.
+  // Funding to 50% in the budget window: half the places (and the ambulances reach half as far, P3-07);
+  // the rest of the need goes unserved and the places grade falls below 5 (a strike may follow).
   await setFundingInBudget(page, 'health', 50);
   const half = await health();
   expect(half.capacity).toBe(base.nominal / 2);
   expect(half.unserved.over_capacity).toBeGreaterThan(0.05 * half.demand);
+  expect(half.grade!).toBeLessThan(5);
   await page.getByTestId('open-services').click();
+  await expect(page.getByTestId('service-health-grade')).toContainText(`${(Math.floor(half.grade! * 10) / 10).toFixed(1)} of 5`);
   await expect(page.getByTestId('service-health-capacity')).toContainText(`${count(half.capacity)} of ${count(half.nominal)}`);
   await expect(page.getByTestId('service-health-unserved').locator('[data-reason="over_capacity"]')).toContainText(count(half.unserved.over_capacity));
   await closeServices(page);

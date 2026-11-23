@@ -11,7 +11,7 @@ import { createWorld, idx } from '../world/world.ts';
 import { unconnectedRoadNear } from './blockers.ts';
 import { effectiveCapacity, operatingExpenses, upkeepAtFunding } from './finance.ts';
 import { canSpawn } from './growth-rules.ts';
-import { facilityStatus } from './services.ts';
+import { facilityStatus, servicePlaces } from './services.ts';
 import {
   countNearUnconnectedRoad,
   landfillOutlook,
@@ -58,6 +58,18 @@ describe('placeableTerms', () => {
           });
           continue;
         }
+        if (spec.service) {
+          // Places and radius (P3-07): places by the staff curve, radius by the bus or ambulance one (linear below 100 %).
+          expect(placeableTerms(kind, state.economy.funding)).toMatchObject({
+            kind,
+            upkeep: upkeepAtFunding(spec.upkeep, level),
+            funding: level,
+            capacity: servicePlaces(kind, level),
+            nominal: spec.places,
+            radius: Math.round((spec.radius * level) / 10) / 10,
+          });
+          continue;
+        }
         expect(placeableTerms(kind, state.economy.funding)).toMatchObject({
           kind,
           cost: spec.cost,
@@ -92,14 +104,13 @@ describe('placeableTerms', () => {
 });
 
 describe('placementGaps', () => {
-  it('on a blank map: services lack power and water, far away a road too; parks only need a road', () => {
+  it('on a blank map: waste plants lack power and water, far away a road too; services nothing; parks only need a road', () => {
     const state = blankGame();
-    expect(placementGaps(state, 'clinic', 10, NEAR)).toEqual(['no_power', 'no_water']);
-    expect(placementGaps(state, 'clinic', 10, 20)).toEqual(['no_road', 'no_power', 'no_water']);
-    // Police and fire work without a road, power and water (P3-05, P3-06): only 0 % funding stops them
-    // (fire without a road works at 0.8, `fireGain`).
-    expect(placementGaps(state, 'police_station', 10, 20)).toEqual([]);
-    expect(placementGaps(state, 'fire_station', 10, 20)).toEqual([]);
+    expect(placementGaps(state, 'recycling_center', 10, NEAR)).toEqual(['no_power', 'no_water']);
+    expect(placementGaps(state, 'recycling_center', 10, 20)).toEqual(['no_road', 'no_power', 'no_water']);
+    // Police, fire, schools and health work without a road, power and water (P3-05–P3-07): only 0 % funding
+    // stops them (fire without a road works at 0.8, `fireGain`).
+    for (const kind of ['police_station', 'fire_station', 'primary_school', 'medical_center'] as const) expect(placementGaps(state, kind, 10, 20), kind).toEqual([]);
     applyDepartmentFunding(state, 'police', 0);
     expect(placementGaps(state, 'police_post', 10, 20)).toEqual(['unfunded']);
     expect(placementGaps(state, 'park', 10, NEAR)).toEqual([]);
@@ -132,8 +143,9 @@ describe('placementGaps', () => {
 
   it('a lack of spare power is a gap even inside the network', () => {
     const state = poweredCity();
-    state.stats.powerDemand = state.stats.powerSupply - placeableSpec('clinic').powerUse + 1;
-    expect(placementGaps(state, 'clinic', 10, NEAR)).toEqual(['no_power']);
+    state.stats.powerDemand = state.stats.powerSupply - placeableSpec('recycling_center').powerUse + 1;
+    expect(placementGaps(state, 'recycling_center', 10, NEAR)).toEqual(['no_power']);
+    expect(placementGaps(state, 'clinic', 10, NEAR)).toEqual([]);
   });
 
   it('placementOutlook bundles the terms, the footprint, the reach and the gaps', () => {
@@ -148,9 +160,10 @@ describe('placementGaps', () => {
 
 describe('reachRect', () => {
   it('grows the footprint by the reach, clipped to the map; none without a reach', () => {
-    // The proto-2 reach of the rules (bridge until P3-06, P3-07), not the SC4 radius.
-    const r = placeableSpec('clinic').reach;
-    expect(reachRect('clinic', 30, 30, 64, 64)).toEqual({ x: 30 - r, y: 30 - r, w: 2 + 2 * r, h: 2 + 2 * r });
+    // Schools and health (P3-07): the square around the circle of the catalog radius from the centre — a clinic
+    // at (30, 30) has its centre at (31, 31): tile centres 7.5..54.5, so tiles 7..54.
+    expect(reachRect('clinic', 30, 30, 64, 64)).toEqual({ x: 7, y: 7, w: 48, h: 48 });
+    expect(reachRect('medical_center', 30, 30, 64, 64)).toEqual({ x: 0, y: 0, w: 64, h: 64 });
     // Police (P3-05): the tiles whose centres its field may reach — the square around its circle of 24
     // tiles from the centre (31.5, 31) of a 3×2 at (30, 30).
     expect(reachRect('police_station', 30, 30, 64, 64)).toEqual({ x: 7, y: 7, w: 49, h: 48 });

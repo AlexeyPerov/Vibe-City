@@ -49,15 +49,15 @@ test('services, parks and waste plants: palettes and keys, the preview at the cu
   await hoverTile(page, school);
   await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'primary_school', x: school.x, y: school.y });
   const p = (await preview(page))!;
-  expect(p).toMatchObject({ severity: 'ok', issue: null, warnings: ['no_power', 'no_water'] });
+  // A school works without a road, power and water (P3-07): nothing to warn about on a city without them.
+  expect(p).toMatchObject({ severity: 'ok', issue: null, warnings: [] });
   expect(p.result.cost).toBe(300);
   expect(p.reach).not.toBeNull();
   const tooltip = page.getByTestId('tool-tooltip');
-  await expect(tooltip).toHaveAttribute('data-tone', 'partial'); // it applies, with warnings
   await expect(tooltip).toContainText('+$400/month upkeep at 100% education funding');
-  await expect(tooltip).toContainText('Teaches 500 pupils within 14 tiles');
-  await expect(tooltip).toContainText('No spare power here now');
-  await expect(tooltip).toContainText('No spare water here now');
+  await expect(tooltip).toContainText('Teaches 500 pupils within 24 tiles of its centre');
+  await expect(tooltip).not.toContainText('No spare power here now');
+  await expect(tooltip).not.toContainText('No spare water here now');
   const cost = await tooltipCost(page);
   expect(cost).toBe(p.result.cost);
   const before = await funds(page);
