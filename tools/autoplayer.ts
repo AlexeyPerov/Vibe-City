@@ -132,7 +132,7 @@ function perService<T>(fn: (service: ServiceKind) => T): Record<ServiceKind, T> 
 }
 
 /** Means of the social indicators and risks (see `MonthRecord`). */
-function socialMeans(state: GameState, services: CityServices): Pick<MonthRecord, 'education' | 'health' | 'crime' | 'fireRisk'> {
+function socialMeans(state: GameState): Pick<MonthRecord, 'education' | 'health' | 'crime' | 'fireRisk'> {
   let residents = 0;
   let education = 0;
   let health = 0;
@@ -149,7 +149,7 @@ function socialMeans(state: GameState, services: CityServices): Pick<MonthRecord
   let total = 0;
   let crime = 0;
   let fireRisk = 0;
-  for (const r of cityRisks(state, services)) {
+  for (const r of cityRisks(state)) {
     const w = weight.get(r.id) ?? 0;
     total += w;
     crime += w * r.crime;
@@ -196,7 +196,7 @@ export function monthRecord(state: GameState, month: number, events: MonthEvents
     facilities: facilities(false),
     working: facilities(true),
     parks: state.buildings.filter(isParkBuilding).length,
-    ...socialMeans(state, services),
+    ...socialMeans(state),
     waste: events.waste,
     fires: events.fires.length,
     fireDamage: events.fires.filter((f) => f.outcome === 'damaged').length,

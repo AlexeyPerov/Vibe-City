@@ -47,11 +47,11 @@ function city(): GameState {
 /** What the city really has now, read the way the month close and the allocation read it. */
 function actual(state: GameState, d: Department): { upkeep: number; working: number; capacity: number | null } {
   const upkeep = operatingExpenses(state)[d];
-  if (d === 'police') {
-    // No places (P3-05): the strength of the working stations of the police field.
-    const police = state.buildings.filter((b) => b.kind.startsWith('police_'));
-    const working = police.filter((b) => facilityStatus(state, b) === 'working').length;
-    return { upkeep, working, capacity: Math.round(coverageSources(state, 'police').reduce((n, s) => n + s.strength, 0)) };
+  if (d === 'police' || d === 'fire') {
+    // No places (P3-05, P3-06): the strength of the working stations of the field.
+    const stations = state.buildings.filter((b) => b.kind.startsWith(`${d}_`));
+    const working = stations.filter((b) => facilityStatus(state, b) === 'working').length;
+    return { upkeep, working, capacity: Math.round(coverageSources(state, d).reduce((n, s) => n + s.strength, 0)) };
   }
   if (isAllocatedService(d)) {
     const { facilities } = allocateServices(state)[d];

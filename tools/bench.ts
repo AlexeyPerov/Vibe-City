@@ -34,6 +34,7 @@ import { computeStats } from '../src/core/sim/economy.ts';
 import { hasRoadAccess } from '../src/core/sim/growth-rules.ts';
 import { allocate, footprintsDistance, type AllocationConsumer, type AllocationFacility } from '../src/core/sim/service-allocation.ts';
 import { buildField, COVERAGE_SERVICES, coverageSources } from '../src/core/sim/coverage-field.ts';
+import { findHotspots, fireHazard } from '../src/core/sim/fires.ts';
 import { serviceDemandOf, serviceFacilities } from '../src/core/sim/services.ts';
 import { stepTick, SYSTEMS, type MonthlyStep, type SimSystem } from '../src/core/sim/tick.ts';
 import { isSimMapSize, SIM_MAP_SIZES, type GameState, type SimMapSize } from '../src/core/state.ts';
@@ -63,6 +64,7 @@ import {
   type ScenarioResult,
   type ServicePairs,
   type FieldResult,
+  type HotspotResult,
 } from './bench-report.ts';
 import { createStrategy, isStrategyName, type StrategyName } from './strategies/index.ts';
 
@@ -222,7 +224,7 @@ function servicePairs(state: GameState): ServicePairs[] {
 /**
  * A full rebuild of each coverage field of the city (P3-05, PLAN proto-3 §8): the stations as sources and
  * the field summed over the map — what a building, funding, strike or road change costs between two ticks
- * (`coverageField` keeps the field otherwise). Fire is measured too, though it joins the field in P3-06.
+ * (`coverageField` keeps the field otherwise): police since P3-05, fire since P3-06.
  */
 function fieldRebuilds(state: GameState): FieldResult[] {
   const { width, height } = state.world;
@@ -237,6 +239,20 @@ function fieldRebuilds(state: GameState): FieldResult[] {
       ms: timeIt(() => buildField(service, width, height, coverageSources(state, service)), 9),
     };
   });
+}
+
+/** The fire hazard of the city (P3-06): a full hotspot search over its hot tiles and one `fireHazard`. */
+function hotspotSearch(state: GameState): HotspotResult {
+  const { width, height } = state.world;
+  const hazard = fireHazard(state);
+  let hot = 0;
+  for (const h of hazard.hot) hot += h;
+  return {
+    hot,
+    hotspots: hazard.hotspots.length,
+    ms: timeIt(() => findHotspots(width, height, hazard.hot), 9),
+    hazardMs: timeIt(() => fireHazard(state), 9),
+  };
 }
 
 /** A deterministic generator for synthetic layouts. */
@@ -432,6 +448,7 @@ function runScenario(sc: Scenario, opts: Opts, log: (s: string) => void): Scenar
     monthly: Object.fromEntries(Object.entries(t.monthly).map(([k, v]) => [k, stats(v)])),
     services: servicePairs(state),
     fields: fieldRebuilds(state),
+    hotspots: hotspotSearch(state),
     edits: runEdits(state),
     save,
     saveParts: runSaveParts(state, save.bytes),

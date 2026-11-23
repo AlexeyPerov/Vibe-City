@@ -5,8 +5,9 @@
 // - health, education (of active R): a bonus above `neutral` up to the effect at 100, a penalty below
 //   it down to the negative effect at 0;
 // - crime, fire risk (of active R/C/I): `value / 100` of the (negative) effect — crime as `cityCrime`
-//   gives it (bred by homes, suppressed by the police field, proto-3 P3-05). Fire risk here leaves
-//   street waste out — waste has its own term, so one backlog is not charged twice;
+//   gives it (bred by homes, suppressed by the police field, proto-3 P3-05), fire risk as `fireRiskOf`
+//   (flammability against the fire field, P3-06). Fire risk here leaves street waste out — waste has its
+//   own term, so one backlog is not charged twice;
 // - waste: street backlog pressure of R/C/I buildings (any state) and street piles, by
 //   `streetWastePressure` — not ramped, the threshold per building lets a small town build collection;
 // - socialCap: bonuses together at most `maxBonus`, penalties together at least `maxPenalty`;
@@ -20,11 +21,11 @@
 import { BALANCE } from '../config/balance.ts';
 import type { GameState } from '../state.ts';
 import { isZoneKey, ZoneType, type ZoneKey } from '../types.ts';
-import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { squareSum, summedArea, type SummedArea } from '../world/summed-area.ts';
-import { coverageMap } from './service-allocation.ts';
-import type { CityServices } from './services.ts';
-import { cityCrime, fireRiskOf } from './social.ts';
+import { coverageField, footprintStrength } from './coverage-field.ts';
+import { fireRiskOf, flammabilityOf } from './fires.ts';
+import { ordinanceFactor } from './ordinances.ts';
+import { cityCrime } from './social.ts';
 import { streetWastePressure } from './waste-effects.ts';
 
 const S = BALANCE.social;
@@ -156,8 +157,8 @@ function prefix(width: number, height: number, sums: Float64Array): SummedArea {
   return { width, height, sums };
 }
 
-/** Prepares the social terms of every tile from the state, the given allocations and the police field of the moment. */
-export function socialInputs(state: GameState, services: CityServices): SocialInputs {
+/** Prepares the social terms of every tile from the state and the police and fire fields of the moment. */
+export function socialInputs(state: GameState): SocialInputs {
   const { world } = state;
   const { width, height } = world;
   const size = width * height;
@@ -170,14 +171,15 @@ export function socialInputs(state: GameState, services: CityServices): SocialIn
   let homes: Tables | null = null;
   let risks: Tables | null = null;
   const crimes = cityCrime(state).byId;
-  const fire = coverageMap(services.fire);
+  const fire = coverageField(state, 'fire');
+  const ordinance = ordinanceFactor(state, 'flammability');
   for (const b of state.buildings) {
     if (!isZoneKey(b.kind)) continue;
     if (waste) waste.stamp(b.x, b.y, b.w, b.h, b.waste > free ? streetWastePressure(b.waste).desirability : 0);
     if (b.state !== 'active') continue;
     if (b.kind === 'R') (homes ??= new Tables(width, height, 2)).stamp(b.x, b.y, b.w, b.h, b.health, b.education);
     const crime = crimes.get(b.id) ?? 0;
-    const risk = fireRiskOf(b.kind, stageKeyOf(b), fire.get(b.id) ?? 0);
+    const risk = fireRiskOf(flammabilityOf(state, b, { waste: false, ordinance }), footprintStrength(fire, b));
     (risks ??= new Tables(width, height, 2)).stamp(b.x, b.y, b.w, b.h, crime, risk);
   }
   if (waste) {

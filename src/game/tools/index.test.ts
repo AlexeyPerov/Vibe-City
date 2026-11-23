@@ -418,7 +418,9 @@ describe('ToolController', () => {
     const p = t.tools.state.preview!;
     expect(p.cmd).toEqual({ type: 'placeBuilding', kind: 'fire_station', x: 10, y: HIGHWAY_ROW + 1 });
     expect(p.info?.type).toBe('placement');
-    expect(p.warnings).toEqual(['no_power', 'no_water']);
+    // Fire works without power and water (P3-06): no warning; its effect line is the fire field's.
+    expect(p.warnings).toEqual([]);
+    expect(p.info?.type === 'placement' && p.info.effect?.type).toBe('fire');
     expect(t.view.shown?.area).toEqual(p.reach);
     expect(p.reach).not.toBeNull();
     expect(t.view.hoverFrame).toBeNull();

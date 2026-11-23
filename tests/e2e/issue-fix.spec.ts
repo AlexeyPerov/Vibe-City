@@ -27,8 +27,8 @@ const FOOTPRINT: Record<string, { w: number; h: number }> = { fire_station: { w:
  * A free, unzoned footprint of a station of `kind` with a road in reach (radius `radius`): the one whose
  * reach takes in the most active buildings of the zones that need the service (`zones`) that no station of
  * that kind reaches now (reading the map only to aim the mouse). The reach is Chebyshev from the footprint
- * (the allocated services), or — `fromCentre` — below `radius` between footprint centres (the police field
- * of P3-05, which fades out at its radius from the centre).
+ * (the allocated services), or — `fromCentre` — below `radius` between footprint centres (the police and
+ * fire fields of P3-05 and P3-06, which reach as far as their radius from the centre).
  */
 async function stationSite(page: Page, kind: string, radius: number, zones: string[], fromCentre = false): Promise<{ site: Tile; reached: number }> {
   const size = FOOTPRINT[kind]!;
@@ -111,7 +111,8 @@ test.describe('at 1280×800', () => {
     expect(await snapshot(page)).toMatchObject({ tool: 'place-fire', overlay: 'fire', overlayView: 'coverage' });
 
     // A station where the map shows the most houses out of reach: placed through the bar-free map.
-    const { site, reached } = await stationSite(page, 'fire_station', 12, ['R', 'C', 'I']);
+    // Fire is a field since P3-06: 24 tiles from the centre, like the police station below.
+    const { site, reached } = await stationSite(page, 'fire_station', 24, ['R', 'C', 'I'], true);
     expect(reached).toBeGreaterThan(0);
     await placeAt(page, site, 'fire_station');
 

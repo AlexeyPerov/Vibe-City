@@ -342,9 +342,8 @@ describe('save format: errors', () => {
 });
 
 /**
- * The grown town with a burnt house and the street pile of its backlog. Its own fires stopped making
- * one: a town of ~340 residents is below the population ramp that local fires follow (P2-D56), and
- * it is too broke for the bulldozer.
+ * The grown town with a burnt house and the street pile of its backlog, burnt by hand: whether its own
+ * fires (P3-06) burn one depends on the draws, and it is too broke for the bulldozer.
  */
 function townWithPile(): GameState {
   const state = grownTown(3 * 360 + 15);

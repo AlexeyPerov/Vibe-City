@@ -13,7 +13,7 @@ import { growthSystem } from './growth.ts';
 import { incidentsSystem } from './incidents.ts';
 import { notificationsSystem } from './notifications.ts';
 import type { CityServices } from './services.ts';
-import { servicesSystem, socialSystem, type BuildingRisk } from './social.ts';
+import { servicesSystem, socialSystem } from './social.ts';
 import { strikesSystem } from './strikes.ts';
 import { utilitiesSystem } from './utilities.ts';
 import { wasteSystem } from './waste.ts';
@@ -30,18 +30,16 @@ export interface MonthClose {
    * report; power and water figures are those of the last recompute.
    */
   readonly snapshot: CityStats;
-  /** Step 3: the four allocations (re-allocated in step 7 when a fire changed the buildings). */
+  /** Step 3: the allocations of schools and health (re-allocated in step 7 when a fire changed the buildings). */
   services: CityServices | null;
   /** Step 4: the waste mass report of the month. */
   waste: WasteMassReport | null;
-  /** Step 5: crime and fire risk of the active R/C/I, street waste included. */
-  risks: BuildingRisk[] | null;
-  /** Step 6: the month's local fire, if any. */
-  fire: LocalFireReport | null;
+  /** Step 6: the month's local fires (none while fires are off), `fires.ts`. */
+  fires: LocalFireReport[];
 }
 
 export function openMonthClose(state: GameState): MonthClose {
-  return { snapshot: computeStats(state), services: null, waste: null, risks: null, fire: null };
+  return { snapshot: computeStats(state), services: null, waste: null, fires: [] };
 }
 
 /** Systems see the tick being processed through `state.tick` and report through `ctx`. */
@@ -65,8 +63,8 @@ export interface SimSystem {
  * 3. services — allocation, education; then strikes start and end by this month's funding and load
  *    (proto-3 P3-02), acting from the next allocation;
  * 4. waste — decomposition, generation, recycling, burning, landfills, the mass report;
- * 5. social — health with this month's waste, crime and fire risk;
- * 6. incidents — at most one local fire;
+ * 5. social — health with this month's waste;
+ * 6. incidents — local fires: hotspots and random fires, put out by the fire field (proto-3 P3-06);
  * 7. fields — utilities again after a fire, stats, pollution and desirability for the next month;
  * 8. economy — taxes of the snapshot, upkeep, loan, demand, history;
  * 9. notifications.

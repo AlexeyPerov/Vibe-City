@@ -1,9 +1,13 @@
 // Social indicators (GAME_DESIGN proto-2 §3.3, P2-04): education and health of R buildings — saved
 // whole points that move a little each month — and crime and fire risk of R/C/I — derived 0..100
-// values recomputed from coverage, unemployment and street waste. Pure formulas plus the monthly
-// steps: education right after the services are allocated (`servicesSystem`, ARCHITECTURE §4 step 3),
-// health and the risks after the waste of the month (`socialSystem`, step 5, P2-06). Their effect on
-// desirability is social-field.ts. Nothing here touches the RNG.
+// values recomputed from the police and fire fields, unemployment, flammability and street waste. Pure
+// formulas plus the monthly steps: education right after the services are allocated (`servicesSystem`,
+// ARCHITECTURE §4 step 3), health after the waste of the month (`socialSystem`, step 5, P2-06). Their
+// effect on desirability is social-field.ts. Nothing here touches the RNG.
+//
+// Fire risk (proto-3 P3-06, GAME_DESIGN proto-3 §11): the building's flammability as a percentage of 255
+// (street backlog included, fires.ts) times the share of fires the fire strength on its footprint would
+// not put out (`fireRiskOf`).
 //
 // Crime (proto-3 P3-05, GAME_DESIGN proto-3 §10; AP-05, AP-06): homes breed it — a home's index is its
 // criminality (the SC4 middle-class curve of its education) plus up to +10 points of unemployment, times the
@@ -12,8 +16,8 @@
 // half of it (`suppression`). `cityCrime` computes the whole city in one pass; the inspector, the maps, the
 // city summary, desirability and the placement preview all read it.
 //
-// Effect coverage (P2-D19) of the allocated services: served / demand for a building with demand of the
-// service, 1 for a building without demand that a working facility reaches, 0 otherwise.
+// Effect coverage (P2-D19) of the allocated services (schools, health): served / demand for a building
+// with demand of the service, 1 for a building without demand that a working facility reaches, 0 otherwise.
 //
 // Carrying indicators over (records keep whole points; P2-06 calls these in growth):
 // - an upgrade (more residents on the same record): newcomers arrive neutral — `grownIndicators`;
@@ -24,11 +28,12 @@
 
 import { BALANCE } from '../config/balance.ts';
 import type { GameState } from '../state.ts';
-import { isZoneKey, type StageKey, type ZoneKey } from '../types.ts';
+import { isZoneKey } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { summedArea, areaSum } from '../world/summed-area.ts';
 import { coverageField, footprintStrength, type CoverageField } from './coverage-field.ts';
 import { capacityOf } from './economy.ts';
+import { fireHazard, fireRiskOf, flammabilityOf, type FireHazard } from './fires.ts';
 import { ordinanceFactor } from './ordinances.ts';
 import { coverageMap } from './service-allocation.ts';
 import { allocateServices, type CityServices } from './services.ts';
@@ -197,16 +202,6 @@ export function cityCrime(state: GameState, field: CoverageField = coverageField
   return out;
 }
 
-/**
- * Fire risk of an active R/C/I building, 0..100 whole points: the zone's base plus its stage's extra
- * plus `extra` (street waste, P2-05/P2-06), of which full fire coverage removes `fireReduction`.
- */
-export function fireRiskOf(zone: ZoneKey, stage: StageKey, fireCoverage: number, extra = 0): number {
-  const { base, stageExtra, fireReduction } = S.fireRisk;
-  const raw = base[zone] + stageExtra[stage] + extra;
-  return points(raw * (1 - fireReduction * clamp(fireCoverage, 0, 1)));
-}
-
 /** Crime and fire risk of one active R/C/I building. */
 export interface BuildingRisk {
   id: number;
@@ -214,26 +209,32 @@ export interface BuildingRisk {
   fireRisk: number;
 }
 
+/** What `cityRisks` may reuse from its caller: crime, the fire field, the fire hazard. */
+export interface RiskInputs {
+  /** With the street backlog's share of flammability (the default: maps, inspector); desirability leaves it out. */
+  waste?: boolean;
+  crime?: CityCrime;
+  fire?: CoverageField;
+  hazard?: FireHazard;
+}
+
 /**
- * Crime and fire risk of every active R/C/I building, in id order, from the given allocations, the police
- * field (`cityCrime`, or `crime` when the caller has it) and the last stats. Derived (P2-D14). With
- * `waste` (the default: maps, inspector, local fires) the street backlog of the building adds its fire
- * risk (`streetWastePressure`); desirability reads the risks without it, because street waste already has
- * its own term there (P2-D21).
+ * Crime and fire risk of every active R/C/I building, in id order, from the police field (`cityCrime`, or
+ * `crime` when the caller has it), the fire field and flammability (fires.ts) and the last stats. Derived
+ * (P2-D14). With `waste` (the default: maps, inspector) the street backlog of the building adds to its
+ * flammability (`streetWastePressure`); desirability reads the risks without it, because street waste
+ * already has its own term there (P2-D21).
  */
-export function cityRisks(state: GameState, services: CityServices, options: { waste?: boolean; crime?: CityCrime } = {}): BuildingRisk[] {
+export function cityRisks(state: GameState, options: RiskInputs = {}): BuildingRisk[] {
   const withWaste = options.waste ?? true;
   const crime = (options.crime ?? cityCrime(state)).byId;
-  const fire = coverageMap(services.fire);
+  const field = options.fire ?? coverageField(state, 'fire');
+  const hazard = withWaste ? (options.hazard ?? fireHazard(state)) : null;
   const out: BuildingRisk[] = [];
   for (const b of state.buildings) {
     if (b.state !== 'active' || !isZoneKey(b.kind)) continue;
-    const extra = withWaste ? streetWastePressure(b.waste).fireRisk : 0;
-    out.push({
-      id: b.id,
-      crime: crime.get(b.id) ?? 0,
-      fireRisk: fireRiskOf(b.kind, stageKeyOf(b), fire.get(b.id) ?? 0, extra),
-    });
+    const f = hazard ? (hazard.flammability.get(b.id) ?? 0) : flammabilityOf(state, b, { waste: false });
+    out.push({ id: b.id, crime: crime.get(b.id) ?? 0, fireRisk: fireRiskOf(f, footprintStrength(field, b)) });
   }
   return out;
 }
@@ -296,16 +297,11 @@ export const servicesSystem: SimSystem = {
   },
 };
 
-/**
- * Step 5: health towards its target with this month's street waste, then crime and fire risk of every
- * active R/C/I for the local fire of step 6.
- */
+/** Step 5: health towards its target with this month's street waste (fires of step 6 read fires.ts). */
 export const socialSystem: SimSystem = {
   name: 'social',
   monthly: (state, _ctx, month) => {
-    const services = month?.services ?? allocateServices(state);
-    updateHealth(state, services);
-    if (month) month.risks = cityRisks(state, services);
+    updateHealth(state, month?.services ?? allocateServices(state));
   },
 };
 

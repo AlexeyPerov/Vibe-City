@@ -40,10 +40,10 @@ const expenseLines: Record<ExpenseLine, string> = {
   loanInterest: 'Loan interest',
 };
 
-/** What a department's capacity counts, after the number (police: the strength of its stations, P3-05). */
+/** What a department's capacity counts, after the number (police and fire: the strength of their stations, P3-05, P3-06). */
 const capacityUnits: Record<Department, string> = {
   police: 'strength',
-  fire: 'risk points',
+  fire: 'strength',
   education: 'pupils',
   health: 'residents',
   parks: '',
@@ -52,7 +52,7 @@ const capacityUnits: Record<Department, string> = {
 
 const capacityHints: Record<Department, string> = {
   police: 'Strength of the working stations at their centres, added up; it fades out at the edge of their radius',
-  fire: 'Residents and jobs the working stations cover, weighted by fire risk (shops 1.5, industry 2)',
+  fire: `Strength of the working stations at their centres, added up; it falls to a quarter at the edge of their radius (${BALANCE.fire.covered} for a station at 100%)`,
   education: 'Pupils the working schools can teach',
   health: 'Residents the working clinics can treat',
   parks: 'Parks lift the desirability of nearby homes and shops in proportion to funding',
@@ -85,10 +85,23 @@ const policeUnservedHints: Partial<Record<UnservedReason, string>> = {
   over_capacity: `The field reaches them, but under ${BALANCE.crime.suppression.full} it prevents less than half of crime: another station nearby, or more funding`,
 };
 
+/** Fire has no places (P3-06): which buildings go without fire cover and why. */
+const fireUnserved: Partial<Record<UnservedReason, string>> = {
+  out_of_range: 'no fire cover at all',
+  over_capacity: `fire cover too weak (strength under ${BALANCE.fire.covered})`,
+};
+const fireUnservedHints: Partial<Record<UnservedReason, string>> = {
+  out_of_range: 'No fire field reaches these homes, shops and factories: a fire there burns the building out. Build a station closer',
+  over_capacity: `The field reaches them, but under ${BALANCE.fire.covered} (a station's edge at 100%) fewer fires are put out: another station nearby, or more funding`,
+};
+
+const ownUnserved: Partial<Record<ServiceKind, Partial<Record<UnservedReason, string>>>> = { police: policeUnserved, fire: fireUnserved };
+const ownUnservedHints: Partial<Record<ServiceKind, Partial<Record<UnservedReason, string>>>> = { police: policeUnservedHints, fire: fireUnservedHints };
+
 /** What the coverage line counts: served units of a service (police: residents with full police). */
 const servedUnits: Record<ServiceKind, string> = {
   police: 'residents with full police',
-  fire: 'risk points',
+  fire: 'buildings in fire cover',
   education: 'pupils',
   health: 'residents',
 };
@@ -256,9 +269,9 @@ export const servicesTexts = {
   unservedTitle: 'Not served',
   unserved,
   unservedHints,
-  /** A reason of `service` (police has its own words, P3-05). */
-  unservedOf: (service: ServiceKind, r: UnservedReason): string => (service === 'police' ? policeUnserved[r] : undefined) ?? unserved[r],
-  unservedHintOf: (service: ServiceKind, r: UnservedReason): string => (service === 'police' ? policeUnservedHints[r] : undefined) ?? unservedHints[r],
+  /** A reason of `service` (police and fire have their own words, P3-05, P3-06). */
+  unservedOf: (service: ServiceKind, r: UnservedReason): string => ownUnserved[service]?.[r] ?? unserved[r],
+  unservedHintOf: (service: ServiceKind, r: UnservedReason): string => ownUnservedHints[service]?.[r] ?? unservedHints[r],
   allServed: 'Everyone in need is served',
   unitNames: capacityUnits,
   servedUnits,

@@ -281,6 +281,19 @@ export const POLICE_RAMP: readonly RampStop[] = [
   { at: (2 * POLICE_FULL) / 3, color: 0x4f7be8, alpha: 0.66 },
   { at: POLICE_FULL, color: 0x1d2f86, alpha: 0.8 },
 ];
+/**
+ * Fire strength (proto-3 P3-06, the coverage view of the fire map): untinted without fire cover, pale aqua
+ * to a deep teal, darker with every step; full from `fire.extinguish.full`, where a station puts out the
+ * most fires it can (the scale is open above). Fire cover (`fire.covered`, the edge of a station) is half of it.
+ */
+const FIRE_FULL = BALANCE.fire.extinguish.full;
+export const FIRE_FIELD_RAMP: readonly RampStop[] = [
+  { at: 0, color: 0xdff6f1, alpha: 0 },
+  { at: 1, color: 0xdff6f1, alpha: 0.3 },
+  { at: FIRE_FULL / 3, color: 0x4fb8a8, alpha: 0.5 },
+  { at: (2 * FIRE_FULL) / 3, color: 0x237a7a, alpha: 0.66 },
+  { at: FIRE_FULL, color: 0x0b3a52, alpha: 0.8 },
+];
 
 /** Landfill fill, percent (the steps of the landfill drawing: 25 / 60 / 100%, P2-D23). */
 export const LANDFILL_RAMP: readonly RampStop[] = [
@@ -299,7 +312,7 @@ export interface LegendItem {
 }
 
 /** Scales of the legends; i18n names each with its unit. */
-export type ScaleKey = 'pollution' | 'desirability' | 'parks' | 'police' | 'crime' | 'fire' | 'education' | 'health' | 'waste' | 'landfill';
+export type ScaleKey = 'pollution' | 'desirability' | 'parks' | 'police' | 'crime' | 'fireStrength' | 'fire' | 'education' | 'health' | 'waste' | 'landfill';
 
 export interface LegendScale {
   kind: 'scale';
@@ -339,13 +352,13 @@ function items(keys: readonly MapLegendKey[]): LegendCategories {
   return { kind: 'categories', items: keys.map((key) => ({ key, color: cssColor(MAP_CELL_COLORS[key]), pattern: MAP_CELL_PATTERNS[key] })) };
 }
 
-/** The ramp of a map's values (`result` view of the services, the police field's coverage view, parks, waste). */
+/** The ramp of a map's values (`result` view of the services, the police and fire fields' coverage view, parks, waste). */
 function mapRamp(kind: MapKind, view: MapView): readonly RampStop[] {
   switch (kind) {
     case 'police':
       return view === 'coverage' ? POLICE_RAMP : RISK_RAMP;
     case 'fire':
-      return RISK_RAMP;
+      return view === 'coverage' ? FIRE_FIELD_RAMP : RISK_RAMP;
     case 'education':
       return EDUCATION_RAMP;
     case 'health':
@@ -370,8 +383,9 @@ export function overlayLegend(mode: OverlayKind, view: MapView = 'coverage'): Ov
   }
   if (isMapKind(mode)) {
     if (isServiceMap(mode)) {
-      // Police has no places (P3-05): its coverage is the strength of its field.
+      // Police and fire have no places (P3-05, P3-06): their coverage is the strength of their field.
       if (view === 'coverage' && mode === 'police') return { sections: [scale('police', POLICE_RAMP, POLICE_FULL, true), items(['facility', 'facility_down'])] };
+      if (view === 'coverage' && mode === 'fire') return { sections: [scale('fireStrength', FIRE_FIELD_RAMP, FIRE_FULL, true), items(['facility', 'facility_down'])] };
       if (view === 'coverage') return { sections: [items([...COVERAGE_KEYS, 'facility', 'facility_down'])] };
       const key: ScaleKey = mode === 'police' ? 'crime' : mode;
       return { sections: [scale(key, mapRamp(mode, view), 100), items(['facility', 'facility_down'])] };
@@ -485,8 +499,8 @@ export function mapTileColor(data: MapData | null, world: World, i: number, out:
   }
   if (cell === MapCell.value) {
     rampColor(mapRamp(data.kind, data.view), value, out, o);
-    // The park term and the police field on bare land are what a lot would get there: lighter, like desirability.
-    const field = data.kind === 'parks' || (data.kind === 'police' && data.view === 'coverage');
+    // The park term and the police and fire fields on bare land are what a lot would get there: lighter, like desirability.
+    const field = data.kind === 'parks' || ((data.kind === 'police' || data.kind === 'fire') && data.view === 'coverage');
     if (field && !isCityTile(world, i)) out[o + 3] = (out[o + 3] ?? 0) * LAND_GRADIENT_SHARE;
     return NO_PATTERN;
   }

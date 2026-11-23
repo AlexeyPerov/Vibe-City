@@ -34,13 +34,12 @@ export const PROTO2_BALANCE = {
   },
 
   /**
-   * Service demand (GAME_DESIGN §3.2). Owner: P2-04. Police has none since proto-3 P3-05 (a coverage
-   * field, no places: `coverage` and `crime` in balance-proto3.ts).
+   * Service demand (GAME_DESIGN §3.2). Owner: P2-04. Police and fire have none since proto-3 P3-05, P3-06
+   * (coverage fields, no places: `coverage`, `crime` and `fire` in balance-proto3.ts).
    */
   services: {
     /** Demand units of an active R/C/I building per unit of its capacity, rounded to a whole unit. */
     demand: {
-      fire: { R: 1, C: 1.5, I: 2 },
       education: { R: 0.18, C: 0, I: 0 },
       health: { R: 1, C: 0, I: 0 },
     },
@@ -62,8 +61,7 @@ export const PROTO2_BALANCE = {
       health: { unserved: 45, served: 85, pollutionPer: -0.25, min: 10 },
     },
     // Crime 0..100 of R/C/I: `crime` in balance-proto3.ts (P3-05: bred by homes, suppressed by the police field).
-    /** Fire risk 0..100 of R/C/I: base by zone and stage, − share removed at full fire coverage. */
-    fireRisk: { base: { R: 15, C: 20, I: 35 }, stageExtra: { 1: 0, 2: 5, 3: 10, big: 15 }, fireReduction: 0.5 },
+    // Fire risk 0..100 of R/C/I: from flammability and the fire field (`fire` in balance-proto3.ts, P3-06).
     /**
      * Desirability terms at the extremes of each indicator (P2-06), capped together. Education and
      * health give the bonus at 100 and the penalty at 0 (linear on each side of `neutral`); crime and
@@ -84,15 +82,7 @@ export const PROTO2_BALANCE = {
     },
   },
 
-  /** Local fires (GAME_DESIGN §3.4). Owner: P2-06. */
-  incidents: {
-    maxPerMonth: 1,
-    /** City chance a month = min(monthlyCap, chancePerRiskPoint · Σ fire risk of active R/C/I). */
-    chancePerRiskPoint: 0.00005,
-    monthlyCap: 0.2,
-    /** Chance that a fire damages the building, reduced by fire coverage of that building. */
-    damage: { base: 0.7, coveredReduction: 0.8 },
-  },
+  // Local fires: `fire` in balance-proto3.ts (P3-06: flammability, hotspots, putting out by the fire field).
 
   /** Waste (GAME_DESIGN §5). Owner: P2-05. One unit ≈ one tonne; mass is whole units plus a fixed-point remainder. */
   waste: {

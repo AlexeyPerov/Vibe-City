@@ -18,6 +18,8 @@ import {
   cityCoverage,
   facilityShortages,
   facilityStatus,
+  fireCoverage,
+  fireShare,
   policeCoverage,
   policeShare,
   serviceCoverage,
@@ -141,14 +143,15 @@ describe('service demand (GAME_DESIGN §3.2)', () => {
   it('whole units from the capacity of active R/C/I; nothing for sites, abandoned and civic buildings', () => {
     const at = (kind: 'R' | 'C' | 'I', level: 1 | 2 | 3, big = false): Building =>
       ({ kind, level, w: big ? 2 : 1, h: big ? 2 : 1, state: 'active' }) as Building;
-    // Fire, education, health (police has no places since P3-05).
-    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('R', 1), s))).toEqual([8, 1, 8]); // 8 · 0.18 = 1.44
-    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('R', 3, true), s))).toEqual([220, 40, 220]);
-    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('C', 2), s))).toEqual([15, 0, 0]);
-    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('I', 3, true), s))).toEqual([240, 0, 0]);
+    // Education, health (police and fire have no places since P3-05, P3-06).
+    expect(ALLOCATED_SERVICES).toEqual(['education', 'health']);
+    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('R', 1), s))).toEqual([1, 8]); // 8 · 0.18 = 1.44
+    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('R', 3, true), s))).toEqual([40, 220]);
+    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('C', 2), s))).toEqual([0, 0]);
+    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('I', 3, true), s))).toEqual([0, 0]);
     expect(serviceDemandOf({ ...at('R', 3), state: 'construction' }, 'health')).toBe(0);
-    expect(serviceDemandOf({ ...at('R', 3), state: 'abandoned' }, 'fire')).toBe(0);
-    expect(serviceDemandOf({ kind: 'primary_school', level: 1, w: 2, h: 2, state: 'active' }, 'fire')).toBe(0);
+    expect(serviceDemandOf({ ...at('R', 3), state: 'abandoned' }, 'education')).toBe(0);
+    expect(serviceDemandOf({ kind: 'primary_school', level: 1, w: 2, h: 2, state: 'active' }, 'health')).toBe(0);
   });
 });
 
@@ -218,7 +221,7 @@ describe('allocation in the city', () => {
   it('an empty city: no demand, no facilities, finite numbers, full coverage by definition', () => {
     const state = createNewGame({ seed: 5, size: 32 });
     const all = allocateServices(state);
-    expect(Object.keys(all)).toEqual(['fire', 'education', 'health']);
+    expect(Object.keys(all)).toEqual(['education', 'health']);
     for (const s of ALLOCATED_SERVICES) {
       expect(all[s]).toEqual({ service: s, demand: 0, served: 0, facilities: [], consumers: [], reached: [] });
       expect(cityCoverage(all[s])).toBe(1);
@@ -281,5 +284,45 @@ describe('police without places (P3-05, GAME_DESIGN proto-3 §10)', () => {
     expect(field.strength[near.y * state.world.width + near.x]).toBeGreaterThan(100);
     expect(field.strength[mid.y * state.world.width + mid.x]).toBeGreaterThan(0);
     expect(field.strength[far.y * state.world.width + far.x]).toBe(0);
+  });
+});
+
+describe('fire without places (P3-06, GAME_DESIGN proto-3 §11)', () => {
+  it('works without power and water, and without a road at 0.8; its status shows what it lacks', () => {
+    const state = blankGame();
+    const remote = service(state, 'fire_station', 2, 20); // no road within reach, no network
+    const dark = service(state, 'fire_station', 6, ROW); // on the road, nothing to draw
+    expect([remote, dark].map((b) => facilityStatus(state, b))).toEqual(['working', 'working']);
+    expect(facilityShortages(state, remote)).toEqual(['no_road', 'no_power', 'no_water']);
+    expect(facilityShortages(state, dark)).toEqual(['no_power', 'no_water']);
+    const [far, near] = coverageField(state, 'fire').sources; // in id order: the remote one first
+    expect(near).toMatchObject({ id: dark.id, strength: 200, edge: 50, radius: 24 });
+    expect(far!.id).toBe(remote.id);
+    expect(far!.strength).toBeCloseTo(200 * BALANCE.coverage.noRoad.fire);
+    expect(far!.radius).toBeCloseTo(24 * BALANCE.coverage.noRoad.fire);
+    stampPlant(state);
+    stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+    recomputeUtilities(state);
+    expect(facilityShortages(state, dark)).toEqual([]);
+    expect(consumptionOf(dark, 'water')).toBe(placeableSpec('fire_station').waterUse);
+    run(state, setFunding('fire', 0));
+    expect(facilityStatus(state, dark)).toBe('unfunded');
+    expect(coverageField(state, 'fire').sources).toEqual([]);
+  });
+
+  it('is not allocated; its coverage is the share of R/C/I in fire cover (strength ≥ 50)', () => {
+    const state = poweredTown();
+    // A small station at (2, ROW): strength 200 at its centre (2.5, ROW + 1), 50 at 24 tiles, none beyond.
+    service(state, 'fire_station', 2, ROW);
+    stampBuilding(state, { kind: 'R', x: 6, y: ROW, level: 1 }); // ≈ 4 tiles: ≈ 175
+    stampBuilding(state, { kind: 'C', x: 22, y: ROW, level: 1 }); // ≈ 20 tiles: ≈ 76
+    stampBuilding(state, { kind: 'I', x: 29, y: ROW, level: 1 }); // 27 tiles: none
+    expect(Object.keys(allocateServices(state))).not.toContain('fire');
+    const c = fireCoverage(state);
+    const cap = BALANCE.buildings.capacity;
+    expect(c).toEqual({ buildings: 3, reached: 2, covered: 2, people: cap.R[1] + cap.C[1] + cap.I[1], coveredPeople: cap.R[1] + cap.C[1] });
+    expect(fireShare(c)).toBeCloseTo(2 / 3, 10);
+    expect(serviceCoverage(state, 'fire')).toBe(fireShare(c));
+    expect(fireShare(fireCoverage(blankGame()))).toBe(1);
   });
 });

@@ -23,15 +23,16 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * autoplayer cities were regrown under the proto-3 catalog by P3-00 (SC4 prices and the 100 000 start,
  * the proto-2 rules through the bridge, DECISIONS P3-D09), again by P3-01 (SC4 zoning, road and landfill
  * prices, P3-D13) and by every later task that changed what they grow (P3-05: police as a field, crime
- * from homes, P3-D17); P3-15 regrows them for the proto-3 systems.
+ * from homes, P3-D17; P3-06: fire as a field, fires by flammability and hotspots, every building drawing
+ * from the incident stream each month, P3-D18); P3-15 regrows them for the proto-3 systems.
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: '48aaa3ae436d0e3e' },
-  'stress-64': { hash: 'e26498b79e9ddca3' },
-  'stress-128': { hash: 'a36ab2f2bc341fff' },
-  'e2e-start': { hash: '3abf64e56c06894f' },
-  'e2e-fire': { hash: 'b4721203b64c6506' },
-  'e2e-town-32': { hash: 'b215b981f3cfb675' },
+  'demo-64': { hash: '02d58a905889632a' },
+  'stress-64': { hash: '2da78e27daf1a88a' },
+  'stress-128': { hash: 'a9197d5b75f6b7a1' },
+  'e2e-start': { hash: 'bf536a2ad626d562' },
+  'e2e-fire': { hash: 'b90de0f6bcc913ad' },
+  'e2e-town-32': { hash: 'f33fb18969ff52f0' },
 };
 
 /** The README recipes that take a second or two (stress-128 takes ~5 s and is left to the CLI). */
@@ -39,7 +40,7 @@ const RECIPES: { fixture: string; strategy: StrategyName; seed: number; size: 32
   { fixture: 'demo-64', strategy: 'demo', seed: 4, size: 64, months: 11 * 12, name: 'Demo City' },
   { fixture: 'stress-64', strategy: 'stress', seed: 4, size: 64, months: 12 * 12, name: 'Stress Town' },
   { fixture: 'e2e-start', strategy: 'starter', seed: 2026, size: 32, months: 8, name: 'Starter Town' },
-  { fixture: 'e2e-fire', strategy: 'starter', seed: 2032, size: 32, months: 22, name: 'Fire Town' },
+  { fixture: 'e2e-fire', strategy: 'starter', seed: 2028, size: 32, months: 16, name: 'Fire Town' },
 ];
 
 const read = (path: string) => readFileSync(new URL(`../fixtures/saves/${path}`, import.meta.url), 'utf8');
@@ -81,25 +82,25 @@ describe('what the fixtures show (P2-12, P2-14, P3-00)', () => {
     expect(state.waste.landfill.reduce((a, c) => a + c.stored, 0)).toBeGreaterThan(5000);
   });
 
-  it('e2e-fire: fires on, past the start of the ramp, and the month after it loads a local fire burns out house 129 at (27, 26) (P2-14, P2-D56, P3-03)', () => {
+  it('e2e-fire: fires on, no fire station, and the month after it loads a local fire burns out house 140 at (26, 26) (P2-14, P3-06)', () => {
     // The fire e2e (tests/e2e/systems.spec.ts) steps one month and looks for this fire in the log and the
     // inspector: a regrown fixture that burns another building, or none, fails here first.
     const state = load('e2e-fire');
     expect(state.options.localFires).toBe(true);
     expect(state.tick % 30).toBe(0); // on a month boundary: one `step(30)` closes the next month
-    // Fires follow the population ramp: the town has more than 1 000 residents and no fire station.
-    expect(state.stats.population).toBeGreaterThan(BALANCE.social.effects.penaltyRamp.from);
+    // Fires break out at any size since P3-06 (no population ramp); the town has no fire station.
     expect(state.buildings.some((b) => kindsOf('fire').includes(b.kind as never))).toBe(false);
-    const house = state.buildingIndex.get(129)!;
-    expect(house).toMatchObject({ kind: 'R', x: 27, y: 26, w: 1, state: 'active' });
+    const house = state.buildingIndex.get(140)!;
+    expect(house).toMatchObject({ kind: 'R', x: 26, y: 26, w: 1, state: 'active' });
     const session = new GameSession(state, { speed: 0 });
     const fires: LocalFireReport[] = [];
     session.onEvents((events) => {
       for (const e of events) if (e.kind === 'localFire') fires.push(e.fire);
     });
     session.step(30);
-    expect(fires).toEqual([expect.objectContaining({ buildingId: 129, tile: 26 * 32 + 27, outcome: 'damaged' })]);
-    expect(session.state.buildingIndex.get(129)).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
+    // Beyond every station's radius: strength 0, nothing to put it out.
+    expect(fires).toEqual([expect.objectContaining({ buildingId: 140, tile: 26 * 32 + 26, outcome: 'damaged', strength: 0, extinguishChance: 0 })]);
+    expect(session.state.buildingIndex.get(140)).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
   });
 
   it('the stress cities carry many services, landfills and a recycling center', () => {

@@ -155,23 +155,29 @@ describe('describeTile', () => {
 
   it('a service facility says whether it works and why not: power, water, funding (P2-04)', () => {
     const state = blankGame();
-    stampPlaceable(state, 'fire_station', 2, HIGHWAY_ROW + 1); // 1×2: tiles 2 × 5..6
+    stampPlaceable(state, 'clinic', 1, HIGHWAY_ROW + 1); // 2×2: tiles 1..2 × 5..6
     stampPlaceable(state, 'police_station', 4, HIGHWAY_ROW + 1); // 3×2: tiles 4..6 × 5..6
+    stampPlaceable(state, 'fire_station', 8, HIGHWAY_ROW + 1); // 1×2: tiles 8 × 5..6
     recomputeUtilities(state);
     const status = (): unknown => describeTile(state, 2, HIGHWAY_ROW + 2)?.building?.status;
     const police = () => describeTile(state, 5, HIGHWAY_ROW + 2)?.building;
+    const fire = () => describeTile(state, 8, HIGHWAY_ROW + 2)?.building;
     expect(status()).toBe('no_power');
-    // Police works without power and water (P3-05): it says what it lacks.
+    // Police and fire work without power and water (P3-05, P3-06): they say what they lack.
     expect(police()).toMatchObject({ status: 'working', facility: { shortages: ['no_power', 'no_water'] } });
+    expect(fire()).toMatchObject({ status: 'working', facility: { shortages: ['no_power', 'no_water'], effective: 200, radius: 24 } });
     stampPlant(state);
     recomputeUtilities(state);
     expect(status()).toBe('no_water');
     stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
     recomputeUtilities(state);
-    expect(describeTile(state, 2, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'working', upkeep: placeableSpec('fire_station').upkeep });
+    expect(describeTile(state, 2, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'working', upkeep: placeableSpec('clinic').upkeep });
     expect(police()).toMatchObject({ status: 'working', facility: { shortages: [] } });
-    applyDepartmentFunding(state, 'fire', 0);
+    expect(fire()).toMatchObject({ status: 'working', facility: { shortages: [] } });
+    applyDepartmentFunding(state, 'health', 0);
     expect(status()).toBe('unfunded');
+    applyDepartmentFunding(state, 'fire', 0);
+    expect(fire()).toMatchObject({ status: 'unfunded', facility: { effective: 0, radius: 0 } });
   });
 });
 
@@ -188,6 +194,11 @@ describe('describeTile: proto-2 diagnostics (P2-11)', () => {
       if (s.service === 'police') {
         // A field, no places (P3-05): the unfunded station would reach it.
         expect(s).toMatchObject({ demand: 0, strength: 0, gap: 'not_working' });
+        continue;
+      }
+      if (s.service === 'fire') {
+        // A field, no places (P3-06): the town has no fire station.
+        expect(s).toMatchObject({ demand: 0, strength: 0, gap: 'out_of_range' });
         continue;
       }
       const c = allocation[s.service].consumers.find((x) => x.id === house.id)!;

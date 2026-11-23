@@ -7,6 +7,7 @@ import { BALANCE } from '../../core/config/balance.ts';
 import type { BuildTarget, CityProblem, ProblemAction, StoppedReason } from '../../core/contracts.ts';
 import type { BacklogView, BuildingService, DensityLimit, LandfillDiagnostics, ParkDiagnostics, ShortageView } from '../../core/sim/diagnostics.ts';
 import type { DesirabilityTerms } from '../../core/sim/fields.ts';
+import type { Hotspot } from '../../core/sim/fires.ts';
 import type { MapKind, MapView } from '../../core/sim/maps.ts';
 import type { NotificationParams } from '../../core/sim/notifications.ts';
 import type { BuildingKind, Department, ServiceKind } from '../../core/types.ts';
@@ -24,6 +25,8 @@ const CAP = BALANCE.parks.cap;
 const RAMP = BALANCE.social.effects.penaltyRamp;
 /** The most of crime police prevents (BALANCE §18: 50 %). */
 const SUPPRESSION_MAX = BALANCE.crime.suppression.max;
+/** The most of fires a station puts out (AP-10: 95 %). */
+const EXTINGUISH_MAX = BALANCE.fire.extinguish.max;
 /** Crime / fire risk level the risk alert counts from. */
 const ALERT_LEVEL = ALERT_RULES.risk.level;
 
@@ -34,8 +37,8 @@ const serviceBuilding: Record<ServiceKind, [string, string]> = {
   education: ['school', 'schools'],
   health: ['clinic', 'clinics'],
 };
-/** What a service's demand counts (police: the strength of its field, no places since P3-05). */
-const serviceUnits: Record<ServiceKind, string> = { police: 'strength', fire: 'risk points', education: 'pupils', health: 'residents' };
+/** What a service's demand counts (police and fire: the strength of their field, no places since P3-05, P3-06). */
+const serviceUnits: Record<ServiceKind, string> = { police: 'strength', fire: 'strength', education: 'pupils', health: 'residents' };
 const departmentNames: Record<Department, string> = { police: 'Police', fire: 'Fire', education: 'Education', health: 'Health', parks: 'Parks', waste: 'Waste' };
 
 const kindNames: Record<BuildingKind, string> = {
@@ -59,7 +62,7 @@ const mapNames: Record<MapKind, string> = {
 const mapHints: Record<MapKind, string> = {
   parks: `Working parks lift homes and shops nearby, all together at most +${CAP} desirability; industry gets none`,
   police: `Coverage: the strength of the police field (at ${BALANCE.crime.suppression.full}+ it prevents the most, half of crime). Result: crime 0–100, bred by homes`,
-  fire: 'Coverage: who the fire stations really cover. Result: fire risk 0–100 (street waste raises it)',
+  fire: `Coverage: the strength of the fire field (${BALANCE.fire.covered} at a station's edge; from ${BALANCE.fire.extinguish.full} it puts out ${Math.round(BALANCE.fire.extinguish.max * 100)}% of fires). Result: fire risk 0–100 — flammability left unprotected (no water and street waste raise it)`,
   education: `Coverage: who has a school place. Result: education 0–100 of homes (new homes start at ${BALANCE.social.neutral.education})`,
   health: `Coverage: who a clinic treats. Result: health 0–100 of homes (new homes start at ${BALANCE.social.neutral.health})`,
   waste: `Street waste above ${FREE} units a building lowers the block's desirability and health; landfills by fill`,
@@ -95,6 +98,7 @@ const scales: Record<ScaleKey, ScaleText> = {
   parks: { title: `Park lift, desirability points (max +${CAP})`, ends: ['None', 'Most'] },
   crime: { title: 'Crime, 0–100', ends: ['Safe', 'High'] },
   police: { title: `Police strength (full effect from ${BALANCE.crime.suppression.full})`, ends: ['Weak', 'Full'] },
+  fireStrength: { title: `Fire strength (cover from ${BALANCE.fire.covered}, full from ${BALANCE.fire.extinguish.full})`, ends: ['Weak', 'Full'] },
   fire: { title: 'Fire risk, 0–100', ends: ['Low', 'High'] },
   education: { title: `Education, 0–100 (new homes ${BALANCE.social.neutral.education})`, ends: ['Low', 'High'] },
   health: { title: `Health, 0–100 (new homes ${BALANCE.social.neutral.health})`, ends: ['Poor', 'Good'] },
@@ -119,11 +123,13 @@ export const mapTexts = {
     coverage: 'What each building really gets: places run out, so being in range is not being served',
     result: 'The value the service moves, per building',
   } as Record<MapView, string>,
-  /** The hint of a view of map `kind`: police coverage is a field of strength, not places (P3-05). */
+  /** The hint of a view of map `kind`: police and fire coverage is a field of strength, not places (P3-05, P3-06). */
   viewHint: (kind: MapKind, view: MapView): string =>
     kind === 'police' && view === 'coverage'
       ? `Strength of the police field: stations add up, each fading out at its radius; from ${BALANCE.crime.suppression.full} it prevents half of crime`
-      : mapTexts.viewHints[view],
+      : kind === 'fire' && view === 'coverage'
+        ? `Strength of the fire field: stations add up, each falling to ${BALANCE.fire.covered} at its radius; beyond it a fire burns the building out`
+        : mapTexts.viewHints[view],
   resultNames: { police: 'Crime', fire: 'Fire risk', education: 'Education', health: 'Health' } as Record<ServiceKind, string>,
 };
 
@@ -171,6 +177,11 @@ function serviceLine(s: BuildingService): string {
     if (s.gap === 'none') return `Strength ${strengthText(s.strength ?? 0)}: prevents ${Math.round(s.coverage * SUPPRESSION_MAX * 100)}% of crime`;
     return s.gap === 'not_working' ? `No police here: the ${one} in reach does not work` : `No police here: no ${one} within reach`;
   }
+  if (s.service === 'fire') {
+    // A field without places (P3-06): its strength here and the share of fires it puts out.
+    if (s.gap === 'none') return `Strength ${strengthText(s.strength ?? 0)}: puts out ${Math.round(s.coverage * EXTINGUISH_MAX * 100)}% of fires`;
+    return s.gap === 'not_working' ? `No fire cover: the ${one} in reach does not work` : `No fire cover: a fire here burns it out`;
+  }
   switch (s.gap) {
     case 'not_needed':
       return s.reached ? `Needs none; a working ${one} reaches it` : `Needs none; no working ${one} reaches it`;
@@ -199,10 +210,16 @@ export const inspectorTexts = {
   serviceLine,
   serviceGood: (s: BuildingService): boolean => s.gap === 'none' || (s.gap === 'not_needed' && s.reached),
   /** Under the services while a missing one costs nothing (below the penalty ramp). */
-  servicesLater: (_s: ShortageView): string => `No penalty and no fires yet: services start to count from ${formatCount(RAMP.from)} residents`,
+  servicesLater: (_s: ShortageView): string => `No penalty yet: services start to count from ${formatCount(RAMP.from)} residents (fires break out at any size)`,
   indicators: 'Indicators',
   crime: 'Crime',
   fireRisk: 'Fire risk',
+  /** Flammability 0–255 (P3-06). */
+  flammability: 'Flammability',
+  flammabilityValue: (f: number): string => `${formatCount(f)} of ${BALANCE.fire.max}`,
+  /** The fire hotspot a building lies in (P3-06): its flammable tiles and its fire chance a month. */
+  hotspot: (h: Hotspot): string =>
+    `In a fire hotspot: ${formatCount(h.tiles)} tiles of flammability ${BALANCE.fire.hotspot.threshold}+ within ${BALANCE.fire.hotspot.radius}, a fire there ${Math.round(h.chance * 100)}% a month`,
   education: 'Education',
   health: 'Health',
   /** "52 → 85": now and where the monthly step takes it. */
@@ -259,11 +276,16 @@ export const inspectorTexts = {
       : 'At its limit: people in reach go short. Build another one nearby',
   wasteOverloaded: 'Ran at its limit last month while waste stayed on the streets',
   reach: (radius: number): string => `Reach: ${radius} tiles`,
-  /** Police (P3-05): the radius of its field, from the centre of the building. */
-  fieldRadius: (radius: number): string => `Strength fades out at ${radius.toLocaleString('en-US', { maximumFractionDigits: 1 })} tiles from its centre`,
-  /** What a building that works without them lacks (police works without a road, power and water). */
-  worksWithout: (shortages: readonly string[]): string =>
-    `Works without ${shortages.map((x) => (x === 'no_road' ? 'a road' : x === 'no_power' ? 'power' : 'water')).join(' and ')}, but has none here`,
+  /** Police and fire (P3-05, P3-06): the radius of its field, from the centre of the building. */
+  fieldRadius: (radius: number, service: ServiceKind = 'police'): string =>
+    service === 'fire'
+      ? `Strength falls to a quarter at ${radius.toLocaleString('en-US', { maximumFractionDigits: 1 })} tiles from its centre; beyond, fires burn buildings out`
+      : `Strength fades out at ${radius.toLocaleString('en-US', { maximumFractionDigits: 1 })} tiles from its centre`,
+  /** What a building that works without them lacks (police and fire work without a road, power and water; fire without a road at 80 %). */
+  worksWithout: (shortages: readonly string[], service: ServiceKind | null = null): string =>
+    `Works without ${shortages.map((x) => (x === 'no_road' ? 'a road' : x === 'no_power' ? 'power' : 'water')).join(' and ')}, but has none here${
+      service === 'fire' && shortages.includes('no_road') ? `: without a road at ${Math.round(BALANCE.coverage.noRoad.fire * 100)}% strength and radius` : ''
+    }`,
   wasteUnits: 'units a month',
   recyclingNote: `Recycles at most ${Math.round(BALANCE.waste.recycling.maxShare * 100)}% of the new waste`,
   upkeep: (now: number, full: number): string => (now === full ? `${formatMoney(now)}/month` : `${formatMoney(now)}/month (${formatMoney(full)} at 100%)`),
@@ -423,8 +445,8 @@ function problemTitle(p: CityProblem): string {
 
 function problemBody(p: CityProblem): string {
   const d = p.detail;
-  // Police problems count people (residents and jobs) the field does not reach: no places since P3-05.
-  const unit = p.service === 'police' ? 'people' : p.service ? serviceUnits[p.service] : '';
+  // Police and fire problems count people (residents and jobs) the field does not reach: no places since P3-05, P3-06.
+  const unit = p.service === 'police' || p.service === 'fire' ? 'people' : p.service ? serviceUnits[p.service] : '';
   const [one, many] = p.service ? serviceBuilding[p.service] : ['', ''];
   switch (p.code) {
     case 'funds_negative':
@@ -487,7 +509,7 @@ export const problemTexts = {
   /** The group of service gaps that cost nothing yet (below the penalty ramp). */
   later: (n: number): string => `Not needed yet (${formatCount(n)})`,
   laterHint: (_s: ShortageView): string =>
-    `Services start to count from ${formatCount(RAMP.from)} residents; until then a missing one costs nothing and no building catches fire.`,
+    `Services start to count from ${formatCount(RAMP.from)} residents; until then a missing one costs no desirability — but fires break out at any size.`,
   cityWide: 'Whole city',
   districts: 'Districts',
   none: 'No problems right now: services, waste and money are in order.',
@@ -582,7 +604,7 @@ export const alertTexts: Record<AlertKey, (p: NotificationParams) => Notificatio
       : { title: 'Landfills are full', body: 'Zone more landfill or build a waste-to-energy plant.' },
   high_risk: (p) =>
     str(p, 'risk') === 'fire'
-      ? { title: 'High fire risk', body: `${formatCount(num(p, 'percent'))}% of residents and jobs are in buildings at fire risk ${ALERT_LEVEL} or more. Fire stations and waste collection lower it.` }
+      ? { title: 'High fire risk', body: `${formatCount(num(p, 'percent'))}% of residents and jobs are in buildings at fire risk ${ALERT_LEVEL} or more. Fire stations, water and waste collection lower it.` }
       : { title: 'High crime', body: `${formatCount(num(p, 'percent'))}% of residents and jobs are in buildings with crime ${ALERT_LEVEL} or more. Police stations and jobs lower it.` },
   forecast_deficit: (p) => ({
     title: 'Deficit ahead',
@@ -594,11 +616,11 @@ export const alertTexts: Record<AlertKey, (p: NotificationParams) => Notificatio
   }),
   fire_damaged: (p) => ({
     title: 'Fire: a building is lost',
-    body: `A fire burnt out ${kindNames[str(p, 'kind') as BuildingKind] ?? 'a building'}; it stands abandoned until the city clears it. Fire stations lower the risk and the damage.`,
+    body: `A fire burnt out ${kindNames[str(p, 'kind') as BuildingKind] ?? 'a building'}; it stands abandoned until the city clears it. In a fire station's reach most fires are put out; beyond it they burn buildings out.`,
   }),
   fire_extinguished: (p) => ({
     title: 'Fire put out',
-    body: `A fire in ${kindNames[str(p, 'kind') as BuildingKind] ?? 'a building'} was put out; the building stands.`,
+    body: `A fire in ${kindNames[str(p, 'kind') as BuildingKind] ?? 'a building'} was put out by the fire station in reach; the building stands.`,
   }),
   funds_recovered: (p) => ({ title: 'Funds back above zero', body: `Funds: ${formatMoney(num(p, 'funds'))}. Building is possible again.` }),
   loan_repaid: () => ({ title: 'Loan repaid', body: 'The loan is paid off; a new one can be taken.' }),

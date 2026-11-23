@@ -1,6 +1,6 @@
 // What a civic building shows above itself (P2-08): a marker when it does not work — no road, no
 // power, no water, its department unfunded — or works at full capacity while people it reaches go
-// short (overloaded). A building that works without a road, power or water (police, proto-3 P3-05) shows
+// short (overloaded). A building that works without a road, power or water (police and fire, proto-3 P3-05, P3-06) shows
 // the same marker for what it lacks, as SC4 shows its icons ("the status shows the shortage"). Pure
 // functions of the state and of the simulation's own derived data (service allocation, the month's waste
 // report): no formula of their own (GAME_DESIGN §7 — the inspector and the city summary of P2-11 read the

@@ -110,15 +110,15 @@ test('overlay buttons and the O key switch modes with a legend, without new mesh
     expect(v.overlay.lastMs).toBeLessThan((maps as readonly string[]).includes(mode) ? 40 : 16);
     expect((await perf(page)).meshes).toBe(meshes);
     if (mode === 'desirability') await expect(legend.getByTestId('legend-scale')).toBeVisible();
-    // No fire station in the town: every building is out of reach — striped, as its swatch; ramps draw no stripes.
-    if (mode === 'fire') {
+    // No clinic in the town: every home is out of reach — striped, as its swatch; ramps draw no stripes.
+    if (mode === 'health') {
       expect(v.overlay.patterned).toBeGreaterThan(0);
       await expect(legend.locator('[data-key="out_of_range"]')).toHaveAttribute('data-pattern', 'stripes');
       await expect(legend.locator('[data-key="served"]')).toHaveAttribute('data-pattern', 'none');
     }
-    // Police coverage is the strength of its field (P3-05): a scale, and without a station nothing drawn.
-    if (mode === 'police') {
-      await expect(legend.locator('[data-testid="legend-scale"][data-key="police"]')).toBeVisible();
+    // Police and fire coverage is the strength of their field (P3-05, P3-06): a scale, and without a station nothing drawn.
+    if (mode === 'police' || mode === 'fire') {
+      await expect(legend.locator(`[data-testid="legend-scale"][data-key="${mode === 'fire' ? 'fireStrength' : 'police'}"]`)).toBeVisible();
       expect(v.overlay.patterned).toBe(0);
     }
     if (mode === 'pollution' || mode === 'desirability') expect(v.overlay.patterned).toBe(0);

@@ -7,7 +7,7 @@ import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlant } from '../core/rules
 import { forecast } from '../core/sim/forecast.ts';
 import { loanSchedule, newLoan, operatingExpenses } from '../core/sim/finance.ts';
 import { parkEffectAt, parkShare } from '../core/sim/parks.ts';
-import { allocateServices, policeCoverage, policeShare } from '../core/sim/services.ts';
+import { allocateServices, fireCoverage, policeCoverage, policeShare } from '../core/sim/services.ts';
 import { wasteCapacities } from '../core/sim/waste.ts';
 import type { GameState } from '../core/state.ts';
 import { DEPARTMENTS, SERVICE_KINDS, ZoneType, type PlaceableKind } from '../core/types.ts';
@@ -286,7 +286,7 @@ describe('services window', () => {
     const s = watched(bridge).services!;
     const all = allocateServices(session.state);
     for (const v of s.services) {
-      if (v.service === 'police') continue; // a field, no places (P3-05): below
+      if (v.service === 'police' || v.service === 'fire') continue; // fields, no places (P3-05, P3-06): below
       const a = all[v.service];
       expect(allocationIssue(a)).toBeNull();
       expect(v).toMatchObject({ demand: a.demand, served: a.served, facilities: a.facilities.length, funding: 100 });
@@ -303,12 +303,11 @@ describe('services window', () => {
     expect(s.services[0]!.coverage).toBe(policeShare(c));
     expect(s.services[0]!.unserved).toMatchObject({ out_of_range: c.residents - c.reached, over_capacity: c.reached - c.protected, not_working: 0, no_road: 0 });
     expect(c.residents).toBeGreaterThan(0);
-    expect(s.services[1]!.statuses).toMatchObject({ construction: 1, working: 0 });
-    expect(s.services[1]!.load).toBeNull();
-    // Only a building site in reach (or none at all, or no road): nobody served, most for `not_working`.
-    expect(s.services[1]!.served).toBe(0);
-    expect(s.services[1]!.unserved.not_working).toBeGreaterThan(0);
-    expect(s.services[1]!.unserved.over_capacity).toBe(0);
+    // Fire (P3-06): a field too — only a site, which gives nothing: no building in fire cover, all out of reach.
+    const f = fireCoverage(session.state);
+    expect(s.services[1]).toMatchObject({ statuses: { construction: 1, working: 0 }, load: null, served: 0, demand: f.buildings, capacity: 0 });
+    expect(s.services[1]!.unserved).toMatchObject({ out_of_range: f.buildings, over_capacity: 0, not_working: 0, no_road: 0 });
+    expect(f.buildings).toBeGreaterThan(0);
 
     bridge.setFunding('education', 0);
     const off = watched(bridge).services!.services[2]!;

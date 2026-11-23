@@ -260,7 +260,7 @@ export function describeTile(state: GameState, x: number, y: number, context: De
   const zoneCode = world.zone[i] ?? 0;
   const rci = building ? isZoneKey(building.kind) : isRciZone(zoneCode) && road === RoadType.None;
   const breakdown: DesirabilityBreakdown | null = rci
-    ? { terms: desirabilityTermsAt(state, x, y, ctx().services), layer: world.desirability[i] ?? 0 }
+    ? { terms: desirabilityTermsAt(state, x, y), layer: world.desirability[i] ?? 0 }
     : null;
   return {
     x,

@@ -73,7 +73,8 @@ test('resource outage: bulldozed water pumps stop civic buildings; the summary l
   const errors = await boot(page, 'demo-64');
   const pumps = await buildingsOfKind(page, 'water_pump');
   expect(pumps.length).toBeGreaterThan(1);
-  const civic = (await Promise.all(CIVIC.map((k) => buildingsOfKind(page, k)))).flat();
+  // Police and fire work without water (P3-05, P3-06): the buildings a dry network stops are schools and clinics.
+  const civic = (await Promise.all(CIVIC.filter((k) => k !== 'police_station' && k !== 'fire_station').map((k) => buildingsOfKind(page, k)))).flat();
   /** Civic buildings without water on their tile (the network's answer, which `facilityStatus` reads). */
   const dry = async (): Promise<Placed[]> => {
     const out: Placed[] = [];
@@ -434,13 +435,12 @@ test('a 2×2 under a lowered density: the brush takes its footprint, the buildin
 
 test('a local fire (e2e-fire): fires on, one month on the log reports the loss, its button finds the burnt house', async ({ page }) => {
   const errors = await boot(page, 'e2e-fire');
-  // The fixture is a city of these rules with fires on (the New City default, P2-09), past the start
-  // of the population ramp that fires follow with the service penalties (P2-D56): ~1 300 residents.
+  // The fixture is a city of these rules with fires on (the New City default, P2-09) and no fire station;
+  // fires break out at any size since P3-06 (~970 residents, below the penalty ramp).
   const sim = await page.evaluate(() => window.__city!.getSim());
   expect(sim).toMatchObject({ options: { localFires: true }, firesAllowed: true });
-  expect(sim.shortageFactor).toBeGreaterThan(0);
-  const house: Tile = { x: 27, y: 26 }; // pinned by tools/fixtures.test.ts
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 129, kind: 'R', state: 'active' });
+  const house: Tile = { x: 26, y: 26 }; // pinned by tools/fixtures.test.ts
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 140, kind: 'R', state: 'active' });
   await inspect(page, house);
   await expect(page.getByTestId('info-building')).toContainText('Active');
   await page.keyboard.press('Escape');
@@ -451,14 +451,14 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   const fire = await notificationsOf(page, 'fire_damaged');
   expect(fire).toHaveLength(1);
   expect(fire[0]!.tile).toEqual(house);
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 129, state: 'abandoned', abandonCause: 'fire' });
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 140, state: 'abandoned', abandonCause: 'fire' });
 
   // The log keeps it (a toast would be gone after 6 s): its button takes the camera to the house.
   await aimAt(page, { x: 4, y: 4 }, 30);
   await page.getByTestId('open-log').click();
   const entry = page.getByTestId('notification-entry').filter({ hasText: 'Fire: a building is lost' });
   await expect(entry).toHaveCount(1);
-  await expect(entry).toContainText('Fire stations lower the risk and the damage');
+  await expect(entry).toContainText("In a fire station's reach most fires are put out");
   await entry.getByRole('button', { name: 'Show on the map' }).click();
   await expect.poll(async () => (await view(page)).target).toEqual({ x: house.x + 0.5, y: house.y + 0.5 });
   await page.keyboard.press('Escape');

@@ -28,6 +28,7 @@ import { cityGenerationMilli, wasteCapacities } from '../../src/core/sim/waste.t
 import type { GameState, PerZone } from '../../src/core/state.ts';
 import {
   DensityCode,
+  isZoneKey,
   RoadType,
   SERVICE_KINDS,
   ZONE_KEYS,
@@ -249,6 +250,21 @@ function unprotectedHomes(state: GameState): Unserved[] {
   for (const b of state.buildings) {
     if (b.state !== 'active' || b.kind !== 'R' || footprintStrength(field, b) >= full) continue;
     out.push({ x: b.x, y: b.y, w: b.w, h: b.h, units: capacityOf('R', stageKeyOf(b)) });
+  }
+  return out;
+}
+
+/**
+ * Homes, shops and factories out of fire cover (strength below `fire.covered`, P3-06), with their residents
+ * and jobs as units: what a new fire station should reach.
+ */
+function uncoveredBuildings(state: GameState): Unserved[] {
+  const field = coverageField(state, 'fire');
+  const covered = BALANCE.fire.covered;
+  const out: Unserved[] = [];
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || !isZoneKey(b.kind) || footprintStrength(field, b) >= covered) continue;
+    out.push({ x: b.x, y: b.y, w: b.w, h: b.h, units: capacityOf(b.kind, stageKeyOf(b)) });
   }
   return out;
 }
@@ -566,10 +582,12 @@ export class PlannerStrategy implements Strategy {
       if (this.#recentNet(ctx) < spec.upkeep) return true;
       // Police has no places (P3-05): it should reach homes without full police, at least the residents a
       // proto-2 station held times `minUse`, within half its radius (where its strength is at least half).
+      // Fire likewise (P3-06): R/C/I out of fire cover, by their residents and jobs, within the square inside
+      // its circle (its whole radius gives at least the edge strength, 50).
       const spot =
-        s === 'police'
-          ? this.#serviceSpot(ctx, unprotectedHomes(state), kind, Math.floor(spec.radius / 2), POLICE_STATION_RESIDENTS * plan.minUse, s)
-          : this.#serviceSpot(ctx, unservedOf(state, services[s]), kind, spec.reach, spec.capacity * plan.minUse, s);
+        s === 'police' ? this.#serviceSpot(ctx, unprotectedHomes(state), kind, Math.floor(spec.radius / 2), POLICE_STATION_RESIDENTS * plan.minUse, s)
+        : s === 'fire' ? this.#serviceSpot(ctx, uncoveredBuildings(state), kind, Math.floor(spec.radius * Math.SQRT1_2), POLICE_STATION_RESIDENTS * plan.minUse, s)
+        : this.#serviceSpot(ctx, unservedOf(state, services[s]), kind, spec.reach, spec.capacity * plan.minUse, s);
       if (!spot) continue;
       if (!this.#canPayEssential(ctx, spec.cost + (spot.block ? this.#streetsCost(ctx, spot.block) : 0))) return !saving(coverage);
       if (spot.block && !this.#claimBlock(ctx, 'civic', false, spot.block)) return !saving(coverage);

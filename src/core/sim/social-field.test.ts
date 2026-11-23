@@ -6,7 +6,7 @@ import { ZoneType } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { setZone } from '../world/density.ts';
 import { desirabilityTermsAt, recomputeFields } from './fields.ts';
-import { allocateServices } from './services.ts';
+import { fireRiskOf, flammabilityOf } from './fires.ts';
 import { homeCrime } from './social.ts';
 import { indicatorTerm, penaltyRamp, riskTerm, shortageFactor, socialInputs, socialTermsAt, emptySocialTerms } from './social-field.ts';
 import { recomputeUtilities } from './utilities.ts';
@@ -62,7 +62,9 @@ describe('services and indicators on desirability', () => {
     expect(big.education).toBeCloseTo(indicatorTerm(20, N.education, E.education.R));
     // Crime of these homes: bred by their education 20 without unemployment (P3-05), no police.
     expect(big.crime).toBeCloseTo(riskTerm(Math.round(homeCrime(20, 0)), E.crime.R));
-    expect(big.fireRisk).toBeCloseTo(riskTerm(BALANCE.social.fireRisk.base.R, E.fireRisk.R));
+    // Fire risk (P3-06): a stage-1 house with water, flammability 45, no fire station: 18.
+    expect(fireRiskOf(flammabilityOf(state, houses[0]!, { waste: false }), 0)).toBe(18);
+    expect(big.fireRisk).toBeCloseTo(riskTerm(18, E.fireRisk.R));
     expect(big.total).toBeLessThan(small.total);
     // Healthy, educated homes help even a hamlet.
     for (const h of houses) Object.assign(h, { health: 100, education: 100 });
@@ -111,7 +113,7 @@ describe('services and indicators on desirability', () => {
     const sum = t.base + t.road + t.trees + t.pollution + t.shops + t.customers + t.highwayNoise + t.logistics +
       t.abandoned + t.parks + t.health + t.education + t.crime + t.fireRisk + t.waste + t.socialCap + t.landfill;
     expect(Math.round(Math.min(100, Math.max(0, sum)))).toBe(state.world.desirability[ROW * state.world.width + 10]);
-    const inp = socialInputs(state, allocateServices(state));
+    const inp = socialInputs(state);
     const a = emptySocialTerms();
     const b = emptySocialTerms();
     expect(socialTermsAt(inp, 10, ROW, 'R', a)).toBe(socialTermsAt(inp, 10, ROW, 'R', b));

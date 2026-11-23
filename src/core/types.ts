@@ -187,15 +187,19 @@ export function isServiceKind(value: unknown): value is ServiceKind {
 }
 
 /**
- * Services that cover the city by a strength field (`core/sim/coverage-field.ts`, GAME_DESIGN proto-3 §10):
- * police since P3-05; fire joins with P3-06. They have no places: nothing is allocated to them.
+ * Services that cover the city by a strength field (`core/sim/coverage-field.ts`, GAME_DESIGN proto-3
+ * §10–§11): police since P3-05, fire since P3-06. They have no places: nothing is allocated to them.
  */
-export type FieldService = 'police';
-export const FIELD_SERVICES: readonly FieldService[] = ['police'];
+export type FieldService = 'police' | 'fire';
+export const FIELD_SERVICES: readonly FieldService[] = ['police', 'fire'];
 
-/** Services whose places the proto-2 allocation shares out (`core/sim/service-allocation.ts`). */
+export function isFieldService(value: unknown): value is FieldService {
+  return value === 'police' || value === 'fire';
+}
+
+/** Services whose places the proto-2 allocation shares out (`core/sim/service-allocation.ts`): schools and health. */
 export type AllocatedService = Exclude<ServiceKind, FieldService>;
-export const ALLOCATED_SERVICES: readonly AllocatedService[] = ['fire', 'education', 'health'];
+export const ALLOCATED_SERVICES: readonly AllocatedService[] = ['education', 'health'];
 
 export function isAllocatedService(value: unknown): value is AllocatedService {
   return (ALLOCATED_SERVICES as readonly unknown[]).includes(value);

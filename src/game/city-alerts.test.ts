@@ -155,12 +155,12 @@ describe('CityAlerts (P2-11)', () => {
     const alerts = started(state);
     const house = state.buildings.find((b) => b.kind === 'R')!;
     const tile = house.y * state.world.width + house.x;
-    expect(alerts.fire(state, { buildingId: house.id, tile, outcome: 'damaged', chance: 0.1, damageChance: 0.5 })).toEqual({
+    expect(alerts.fire(state, { buildingId: house.id, tile, outcome: 'damaged', cause: 'random', chance: 0.1, flammability: 45, strength: 0, extinguishChance: 0 })).toEqual({
       key: 'fire_damaged',
       severity: 'warning',
       params: { kind: 'R' },
       tile,
     });
-    expect(alerts.fire(state, { buildingId: house.id, tile, outcome: 'extinguished', chance: 0.1, damageChance: 0.5 }).key).toBe('fire_extinguished');
+    expect(alerts.fire(state, { buildingId: house.id, tile, outcome: 'extinguished', cause: 'hotspot', chance: 0.25, flammability: 80, strength: 120, extinguishChance: 0.95 }).key).toBe('fire_extinguished');
   });
 });

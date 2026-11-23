@@ -116,10 +116,10 @@ describe('diagnostics texts (P2-11)', () => {
     expect(text.body).toBe('Resolved: police places, power for civic buildings, waste collection, landfill room, fire risk, the budget forecast.');
   });
 
-  it('below the population ramp the folded service gaps say that no fires break out either (P2-D56)', () => {
+  it('below the population ramp the folded service gaps cost no desirability, but fires break out at any size (P3-06)', () => {
     const below = { factor: 0, ramp: 0 };
-    expect(t.laterHint(below)).toBe('Services start to count from 1,000 residents; until then a missing one costs nothing and no building catches fire.');
-    expect(en.inspect.servicesLater(below)).toBe('No penalty and no fires yet: services start to count from 1,000 residents');
+    expect(t.laterHint(below)).toBe('Services start to count from 1,000 residents; until then a missing one costs no desirability — but fires break out at any size.');
+    expect(en.inspect.servicesLater(below)).toBe('No penalty yet: services start to count from 1,000 residents (fires break out at any size)');
   });
 
   it('the breakdown names the shortage factor and its population ramp', () => {

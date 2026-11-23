@@ -165,7 +165,9 @@ first steps** at the top of the Controls window (`?`) brings it back.
      stations leave some short; *Everyone within 16 tiles already has health care* when it would add
      nothing. A **police station** says in how many homes its strength would cut crime — *Would cut
      crime in 34 homes (812 residents) by up to 21* — with the crime of every home it reaches counted
-     with and without it.
+     with and without it. A **fire station** says how many buildings would have more of their fires put
+     out — *Would put out more fires in 201 buildings (2,580 people): up to +95%, 76 of them newly in fire
+     cover* — at its strength on that spot (80 % without a road).
      The number is the city's service allocation now with the building added, finished and working at
      today's funding — exact for the city as it is, people elsewhere that a relieved station can now take
      included ("Once it works:" when it lacks a road, power or water). A **park** or **plaza** says how
@@ -183,28 +185,35 @@ first steps** at the top of the Controls window (`?`) brings it back.
      pumps stay obstacles — bulldoze those yourself — and so does a landfill that still holds waste. So
      the fix *Build a fire station* in City issues can put the station right inside a district out of
      reach.
-   - **How services work.** Police has no places (proto-3): each station gives a *strength* — 200 at the
-     centre of a police station, fading to nothing 24 tiles away — and the strengths of stations add up;
-     it works without a road, power or water (a marker shows what it lacks). Crime is bred by homes (less
+   - **How services work.** Police and fire have no places (proto-3): each station gives a *strength* —
+     200 at the centre of a police station, fading to nothing 24 tiles away; 200 at the centre of a fire
+     station, falling to 50 at 24 tiles and nothing beyond — and the strengths of stations add up; they
+     work without power or water and police without a road (a marker shows what they lack); a fire
+     station without a road gives 80 % of its strength and radius. Crime is bred by homes (less
      with better education, more with unemployment) and carried by the shops and factories among them;
-     police prevents up to half of it, all it can from strength 100. The other services serve a limited
-     number of people within their radius, nearest first: a fire station covers 5,000
-     *risk points* within 12 (homes, shops and — most — factories carry fire risk), a school teaches
+     police prevents up to half of it, all it can from strength 100. Schools and hospitals serve a limited
+     number of people within their radius, nearest first: a school teaches
      500 pupils within 14 (about one resident in five is a pupil), a hospital treats 4,000 residents
      within 16. A building out of reach of every station is *out of reach* — spare places elsewhere do
      not help it; one in reach of a station whose places are taken is *over capacity*. A
      service building of these works only when it is built, has a road to the highway, power and water,
      and its department's funding is above 0 %; its capacity follows the funding (50 % funding, half the
-     places; for police, half the strength and radius). Police lowers crime, fire stations lower fire risk and make local fires rarer and less
-     damaging, schools raise education slowly (years) and hospitals raise health faster (months);
+     places; for police and fire, half the strength and radius). Police lowers crime, fire stations put
+     out fires, schools raise education slowly (years) and hospitals raise health faster (months);
      crime, fire risk, poor education and health and street waste lower a district's desirability,
      good education and health raise it. Shortage penalties start at 1,000 residents and reach full
      strength at 5,000, so a small town needs no services yet.
-   - **Local fires** (an option of **New**): they grow with the city like the service shortage
-     penalties — no fires below 1,000 residents, then more often until full strength at 5,000. At most
-     one building a month may catch fire, more likely where fire risk is high; it is put out, or the
-     building burns out and stands abandoned until you clear it. There is no fire spread and no trucks
-     to send.
+   - **Local fires** (an option of **New**), from the first month. Every building has a *flammability*
+     0–255: small homes and shops 45, larger ones 40 and 35, factories 80 and 70, a building without
+     water a quarter more, an abandoned one half more, street waste more still; the Smoke Detectors
+     ordinance takes off 5 %. Where 40 or more tiles of flammability 54+ lie within 8 tiles a *hotspot*
+     forms (an industrial district, a block of small homes without water): a fire there 7 % a month at
+     40 tiles up to 25 % at 100. Every home, shop and factory may also catch fire by chance, likelier the
+     more flammable it is. At most three fires a month. In a fire station's reach a fire goes out with a
+     chance that grows with the strength there (about half at the edge of a station, 95 % from strength
+     100); beyond every station the building burns out and stands abandoned until you clear it. There is
+     no fire spread and no trucks to send. The inspector shows a building's flammability and its
+     hotspot.
    - **Waste.** Homes, shops and factories make waste every month (factories the most). A building
      with a road to the highway has it collected; what the city cannot take piles up in the street
      next to it, and more than 4 units a building lower desirability and health and raise fire risk.
@@ -225,7 +234,8 @@ first steps** at the top of the Controls window (`?`) brings it back.
    lift they give each lot), **police**, **fire**, **schools** and **hospitals**, and **waste**. A
    service map has two views, switched in its legend: *Coverage* shows what each building really gets —
    served in full, in reach but with no places left, out of reach, only stopped buildings in reach, no
-   road — never just the radius; *Result* shows the value the service moves (crime, fire risk,
+   road — never just the radius (police and fire have no places: their *Coverage* is the strength of
+   their field on every tile, on a scale); *Result* shows the value the service moves (crime, fire risk,
    education, health, 0–100). The waste map shows street waste above the harmless 4 units a building
    and how full each landfill tile is. Every legend names its unit. The maps read without telling red
    from green: teal is good, amber is short (connected or in reach, but not enough), vermilion is
@@ -287,7 +297,7 @@ the loan repaid — are announced once per cause (not once per house), not
 repeated while they last unless they double, and their end is summed up in one "Back to normal". **Graphics** (sliders icon) switches between High (sun shadows) and Low quality
 and toggles a tilt-shift "miniature" look.
 
-![The demo city with the fire map in its Coverage view (teal — served, striped vermilion — out of reach of any fire station, amber — in reach but no places left; pins mark public buildings that are overloaded or stopped) and the City issues panel listing the causes with Show and Build buttons](docs-assets/screenshot-city-issues.jpg)
+![The demo city with a service map in its Coverage view (a proto-2 screenshot of the fire map, from before fire became a field in proto-3: teal — served, striped vermilion — out of reach of any station, amber — in reach but no places left; pins mark public buildings that are overloaded or stopped) and the City issues panel listing the causes with Show and Build buttons](docs-assets/screenshot-city-issues.jpg)
 
 ## Prices and upkeep
 
@@ -310,7 +320,7 @@ tooltip always shows the exact price before you pay.
 | Small park | $40 | $5 | $10 | Lifts homes and shops within 4 tiles, up to +8 |
 | Plaza (2×2) | $210 | $25 | $20 | Lifts homes and shops within 6 tiles, up to +12 |
 | Police station (3×2) | $250 | $125 | $20 | Strength 200 at its centre, fading out at 24 tiles; needs no road, power or water |
-| Fire station (1×2) | $250 | $125 | $20 | 5,000 risk points within 12 tiles |
+| Fire station (1×2) | $250 | $125 | $20 | Strength 200 at its centre, 50 at 24 tiles; needs no power or water, 80 % without a road |
 | Primary school (2×2) | $300 | $400 | $30 | 500 pupils within 14 tiles |
 | Clinic (2×2) | $400 | $400 | $40 | 4,000 residents within 16 tiles |
 | Landfill | $40 a tile | $4 a tile | — | Holds 2,500 units, takes 50 a month |

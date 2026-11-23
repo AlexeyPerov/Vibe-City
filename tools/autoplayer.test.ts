@@ -85,9 +85,9 @@ describe('autoplayer', () => {
 
   // Fifteen years of a city that the SC4 start lets grow larger than before (P3-00): more than vitest's 5 s under load.
   it('plays proto-2 with commands only: density, services, plazas, landfill, funding; records the systems (P2-12)', { timeout: 60_000 }, () => {
-    // Seed 1: the planner cuts funding only when money runs short, and since early fires follow the
-    // population ramp (P2-D56) the city of seed 4 never runs that short.
-    const player = new Autoplayer({ seed: 1, strategy: createStrategy('reasonable') });
+    // Seed 2: the planner cuts funding only when money runs short; since fires break out from the start
+    // (P3-06) the city of seed 1 never runs that short (seeds 2–4, 6–8, 10, 11 do).
+    const player = new Autoplayer({ seed: 2, strategy: createStrategy('reasonable') });
     player.runYears(15);
     const used = new Set<string>(player.session.commandLog.map(({ cmd }) => (cmd.type === 'placeBuilding' ? cmd.kind : cmd.type)));
     // No `takeLoan` since the SC4 start of 100 000 (P3-00): this city never runs short; P3-15 teaches the

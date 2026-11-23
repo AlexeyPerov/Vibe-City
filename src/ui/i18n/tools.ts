@@ -6,7 +6,7 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import { placeableSpec, type KindRole } from '../../core/config/civic.ts';
 import type { PlacementClearance } from '../../core/rules/cmd-place.ts';
-import type { DesirabilityHarm, ParkLift, PlacementEffect, PoliceGain, ServiceGain } from '../../core/sim/placement-effects.ts';
+import type { DesirabilityHarm, FireGain, ParkLift, PlacementEffect, PoliceGain, ServiceGain } from '../../core/sim/placement-effects.ts';
 import type { LandfillOutlook, LandfillTerms, PlaceableTerms, PlacementGap, ZoneOutlook } from '../../core/sim/placement.ts';
 import type { AllocatedService, Department, PlaceableKind, ZoneDensity } from '../../core/types.ts';
 import type { DensityChange, ToolFamily, ToolId } from '../../game/tools/index.ts';
@@ -72,7 +72,7 @@ export const newToolHints = {
   'place-park': `Lifts nearby homes and shops within ${spec(placed('place-park')).reach} tiles; needs a road`,
   'place-plaza': `Lifts homes and shops within ${spec(placed('place-plaza')).reach} tiles; needs a road`,
   'place-police': `Cuts crime: strength ${formatCount(spec(placed('place-police')).strength)} at its centre, fading out at ${spec(placed('place-police')).radius} tiles; works without a road, power or water`,
-  'place-fire': `Fewer and smaller fires within ${spec(placed('place-fire')).reach} tiles; ${NEEDS_ALL}`,
+  'place-fire': `Puts out fires: strength ${formatCount(spec(placed('place-fire')).strength)} at its centre, ${formatCount(spec(placed('place-fire')).strengthEdge)} at ${spec(placed('place-fire')).radius} tiles; works without power or water, without a road at 80%`,
   'place-school': `Teaches ${formatCount(spec(placed('place-school')).capacity)} pupils within ${spec(placed('place-school')).reach} tiles; ${NEEDS_ALL}`,
   'place-hospital': `Treats ${formatCount(spec(placed('place-hospital')).capacity)} residents within ${spec(placed('place-hospital')).reach} tiles; ${NEEDS_ALL}`,
   landfill: `Drag a rectangle. A tile holds ${formatCount(landfill.capacityPerTile)} units of waste and takes ${formatCount(landfill.intakePerTile)} a month; needs a road. It cannot be cleared while it holds waste`,
@@ -103,7 +103,7 @@ const capacityLines: Partial<Record<KindRole, (capacity: string, radius: number,
   power: (c) => `${c} power along connected roads`,
   water: (c) => `${c} water along connected roads`,
   police: (c, r) => `Strength ${c} at its centre, fading out at ${formatCount(r)} tiles`,
-  fire: (c, r) => `Covers ${c} risk points within ${r} tiles`,
+  fire: (c, r, kind) => `Strength ${c} at its centre, fading to ${Math.round((100 * spec(kind).strengthEdge) / spec(kind).strength)}% of it at ${formatCount(r)} tiles`,
   education: (c, r) => `Teaches ${c} pupils within ${r} tiles`,
   health: (c, r) => `Treats ${c} residents within ${r} tiles`,
   waste: (c, _r, kind) =>
@@ -153,16 +153,14 @@ function harmed(h: Pick<DesirabilityHarm, 'homes' | 'shops' | 'lots'>): string |
   return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`;
 }
 
-/** What a service building gives, as "Would …" + the number (`ServiceGain` units; police: `PoliceGain`, P3-05). */
+/** What a service building gives, as "Would …" + the number (`ServiceGain` units; police and fire: `PoliceGain`, `FireGain`). */
 const serviceGains: Record<AllocatedService, (n: string) => string> = {
-  fire: (n) => `cover ${n} more risk points`,
   education: (n) => `teach ${n} more pupils`,
   health: (n) => `treat ${n} more residents`,
 };
 
 /** What people in reach go without, and who needs it ("needs a school"). */
 const serviceLacks: Record<AllocatedService, { without: string; needs: string; has: string }> = {
-  fire: { without: 'without fire cover', needs: 'needs fire cover', has: 'has fire cover' },
   education: { without: 'without a school place', needs: 'needs a school', has: 'has a school place' },
   health: { without: 'without health care', needs: 'needs a clinic', has: 'has health care' },
 };
@@ -258,7 +256,11 @@ export const toolTexts = {
       if (!text) return null;
       return { text: e.whileWorking ? `While it works: ${lowerFirst(text)}` : text, tone: 'harm' };
     }
-    const line = e.type === 'service' ? toolTexts.serves(e.gain) : e.type === 'police' ? toolTexts.polices(e.gain) : toolTexts.lifts(e.lift);
+    const line =
+      e.type === 'service' ? toolTexts.serves(e.gain)
+      : e.type === 'police' ? toolTexts.polices(e.gain)
+      : e.type === 'fire' ? toolTexts.firefights(e.gain)
+      : toolTexts.lifts(e.lift);
     if (!line) return null;
     return { text: stopped && line.tone === 'gain' ? `Once it works: ${lowerFirst(line.text)}` : line.text, tone: line.tone };
   },
@@ -308,6 +310,21 @@ export const toolTexts = {
       tone: 'gain',
     };
   },
+  /**
+   * A fire station (P3-06): the buildings whose fires it would put out more often, and how many it brings
+   * into fire cover; at the spot without a road, that it works at 80 %. `null` at 0 % funding.
+   */
+  firefights: (g: FireGain): { text: string; tone: 'gain' | 'muted' } | null => {
+    if (!g.source) return null;
+    const r = formatCount(Math.round(g.radius));
+    if (g.inReach === 0) return { text: `No homes, shops or factories within ${r} tiles yet`, tone: 'muted' };
+    if (g.buildings === 0) return { text: `Buildings within ${r} tiles already have all the fire cover it can give`, tone: 'muted' };
+    const cover = g.covered > 0 ? `, ${formatCount(g.covered)} of them newly in fire cover` : '';
+    return {
+      text: `Would put out more fires in ${plural(g.buildings, 'building', 'buildings')} (${plural(g.people, 'person', 'people')}): up to +${formatCount(g.most)}%${cover}`,
+      tone: 'gain',
+    };
+  },
   /** A park or plaza: the home and shop lots it would lift, by how much at most. */
   lifts: (l: ParkLift): { text: string; tone: 'gain' | 'muted' } | null => {
     if (l.lots === 0) return { text: `No home or shop lots within ${l.radius} tiles to lift yet`, tone: 'muted' };
@@ -334,15 +351,13 @@ export const toolTexts = {
   },
 } as const;
 
-const FIRE_RAMP = BALANCE.social.effects.penaltyRamp;
-
 /**
- * The New City option for local fires (GAME_DESIGN proto-2 §3.4): they start with the city's services,
- * at 1 000 residents, and reach their full chance at 5 000 (P2-D56).
+ * The New City option for local fires (GAME_DESIGN proto-3 §11, P3-06): from the first month, by
+ * flammability and hotspots, at most `fire.maxPerMonth` a month; a fire station puts most out in its reach.
  */
 export const newCityFireTexts = {
   fires: 'Local fires',
   firesHint:
-    `From ${formatCount(FIRE_RAMP.from)} residents, at most one building a month may catch fire, more often as the city grows to ${formatCount(FIRE_RAMP.to)}; ` +
-    'fire stations make fires rarer and less damaging. Fire risk still counts when off.',
+    `Buildings may catch fire from the start — industry, dry blocks without water and crowded flammable districts most — at most ${BALANCE.fire.maxPerMonth} a month; ` +
+    'in a fire station’s reach most are put out, beyond it a fire burns the building out. Fire risk still counts when off.',
 } as const;

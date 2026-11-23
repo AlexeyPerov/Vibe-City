@@ -7,15 +7,16 @@ import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlant } from '../rules/test
 import { createNewGame, type GameState } from '../state.ts';
 import type { CivicKind } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
+import { coverageField, footprintStrength } from './coverage-field.ts';
 import { capacityOf } from './economy.ts';
 import { desirabilityTermsAt } from './fields.ts';
+import { fireRiskOf, flammabilityOf } from './fires.ts';
 import { allocateServices } from './services.ts';
 import {
   cityCrime,
   cityRisks,
   criminality,
   educationTarget,
-  fireRiskOf,
   grownIndicators,
   healthTarget,
   homeCrime,
@@ -206,7 +207,7 @@ describe('education and health over time in a city', () => {
     const empty = createNewGame({ seed: 3, size: 32 });
     const services = socialMonthly(empty);
     expect(services.education.demand).toBe(0);
-    expect(cityRisks(empty, services)).toEqual([]);
+    expect(cityRisks(empty)).toEqual([]);
     expect(cityCrime(empty).byId.size).toBe(0);
   });
 
@@ -219,21 +220,23 @@ describe('education and health over time in a city', () => {
     expect(play()).toBe(play());
     const { state } = serviceTown();
     const before = hashState(state);
-    cityRisks(state, allocateServices(state));
+    allocateServices(state);
+    cityRisks(state);
     expect(hashState(state)).toBe(before);
   });
 });
 
 describe('crime and fire risk (GAME_DESIGN §3.3)', () => {
-  it('fire risk: base by zone and stage, minus fire coverage; bounded 0..100', () => {
-    expect(fireRiskOf('R', 1, 0)).toBe(15);
-    expect(fireRiskOf('I', 'big', 0)).toBe(50);
-    expect(fireRiskOf('I', 'big', 1)).toBe(25);
-    expect(fireRiskOf('C', 3, 0, 20)).toBe(50);
-    expect(fireRiskOf('C', 3, 0, 1000)).toBe(100);
+  it('fire risk (P3-06): flammability on the 0–255 scale, times the fires the strength would not put out; bounded 0..100', () => {
+    expect(fireRiskOf(45, 0)).toBe(18);
+    expect(fireRiskOf(80, 0)).toBe(31);
+    expect(fireRiskOf(80, 100)).toBe(2);
+    expect(fireRiskOf(255, 0)).toBe(100);
+    expect(fireRiskOf(400, 0)).toBe(100);
+    expect(fireRiskOf(0, 0)).toBe(0);
   });
 
-  it('in the city: a fire station lowers the fire risk of what it serves', () => {
+  it('in the city: a fire station lowers the fire risk of what its field reaches, more near it', () => {
     const state = blankGame();
     stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
@@ -242,9 +245,11 @@ describe('crime and fire risk (GAME_DESIGN §3.3)', () => {
     const shop = stampBuilding(state, { kind: 'C', x: 8, y: ROW });
     const farHouse = stampBuilding(state, { kind: 'R', x: 22, y: ROW });
     recomputeUtilities(state);
-    const risks = new Map(cityRisks(state, allocateServices(state)).map((r) => [r.id, r]));
+    const risks = new Map(cityRisks(state).map((r) => [r.id, r]));
     expect(risks.get(near.id)!.fireRisk).toBeLessThan(risks.get(farHouse.id)!.fireRisk);
-    expect(risks.get(shop.id)!.fireRisk).toBe(fireRiskOf('C', 1, 1));
+    expect(risks.get(farHouse.id)!.fireRisk).toBeLessThan(fireRiskOf(45, 0));
+    const field = coverageField(state, 'fire');
+    expect(risks.get(shop.id)!.fireRisk).toBe(fireRiskOf(flammabilityOf(state, shop), footprintStrength(field, shop)));
   });
 });
 
@@ -336,7 +341,7 @@ describe('crime bred by homes (P3-05, GAME_DESIGN proto-3 §10, AP-05, AP-06)', 
     expect(crime.byId.get(shop.id)).toBeLessThan(Math.round(crime.raw.get(shop.id)!));
     for (const b of [near, mid, far]) expect(crime.byId.get(b.id)! * 2).toBeGreaterThanOrEqual(Math.round(raw) - 1);
     // The risks the city reads are these numbers.
-    const risks = new Map(cityRisks(state, allocateServices(state)).map((r) => [r.id, r.crime]));
+    const risks = new Map(cityRisks(state).map((r) => [r.id, r.crime]));
     for (const b of [near, shop, mid, far]) expect(risks.get(b.id)).toBe(crime.byId.get(b.id));
   });
 

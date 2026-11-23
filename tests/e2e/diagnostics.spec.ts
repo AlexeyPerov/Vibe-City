@@ -71,9 +71,14 @@ test('the city maps: buttons, legends with units, coverage and result views', as
   await expect(legend.locator('[data-testid="legend-scale"][data-key="police"]')).toContainText('Police strength');
   await expect(legend.getByTestId('legend-item')).toHaveCount(2);
   await expect.poll(async () => (await view(page)).overlay.mode).toBe('police');
+  // Fire has no places either (P3-06): the strength of its field, a scale open above 100.
+  await page.getByTestId('overlay-fire').click();
+  await expect(legend).toHaveAttribute('data-view', 'coverage');
+  await expect(legend.locator('[data-testid="legend-scale"][data-key="fireStrength"]')).toContainText('Fire strength');
+  await expect(legend.getByTestId('legend-item')).toHaveCount(2);
   // A service with places shows what the allocation gave each building, not the radius: the categories
   // tell places from reach. The legend switches to the indicator the service moves.
-  await page.getByTestId('overlay-fire').click();
+  await page.getByTestId('overlay-education').click();
   await expect(legend).toHaveAttribute('data-view', 'coverage');
   await expect(legend.getByTestId('legend-item')).toHaveCount(8);
   await expect(legend.locator('[data-key="over_capacity"]')).toHaveText('In reach, but no places left');
@@ -84,6 +89,8 @@ test('the city maps: buttons, legends with units, coverage and result views', as
   expect((await view(page)).overlay.patterned).toBeGreaterThan(0);
   await page.getByTestId('legend-view-result').click();
   await expect(legend).toHaveAttribute('data-view', 'result');
+  await expect(legend.locator('[data-testid="legend-scale"][data-key="education"]')).toBeVisible();
+  await page.getByTestId('overlay-fire').click();
   await expect(legend.locator('[data-testid="legend-scale"][data-key="fire"]')).toContainText('Fire risk, 0–100');
   await page.getByTestId('overlay-police').click();
   await expect(legend.locator('[data-testid="legend-scale"][data-key="crime"]')).toContainText('Crime, 0–100');
@@ -98,7 +105,7 @@ test('the city maps: buttons, legends with units, coverage and result views', as
   expect(errors).toEqual([]);
 });
 
-test('the inspector of a fire station and of a landfill tile: status, load, upkeep; mass and when it can be dezoned', async ({ page }) => {
+test('the inspector of a fire station and of a landfill tile: status, field, upkeep; mass and when it can be dezoned', async ({ page }) => {
   const errors = await boot(page);
   const station = await find(page, 'fire_station');
   await clickTile(page, station);
@@ -107,14 +114,16 @@ test('the inspector of a fire station and of a landfill tile: status, load, upke
   const details = (await snapshot(page)).selected!.building!;
   const f = details.facility!;
   await expect(info.getByTestId('info-funding')).toHaveText(`${f.funding}%`);
-  await expect(info.getByTestId('info-serves')).toHaveText(
-    `${f.served!.toLocaleString('en-US')} of ${f.demandInReach!.toLocaleString('en-US')} risk points needed in reach`,
-  );
+  // A field, no places (P3-06): the strength at its centre and how far it reaches, no load and no overload.
+  expect(f).toMatchObject({ served: null, overloaded: false, nominal: 200, effective: 200, radius: 24 });
+  await expect(info.getByTestId('info-facility-capacity')).toHaveText('200 strength');
+  await expect(info.getByTestId('info-serves')).toHaveCount(0);
+  await expect(info.getByTestId('info-facility')).toContainText('Strength falls to a quarter at 24 tiles from its centre');
   await expect(info.getByTestId('info-upkeep')).toHaveText(`$${details.upkeep}/month`);
-  await expect(info.getByTestId('info-overloaded')).toHaveCount(f.overloaded ? 1 : 0);
-  // The clinic at (43, 21) gives all it has while houses in its reach go short: the overload marker's rule
-  // (demo-64 as regrown by P3-05).
-  await clickTile(page, { x: 43, y: 21 });
+  await expect(info.getByTestId('info-overloaded')).toHaveCount(0);
+  // The clinic at (27, 35) gives all it has while houses in its reach go short: the overload marker's rule
+  // (demo-64 as regrown by P3-06).
+  await clickTile(page, { x: 27, y: 35 });
   await expect(info.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
   const clinic = (await snapshot(page)).selected!.building!;
   expect(clinic.kind).toBe('clinic');

@@ -63,7 +63,7 @@ describe('mapData (P2-11)', () => {
   it('result: crime and fire risk of R/C/I, education and health of homes, from the same risks and records', () => {
     const { state } = troubleTown();
     const ctx = diagnosticsContext(state);
-    const risks = new Map(cityRisks(state, allocateServices(state)).map((r) => [r.id, r]));
+    const risks = new Map(cityRisks(state).map((r) => [r.id, r]));
     const crime = mapData(state, 'police', 'result', ctx);
     const fire = mapData(state, 'fire', 'result', ctx);
     const health = mapData(state, 'health', 'result', ctx);

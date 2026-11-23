@@ -3,7 +3,7 @@
 // the building window (P3-13) before `setBuildingFunding`. Nothing is estimated here: the city is read
 // through a view with that level changed — the department's and all its buildings', as the command does —
 // by the very functions the month close (`operatingExpenses`), the service allocation
-// (`serviceFacilities`), the police field (`coverageSources`) and the waste step (`wastePlants`, `wasteCapacities`) use, so the preview is what
+// (`serviceFacilities`), the police and fire fields (`coverageSources`) and the waste step (`wastePlants`, `wasteCapacities`) use, so the preview is what
 // the city has after the command. Pure and read-only: the state, its objects and the RNG stay exactly as
 // they were.
 
@@ -11,7 +11,7 @@ import { catalogSpec } from '../config/civic.ts';
 import { buildingFundingIssue, departmentBuildingsAt } from '../rules/cmd-finance.ts';
 import type { CommandOf, ValidationResult } from '../rules/commands.ts';
 import { isFundingLevel, type GameState, type StrikeState } from '../state.ts';
-import { SERVICE_KINDS, type Department, type PlaceableKind, type ServiceKind } from '../types.ts';
+import { isFieldService, SERVICE_KINDS, type Department, type PlaceableKind, type ServiceKind } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { buildingUpkeepOf, operatingExpenses, roundMoney } from './finance.ts';
 import { departmentLevel, fundingEffect, hasFleet, strikeFactor } from './funding.ts';
@@ -84,15 +84,16 @@ export function departmentEffect(state: GameState, department: Department, level
   const shown = level ?? departmentLevel(state, department);
   const strike = isServiceDepartment(department) ? state.economy.strikes[department] : null;
   const upkeep = operatingExpenses(view)[department];
-  if (department === 'police') {
+  if (isFieldService(department)) {
+    // Police and fire: no places (P3-05, P3-06) — the capacity is the strength of their stations, summed.
     let buildings = 0;
     let working = 0;
     for (const b of view.buildings) {
-      if (catalogSpec(b.kind)?.service !== 'police') continue;
+      if (catalogSpec(b.kind)?.service !== department) continue;
       buildings += 1;
       if (facilityStatus(view, b) === 'working') working += 1;
     }
-    const capacity = Math.round(coverageSources(view, 'police').reduce((sum, s) => sum + s.strength, 0));
+    const capacity = Math.round(coverageSources(view, department).reduce((sum, s) => sum + s.strength, 0));
     return { department, level: shown, upkeep, buildings, working, capacity, strike };
   }
   if (isServiceDepartment(department)) {

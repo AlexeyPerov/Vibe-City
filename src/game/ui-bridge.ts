@@ -60,7 +60,7 @@ export interface NewCityOptions {
   name: string;
   seed: number;
   size: MapSize;
-  /** Local fires (GAME_DESIGN proto-2 §3.4), kept in the city's options; on when omitted. */
+  /** Local fires (GAME_DESIGN proto-3 §11), kept in the city's options; on when omitted. */
   localFires?: boolean;
 }
 

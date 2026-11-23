@@ -14,6 +14,9 @@
 // - police (P3-05): the police field with the station added (`plannedSource`) against the field now, and
 //   the crime of every home it reaches with and without it (`homeCrime`, `suppressedCrime`: the rule of
 //   `cityCrime`);
+// - fire (P3-06): the fire field with the station added (its road access at the spot) against the field
+//   now, and the chance to put out a fire (`extinguishChance`, the rule of the month's fires) of every
+//   active R/C/I it reaches;
 // - parks: `parkBonusAt` added to the bonuses of today's working parks, through `parkTerm` (cap, funding)
 //   and the zone's share.
 // Pure and read-only: no state, layer or RNG changes.
@@ -23,12 +26,13 @@ import { placeableSpec } from '../config/civic.ts';
 import type { ServiceAllocation } from '../contracts.ts';
 import type { PlacementClearance } from '../rules/cmd-place.ts';
 import type { GameState } from '../state.ts';
-import { ZoneType, zoneKeyOf, type AllocatedService, type PlaceableKind, type TileIndex } from '../types.ts';
+import { isAllocatedService, isZoneKey, ZoneType, zoneKeyOf, type AllocatedService, type PlaceableKind, type TileIndex } from '../types.ts';
 import { footprintTiles, stageKeyOf } from '../world/buildings.ts';
 import { summedArea } from '../world/summed-area.ts';
 import { coverageField, footprintStrength, plannedSource, sourceBox, sourceStrengthAt, type CoverageSource } from './coverage-field.ts';
 import { peopleOf } from './diagnostics.ts';
 import { capacityOf } from './economy.ts';
+import { extinguishChance } from './fires.ts';
 import { pollutionSourceOf, pollutionTerm, stampSource, weightsKeyOf, type PollutionSource } from './fields.ts';
 import { footprintDistance, isParkKind, parkBonusAt, parkShare, parkTerm, workingParks, type ParkBuilding, type ParkKind } from './parks.ts';
 import { placeableTerms } from './placement.ts';
@@ -295,7 +299,7 @@ export function serviceGain(
 ): ServiceGain | null {
   const spec = placeableSpec(kind);
   const service = spec.service;
-  if (!service || service === 'police') return null;
+  if (!service || !isAllocatedService(service)) return null;
   const b = base ?? serviceBase(state, service);
   const { capacity } = placeableTerms(kind, state.economy.funding);
   const facility: AllocationFacility = {
@@ -385,6 +389,64 @@ export function policeGain(state: GameState, kind: PlaceableKind, x: number, y: 
   return gain;
 }
 
+// ---------------------------------------------------------------- fire (P3-06)
+
+/** What a fire station would do if it stood finished and working at a spot now: its field and the fires it would put out. */
+export interface FireGain {
+  /** Strength at its centre and its radius in tiles (Euclidean from the centre) at today's funding, strike and road. */
+  strength: number;
+  radius: number;
+  /** The station as a source of the fire field (`null` at 0 % funding): the field with it is `withStations`. */
+  source: CoverageSource | null;
+  /** Active R/C/I whose fire strength would rise. */
+  inReach: number;
+  /** Of them, buildings whose chance to have a fire put out would rise, and their residents and jobs. */
+  buildings: number;
+  people: number;
+  /** Of them, buildings it brings into fire cover (strength from below `fire.covered` to at least it). */
+  covered: number;
+  /** The largest rise of that chance, percentage points (whole). */
+  most: number;
+}
+
+/**
+ * `kind` (a fire station) with its top-left tile at (x, y), as if finished and working at the funding a new
+ * one starts with, its road access at the spot: the fire field with it against the field now, and the
+ * chance to put out a fire (`extinguishChance`) of every active R/C/I it reaches with and without it.
+ * `replaced`: ids of buildings it takes down (Shift) — they are left out.
+ */
+export function fireGain(state: GameState, kind: PlaceableKind, x: number, y: number, replaced: readonly number[] = []): FireGain {
+  const spec = placeableSpec(kind);
+  if (spec.service !== 'fire') throw new TypeError(`fireGain: a ${kind} is not a fire station`);
+  const source = plannedSource(state, { kind, x, y, funding: initialFunding(state.economy.funding, kind).funding });
+  const gain: FireGain = { strength: source?.strength ?? 0, radius: source?.radius ?? 0, source, inReach: 0, buildings: 0, people: 0, covered: 0, most: 0 };
+  if (!source) return gain;
+  const field = coverageField(state, 'fire');
+  const { width, height } = state.world;
+  const box = sourceBox(source, width, height);
+  const gone = replaced.length > 0 ? new Set(replaced) : null;
+  const cover = BALANCE.fire.covered;
+  let most = 0;
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || !isZoneKey(b.kind) || gone?.has(b.id)) continue;
+    if (b.x > box.x1 || b.y > box.y1 || b.x + b.w - 1 < box.x0 || b.y + b.h - 1 < box.y0) continue;
+    let added = 0;
+    for (let ty = b.y; ty < b.y + b.h; ty++) for (let tx = b.x; tx < b.x + b.w; tx++) added += sourceStrengthAt(source, tx, ty);
+    if (!(added > 0)) continue;
+    gain.inReach += 1;
+    const before = footprintStrength(field, b);
+    const after = before + added / (b.w * b.h);
+    const rise = extinguishChance(after) - extinguishChance(before);
+    if (before < cover && after >= cover) gain.covered += 1;
+    if (!(rise > 1e-12)) continue;
+    gain.buildings += 1;
+    gain.people += capacityOf(b.kind, stageKeyOf(b));
+    most = Math.max(most, rise);
+  }
+  gain.most = Math.round(most * 100);
+  return gain;
+}
+
 // ---------------------------------------------------------------- parks
 
 /** What a park or plaza would add to the home and shop lots around it if it stood working now. */
@@ -438,6 +500,7 @@ export type PlacementEffect =
   | { type: 'pollution'; harm: DesirabilityHarm; whileWorking: boolean }
   | { type: 'service'; gain: ServiceGain }
   | { type: 'police'; gain: PoliceGain }
+  | { type: 'fire'; gain: FireGain }
   | { type: 'park'; lift: ParkLift };
 
 /** What the caller already has of the moment (the tool preview keeps these per city revision). */
@@ -458,7 +521,8 @@ export function placementEffect(state: GameState, kind: PlaceableKind, x: number
     return { type: 'pollution', harm, whileWorking: burnsWaste(kind) };
   }
   if (spec.service === 'police') return { type: 'police', gain: policeGain(state, kind, x, y, ctx.replaced?.buildings ?? []) };
-  if (spec.service) {
+  if (spec.service === 'fire') return { type: 'fire', gain: fireGain(state, kind, x, y, ctx.replaced?.buildings ?? []) };
+  if (spec.service && isAllocatedService(spec.service)) {
     const gain = serviceGain(state, kind, x, y, ctx.serviceBase?.(spec.service), ctx.replaced?.buildings ?? []);
     return gain ? { type: 'service', gain } : null;
   }

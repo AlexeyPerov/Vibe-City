@@ -26,7 +26,8 @@
 
   function tone(s: BuildingService): string {
     if (t.serviceGood(s)) return 'good';
-    if (s.gap === 'not_needed' || free) return 'muted';
+    // Below the penalty ramp a missing service costs nothing — but fires break out at any size (P3-06).
+    if (s.gap === 'not_needed' || (free && s.service !== 'fire')) return 'muted';
     return s.gap === 'over_capacity' ? 'warn' : 'bad';
   }
 </script>
@@ -61,6 +62,10 @@
         <dt>{t.fireRisk}</dt>
         <dd class="num" data-testid="info-fire-risk">{info.fireRisk}</dd>
       {/if}
+      {#if info.fireRisk !== null && info.flammability !== null}
+        <dt>{t.flammability}</dt>
+        <dd class="num" data-testid="info-flammability">{t.flammabilityValue(info.flammability)}</dd>
+      {/if}
       {#if info.education}
         <dt>{t.education}</dt>
         <dd class="num" data-testid="info-education">{t.towards(info.education.value, info.education.target)}</dd>
@@ -70,6 +75,7 @@
         <dd class="num" data-testid="info-health">{t.towards(info.health.value, info.health.target)}</dd>
       {/if}
     </dl>
+    {#if info.hotspot && info.fireRisk !== null}<p class="small warn" data-testid="info-hotspot">{t.hotspot(info.hotspot)}</p>{/if}
   </InfoSection>
 {/if}
 
@@ -165,5 +171,10 @@
 
   .small.bad {
     color: var(--hud-bad);
+  }
+
+  .small.warn {
+    margin-top: 4px;
+    color: var(--hud-warn);
   }
 </style>

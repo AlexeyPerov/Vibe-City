@@ -66,12 +66,9 @@ export type TileInfo = { x: number; y: number } & Record<LayerName, number> & { 
 export interface SimInfo {
   tick: number;
   options: CityOptions;
-  /**
-   * Fires are on at the next close (the option is on); their chance also follows the
-   * population ramp, `shortageFactor` (0 below 1 000 residents, P2-D56).
-   */
+  /** Fires are on at the next close (the option is on); since proto-3 P3-06 at any population. */
   firesAllowed: boolean;
-  /** The incident RNG stream (four uint32): moves only when a fire is drawn. */
+  /** The incident RNG stream (four uint32): moves only while fires are on (every building draws its chance). */
   incidentRng: RngState;
   /** Share of service shortage penalties now: the population ramp. */
   shortageFactor: number;

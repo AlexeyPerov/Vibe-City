@@ -66,8 +66,9 @@ export function placeableTerms(kind: PlaceableKind, funding: Readonly<FundingLev
   const start = initialFunding(funding, kind);
   const staff = spec.buildingFunding ? start.funding : (level ?? 100);
   const upkeep = level === null ? spec.upkeep : roundMoney(kindUpkeepAt(kind, staff, start.fleetFunding));
-  if (spec.service === 'police') {
-    // A coverage field, not places (P3-05): strength and radius follow the funding curve.
+  if (spec.service === 'police' || spec.service === 'fire') {
+    // A coverage field, not places (P3-05, P3-06): strength and radius follow the funding curve (a fire
+    // station without a road works at 0.8 of both: the preview at the spot says so, `fireGain`).
     const factor = fundingEffect(kind, staff);
     const capacity = Math.round(spec.strength * factor);
     const radius = Math.round(spec.radius * factor * 10) / 10;
@@ -89,12 +90,12 @@ export function placeableTerms(kind: PlaceableKind, funding: Readonly<FundingLev
  * What a kind placed with its top-left tile at (x, y) would reach: its footprint grown by the catalog
  * radius (Chebyshev distance from the nearest footprint tile, GAME_DESIGN §2–§3), clipped to a
  * `width × height` map; `null` without a radius (utilities and waste plants serve the whole network).
- * Police (P3-05): the square around the circle of its catalog radius — the tiles whose centres its field
- * may reach.
+ * Police and fire (P3-05, P3-06): the square around the circle of its catalog radius — the tiles whose
+ * centres its field may reach.
  */
 export function reachRect(kind: PlaceableKind, x: number, y: number, width: number, height: number): TileRect | null {
   const { reach: r, w, h, service, radius } = placeableSpec(kind);
-  if (service === 'police') {
+  if (service === 'police' || service === 'fire') {
     const source = coverageSource(kind, { x, y, w, h }, 1, 0);
     if (!source) return null;
     const box = sourceBox(source, width, height);

@@ -175,7 +175,9 @@ test('services: capacity, coverage and reasons per department, waste and parks',
     const card = page.getByTestId(`service-${s.service}`);
     await expect(card).toContainText(s.capacity.toLocaleString('en-US'));
     await expect(page.getByTestId(`service-${s.service}-served`)).toContainText(`${s.served.toLocaleString('en-US')} of ${s.demand.toLocaleString('en-US')}`);
-    if (s.unserved.out_of_range > 0) await expect(page.getByTestId(`service-${s.service}-unserved`)).toContainText('out of reach');
+    // Police and fire have no places (P3-05, P3-06): their own words for a building the field does not reach.
+    const away = s.service === 'police' ? 'no police at all' : s.service === 'fire' ? 'no fire cover at all' : 'out of reach';
+    if (s.unserved.out_of_range > 0) await expect(page.getByTestId(`service-${s.service}-unserved`)).toContainText(away);
   }
   await expect(page.getByTestId('waste-landfill')).toContainText(`${view.waste.capacities.landfillTiles} tiles`);
   await expect(page.getByTestId('waste-last-month')).toContainText('after the next month ends');

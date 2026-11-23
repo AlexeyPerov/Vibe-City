@@ -9,9 +9,20 @@ import { BALANCE } from '../config/balance.ts';
 import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, defaultKindOf, placeableSpec, producesFor, serviceOfKind } from '../config/civic.ts';
 import type { BuildTarget, CityProblem, CityProblemCode, ProblemAction, StoppedReason } from '../contracts.ts';
 import type { GameState } from '../state.ts';
-import { ALLOCATED_SERVICES, isCivicKind, isZoneKey, SERVICE_KINDS, type CivicKind, type Department, type ServiceKind, type TileIndex } from '../types.ts';
+import {
+  ALLOCATED_SERVICES,
+  FIELD_SERVICES,
+  isCivicKind,
+  isZoneKey,
+  SERVICE_KINDS,
+  type CivicKind,
+  type Department,
+  type FieldService,
+  type ServiceKind,
+  type TileIndex,
+} from '../types.ts';
 import type { Building } from '../world/buildings.ts';
-import { peopleOf, type DiagnosticsContext } from './diagnostics.ts';
+import { fieldOf, peopleOf, type DiagnosticsContext } from './diagnostics.ts';
 import { forecast } from './forecast.ts';
 import { departmentLevel } from './funding.ts';
 import {
@@ -27,7 +38,7 @@ import {
   type GrowthBlockCode,
   type ZoneBuilding,
 } from './growth-rules.ts';
-import { coverageSource, sourceStrengthAt } from './coverage-field.ts';
+import { coverageSource, footprintStrength, sourceStrengthAt, type CoverageSource } from './coverage-field.ts';
 import { footprintsDistance } from './service-allocation.ts';
 import { facilityStatus } from './services.ts';
 import { shortageFactor } from './social-field.ts';
@@ -135,53 +146,77 @@ function stoppedReasonFor(state: GameState, service: ServiceKind, b: Building, s
 }
 
 /**
- * Why `b` has no police strength when a police building that does not work would reach it at its catalog
- * strength: the stop reason of the first such stopped one (by id), else `construction` when only sites
- * would — their homes are not counted anywhere, as the allocated services leave consumers of a site
- * (`stoppedReasonFor`); `null` when none would.
+ * Why `b` has no police (fire) strength when a station of `service` that does not work would reach it at
+ * its catalog strength: the stop reason of the first such stopped one (by id), else `construction` when
+ * only sites would — their buildings are not counted anywhere, as the allocated services leave consumers
+ * of a site (`stoppedReasonFor`); `null` when none would.
  */
-function idlePoliceFor(state: GameState, b: Building, stopped: readonly Stopped[]): StoppedReason | 'construction' | null {
-  const reaches = (kind: CivicKind, f: Building): boolean => {
-    const nominal = coverageSource(kind, f, 1, f.id);
-    if (!nominal) return false;
-    for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (sourceStrengthAt(nominal, x, y) > 0) return true;
-    return false;
-  };
-  for (const { f, kind, reason } of stopped) if (serviceOfKind(kind) === 'police' && reaches(kind, f)) return reason;
-  for (const f of state.buildings) {
-    if (f.state === 'construction' && isCivicKind(f.kind) && serviceOfKind(f.kind) === 'police' && reaches(f.kind, f)) return 'construction';
+function idleStationFor(b: Building, idle: readonly IdleStation[]): StoppedReason | 'construction' | null {
+  for (const { source, reason } of idle) {
+    for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (sourceStrengthAt(source, x, y) > 0) return reason;
   }
   return null;
 }
 
+/** A station of a field service that does not work, as the source it would be at its catalog strength. */
+interface IdleStation {
+  source: CoverageSource;
+  reason: StoppedReason | 'construction';
+}
+
+/** The stations of `service` that do not work — the stopped ones in their order, then the sites — once for every building asked. */
+function idleStations(state: GameState, service: FieldService, stopped: readonly Stopped[]): IdleStation[] {
+  const out: IdleStation[] = [];
+  for (const { f, kind, reason } of stopped) {
+    const source = serviceOfKind(kind) === service ? coverageSource(kind, f, 1, f.id) : null;
+    if (source) out.push({ source, reason });
+  }
+  for (const f of state.buildings) {
+    if (f.state !== 'construction' || !isCivicKind(f.kind) || serviceOfKind(f.kind) !== service) continue;
+    const source = coverageSource(f.kind, f, 1, f.id);
+    if (source) out.push({ source, reason: 'construction' });
+  }
+  return out;
+}
+
 /**
- * Police (P3-05): no places, so no overload — the active R/C/I with a road the police field does not reach
- * at all (strength 0 on their footprint; crime there is not suppressed). Those only a stopped station would
- * reach count under its reason (`facility_not_working`), those a station being built will reach are left
- * out; the rest are `service_out_of_range`, or `service_missing` without any police building (built or
- * being built). The amount is their residents and jobs.
+ * Police and fire (P3-05, P3-06): no places, so no overload — the active R/C/I with a road the field does
+ * not reach at all (strength 0 on their footprint: crime there is not suppressed, a fire burns the building
+ * out). Those only a stopped station would reach count under its reason (`facility_not_working`), those a
+ * station being built will reach are left out; the rest are `service_out_of_range`, or `service_missing`
+ * without any building of the service (built or being built). The amount is their residents and jobs.
  */
-function policeProblems(state: GameState, ctx: DiagnosticsContext, stopped: readonly Stopped[], byReason: Map<StoppedReason, Tally>, severity: CityProblem['severity']): CityProblem[] {
+function fieldProblems(
+  state: GameState,
+  ctx: DiagnosticsContext,
+  service: FieldService,
+  stopped: readonly Stopped[],
+  byReason: Map<StoppedReason, Tally>,
+  severity: CityProblem['severity'],
+): CityProblem[] {
   const range = new Tally();
+  const field = fieldOf(ctx, service);
+  let idle: IdleStation[] | null = null;
   for (const b of state.buildings) {
     if (b.state !== 'active' || !isZoneKey(b.kind) || !hasRoadAccess(state, b)) continue;
-    if ((ctx.crime.strength.get(b.id) ?? 0) > 0) continue;
+    const strength = service === 'police' ? (ctx.crime.strength.get(b.id) ?? footprintStrength(field, b)) : footprintStrength(field, b);
+    if (strength > 0) continue;
     const people = peopleOf(b);
-    const reason = idlePoliceFor(state, b, stopped);
+    const reason = idleStationFor(b, (idle ??= idleStations(state, service, stopped)));
     if (reason === 'construction') continue;
     if (reason) byReason.get(reason)!.add(state, b, people, 0);
     else range.add(state, b, people, people);
   }
   if (range.count === 0) return [];
-  const any = state.buildings.some((b) => serviceOfKind(b.kind) === 'police');
-  return [problem({ code: any ? 'service_out_of_range' : 'service_missing', severity, service: 'police', tally: range, actions: [{ kind: 'build', target: defaultKindOf('police') }] })];
+  const any = state.buildings.some((b) => serviceOfKind(b.kind) === service);
+  return [problem({ code: any ? 'service_out_of_range' : 'service_missing', severity, service, tally: range, actions: [{ kind: 'build', target: defaultKindOf(service) }] })];
 }
 
 function serviceProblems(state: GameState, ctx: DiagnosticsContext, stopped: readonly Stopped[], byReason: Map<StoppedReason, Tally>): CityProblem[] {
   // A town below the population ramp (or at the start of the v1 transition) pays no shortage penalty
   // yet (GAME_DESIGN §3.3: no services needed before the first 1 000 residents): a note, not a warning.
   const severity: CityProblem['severity'] = shortageFactor(state) > 0 ? 'warning' : 'info';
-  const out: CityProblem[] = policeProblems(state, ctx, stopped, byReason, severity);
+  const out: CityProblem[] = FIELD_SERVICES.flatMap((service) => fieldProblems(state, ctx, service, stopped, byReason, severity));
   for (const service of ALLOCATED_SERVICES) {
     const a = ctx.services[service];
     const over = new Tally();

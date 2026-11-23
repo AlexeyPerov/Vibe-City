@@ -83,38 +83,43 @@ export const PROTO3_BALANCE = {
   catalog: {
     police: {
       // SC4 Police Kiosk (RH): 1×1, §80 / §40, strength 100 → 0, radius 12 (192 m) — BALANCE §18 P/E;
-      // demolition AP-19; power and water AP-20; flammability AP-10.
-      police_post: { w: 1, h: 1, cost: 80, upkeep: 40, demolish: 6, strength: 100, strengthEdge: 0, radius: 12, flammability: 40, power: 1, water: 1 },
+      // demolition AP-19; power and water AP-20; flammability 36 (police, PIM-X template E?, research 05) — AP-10.
+      police_post: { w: 1, h: 1, cost: 80, upkeep: 40, demolish: 6, strength: 100, strengthEdge: 0, radius: 12, flammability: 36, power: 1, water: 1 },
       // SC4 Small Police Station: 3×2, §250 / §125, demolition §20, strength 200 → 0, radius 24 (384 m),
-      // 2 MWh / 2 m³ — BALANCE §18 P/E, research 05; flammability AP-10.
-      police_station: { w: 3, h: 2, cost: 250, upkeep: 125, demolish: 20, strength: 200, strengthEdge: 0, radius: 24, flammability: 40, power: 2, water: 2 },
+      // 2 MWh / 2 m³ — BALANCE §18 P/E, research 05; flammability 36 (PIM-X, research 05 E?) — AP-10.
+      police_station: { w: 3, h: 2, cost: 250, upkeep: 125, demolish: 20, strength: 200, strengthEdge: 0, radius: 24, flammability: 36, power: 2, water: 2 },
       // SC4 Large Police Station: 3×3, §800 / §250, demolition §50, strength 300 → 0, radius 37 (585 m, X47),
-      // 3 MWh / 5 m³ — BALANCE §18 P/E, research 05; flammability AP-10.
-      police_headquarters: { w: 3, h: 3, cost: 800, upkeep: 250, demolish: 50, strength: 300, strengthEdge: 0, radius: 37, flammability: 40, power: 3, water: 5 },
+      // 3 MWh / 5 m³ — BALANCE §18 P/E, research 05; flammability 36 (PIM-X, research 05 E?) — AP-10.
+      police_headquarters: { w: 3, h: 3, cost: 800, upkeep: 250, demolish: 50, strength: 300, strengthEdge: 0, radius: 37, flammability: 36, power: 3, water: 5 },
     },
     fire: {
       // SC4 Small Fire Station: 1×2, §250 / §125, demolition §20, strength 200 → 50, radius 24,
-      // 2 MWh / 5 m³ — BALANCE §19 P, research 05; flammability AP-10.
-      fire_station: { w: 1, h: 2, cost: 250, upkeep: 125, demolish: 20, strength: 200, strengthEdge: 50, radius: 24, flammability: 40, power: 2, water: 5 },
+      // 2 MWh / 5 m³ — BALANCE §19 P, research 05; flammability 32 (PIM-X, research 05 E?; the RH Landing
+      // Strip has 32 by P) — AP-10.
+      fire_station: { w: 1, h: 2, cost: 250, upkeep: 125, demolish: 20, strength: 200, strengthEdge: 50, radius: 24, flammability: 32, power: 2, water: 5 },
       // SC4 Large Fire Station: 3×2, §800 / §250 (X43), demolition §50, strength 200 → 50, radius 37,
-      // 3 MWh / 10 m³ — BALANCE §19 P, research 05; flammability AP-10.
-      fire_headquarters: { w: 3, h: 2, cost: 800, upkeep: 250, demolish: 50, strength: 200, strengthEdge: 50, radius: 37, flammability: 40, power: 3, water: 10 },
+      // 3 MWh / 10 m³ — BALANCE §19 P, research 05; flammability 32 (PIM-X, research 05 E?) — AP-10.
+      fire_headquarters: { w: 3, h: 2, cost: 800, upkeep: 250, demolish: 50, strength: 200, strengthEdge: 50, radius: 37, flammability: 32, power: 3, water: 10 },
     },
     education: {
       // SC4 Elementary School: 2×2 (AP-13), §300 / §400 of which §100 buses (F04 E?/D), demolition §30,
-      // 500 pupils, radius 24 (384 m), 2 MWh / 5 m³ — BALANCE §22 P, research 06; flammability AP-10.
-      primary_school: { w: 2, h: 2, cost: 300, upkeep: 400, fleetUpkeep: 100, demolish: 30, places: 500, radius: 24, flammability: 40, power: 2, water: 5 },
+      // 500 pupils, radius 24 (384 m), 2 MWh / 5 m³ — BALANCE §22 P, research 06; flammability 32 (schools,
+      // PIM-X, research 05 E?) — AP-10.
+      primary_school: { w: 2, h: 2, cost: 300, upkeep: 400, fleetUpkeep: 100, demolish: 30, places: 500, radius: 24, flammability: 32, power: 2, water: 5 },
       // SC4 High School: 4×4 (AP-13), §1 050 / §750 of which §100 buses (F04 E?/D), demolition §90,
-      // 750 pupils (X50), radius 32 (512 m), 5 MWh / 15 m³ — BALANCE §22 P/D, research 06; flammability AP-10.
-      secondary_school: { w: 4, h: 4, cost: 1050, upkeep: 750, fleetUpkeep: 100, demolish: 90, places: 750, radius: 32, flammability: 40, power: 5, water: 15 },
+      // 750 pupils (X50), radius 32 (512 m), 5 MWh / 15 m³ — BALANCE §22 P/D, research 06; flammability 32
+      // (PIM-X, research 05 E?) — AP-10.
+      secondary_school: { w: 4, h: 4, cost: 1050, upkeep: 750, fleetUpkeep: 100, demolish: 90, places: 750, radius: 32, flammability: 32, power: 5, water: 15 },
     },
     health: {
       // SC4 Medical Clinic: 2×2 (AP-13), §400 / §400 of which §100 ambulances (F04 E?/D), demolition §40,
-      // 500 patients, radius 24 (384 m), 4 MWh / 10 m³ — BALANCE §23 P, research 06; flammability AP-10.
-      clinic: { w: 2, h: 2, cost: 400, upkeep: 400, fleetUpkeep: 100, demolish: 40, places: 500, radius: 24, flammability: 40, power: 4, water: 10 },
+      // 500 patients, radius 24 (384 m), 4 MWh / 10 m³ — BALANCE §23 P, research 06; flammability 36
+      // (hospital, PIM-X, research 05 E?) — AP-10.
+      clinic: { w: 2, h: 2, cost: 400, upkeep: 400, fleetUpkeep: 100, demolish: 40, places: 500, radius: 24, flammability: 36, power: 4, water: 10 },
       // SC4 Large Medical Center: 3×3 (AP-13), §1 100 / §1 200 (ambulances §100: AP-21), demolition §100,
-      // 3 000 patients, radius 37 (X52), 63 MWh / 175 m³ — BALANCE §23 P, research 06; flammability AP-10.
-      medical_center: { w: 3, h: 3, cost: 1100, upkeep: 1200, fleetUpkeep: 100, demolish: 100, places: 3000, radius: 37, flammability: 40, power: 63, water: 175 },
+      // 3 000 patients, radius 37 (X52), 63 MWh / 175 m³ — BALANCE §23 P, research 06; flammability 36
+      // (PIM-X, research 05 E?) — AP-10.
+      medical_center: { w: 3, h: 3, cost: 1100, upkeep: 1200, fleetUpkeep: 100, demolish: 100, places: 3000, radius: 37, flammability: 36, power: 63, water: 175 },
     },
     parks: {
       // SC4 parks: size, price / upkeep, demolition, Com and Res (strength / radius), air (− cleans),
@@ -373,6 +378,56 @@ export const PROTO3_BALANCE = {
     suppression: { max: 0.5, full: 100 },
   },
 
+  // ------------------------------------------------------------------ P3-06: fire (GAME_DESIGN §11)
+
+  /**
+   * Fires (`core/sim/fires.ts`). Every finished building has a flammability 0–255 (BALANCE §19 P + E):
+   * - `flammability`: R/C/I by zone and stage — AP-10: SC4 growables § / §§ / §§§ are 45 / 40 / 35 (BALANCE
+   *   §19 F/E, research 05 E06, E03); without wealth classes (proto-5) our stages stand for them, stage 1 the
+   *   cheapest, stage 3 and the merged 2×2 the richest. Industry: dirty ID 80 at stage 1, manufacturing IM 70
+   *   above (BALANCE §19 E?). Civic and utility kinds carry theirs in `catalog`;
+   * - `noWater`: a building without water burns 25 % likelier (BALANCE §19 P) — applied to its flammability,
+   *   as the game files name it (`Flammability multiplier, no water`, research 05 E), so the chance (∝
+   *   flammability) is × 1.25 and a stage-1 house without water (45 × 1.25 = 56) crosses the hotspot threshold;
+   * - `abandoned`: an abandoned building × 1.5 (BALANCE §19 P); together with no water × 1.875;
+   * - `wastePerPoint`: the street backlog's fire term of proto-2 (`waste.street.fireRiskPer`, up to 20 points
+   *   of the 0–100 fire risk) in flammability points: 255 / 100 per point — a unit change, not a new rule;
+   * - Smoke Detectors × 0.95 (`ordinanceFactor(state, 'flammability')`, BALANCE §7 E); the result is capped at 255.
+   * Hotspots (BALANCE §19 P, RH values): a disc of `hotspot.radius` (8) tiles around a tile holding at least
+   * `hotspot.tiles[0]` (40) tiles of flammability ≥ `hotspot.threshold` (54); its fire chance a month is
+   * `hotspot.chance` at 40 / 50 / 70 / 100 such tiles — 7 / 15 / 20 / 25 % (RH) — linear between the points
+   * (45 tiles: 11 %, 60: 17.5 %, 85: 22.5 %), 25 % from 100 up, 0 below 40 — AP-10. Discs are chosen greedily
+   * by count, their centres more than two radii apart, so no tile belongs to two hotspots — AP-10.
+   * A random fire (AP-10; SC4 «5 % a month», on what unknown): every active R/C/I building catches fire with
+   * `random.chance` a month per `random.per` points of flammability (0.06 % at 100; a stage-1 house 0.027 %,
+   * a dirty factory 0.048 %). Only active R/C/I burn (as proto-2: a burned civic building has no state until
+   * spreading and dispatch, proto-7); every finished building counts for hotspots. At most `maxPerMonth`
+   * fires a month (GAME_DESIGN §11, for readable notifications).
+   * Putting out (AP-10; SC4 «small fires in the radius go out by themselves», BALANCE §19 P): a fire in a
+   * building with fire strength `s` on its footprint goes out without damage with chance
+   * `extinguish.max · min(1, s / extinguish.full)` — none beyond every station's radius (the building burns
+   * out), half at the edge of a station at 100 % (50), 95 % from strength 100 (half the radius of a small
+   * station) — the rest are fires too big for the station (BALANCE §19 P «стадия больше, чем станция может
+   * потушить»). `covered`: a building at strength ≥ 50 — the edge of a station at 100 % — is in fire cover
+   * (the coverage figure, PLAN §6 «сила ≥ 50 над ≥ 80 % зданий»).
+   */
+  fire: {
+    flammability: {
+      R: { 1: 45, 2: 40, 3: 35, big: 35 },
+      C: { 1: 45, 2: 40, 3: 35, big: 35 },
+      I: { 1: 80, 2: 70, 3: 70, big: 70 },
+    },
+    max: 255,
+    noWater: 1.25,
+    abandoned: 1.5,
+    wastePerPoint: 255 / 100,
+    hotspot: { threshold: 54, radius: 8, tiles: [40, 50, 70, 100], chance: [0.07, 0.15, 0.2, 0.25] },
+    random: { chance: 0.0006, per: 100 },
+    extinguish: { max: 0.95, full: 100 },
+    covered: 50,
+    maxPerMonth: 3,
+  },
+
   // ------------------------------------------------------------------ P3-00: bridge (DECISIONS P3-D09)
 
   /**
@@ -388,18 +443,17 @@ export const PROTO3_BALANCE = {
     powerUnitsPerMWh: 1 / 12,
     waterUnitsPerM3: 1 / 80,
     /**
-     * Proto-2 allocation capacity per unit of the SC4 quantity — bridge until P3-06 (fire), P3-07
-     * (education, health); police left it with P3-05 (a coverage field, no places): fire has strength, not
-     * places, the proto-2 station of strength 200 held 5 000 risk points; proto-2 hospitals served 4 000
-     * residents where the clinic has 500 patients.
+     * Proto-2 allocation capacity per unit of the SC4 quantity — bridge until P3-07 (education, health);
+     * police and fire left it with P3-05 and P3-06 (a coverage field, no places): proto-2 hospitals served
+     * 4 000 residents where the clinic has 500 patients.
      */
-    serviceCapacity: { fire: 25, education: 1, health: 8 },
+    serviceCapacity: { education: 1, health: 8 },
     /**
      * Proto-2 reach (Chebyshev tiles from the footprint) per tile of the SC4 radius (Euclidean from the
-     * centre) — bridge until P3-06, P3-07 (police left it with P3-05): the proto-2 reach of the predecessor
-     * kind (fire 12, school 14, hospital 16) over the SC4 radius of its successor (24).
+     * centre) — bridge until P3-07 (police and fire left it with P3-05, P3-06): the proto-2 reach of the
+     * predecessor kind (school 14, hospital 16) over the SC4 radius of its successor (24).
      */
-    serviceReach: { fire: 12 / 24, education: 14 / 24, health: 16 / 24 },
+    serviceReach: { education: 14 / 24, health: 16 / 24 },
     /**
      * Days of construction (proto-2 GAME_DESIGN §3.1) by role — bridge until a proto-3 rule replaces it
      * (SC4 gives no construction times): police and fire 45, education and health 60, parks 10 for 1×1 and

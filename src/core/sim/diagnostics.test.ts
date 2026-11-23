@@ -32,11 +32,11 @@ describe('zoneDiagnostics (P2-11)', () => {
     const { state, near, far } = troubleTown();
     const ctx = diagnosticsContext(state);
     const services = allocateServices(state);
-    const risks = new Map(cityRisks(state, services).map((r) => [r.id, r]));
+    const risks = new Map(cityRisks(state).map((r) => [r.id, r]));
     for (const b of [...near, ...far]) {
       const d = zoneDiagnostics(state, ctx, b);
       for (const s of d.services) {
-        if (s.service === 'police') continue; // a field, no places (P3-05): below
+        if (s.service === 'police' || s.service === 'fire') continue; // fields, no places (P3-05, P3-06): below
         const c = services[s.service].consumers.find((x) => x.id === b.id)!;
         expect({ demand: s.demand, served: s.served, gap: s.gap }).toEqual({ demand: c.demand, served: c.served, gap: c.gap });
       }

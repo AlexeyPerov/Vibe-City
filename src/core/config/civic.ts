@@ -83,7 +83,7 @@ export interface PlaceableSpec {
   buildingFunding: boolean;
   /** Share of `upkeep` that pays buses or ambulances (`Building.fleetFunding`); 0 for other kinds. */
   fleetShare: number;
-  /** SC4 flammability 0–255 (owner of the rule: P3-06). */
+  /** SC4 flammability 0–255 (`core/sim/fires.ts`, P3-06; R/C/I take theirs from `BALANCE.fire.flammability`). */
   flammability: number;
   /** Police and fire: SC4 strength at the centre of the footprint and at the edge of `radius`; 0 for other kinds. */
   strength: number;
@@ -113,13 +113,13 @@ export interface PlaceableSpec {
   waterUse: number;
   /**
    * Output at 100 % in proto-2 units: power or water of a utility (network units), places of a service
-   * in the proto-2 allocation, waste units a month of a waste plant; 0 for parks and police (a coverage
-   * field of `strength` and `radius` since P3-05).
+   * in the proto-2 allocation, waste units a month of a waste plant; 0 for parks, police and fire (a
+   * coverage field of `strength` and `radius` since P3-05, P3-06).
    */
   capacity: number;
   /**
    * Proto-2 reach of an allocated service or park: Chebyshev tiles from the nearest footprint tile; 0 — the
-   * whole road network, or no reach of this kind (police: `radius`, Euclidean from the centre, P3-05).
+   * whole road network, or no reach of this kind (police and fire: `radius`, Euclidean from the centre, P3-05, P3-06).
    */
   reach: number;
   /** Source of the proto-2 pollution field while active (power plants, the burning waste plant); `null` otherwise. */
@@ -163,8 +163,8 @@ interface Common {
 
 /**
  * The fields every kind has, plus neutral values of the role-specific ones. `draws`: the power and water
- * it takes from the networks while it gets them — by default what it needs; police draws both and needs
- * neither (P3-05: it works without them and shows what it lacks).
+ * it takes from the networks while it gets them — by default what it needs; police and fire draw both and
+ * need neither (P3-05, P3-06: they work without them and show what they lack).
  */
 function base(n: Common, needs: PlaceableSpec['needs'], buildDays: number, draws: { power: boolean; water: boolean } = needs): PlaceableSpec {
   const department: Department | null = n.role === 'power' || n.role === 'water' ? null : n.role;
@@ -201,9 +201,9 @@ function base(n: Common, needs: PlaceableSpec['needs'], buildDays: number, draws
   };
 }
 
-/** Proto-2 services, recycling and the incinerator needed a road, power and water (bridge until P3-06, P3-07, P3-09). */
+/** Proto-2 services, recycling and the incinerator needed a road, power and water (bridge until P3-07, P3-09). */
 const NEEDS_ALL = { road: true, power: true, water: true } as const;
-/** Police works without a road, power and water (GAME_DESIGN proto-3 §10, P3-05); it still draws them when it can. */
+/** Police and fire work without a road, power and water (GAME_DESIGN proto-3 §10–§11, P3-05, P3-06); they still draw them when they can. */
 const NEEDS_NONE = { road: false, power: false, water: false } as const;
 const DRAWS_ALL = { power: true, water: true } as const;
 /** Parks and power plants needed a road (to the network they feed or that reaches them). */
@@ -224,17 +224,15 @@ function serviceSpecs(): PlaceableSpec[] {
       service: 'police',
     });
   }
-  // Fire: strength and radius in the record, the proto-2 allocation through the bridge until P3-06.
+  // Fire: a coverage field like police (P3-06), no places; without a road it works at 0.8 (`coverage.noRoad`).
   for (const [kind, n] of rows<CoverageNumbers>(CAT.fire)) {
     out.push({
-      ...base({ ...n, kind, role: 'fire' }, NEEDS_ALL, BR.buildDays.fire),
+      ...base({ ...n, kind, role: 'fire' }, NEEDS_NONE, BR.buildDays.fire, DRAWS_ALL),
       buildingFunding: true,
       strength: n.strength,
       strengthEdge: n.strengthEdge,
       radius: n.radius,
       service: 'fire',
-      capacity: Math.round(n.strength * BR.serviceCapacity.fire),
-      reach: Math.round(n.radius * BR.serviceReach.fire),
     });
   }
   const places: [ServiceKind & ('education' | 'health'), Readonly<Record<string, PlacesNumbers>>][] = [

@@ -375,18 +375,24 @@ export function massReportIssue(r: WasteMassReport): string | null {
   return r.landfilled <= r.intakeCapacity ? null : `landfilled ${r.landfilled} over the intake ${r.intakeCapacity}`;
 }
 
-// ---------------------------------------------------------------- incidents (P2-06)
+// ---------------------------------------------------------------- incidents (P2-06, proto-3 P3-06)
 
-/** A local fire (GAME_DESIGN §3.4): at most one a month, one active R/C/I building. */
+/** A local fire (GAME_DESIGN proto-3 §11, `core/sim/fires.ts`): one active R/C/I building; up to `fire.maxPerMonth` a month. */
 export interface LocalFireReport {
   buildingId: number;
   /** Anchor tile, for the camera. */
   tile: TileIndex;
-  /** `damaged`: the building is now abandoned with cause `fire`. */
+  /** `damaged`: the building burnt out and is now abandoned with cause `fire`. */
   outcome: 'extinguished' | 'damaged';
-  /** The month's city chance and the building's chance of damage, as drawn against. */
+  /** What lit it: its hotspot's draw or its own random chance. */
+  cause: 'hotspot' | 'random';
+  /** The chance that was drawn against: the hotspot's or the building's own, a month. */
   chance: number;
-  damageChance: number;
+  /** The building's flammability 0–255 at the close. */
+  flammability: number;
+  /** Fire strength on its footprint and the chance, drawn against, that the fire went out without damage. */
+  strength: number;
+  extinguishChance: number;
 }
 
 // ---------------------------------------------------------------- diagnostics (P2-11)

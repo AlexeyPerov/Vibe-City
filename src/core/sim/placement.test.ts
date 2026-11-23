@@ -46,8 +46,8 @@ describe('placeableTerms', () => {
       for (const d of DEPARTMENTS) applyDepartmentFunding(state, d, level);
       for (const kind of CIVIC_KINDS) {
         const spec = placeableSpec(kind);
-        if (spec.service === 'police') {
-          // A field, no places (P3-05): strength and radius at the funding (AP-17, linear below 100 %).
+        if (spec.service === 'police' || spec.service === 'fire') {
+          // A field, no places (P3-05, P3-06): strength and radius at the funding (AP-17, linear below 100 %).
           expect(placeableTerms(kind, state.economy.funding)).toMatchObject({
             kind,
             upkeep: upkeepAtFunding(spec.upkeep, level),
@@ -94,10 +94,12 @@ describe('placeableTerms', () => {
 describe('placementGaps', () => {
   it('on a blank map: services lack power and water, far away a road too; parks only need a road', () => {
     const state = blankGame();
-    expect(placementGaps(state, 'fire_station', 10, NEAR)).toEqual(['no_power', 'no_water']);
-    expect(placementGaps(state, 'fire_station', 10, 20)).toEqual(['no_road', 'no_power', 'no_water']);
-    // Police works without a road, power and water (P3-05): only 0 % funding stops it.
+    expect(placementGaps(state, 'clinic', 10, NEAR)).toEqual(['no_power', 'no_water']);
+    expect(placementGaps(state, 'clinic', 10, 20)).toEqual(['no_road', 'no_power', 'no_water']);
+    // Police and fire work without a road, power and water (P3-05, P3-06): only 0 % funding stops them
+    // (fire without a road works at 0.8, `fireGain`).
     expect(placementGaps(state, 'police_station', 10, 20)).toEqual([]);
+    expect(placementGaps(state, 'fire_station', 10, 20)).toEqual([]);
     applyDepartmentFunding(state, 'police', 0);
     expect(placementGaps(state, 'police_post', 10, 20)).toEqual(['unfunded']);
     expect(placementGaps(state, 'park', 10, NEAR)).toEqual([]);

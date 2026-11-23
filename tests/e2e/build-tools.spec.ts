@@ -247,9 +247,12 @@ test('density brush: a click takes a whole 2×2, part of one is explained and sk
     for (let y = 0; y < n; y++) {
       for (let x = 1; x < n; x++) {
         const b = c.getTile(x, y)!.buildingInfo;
-        if (!b || b.w !== 2 || b.x !== x || b.y !== y || !['R', 'C'].includes(b.kind)) continue;
+        if (!b || b.w !== 2 || b.x !== x || b.y !== y || !['R', 'C'].includes(b.kind) || b.state !== 'active') continue;
         const left = c.getTile(x - 1, y)!;
         const lb = left.buildingInfo;
+        // The drag below covers the left column of the 2×2 and the two tiles left of it: no other 2×2 there.
+        const below = c.getTile(x - 1, y + 1)!.buildingInfo;
+        if (below && below.w !== 1) continue;
         if (left.density === 3 && lb?.w === 1 && lb.level >= 2) return { big: b, left: { x: x - 1, y }, house: { id: lb.id, level: lb.level } };
       }
     }

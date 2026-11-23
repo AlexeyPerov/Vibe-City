@@ -44,11 +44,11 @@ describe('build tool texts (P2-09)', () => {
   });
 });
 
-describe('New City: local fires follow the population ramp (UX review, Medium 3, P2-D56)', () => {
-  it('the hint names where fires start and where they reach full strength', () => {
+describe('New City: local fires from the start (UX review, Medium 3; P3-06 removed the population ramp)', () => {
+  it('the hint names what burns, how many a month and what a station does', () => {
     expect(en.newCity.firesHint).toBe(
-      'From 1,000 residents, at most one building a month may catch fire, more often as the city grows to 5,000; ' +
-        'fire stations make fires rarer and less damaging. Fire risk still counts when off.',
+      'Buildings may catch fire from the start — industry, dry blocks without water and crowded flammable districts most — at most 3 a month; ' +
+        'in a fire station’s reach most are put out, beyond it a fire burns the building out. Fire risk still counts when off.',
     );
   });
 });
@@ -121,7 +121,6 @@ describe('placement effects (UX review, Medium 2, P2-D55)', () => {
     expect(en.tools.serves(gain)).toEqual({ text: 'Would treat 1,840 more residents of 2,300 in its reach without health care now', tone: 'gain' });
     expect(en.tools.serves({ ...gain, unservedInReach: 1840 })?.text).toBe('Would treat 1,840 more residents');
     expect(en.tools.serves({ ...gain, service: 'education', gain: 320, unservedInReach: 320 })?.text).toBe('Would teach 320 more pupils');
-    expect(en.tools.serves({ ...gain, service: 'fire', gain: 50, unservedInReach: 40 })?.text).toBe('Would cover 50 more risk points');
     expect(en.tools.serves({ ...gain, gain: 0, unservedInReach: 0 })).toEqual({
       text: 'Everyone within 16 tiles already has health care: it would serve nobody new',
       tone: 'muted',

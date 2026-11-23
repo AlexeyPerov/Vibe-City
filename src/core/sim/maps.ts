@@ -2,17 +2,18 @@
 // services and waste do there. Service maps have two views: `coverage` — what the allocation actually
 // gave each building (served, no places left, out of reach, only stopped facilities in reach, no road),
 // never a radius drawn as if everyone in it were served — and `result` — the indicator the service moves
-// (crime, fire risk, education, health). Police has no places since proto-3 P3-05: its coverage view is
-// the strength of the police field on every tile it reaches. Built from the same derived data as the
+// (crime, fire risk, education, health). Police and fire have no places since proto-3 P3-05, P3-06: their
+// coverage view is the strength of their field on every tile it reaches. Built from the same derived data as the
 // inspector and the month close; pure, never saved. The renderer turns cells and values into colours
 // (overlay-modes.ts).
 
 import { BALANCE } from '../config/balance.ts';
 import { catalogSpec, serviceOfKind } from '../config/civic.ts';
 import type { GameState } from '../state.ts';
-import { isZoneKey, RoadType, ZoneType, zoneKeyOf, type ServiceKind } from '../types.ts';
+import { isFieldService, isZoneKey, RoadType, ZoneType, zoneKeyOf, type ServiceKind } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
-import type { DiagnosticsContext } from './diagnostics.ts';
+import type { CoverageField } from './coverage-field.ts';
+import { fieldOf, type DiagnosticsContext } from './diagnostics.ts';
 import { isParkBuilding, parkField, parkShare } from './parks.ts';
 import { facilityStatus } from './services.ts';
 
@@ -65,8 +66,8 @@ export interface MapData {
   /** `MapCell` per tile. */
   cells: Uint8Array;
   /**
-   * Per tile, for `value` cells: parks — the park term (desirability points); police coverage — the field's
-   * strength; crime and fire risk 0..100; education and health 0..100; waste — street units above the
+   * Per tile, for `value` cells: parks — the park term (desirability points); police and fire coverage —
+   * the field's strength; crime and fire risk 0..100; education and health 0..100; waste — street units above the
    * harmless backlog. Landfill cells: fill %.
    */
   values: Float32Array;
@@ -99,9 +100,9 @@ function stampFacilities(state: GameState, data: MapData, matches: (b: Building)
   }
 }
 
-/** Police coverage (P3-05): the strength of the field on every tile it reaches, roads left untinted. */
-function policeCoverageMap(state: GameState, ctx: DiagnosticsContext, data: MapData): void {
-  const { strength } = ctx.police;
+/** Police and fire coverage (P3-05, P3-06): the strength of the field on every tile it reaches, roads left untinted. */
+function fieldCoverageMap(state: GameState, field: CoverageField, data: MapData): void {
+  const { strength } = field;
   const { road } = state.world;
   for (let i = 0; i < strength.length; i++) {
     const s = strength[i] ?? 0;
@@ -112,9 +113,9 @@ function policeCoverageMap(state: GameState, ctx: DiagnosticsContext, data: MapD
 }
 
 function serviceMap(state: GameState, ctx: DiagnosticsContext, service: ServiceKind, data: MapData): void {
-  if (data.view === 'coverage' && service === 'police') {
-    policeCoverageMap(state, ctx, data);
-  } else if (data.view === 'coverage' && service !== 'police') {
+  if (data.view === 'coverage' && isFieldService(service)) {
+    fieldCoverageMap(state, fieldOf(ctx, service), data);
+  } else if (data.view === 'coverage' && !isFieldService(service)) {
     const a = ctx.services[service];
     for (const c of a.consumers) {
       const b = state.buildingIndex.get(c.id);

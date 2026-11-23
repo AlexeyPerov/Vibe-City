@@ -17,7 +17,6 @@ import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import { areaSum, squareSum, summedArea, type SummedArea } from '../world/summed-area.ts';
 import type { World } from '../world/world.ts';
 import { parkField, parkShare } from './parks.ts';
-import { allocateServices, type CityServices } from './services.ts';
 import { emptySocialTerms, socialInputs, socialTermsAt, type SocialInputs, type SocialTerms } from './social-field.ts';
 import type { MonthClose, SimSystem } from './tick.ts';
 import { recomputeUtilities } from './utilities.ts';
@@ -188,8 +187,7 @@ interface FieldInputs {
   social: SocialInputs;
 }
 
-/** `services`: the allocation of this moment when the caller has it (the month close), else computed. */
-function fieldInputs(state: GameState, services?: CityServices): FieldInputs {
+function fieldInputs(state: GameState): FieldInputs {
   const { world } = state;
   const { width, height, tree, road } = world;
   const size = width * height;
@@ -226,7 +224,7 @@ function fieldInputs(state: GameState, services?: CityServices): FieldInputs {
     residents: sums(1),
     abandoned: sums(2),
     parks: parkField(state),
-    social: socialInputs(state, services ?? allocateServices(state)),
+    social: socialInputs(state),
   };
 }
 
@@ -302,13 +300,10 @@ function emptyTerms(): DesirabilityTerms {
   };
 }
 
-/**
- * Recomputes the `desirability` layer from the current world and `pollution` layer; `services` is the
- * allocation of the moment when the caller already has it.
- */
-export function recomputeDesirability(state: GameState, dirty?: DirtySet, services?: CityServices): void {
+/** Recomputes the `desirability` layer from the current world and `pollution` layer. */
+export function recomputeDesirability(state: GameState, dirty?: DirtySet): void {
   const { world } = state;
-  const inp = fieldInputs(state, services);
+  const inp = fieldInputs(state);
   const next = new Uint8Array(world.desirability.length);
   const terms = emptyTerms();
   for (let y = 0; y < world.height; y++) {
@@ -320,11 +315,11 @@ export function recomputeDesirability(state: GameState, dirty?: DirtySet, servic
 /**
  * The terms of one tile's desirability for the current world (the layer keeps the value of the last
  * monthly recompute, so the two differ after mid-month changes). O(map size): for tests and the
- * inspector, not for per-tile loops. `services`: the allocation of this moment when the caller has it.
+ * inspector, not for per-tile loops.
  */
-export function desirabilityTermsAt(state: GameState, x: number, y: number, services?: CityServices): DesirabilityTerms {
+export function desirabilityTermsAt(state: GameState, x: number, y: number): DesirabilityTerms {
   const terms = emptyTerms();
-  termsAt(fieldInputs(state, services), x, y, terms);
+  termsAt(fieldInputs(state), x, y, terms);
   return terms;
 }
 
@@ -340,9 +335,9 @@ export function refreshParkEffect(state: GameState, ctx: ApplyContext): void {
 }
 
 /** Both layers: pollution first (desirability reads it). Changed tiles go to `overlays` of `dirty`. */
-export function recomputeFields(state: GameState, dirty?: DirtySet, services?: CityServices): void {
+export function recomputeFields(state: GameState, dirty?: DirtySet): void {
   recomputePollution(state, dirty);
-  recomputeDesirability(state, dirty, services);
+  recomputeDesirability(state, dirty);
 }
 
 /**
@@ -363,20 +358,16 @@ export function avgDesirability(state: GameState, zone: ZoneKey): number {
 }
 
 /**
- * Step 7 of the month close (ARCHITECTURE proto-2 §4): when the month's fire damaged a building, power
- * and water and the service allocation follow the change; then the stats of the city after the close
- * (the population ramp reads them) and both layers for the next month.
+ * Step 7 of the month close (ARCHITECTURE proto-2 §4): when a fire of the month damaged a building, power
+ * and water follow the change; then the stats of the city after the close (the population ramp reads them)
+ * and both layers for the next month. Desirability reads no allocation since proto-3 P3-06 (the fire field
+ * replaced the last one it read), so a fire needs no new allocation.
  */
 export function fieldsMonthly(state: GameState, ctx: ApplyContext, month?: MonthClose): void {
   const dirty = ctx.changes.dirty;
-  let services = month?.services ?? undefined;
-  if (month?.fire?.outcome === 'damaged') {
-    recomputeUtilities(state, dirty);
-    services = allocateServices(state);
-    month.services = services;
-  }
+  if (month?.fires.some((f) => f.outcome === 'damaged')) recomputeUtilities(state, dirty);
   state.stats = computeStats(state);
-  recomputeFields(state, dirty, services);
+  recomputeFields(state, dirty);
 }
 
 export const fieldsSystem: SimSystem = { name: 'fields', monthly: fieldsMonthly };

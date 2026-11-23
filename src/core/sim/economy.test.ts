@@ -355,6 +355,7 @@ describe('explainDemand', () => {
 
   it('without a working power plant the housing cap takes off what it binds, and it drives the zone', () => {
     const state = blankGame();
+    state.options.localFires = false; // dry houses and factories make a hotspot (P3-06): not this test's subject
     connectedRoad(state);
     for (let y = 10; y < 13; y++) stampRow(state, y, 2, 25, { kind: 'R', level: 1 }); // P = 600
     stampRow(state, 13, 2, 25, { kind: 'I', level: 3 }); // plenty of jobs

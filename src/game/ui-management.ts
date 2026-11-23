@@ -29,11 +29,11 @@ import {
 import { forecast } from '../core/sim/forecast.ts';
 import { isParkBuilding, parkField, parkShare } from '../core/sim/parks.ts';
 import { coverageSources } from '../core/sim/coverage-field.ts';
-import { allocateServices, cityCoverage, facilityStatus, policeCoverage, policeShare, type CityServices } from '../core/sim/services.ts';
+import { allocateServices, cityCoverage, facilityStatus, fireCoverage, fireShare, policeCoverage, policeShare, type CityServices } from '../core/sim/services.ts';
 import { catalogSpec } from '../core/config/civic.ts';
 import { cityGenerationMilli, streetWaste, wasteCapacities, wastePlants, type WasteCapacities } from '../core/sim/waste.ts';
 import type { GameState, PerZone } from '../core/state.ts';
-import { DEPARTMENTS, SERVICE_KINDS, ZoneType, type ServiceKind } from '../core/types.ts';
+import { DEPARTMENTS, isFieldService, SERVICE_KINDS, ZoneType, type FieldService, type ServiceKind } from '../core/types.ts';
 import type { Building } from '../core/world/buildings.ts';
 
 const DAYS = BALANCE.time.daysPerMonth;
@@ -228,7 +228,9 @@ function statusCounts(): Record<FacilityStatus, number> {
  * Police (P3-05, a coverage field without places): `nominal` and `capacity` are the strength of its
  * buildings at their centres (at 100 % and now), `demand` the residents of the city, `served` those with
  * full police (strength ≥ 100), `unserved.out_of_range` those the field does not reach and
- * `unserved.over_capacity` those it reaches too weakly; `load` is `null`.
+ * `unserved.over_capacity` those it reaches too weakly; `load` is `null`. Fire (P3-06) likewise, counted in
+ * active R/C/I buildings: `demand` all of them, `served` those in fire cover (strength ≥ 50),
+ * `unserved.out_of_range` those the field does not reach, `unserved.over_capacity` those under 50.
  */
 export interface ServiceView {
   service: ServiceKind;
@@ -299,43 +301,42 @@ function countOf(state: GameState, buildings: readonly Building[]): FacilityCoun
   return { buildings: buildings.length, statuses };
 }
 
-/** Police as the services window shows it (see `ServiceView`): strength instead of places. */
-function policeView(state: GameState): ServiceView {
+/** Police or fire as the services window shows it (see `ServiceView`): strength instead of places. */
+function fieldView(state: GameState, service: FieldService): ServiceView {
   const statuses = statusCounts();
   let facilities = 0;
   let nominal = 0;
   for (const b of state.buildings) {
     const spec = catalogSpec(b.kind);
-    if (spec?.service !== 'police') continue;
+    if (spec?.service !== service) continue;
     facilities += 1;
     nominal += spec.strength;
     statuses[facilityStatus(state, b)] += 1;
   }
-  const capacity = Math.round(coverageSources(state, 'police').reduce((sum, s) => sum + s.strength, 0));
-  const c = policeCoverage(state);
+  const capacity = Math.round(coverageSources(state, service).reduce((sum, s) => sum + s.strength, 0));
   const unserved = Object.fromEntries(UNSERVED_REASONS.map((r) => [r, 0])) as Record<UnservedReason, number>;
-  unserved.out_of_range = c.residents - c.reached;
-  unserved.over_capacity = c.reached - c.protected;
-  return {
-    service: 'police',
-    funding: state.economy.funding.police,
-    facilities,
-    statuses,
-    nominal,
-    capacity,
-    demand: c.residents,
-    served: c.protected,
-    coverage: policeShare(c),
-    load: null,
-    unserved,
-  };
+  let demand: number;
+  let served: number;
+  let coverage: number;
+  if (service === 'police') {
+    const c = policeCoverage(state);
+    unserved.out_of_range = c.residents - c.reached;
+    unserved.over_capacity = c.reached - c.protected;
+    [demand, served, coverage] = [c.residents, c.protected, policeShare(c)];
+  } else {
+    const c = fireCoverage(state);
+    unserved.out_of_range = c.buildings - c.reached;
+    unserved.over_capacity = c.reached - c.covered;
+    [demand, served, coverage] = [c.buildings, c.covered, fireShare(c)];
+  }
+  return { service, funding: state.economy.funding[service], facilities, statuses, nominal, capacity, demand, served, coverage, load: null, unserved };
 }
 
 /** `services`: the allocation of this moment when the caller already has one (the snapshot shares it, P2-13). */
 export function serviceViews(state: GameState, services?: CityServices): ServiceView[] {
   const all = services ?? allocateServices(state);
   return SERVICE_KINDS.map((service) => {
-    if (service === 'police') return policeView(state);
+    if (isFieldService(service)) return fieldView(state, service);
     const a = all[service];
     const statuses = statusCounts();
     let nominal = 0;

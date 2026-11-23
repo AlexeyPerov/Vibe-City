@@ -29,7 +29,11 @@ const topCards = (page: Page) =>
 
 /** A house near the middle of demo-64, put at the screen centre and inspected with a click. */
 async function inspectHouse(page: Page, skip = 0): Promise<Tile> {
-  const houses = await buildingsOfKind(page, 'R');
+  // Stage-3 1×1 houses: their 2×2 merge checklist is the longest inspector (the demo city regrown by P3-06
+  // has fully grown 2×2 homes nearest its centre, which have no next step).
+  const all = await buildingsOfKind(page, 'R');
+  const lots = await page.evaluate((list) => list.map((h) => window.__city!.getTile(h.x, h.y)!.buildingInfo!), all);
+  const houses = all.filter((_, k) => lots[k]!.w === 1 && lots[k]!.level === 3);
   houses.sort((a, b) => Math.hypot(a.x - 32, a.y - 32) - Math.hypot(b.x - 32, b.y - 32));
   const house = houses[skip]!;
   await aimAt(page, house);
@@ -71,6 +75,7 @@ test.describe('at 1024×640', () => {
   });
 
   test('the Maps button: the twelve maps, named, in a popover by mouse and by keyboard; Esc closes only it', async ({ page }) => {
+    test.slow(); // ~25 s alone; under a full run demo-64 boots in ~30 s and every click waits seconds for a SwiftShader frame
     const errors = collectConsoleErrors(page);
     await gotoGame(page, DEMO);
     const menu = page.getByTestId('overlay-menu');

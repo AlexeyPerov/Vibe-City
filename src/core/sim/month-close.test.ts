@@ -60,10 +60,10 @@ describe('the order of the close (ARCHITECTURE §4)', () => {
     closeMonth(state, [], spied);
     expect(seen.map((x) => x.name)).toEqual(SYSTEMS.map((s) => s.name));
     const at = (name: string) => seen.find((x) => x.name === name)!.month;
-    expect(at('growth')).toMatchObject({ services: null, waste: null, risks: null, fire: null });
+    expect(at('growth')).toMatchObject({ services: null, waste: null, fires: [] });
     expect(at('waste').services).not.toBeNull();
     expect(at('social').waste).not.toBeNull();
-    expect(at('incidents').risks).not.toBeNull();
+    expect(at('incidents').services).not.toBeNull();
     expect(at('economy').snapshot).toBe(13 * capacityOf('R', 2));
   });
 
@@ -117,7 +117,8 @@ describe('derived recomputes never age the city (ARCHITECTURE §4)', () => {
     for (let m = 0; m < 4; m++) closeMonth(state);
     const before = hashState(state);
     recomputeFields(state);
-    cityRisks(state, allocateServices(state));
+    allocateServices(state);
+    cityRisks(state);
     forecast(state);
     validateCommand(state, { type: 'placeBuilding', kind: 'clinic', x: 20, y: ROW });
     validateCommand(state, { type: 'zoneLandfill', rect: { x: 18, y: ROW, w: 3, h: 2 } });

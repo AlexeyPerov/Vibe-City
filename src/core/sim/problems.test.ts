@@ -9,6 +9,7 @@ import { isZoneKey, ZoneType, type AllocatedService } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { setZone } from '../world/density.ts';
 import { idx } from '../world/world.ts';
+import { coverageField, footprintStrength } from './coverage-field.ts';
 import { diagnosticsContext } from './diagnostics.ts';
 import { civic, troubleTown } from './diagnostics-fixtures.ts';
 import { capacityOf } from './economy.ts';
@@ -51,6 +52,19 @@ function lacking(state: GameState, resource: 'power' | 'water'): { count: number
   return { count, affected };
 }
 
+/** Independent count of a field service (P3-06): R/C/I with a road and no strength on the footprint; the amount is their people. */
+function unreached(state: GameState, service: 'police' | 'fire'): { count: number; affected: number; amount: number } {
+  const field = coverageField(state, service);
+  let count = 0;
+  let affected = 0;
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || !isZoneKey(b.kind) || !hasRoadAccess(state, b) || footprintStrength(field, b) > 0) continue;
+    count += 1;
+    affected += people(b);
+  }
+  return { count, affected, amount: affected };
+}
+
 /** Independent count straight from the allocation: buildings, people and unserved units with `gap`. */
 function gapCount(state: GameState, service: AllocatedService, gap: CoverageGap): { count: number; affected: number; amount: number } {
   const a = allocateServices(state)[service];
@@ -75,7 +89,7 @@ describe('cityProblems (P2-11)', () => {
       ['service_over_capacity', 'over_capacity'],
       ['service_out_of_range', 'out_of_range'],
     ] as const) {
-      for (const service of ['fire', 'education', 'health'] as const) {
+      for (const service of ['education', 'health'] as const) {
         const expected = gapCount(state, service, gap);
         // Out of reach of every facility: `service_missing` when the city has none of the service.
         const listed = code === 'service_out_of_range' && services[service].facilities.length === 0 ? 'service_missing' : code;
@@ -95,8 +109,10 @@ describe('cityProblems (P2-11)', () => {
     // Police has no places (P3-05): no overload; the unfunded station would reach every house, so they all
     // count under its stop, none as out of reach.
     expect(list.some((p) => p.service === 'police')).toBe(false);
-    // No fire station at all: every house, as "none yet" rather than "out of reach" (playtest observation 2).
-    expect(find(list, 'service_missing', { service: 'fire' })).toMatchObject({ count: 26, affected: 26 * 45 });
+    // No fire station at all: every house, as "none yet" rather than "out of reach" (playtest observation 2);
+    // fire has no places either (P3-06): the amount is their people.
+    expect(find(list, 'service_missing', { service: 'fire' })).toMatchObject({ count: 26, affected: 26 * 45, amount: 26 * 45 });
+    expect(list.some((p) => p.code === 'service_over_capacity' && p.service === 'fire')).toBe(false);
     expect(list.some((p) => p.code === 'service_out_of_range' && p.service === 'fire')).toBe(false);
     // One entry per (code, service, reason): never one per building.
     const keys = list.map((p) => `${p.code}/${p.service}/${p.reason}`);
@@ -142,11 +158,11 @@ describe('cityProblems (P2-11)', () => {
     // Without water and power the fixes are a pump and a plant.
     const dry = blankGame();
     stampPlant(dry);
-    civic(dry, 'fire_station', 2, HIGHWAY_ROW + 1);
+    civic(dry, 'clinic', 2, HIGHWAY_ROW + 1);
     recomputeUtilities(dry);
     expect(find(problems(dry), 'facility_not_working', { reason: 'no_water' }).actions).toEqual([{ kind: 'build', target: DEFAULT_WATER_KIND }]);
     const dark = blankGame();
-    civic(dark, 'fire_station', 2, HIGHWAY_ROW + 1);
+    civic(dark, 'clinic', 2, HIGHWAY_ROW + 1);
     recomputeUtilities(dark);
     expect(find(problems(dark), 'facility_not_working', { reason: 'no_power' }).actions).toEqual([{ kind: 'build', target: DEFAULT_POWER_KIND }]);
   });
@@ -154,17 +170,18 @@ describe('cityProblems (P2-11)', () => {
   it('no facility of a service at all is its own cause; one far away turns it into "out of reach"', () => {
     const { state } = troubleTown();
     const missing = find(problems(state), 'service_missing', { service: 'fire' });
-    const expected = gapCount(state, 'fire', 'out_of_range');
+    const expected = unreached(state, 'fire');
     expect({ count: missing.count, affected: missing.affected, amount: missing.amount }).toEqual(expected);
     expect(missing.actions).toEqual([{ kind: 'build', target: 'fire_station' }]);
-    // A fire station (1×2) by the highway, left of the plant, more than 12 tiles from every house: the
-    // same houses, now out of its reach.
+    // A fire station (1×2) by the highway, left of the plant: its field (radius 24) reaches the northern
+    // houses; the southern ones are now out of its reach.
     civic(state, 'fire_station', 25, 0);
     const list = problems(state);
     expect(list.some((p) => p.code === 'service_missing')).toBe(false);
     const range = find(list, 'service_out_of_range', { service: 'fire' });
-    expect({ count: range.count, affected: range.affected, amount: range.amount }).toEqual(gapCount(state, 'fire', 'out_of_range'));
-    expect(range.count).toBe(missing.count);
+    expect({ count: range.count, affected: range.affected, amount: range.amount }).toEqual(unreached(state, 'fire'));
+    expect(range.count).toBeGreaterThan(0);
+    expect(range.count).toBeLessThan(missing.count);
   });
 
   it('a landfill without a road is named as the cause of short collection, with the road as the first fix', () => {
@@ -423,9 +440,9 @@ describe('cityProblems (P2-11)', () => {
     );
     expect(causeKey({ code: 'service_missing', service: 'fire', reason: null })).not.toBe(causeKey({ code: 'service_missing', service: 'police', reason: null }));
 
-    // The first fire station, still being built among the southern houses: the houses it will reach drop
+    // The first fire station, still being built in the north-east corner: the houses it will reach drop
     // out of the cause, the rest are now out of its reach — the same cause, fewer people.
-    civic(state, 'fire_station', 13, 26).state = 'construction';
+    civic(state, 'fire_station', 31, 0).state = 'construction';
     let list = problems(state);
     unique(list);
     const range = find(list, 'service_out_of_range', { service: 'fire' });

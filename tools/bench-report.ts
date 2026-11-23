@@ -114,6 +114,20 @@ export interface FieldResult {
   ms: number;
 }
 
+/**
+ * The fire hazard of the city (P3-06, PLAN proto-3 §8): hot tiles and hotspots, a full search of the
+ * hotspots (what a change of the hot tiles costs) and the whole `fireHazard` of one moment (flammability
+ * of every building and the hot-tile key; the hotspots kept).
+ */
+export interface HotspotResult {
+  hot: number;
+  hotspots: number;
+  /** One `findHotspots` over the city's hot tiles, median of 9. */
+  ms: number;
+  /** One `fireHazard` with the hotspots already kept, median of 9. */
+  hazardMs: number;
+}
+
 export interface ScenarioResult extends Scenario {
   name: string;
   seed: number | null;
@@ -133,6 +147,7 @@ export interface ScenarioResult extends Scenario {
   monthly: Record<string, Stats>;
   services: ServicePairs[];
   fields: FieldResult[];
+  hotspots: HotspotResult;
   edits: EditResult[];
   save: SaveResult;
   saveParts: SavePartsResult;
@@ -252,6 +267,13 @@ export function checks(results: readonly ScenarioResult[]): Check[] {
         pass: tick === undefined ? null : field.ms <= tick,
       });
     }
+    // Hotspots are searched again only when the hot tiles change (PLAN proto-3 §8), at most once in a tick.
+    out.push({
+      metric: `Fire hotspots search, ${r.name}`,
+      budget: tick === undefined ? 'no budget' : `≤ ${tick} ms`,
+      actual: `${f(r.hotspots.ms)} ms (${r.hotspots.hot} hot tiles, ${r.hotspots.hotspots} hotspots; hazard ${f(r.hotspots.hazardMs)} ms)`,
+      pass: tick === undefined ? null : r.hotspots.ms + r.hotspots.hazardMs <= tick,
+    });
     if (r.size === 64 || r.size === 128) {
       const scale = r.size === 128 ? 4 : 1;
       const note = scale > 1 ? ' (×4 area)' : '';

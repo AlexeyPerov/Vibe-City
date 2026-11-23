@@ -26,6 +26,7 @@ import {
   MAP_CELL_PATTERNS,
   PARKS_RAMP,
   POLICE_RAMP,
+  FIRE_FIELD_RAMP,
   LAND_GRADIENT_SHARE,
   patternCode,
   patternCss,
@@ -205,14 +206,18 @@ describe('P2-11 maps', () => {
   }
 
   it('legends: coverage categories or a result scale with units; parks and waste scales', () => {
-    const coverage = overlayLegend('fire', 'coverage').sections;
+    const coverage = overlayLegend('education', 'coverage').sections;
     expect(coverage).toHaveLength(1);
     if (coverage[0]!.kind !== 'categories') throw new Error('categories expected');
     expect(coverage[0]!.items.map((i) => i.key)).toEqual([...COVERAGE_KEYS, 'facility', 'facility_down']);
-    // Police coverage is the strength of its field (P3-05): a scale, full from 100 and open above.
+    // Police and fire coverage is the strength of their field (P3-05, P3-06): a scale, full from 100, open above.
     const police = overlayLegend('police', 'coverage').sections;
     expect(police.map((s) => s.kind)).toEqual(['scale', 'categories']);
     expect(police[0]).toMatchObject({ key: 'police', min: 0, max: BALANCE.crime.suppression.full, open: true });
+    const fire = overlayLegend('fire', 'coverage').sections;
+    expect(fire.map((s) => s.kind)).toEqual(['scale', 'categories']);
+    expect(fire[0]).toMatchObject({ key: 'fireStrength', min: 0, max: BALANCE.fire.extinguish.full, open: true });
+    expect(overlayLegend('fire', 'result').sections[0]).toMatchObject({ key: 'fire', min: 0, max: 100 });
     const result = overlayLegend('police', 'result').sections;
     expect(result.map((s) => s.kind)).toEqual(['scale', 'categories']);
     expect(result[0]).toMatchObject({ key: 'crime', min: 0, max: 100 });
@@ -234,7 +239,7 @@ describe('P2-11 maps', () => {
     const rgb = (c: number): number[] => [(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff].map((v) => v / 255);
     const cells = [MapCell.served, MapCell.out_of_range, MapCell.value, MapCell.landfill, MapCell.none, ...Array(11).fill(0)];
     const values = [0, 0, 100, 100, 0, ...Array(11).fill(0)];
-    const d = data('fire', 'coverage', cells, values);
+    const d = data('fire', 'result', cells, values);
     overlayTileColor('fire', world, 0, 0, out, 0, d);
     expect([...out.slice(0, 3)].map((v) => Math.round(v * 255))).toEqual(rgb(MAP_CELL_COLORS.served).map((v) => Math.round(v * 255)));
     overlayTileColor('fire', world, 1, 0, out, 0, d);
@@ -243,6 +248,9 @@ describe('P2-11 maps', () => {
     expect(out[3]).toBeCloseTo(RISK_RAMP.at(-1)!.alpha, 5);
     overlayTileColor('fire', world, 3, 0, out, 0, d);
     expect(out[3]).toBeCloseTo(LANDFILL_RAMP.at(-1)!.alpha, 5);
+    // The fire field's coverage view (P3-06): its strength on the fire field ramp.
+    overlayTileColor('fire', world, 2, 0, out, 0, data('fire', 'coverage', cells, values));
+    expect([...out.slice(0, 3)].map((v) => Math.round(v * 255))).toEqual(rgb(FIRE_FIELD_RAMP.at(-1)!.color).map((v) => Math.round(v * 255)));
     overlayTileColor('fire', world, 0, 1, out, 0, d);
     expect(out[3]).toBe(0);
     // Data of another map, or none, draws nothing.
@@ -325,9 +333,9 @@ describe('colour vision (P2-D59)', () => {
       const cell = Number(cellText);
       const cells = Array(16).fill(0);
       cells[0] = cell;
-      const data: MapData = { kind: 'fire', view: 'coverage', cells: Uint8Array.from(cells), values: new Float32Array(16) };
-      const code = overlayTileColor('fire', world, 0, 0, out, 0, data);
-      const item = byKey.get(`fire:${key}`) ?? byKey.get(`waste:${key}`);
+      const data: MapData = { kind: 'education', view: 'coverage', cells: Uint8Array.from(cells), values: new Float32Array(16) };
+      const code = overlayTileColor('education', world, 0, 0, out, 0, data);
+      const item = byKey.get(`education:${key}`) ?? byKey.get(`waste:${key}`);
       expect(item, key).toBeDefined();
       expect(cssColor((Math.round(out[0]! * 255) << 16) | (Math.round(out[1]! * 255) << 8) | Math.round(out[2]! * 255)), key).toBe(item!.color);
       expect(code, key).toBe(patternCode(item!.pattern));
@@ -377,6 +385,7 @@ describe('colour vision (P2-D59)', () => {
       health: HEALTH_RAMP,
       parks: PARKS_RAMP,
       police: POLICE_RAMP,
+      fireField: FIRE_FIELD_RAMP,
       waste: WASTE_RAMP,
       landfill: LANDFILL_RAMP,
     };

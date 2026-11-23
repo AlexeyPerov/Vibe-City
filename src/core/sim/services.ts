@@ -1,13 +1,15 @@
 // City services (GAME_DESIGN proto-2 §3.1–§3.2, P2-04; proto-3 §10–§12): police, fire, education and
-// health. Since proto-3 P3-05 police has no places: it covers the city by a strength field
-// (coverage-field.ts) and works without a road, power and water — its status is construction, unfunded or
-// working, and what it lacks is shown apart (`facilityShortages`). Fire, education and health are still
-// the proto-2 allocation (until P3-06, P3-07): a built facility serves only while it works — finished, with
+// health. Since proto-3 P3-05 (police) and P3-06 (fire) they have no places: they cover the city by a
+// strength field (coverage-field.ts) and work without a road, power and water — their status is
+// construction, unfunded or working, and what they lack is shown apart (`facilityShortages`); fire without
+// a road works at 0.8. Education and health are still the proto-2 allocation (until P3-07): a built
+// facility serves only while it works — finished, with
 // road access, power and water, funded above 0 % — and only up to `serviceCapacity`: its bridge capacity
 // times its funding curve (P3-02: `fundingEffect` of its own funding) times the strike factor of its
 // department; upkeep is due in every status (finance.ts). This module turns the GameState into the plain
 // lists of service-allocation.ts — facilities with their status and capacity, active R/C/I with their
-// demand and road access — and sums the police field over the homes (`policeCoverage`).
+// demand and road access — and sums the police field over the homes (`policeCoverage`) and the fire field
+// over the R/C/I (`fireCoverage`).
 //
 // Everything here is derived (ARCHITECTURE proto-2 §2): a pure function of buildings, layers and
 // funding, never saved and never touching the RNG. The month close (P2-06) allocates once after the
@@ -76,9 +78,9 @@ export function facilityShortages(state: GameState, b: Building): FacilityShorta
 }
 
 /**
- * Capacity of an allocated service kind in the proto-2 allocation (bridge until P3-06, P3-07) at staff
- * funding `funding` and strike factor `strike`: `floor(capacity · fundingEffect · strike)` — +10 % at most
- * above 100 %, 20 % of it on strike (GAME_DESIGN §3). 0 for police (no places since P3-05).
+ * Capacity of an allocated service kind in the proto-2 allocation (bridge until P3-07) at staff funding
+ * `funding` and strike factor `strike`: `floor(capacity · fundingEffect · strike)` — +10 % at most above
+ * 100 %, 20 % of it on strike (GAME_DESIGN §3). 0 for police and fire (no places since P3-05, P3-06).
  */
 export function serviceCapacity(kind: PlaceableKind, funding: number, strike = 1): number {
   return wholeUnits(placeableSpec(kind).capacity, fundingEffect(kind, funding) * strike);
@@ -188,7 +190,7 @@ export function allocateService(state: GameState, service: AllocatedService): Se
   return allocate(service, serviceFacilities(state, service), consumersOf(activeZoneBuildings(state), service));
 }
 
-/** The allocations of one moment: fire, education and health (police has no places since P3-05). */
+/** The allocations of one moment: education and health (police and fire have no places since P3-05, P3-06). */
 export type CityServices = Record<AllocatedService, ServiceAllocation>;
 
 /**
@@ -241,12 +243,53 @@ export function policeShare(c: PoliceCoverage): number {
   return c.residents === 0 ? 1 : c.protected / c.residents;
 }
 
+// ---------------------------------------------------------------- fire (P3-06)
+
+/** The fire field over the active R/C/I of the city now: buildings and their people by the strength on them. */
+export interface FireCoverage {
+  /** Active R/C/I buildings. */
+  buildings: number;
+  /** Of them, where the field reaches (strength > 0: a fire may be put out)… */
+  reached: number;
+  /** …and in fire cover: strength ≥ `fire.covered` (50, the edge of a station at 100 %; PLAN proto-3 §6). */
+  covered: number;
+  /** Residents and jobs of all of them, and of those in fire cover. */
+  people: number;
+  coveredPeople: number;
+}
+
+/** `fireCoverage` of the city now, from the fire field of the moment (or `field`). */
+export function fireCoverage(state: GameState, field: CoverageField = coverageField(state, 'fire')): FireCoverage {
+  const covered = BALANCE.fire.covered;
+  const out: FireCoverage = { buildings: 0, reached: 0, covered: 0, people: 0, coveredPeople: 0 };
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || !isZoneKey(b.kind)) continue;
+    const people = capacityOf(b.kind, stageKeyOf(b));
+    const s = footprintStrength(field, b);
+    out.buildings += 1;
+    out.people += people;
+    if (s > 0) out.reached += 1;
+    if (s >= covered) {
+      out.covered += 1;
+      out.coveredPeople += people;
+    }
+  }
+  return out;
+}
+
+/** Fire's coverage figure: the share of active R/C/I in fire cover (PLAN proto-3 §6), 1 without any. */
+export function fireShare(c: FireCoverage): number {
+  return c.buildings === 0 ? 1 : c.covered / c.buildings;
+}
+
 /**
  * Coverage 0..1 of any service in the city now — the one figure the services window, the autoplayer and
  * the balance tools compare: an allocated service's share of demand served (`cityCoverage`, from
- * `services` when the caller has them), police's share of residents at full suppression (`policeShare`).
+ * `services` when the caller has them), police's share of residents at full suppression (`policeShare`),
+ * fire's share of R/C/I in fire cover (`fireShare`).
  */
 export function serviceCoverage(state: GameState, service: ServiceKind, services?: CityServices): number {
   if (service === 'police') return policeShare(policeCoverage(state));
+  if (service === 'fire') return fireShare(fireCoverage(state));
   return cityCoverage(services?.[service] ?? allocateService(state, service));
 }

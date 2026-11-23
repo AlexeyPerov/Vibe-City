@@ -92,7 +92,7 @@ describe('CityVfx', () => {
     const { vfx, emit, tick } = setup(state);
     tick(0);
     expect(vfx.host.isEnabled()).toBe(false);
-    emit(null, [{ kind: 'localFire', fire: { buildingId: b.id, tile: 8 * 32 + 8, outcome: 'damaged', chance: 0.1, damageChance: 0.5 } }]);
+    emit(null, [{ kind: 'localFire', fire: { buildingId: b.id, tile: 8 * 32 + 8, outcome: 'damaged', cause: 'random', chance: 0.1, flammability: 45, strength: 0, extinguishChance: 0 } }]);
     expect(vfx.started).toBe(1);
     tick(500);
     expect(vfx.host.isEnabled()).toBe(true);

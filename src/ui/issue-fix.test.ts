@@ -25,9 +25,9 @@ describe('City issues follows a fix (UX review Low 1)', () => {
     expect(fixProgress(missing, causeIn(null, fix.key))).toEqual({ kind: 'same' });
     expect(fixProgress(missing, missing)).toEqual({ kind: 'same' });
 
-    // A fire station being built among the southern houses: "no fire station yet" is now "out of reach"
+    // A fire station being built in the north-east corner: "no fire station yet" is now "out of reach"
     // for fewer people — the same cause, re-ranked; the bar compares the core's counts.
-    civic(state, 'fire_station', 13, 26).state = 'construction';
+    civic(state, 'fire_station', 31, 0).state = 'construction';
     const after = rank(state);
     const now = causeIn(after, fix.key)!;
     expect(now.code).toBe('service_out_of_range');

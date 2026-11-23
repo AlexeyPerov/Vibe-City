@@ -1,6 +1,6 @@
 // City alerts (GAME_DESIGN proto-2 §7, P2-11): notifications about changes of the city's state at a
 // month close — a service out of places, facilities stopped, street waste, landfills filling, high risk,
-// a coming deficit — and their recovery, plus the month's local fire, cash back above zero and a loan
+// a coming deficit — and their recovery, plus the month's local fires, cash back above zero and a loan
 // repaid. One alert per cause (never one per building), raised when a
 // condition starts and summed up when it ends; a cause that comes back within the cooldown stays quiet,
 // one that is on is announced again only when it doubles (a second facility without power, twice the
@@ -104,7 +104,7 @@ export function alertConditions(state: GameState, ctx: DiagnosticsContext, probl
   const out: Condition[] = [];
   const R = ALERT_RULES;
   for (const p of problems) {
-    // Police has no places (P3-05): only the allocated services run out of them.
+    // Police and fire have no places (P3-05, P3-06): only the allocated services run out of them.
     if (p.code === 'service_over_capacity' && isAllocatedService(p.service)) {
       const demand = ctx.services[p.service].demand;
       const o = R.overload;
@@ -223,7 +223,7 @@ export class CityAlerts {
     return out;
   }
 
-  /** The month's local fire (at most one a month: no cooldown needed). */
+  /** One local fire of the month (at most `fire.maxPerMonth` a month, P3-06: no cooldown needed). */
   fire(state: GameState, report: LocalFireReport): Alert {
     const b = state.buildingIndex.get(report.buildingId);
     return alert(report.outcome === 'damaged' ? 'fire_damaged' : 'fire_extinguished', { kind: b?.kind ?? '' }, report.tile);
