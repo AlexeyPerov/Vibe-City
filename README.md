@@ -7,49 +7,35 @@
 [![](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat&logo=typescript&logoColor=white 'TypeScript')](https://www.typescriptlang.org/)
 [![](https://img.shields.io/github/last-commit/AlexeyPerov/Vibe-City 'Last Commit')](https://github.com/AlexeyPerov/Vibe-City/commits/master)
 
-A 3D isometric city builder that runs in the browser. Lay roads, zone homes, shops and industry, power
-and water the town, fund its services, and watch the city grow (or stall) on its own. The mechanics and
-numbers are modeled on SimCity 4; the content is our own. Every building, tree and street lamp is
-generated procedurally from a seed. There is no backend: the game is one static page.
+Every six months or so I get the urge to play SimCity 4 again. This time, instead of installing it, I
+decided to vibe-code my own take on it for the browser. The result is a 3D isometric city builder:
+mechanics and numbers follow SimCity 4, while all the content is original and generated procedurally.
+It runs as one static page, with no backend.
+
+It's open source, so do whatever you like with it: play it, fork it, change it, or contribute back.
 
 ![Downtown of the demo city: offices and towers by the highway, residential blocks of every stage, industry in the corner](docs/images/screenshot-downtown.jpg)
 
-## Key features
+## Features
 
-### A city that grows on its own
-
-Zones develop through three stages, and the densest merge into 2×2 landmarks. That happens when a lot
-has a road to the highway, power, water, demand and enough desirability. Desirability depends on air
-pollution, crime, education, health, parks and street waste. Click a demand bar to see why residents,
-shops or industry want to come, or why they don't.
-
-### A budget that asks for decisions
-
-You set three tax rates, and demand remembers your highest rate for 90 days. You fund each department
-from 0 to 120 %. You can take loans with a payment schedule, and watch a 12-month forecast and 120 months
-of history. Every building has a visible price and upkeep.
-
-### Services, fires and waste
-
-- Police and fire stations project a strength field that fades with distance.
-- Schools and clinics have a limited number of places within their radius.
-- Local fires break out in flammable districts.
-- Waste flows to recycling, waste-to-energy plants and landfills, or piles up in the street.
-
-### Find out why it's stuck
-
-Twelve maps show what each building really gets. The inspector answers *"Why isn't it growing?"* with
-a checklist. City issues ranks the causes holding the city back, and each one comes with a button that
-picks the tool for the fix. The maps work without telling red from green.
+- Roads and a highway link to the outside world; residential, commercial and industrial zones in three
+  densities.
+- Buildings grow through three stages and merge into 2×2 landmarks.
+- Demand and desirability with SimCity 4 factors: air pollution, crime, education, health, parks and
+  street waste.
+- Power plants and water pumps.
+- Budget: three tax rates, department funding from 0 to 120 %, loans, a 12-month forecast and 120 months
+  of history.
+- Services: police and fire stations project a strength field; schools and clinics have places within
+  their radius.
+- Local fires, flammability and hotspots.
+- Waste goes to recycling, waste-to-energy plants and landfills, or piles up in the street.
+- Twelve data maps, an inspector that answers "Why isn't it growing?", and City issues with one-click
+  fixes.
+- Procedural 3D buildings, trees and decor; colour-blind-friendly maps.
+- Deterministic simulation, undo, autosave and quick save, export and import of cities.
 
 ![The demo city with a service map and the City issues panel](docs/images/screenshot-city-issues.jpg)
-
-### Under the hood
-
-- A deterministic simulation: the same seed and the same commands always give the same city.
-- Saves to files in dev and to IndexedDB in the static build, plus autosave and quick save.
-- Undo for build actions.
-- A console autoplayer for balance runs.
 
 ## Quick start
 
