@@ -13,12 +13,13 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run",
-    "test:e2e": "node tools/e2e-preflight.ts && playwright test",
-    "verify": "npm run check && npm test && npm run build",
+    "test:e2e": "node tools/qa-run.ts e2e",
+    "verify": "node tools/qa-run.ts verify",
     "sim": "node tools/sim-cli.ts",
-    "shots": "node tools/shots.ts",
-    "perf": "node tools/perf.ts",
-    "bench": "node tools/bench.ts"
+    "shots": "node tools/qa-run.ts shots",
+    "perf": "node tools/qa-run.ts perf",
+    "bench": "node tools/qa-run.ts bench",
+    "clean:local": "node tools/clean-local.ts"
   },
   "dependencies": {
     "@babylonjs/core": "^9.35.0",

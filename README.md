@@ -530,3 +530,12 @@ owner: a frame-rate check on the target machine class and a human playtest).
 
 No license has been chosen yet (MIT or Apache-2.0 — the owner decides). Until a `LICENSE` file is
 added, all rights are reserved.
+
+## QA maintenance
+
+`test:e2e`, `perf`, `shots`, `bench` and `verify` share a checkout-wide QA lease; competing
+runs fail before starting. Builds still use their fixed output directories. Selected
+failure diagnostics can be protected with `.qa-keep.json` outside the overwritten outputs.
+`npm run clean:local` previews eligible cleanup; `--apply` removes it while preserving
+protected dependencies and current work. See [QA maintenance](docs/qa-maintenance.md) for
+scoped cleanup, completed-task outputs and explicit stale-owner recovery.
