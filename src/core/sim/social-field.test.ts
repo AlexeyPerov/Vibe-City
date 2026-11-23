@@ -7,6 +7,7 @@ import type { Building } from '../world/buildings.ts';
 import { setZone } from '../world/density.ts';
 import { desirabilityTermsAt, recomputeFields } from './fields.ts';
 import { allocateServices } from './services.ts';
+import { homeCrime } from './social.ts';
 import { indicatorTerm, penaltyRamp, riskTerm, shortageFactor, socialInputs, socialTermsAt, emptySocialTerms } from './social-field.ts';
 import { recomputeUtilities } from './utilities.ts';
 import { wasteMonthly } from './waste.ts';
@@ -59,7 +60,8 @@ describe('services and indicators on desirability', () => {
     const big = at(state, 10);
     expect(big.health).toBeCloseTo(indicatorTerm(30, N.health, E.health.R));
     expect(big.education).toBeCloseTo(indicatorTerm(20, N.education, E.education.R));
-    expect(big.crime).toBeCloseTo(riskTerm(BALANCE.social.crime.base.R, E.crime.R));
+    // Crime of these homes: bred by their education 20 without unemployment (P3-05), no police.
+    expect(big.crime).toBeCloseTo(riskTerm(Math.round(homeCrime(20, 0)), E.crime.R));
     expect(big.fireRisk).toBeCloseTo(riskTerm(BALANCE.social.fireRisk.base.R, E.fireRisk.R));
     expect(big.total).toBeLessThan(small.total);
     // Healthy, educated homes help even a hamlet.
@@ -80,7 +82,7 @@ describe('services and indicators on desirability', () => {
     expect(at(state, 22).crime).toBe(0);
   });
 
-  it('a working police station lowers the crime term of the district', () => {
+  it('a police station lowers the crime term of the district: at full strength by half (P3-05)', () => {
     const { state } = street();
     state.stats.population = 5000;
     const before = at(state, 12).crime;
@@ -88,7 +90,7 @@ describe('services and indicators on desirability', () => {
     recomputeUtilities(state);
     const after = at(state, 12).crime;
     expect(after).toBeGreaterThan(before);
-    expect(after).toBeCloseTo(before * (1 - BALANCE.social.crime.policeReduction), 1);
+    expect(after).toBeCloseTo(before * (1 - BALANCE.crime.suppression.max), 0);
   });
 
   it('penalties together stop at maxPenalty; the cap shows as its own term', () => {

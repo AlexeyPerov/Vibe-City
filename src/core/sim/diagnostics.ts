@@ -1,14 +1,16 @@
 // What the inspector says about one object (GAME_DESIGN proto-2 §7, P2-11): a home or a workplace, a
 // civic building, a park, a landfill tile. Every number comes from the functions the simulation itself
-// runs — the service allocation, `cityRisks`, the indicator targets, `streetWastePressure`, the park
-// field, the landfill intake and decomposition, `densityAllows` — so the inspector, the maps and the city
-// summary never use a formula of their own. Pure and read-only: derived data, never saved, no RNG.
+// runs — the service allocation, the police field and `cityCrime` (proto-3 P3-05), `cityRisks`, the
+// indicator targets, `streetWastePressure`, the park field, the landfill intake and decomposition,
+// `densityAllows` — so the inspector, the maps and the city summary never use a formula of their own.
+// Pure and read-only: derived data, never saved, no RNG.
 
 import { BALANCE } from '../config/balance.ts';
 import { catalogSpec, placeableSpec } from '../config/civic.ts';
 import type { CoverageGap, FacilityStatus, ServiceAllocation, WasteMassReport } from '../contracts.ts';
 import type { GameState } from '../state.ts';
 import {
+  ALLOCATED_SERVICES,
   densityOf,
   isCivicKind,
   SERVICE_KINDS,
@@ -29,8 +31,10 @@ import { fundingOf } from './funding.ts';
 import { densityAllows, hasRoadAccess, MERGE_DENSITY } from './growth-rules.ts';
 import { isParkBuilding, parkBonusAt, parkBonusOf, parkField, parkShare, footprintDistance } from './parks.ts';
 import { footprintsDistance } from './service-allocation.ts';
-import { allocateServices, allocationFacility, facilityStatus, type CityServices } from './services.ts';
-import { cityRisks, educationTarget, healthTarget, wasteHealthExtra, type BuildingRisk } from './social.ts';
+import { coverageField, coverageSource, footprintStrength, sourceStrengthAt, stationFactor, type CoverageField } from './coverage-field.ts';
+import { allocateServices, allocationFacility, facilityShortages, facilityStatus, type CityServices, type FacilityShortage } from './services.ts';
+import { cityCrime, cityRisks, educationTarget, healthTarget, suppression, wasteHealthExtra, type BuildingRisk, type CityCrime } from './social.ts';
+import { strikeFactor } from './funding.ts';
 import { penaltyRamp } from './social-field.ts';
 import { streetWastePressure } from './waste-effects.ts';
 import { landfillDecay } from './waste.ts';
@@ -39,18 +43,27 @@ const W = BALANCE.waste;
 /** `monthsToEmpty` gives up past this (a full tile empties in ~8 years: `landfillDecay`). */
 export const EMPTY_HORIZON_MONTHS = 1200;
 
-/** What one moment of the city gives every diagnostic: the four allocations and the risks of R/C/I. */
+/**
+ * What one moment of the city gives every diagnostic: the allocations of fire, education and health, the
+ * police field and the city's crime (P3-05), and the risks of R/C/I.
+ */
 export interface DiagnosticsContext {
   services: CityServices;
+  /** The police coverage field of the moment. */
+  police: CoverageField;
+  /** `cityCrime` of the moment: crime by building, before the police, the strength on each footprint. */
+  crime: CityCrime;
   /** `cityRisks` with street waste (maps, inspector, fires), by building id. */
   risks: Map<number, BuildingRisk>;
 }
 
-/** Allocates the services (unless the caller has them) and the risks once, for any number of questions. */
+/** Allocates the services (unless the caller has them), the police field, crime and the risks once, for any number of questions. */
 export function diagnosticsContext(state: GameState, services: CityServices = allocateServices(state)): DiagnosticsContext {
+  const police = coverageField(state, 'police');
+  const crime = cityCrime(state, police);
   const risks = new Map<number, BuildingRisk>();
-  for (const r of cityRisks(state, services)) risks.set(r.id, r);
-  return { services, risks };
+  for (const r of cityRisks(state, services, { crime })) risks.set(r.id, r);
+  return { services, police, crime, risks };
 }
 
 /** Residents of an active R building, jobs of an active C or I; 0 for anything else. */
@@ -76,15 +89,23 @@ export function shortageView(state: Pick<GameState, 'stats'>): ShortageView {
 /** One service as one building gets it. */
 export interface BuildingService {
   service: ServiceKind;
-  /** Units it needs (0: not a consumer of this service, like shops for the police). */
+  /** Units it needs (0: not a consumer of this service, like shops for the schools; police: always 0, no places). */
   demand: number;
   served: number;
-  /** Effect coverage 0..1 — what crime, fire risk, education and health read (P2-D19). */
+  /**
+   * Effect coverage 0..1 — what fire risk, education and health read (P2-D19); police: the share of the
+   * most it suppresses (`suppression(strength) / max`).
+   */
   coverage: number;
-  /** Why it is not fully served; `not_needed` when it has no demand. */
+  /**
+   * Why it is not fully served; `not_needed` when it has no demand. Police: `none` where the field reaches
+   * it, `not_working` where only stations that do not work would, `out_of_range` otherwise.
+   */
   gap: CoverageGap | 'not_needed';
-  /** No demand, but a working facility reaches it (its effect coverage is 1). */
+  /** No demand, but a working facility reaches it (its effect coverage is 1); police: the field reaches it. */
   reached: boolean;
+  /** Police: the strength of its field on the footprint (mean of the tiles); `null` for the allocated services. */
+  strength: number | null;
 }
 
 function consumerOf(a: ServiceAllocation, id: number) {
@@ -100,14 +121,39 @@ function consumerOf(a: ServiceAllocation, id: number) {
   return null;
 }
 
+/**
+ * Whether a police building that does not work (being built, unfunded) would reach `b` at its catalog
+ * strength: why a building without police strength has none.
+ */
+function stoppedPoliceReaches(state: GameState, b: Pick<Building, 'x' | 'y' | 'w' | 'h'>): boolean {
+  for (const f of state.buildings) {
+    if (!isCivicKind(f.kind) || placeableSpec(f.kind).service !== 'police' || facilityStatus(state, f) === 'working') continue;
+    const nominal = coverageSource(f.kind, f, 1, f.id);
+    if (!nominal) continue;
+    for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (sourceStrengthAt(nominal, x, y) > 0) return true;
+  }
+  return false;
+}
+
+/** Police as building `b` gets it: the field's strength on its footprint and the share of crime it prevents. */
+function policeService(state: GameState, ctx: DiagnosticsContext, b: Building): BuildingService {
+  const strength = ctx.crime.strength.get(b.id) ?? footprintStrength(ctx.police, b);
+  const reached = strength > 0;
+  const gap: CoverageGap = reached ? 'none' : stoppedPoliceReaches(state, b) ? 'not_working' : 'out_of_range';
+  const max = BALANCE.crime.suppression.max;
+  return { service: 'police', demand: 0, served: 0, coverage: suppression(strength) / max, gap, reached, strength };
+}
+
 /** The four services of an active R/C/I building. */
-export function buildingServices(ctx: DiagnosticsContext, id: number): BuildingService[] {
+export function buildingServices(state: GameState, ctx: DiagnosticsContext, b: Building): BuildingService[] {
+  const id = b.id;
   return SERVICE_KINDS.map((service) => {
+    if (service === 'police') return policeService(state, ctx, b);
     const a = ctx.services[service];
     const c = consumerOf(a, id);
-    if (c) return { service, demand: c.demand, served: c.served, coverage: c.coverage, gap: c.gap, reached: false };
+    if (c) return { service, demand: c.demand, served: c.served, coverage: c.coverage, gap: c.gap, reached: false, strength: null };
     const reached = a.reached.includes(id);
-    return { service, demand: 0, served: 0, coverage: reached ? 1 : 0, gap: 'not_needed', reached };
+    return { service, demand: 0, served: 0, coverage: reached ? 1 : 0, gap: 'not_needed', reached, strength: null };
   });
 }
 
@@ -175,7 +221,7 @@ export interface ZoneDiagnostics {
 
 export function zoneDiagnostics(state: GameState, ctx: DiagnosticsContext, b: Building): ZoneDiagnostics {
   const active = b.state === 'active';
-  const services = active ? buildingServices(ctx, b.id) : [];
+  const services = active ? buildingServices(state, ctx, b) : [];
   const risk = ctx.risks.get(b.id);
   const cover = (s: ServiceKind): number => services.find((x) => x.service === s)?.coverage ?? 0;
   const home = active && b.kind === 'R';
@@ -197,15 +243,23 @@ export function zoneDiagnostics(state: GameState, ctx: DiagnosticsContext, b: Bu
 export interface FacilityDiagnostics {
   kind: CivicKind;
   status: FacilityStatus;
+  /** What a working building that does not need them lacks: road, power, water (police, P3-05). */
+  shortages: FacilityShortage[];
   department: Department | null;
   funding: number;
   /** Upkeep a month at the current funding, and at 100%. */
   upkeep: number;
   upkeepFull: number;
-  /** Capacity at 100% funding and now (0 unless working), in the service's units or waste units a month. */
+  /**
+   * Capacity at 100% funding and now (0 unless working), in the service's units or waste units a month.
+   * Police: strength at the centre of its field (P3-05), at 100 % and now (funding curve and strike).
+   */
   nominal: number;
   effective: number;
-  /** Chebyshev reach from the footprint; 0 for parks' own rule (see `ParkDiagnostics`) and waste plants. */
+  /**
+   * Chebyshev reach from the footprint; 0 for parks' own rule (see `ParkDiagnostics`) and waste plants.
+   * Police: the radius of its field now, tiles from the centre (Euclidean), one decimal.
+   */
   radius: number;
   service: ServiceKind | null;
   /** Service facilities: units it serves now (`null` for other kinds). */
@@ -224,7 +278,7 @@ export interface FacilityDiagnostics {
  */
 export function overloadedServices(state: GameState, services: CityServices): Set<number> {
   const out = new Set<number>();
-  for (const service of SERVICE_KINDS) {
+  for (const service of ALLOCATED_SERVICES) {
     const a = services[service];
     const short = a.consumers.filter((c) => c.gap === 'over_capacity').map((c) => state.buildingIndex.get(c.id)).filter((b) => b !== undefined);
     if (short.length === 0) continue;
@@ -278,6 +332,28 @@ export function facilityDiagnostics(
   let demandInReach: number | null = null;
   let unservedInReach: number | null = null;
   let overloaded = false;
+  const shortages = facilityShortages(state, b);
+  if (service === 'police') {
+    // No places: the field's strength at its centre and its radius, at its funding and the strike (P3-05).
+    const factor = status === 'working' ? stationFactor(b.kind, funding, strikeFactor(state, service), true) : 0;
+    return {
+      kind: b.kind,
+      status,
+      shortages,
+      department,
+      funding,
+      upkeep: roundMoney(buildingUpkeepOf(state, b)),
+      upkeepFull: spec.upkeep,
+      nominal: spec.strength,
+      effective: Math.round(spec.strength * factor),
+      radius: Math.round(spec.radius * factor * 10) / 10,
+      service,
+      served: null,
+      demandInReach: null,
+      unservedInReach: null,
+      overloaded: false,
+    };
+  }
   if (service) {
     const a = ctx.services[service];
     served = a.facilities.find((f) => f.id === b.id)?.served ?? 0;
@@ -296,6 +372,7 @@ export function facilityDiagnostics(
   return {
     kind: b.kind,
     status,
+    shortages,
     department,
     funding,
     upkeep: roundMoney(buildingUpkeepOf(state, b)),

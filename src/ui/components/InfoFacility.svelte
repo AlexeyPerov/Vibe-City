@@ -40,7 +40,8 @@
     <dt>{en.info.upkeep}</dt>
     <dd class="num" data-testid="info-upkeep">{t.upkeep(building.upkeep, building.upkeepFull)}</dd>
   </dl>
-  {#if f && f.radius > 0}<p class="small">{t.reach(f.radius)}</p>{/if}
+  {#if f && f.radius > 0}<p class="small">{f.service === 'police' ? t.fieldRadius(f.radius) : t.reach(f.radius)}</p>{/if}
+  {#if f && f.shortages.length > 0}<p class="small warn" data-testid="info-shortages">{t.worksWithout(f.shortages)}</p>{/if}
   {#if f && building.kind === 'recycling_center'}<p class="small">{t.recyclingNote}</p>{/if}
   {#if f?.service && others > 0}
     <p class="small" data-testid="info-others">{t.others(others, unit, f.service)}</p>

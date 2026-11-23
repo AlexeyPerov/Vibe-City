@@ -3,9 +3,9 @@ import { advance, clickTile, collectConsoleErrors, gotoGame, snapshot, view, typ
 
 // Diagnostics (P2-11): the city maps with their legends, the inspector of civic buildings and landfills,
 // the city summary with a jump to the worst place and the fix, and alerts that are not repeated every
-// month. demo-64 (regrown in P3-00) has five police and five fire stations, four primary schools, three
-// clinics, plazas, a recycling center and 16 landfill tiles; its services fall short of the city in places
-// (overloads, out of reach).
+// month. demo-64 (regrown in P3-05) has five police and five fire stations, six primary schools, four
+// clinics, plazas, a recycling center and landfill tiles; its fire, schools and clinics fall short of the
+// city in places (overloads, out of reach); police covers it as a field of strength (no places, P3-05).
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -65,9 +65,15 @@ test('the city maps: buttons, legends with units, coverage and result views', as
   await expect(legend.locator('[data-key="waste"]')).toContainText('Street waste, units above 4');
   await expect(legend.locator('[data-key="landfill"]')).toContainText('Landfill fill, %');
 
-  // A service map shows what the allocation gave each building, not the radius: the categories tell
-  // places from reach. The legend switches to the indicator the service moves.
+  // Police has no places (P3-05): its coverage is the strength of its field, a scale open above 100.
   await page.getByTestId('overlay-police').click();
+  await expect(legend).toHaveAttribute('data-view', 'coverage');
+  await expect(legend.locator('[data-testid="legend-scale"][data-key="police"]')).toContainText('Police strength');
+  await expect(legend.getByTestId('legend-item')).toHaveCount(2);
+  await expect.poll(async () => (await view(page)).overlay.mode).toBe('police');
+  // A service with places shows what the allocation gave each building, not the radius: the categories
+  // tell places from reach. The legend switches to the indicator the service moves.
+  await page.getByTestId('overlay-fire').click();
   await expect(legend).toHaveAttribute('data-view', 'coverage');
   await expect(legend.getByTestId('legend-item')).toHaveCount(8);
   await expect(legend.locator('[data-key="over_capacity"]')).toHaveText('In reach, but no places left');
@@ -78,6 +84,8 @@ test('the city maps: buttons, legends with units, coverage and result views', as
   expect((await view(page)).overlay.patterned).toBeGreaterThan(0);
   await page.getByTestId('legend-view-result').click();
   await expect(legend).toHaveAttribute('data-view', 'result');
+  await expect(legend.locator('[data-testid="legend-scale"][data-key="fire"]')).toContainText('Fire risk, 0–100');
+  await page.getByTestId('overlay-police').click();
   await expect(legend.locator('[data-testid="legend-scale"][data-key="crime"]')).toContainText('Crime, 0–100');
   expect((await snapshot(page)).overlayView).toBe('result');
   expect((await view(page)).overlay.view).toBe('result');
@@ -103,17 +111,25 @@ test('the inspector of a fire station and of a landfill tile: status, load, upke
     `${f.served!.toLocaleString('en-US')} of ${f.demandInReach!.toLocaleString('en-US')} risk points needed in reach`,
   );
   await expect(info.getByTestId('info-upkeep')).toHaveText(`$${details.upkeep}/month`);
-  // Since P3-02 the demo city's fire stations keep up with their reach: no overload line.
-  expect(f.overloaded).toBe(false);
-  await expect(info.getByTestId('info-overloaded')).toHaveCount(0);
-  // The police station at (11, 40) gives all it has while houses in its reach go short: the overload
-  // marker's rule (demo-64 as regrown by P3-02).
-  await clickTile(page, { x: 11, y: 40 });
+  await expect(info.getByTestId('info-overloaded')).toHaveCount(f.overloaded ? 1 : 0);
+  // The clinic at (43, 21) gives all it has while houses in its reach go short: the overload marker's rule
+  // (demo-64 as regrown by P3-05).
+  await clickTile(page, { x: 43, y: 21 });
+  await expect(info.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
+  const clinic = (await snapshot(page)).selected!.building!;
+  expect(clinic.kind).toBe('clinic');
+  expect(clinic.facility!.overloaded).toBe(true);
+  await expect(info.getByTestId('info-overloaded')).toBeVisible();
+  // A police station (P3-05): no places and no overload — the strength at its centre and the radius of
+  // its field.
+  await clickTile(page, { x: 32, y: 40 });
   await expect(info.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
   const police = (await snapshot(page)).selected!.building!;
   expect(police.kind).toBe('police_station');
-  expect(police.facility!.overloaded).toBe(true);
-  await expect(info.getByTestId('info-overloaded')).toBeVisible();
+  expect(police.facility).toMatchObject({ overloaded: false, served: null, nominal: 200, effective: 200, radius: 24 });
+  await expect(info.getByTestId('info-facility-capacity')).toHaveText('200 strength');
+  await expect(info.getByTestId('info-serves')).toHaveCount(0);
+  await expect(info.getByTestId('info-facility')).toContainText('Strength fades out at 24 tiles from its centre');
 
   const landfill = await find(page, 'landfill');
   await clickTile(page, landfill);

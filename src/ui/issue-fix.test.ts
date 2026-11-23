@@ -35,10 +35,10 @@ describe('City issues follows a fix (UX review Low 1)', () => {
     expect(fixProgress(missing, now)).toEqual({ kind: 'changed', metric: 'affected', before: missing.affected, now: now.affected });
     expect(now.affected).toBeLessThan(missing.affected);
 
-    // Another cause of the same service is another key: the police overload never stands for its reach.
-    const over = byCode(after, 'service_over_capacity', 'police');
+    // Another cause of the same service is another key: the clinic overload never stands for its reach.
+    const over = byCode(after, 'service_over_capacity', 'health');
     expect(causeIn(after, causeKey(over))).toBe(over);
-    expect(causeKey(over)).not.toBe(causeKey(byCode(after, 'service_out_of_range', 'police')));
+    expect(causeKey(over)).not.toBe(causeKey(byCode(after, 'service_out_of_range', 'health')));
 
     // Street waste cleared and the landfills emptied: the waste cause is gone — resolved, by people.
     const full = byCode(after, 'waste_landfill_full');

@@ -7,7 +7,7 @@ import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlant } from '../core/rules
 import { forecast } from '../core/sim/forecast.ts';
 import { loanSchedule, newLoan, operatingExpenses } from '../core/sim/finance.ts';
 import { parkEffectAt, parkShare } from '../core/sim/parks.ts';
-import { allocateServices } from '../core/sim/services.ts';
+import { allocateServices, policeCoverage, policeShare } from '../core/sim/services.ts';
 import { wasteCapacities } from '../core/sim/waste.ts';
 import type { GameState } from '../core/state.ts';
 import { DEPARTMENTS, SERVICE_KINDS, ZoneType, type PlaceableKind } from '../core/types.ts';
@@ -133,8 +133,9 @@ describe('budget window: the numbers are the core numbers', () => {
     expect(b.openMonth).toMatchObject({ openingFunds: funds, loanDraws: 0, capitalOutflows: 0, principal: 0, monthStartTick: 0 });
     expect(b.departments.map((d) => d.department)).toEqual([...DEPARTMENTS]);
     for (const d of b.departments) expect(d.upkeep, d.department).toBe(b.openMonth.expenses[d.department]);
-    const police = placeableSpec('police_station').capacity;
-    expect(b.departments.find((d) => d.department === 'police')).toMatchObject({ buildings: 2, working: 1, capacity: police, capacityAtFull: police });
+    // Police works without a road (P3-05): both stations, their strength added up.
+    const police = 2 * placeableSpec('police_station').strength;
+    expect(b.departments.find((d) => d.department === 'police')).toMatchObject({ buildings: 2, working: 2, capacity: police, capacityAtFull: police });
     expect(b.departments.find((d) => d.department === 'fire')).toMatchObject({ buildings: 1, working: 0, capacity: 0 });
   });
 
@@ -285,6 +286,7 @@ describe('services window', () => {
     const s = watched(bridge).services!;
     const all = allocateServices(session.state);
     for (const v of s.services) {
+      if (v.service === 'police') continue; // a field, no places (P3-05): below
       const a = all[v.service];
       expect(allocationIssue(a)).toBeNull();
       expect(v).toMatchObject({ demand: a.demand, served: a.served, facilities: a.facilities.length, funding: 100 });
@@ -295,7 +297,12 @@ describe('services window', () => {
       expect(Object.values(v.statuses).reduce((n, x) => n + x, 0)).toBe(v.facilities);
     }
     expect(s.services.map((v) => v.service)).toEqual([...SERVICE_KINDS]);
-    expect(s.services[0]!.statuses).toMatchObject({ working: 1, no_road: 1 });
+    // Police: strength instead of places — residents with full police of all, the rest weak or without.
+    const c = policeCoverage(session.state);
+    expect(s.services[0]).toMatchObject({ statuses: { working: 2 }, nominal: 400, capacity: 400, demand: c.residents, served: c.protected, load: null });
+    expect(s.services[0]!.coverage).toBe(policeShare(c));
+    expect(s.services[0]!.unserved).toMatchObject({ out_of_range: c.residents - c.reached, over_capacity: c.reached - c.protected, not_working: 0, no_road: 0 });
+    expect(c.residents).toBeGreaterThan(0);
     expect(s.services[1]!.statuses).toMatchObject({ construction: 1, working: 0 });
     expect(s.services[1]!.load).toBeNull();
     // Only a building site in reach (or none at all, or no road): nobody served, most for `not_working`.

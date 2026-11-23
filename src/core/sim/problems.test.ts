@@ -5,7 +5,7 @@ import type { CityProblem, CoverageGap } from '../contracts.ts';
 import { hashState } from '../hash.ts';
 import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
-import { isZoneKey, ZoneType, type ServiceKind } from '../types.ts';
+import { isZoneKey, ZoneType, type AllocatedService } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { setZone } from '../world/density.ts';
 import { idx } from '../world/world.ts';
@@ -52,7 +52,7 @@ function lacking(state: GameState, resource: 'power' | 'water'): { count: number
 }
 
 /** Independent count straight from the allocation: buildings, people and unserved units with `gap`. */
-function gapCount(state: GameState, service: ServiceKind, gap: CoverageGap): { count: number; affected: number; amount: number } {
+function gapCount(state: GameState, service: AllocatedService, gap: CoverageGap): { count: number; affected: number; amount: number } {
   const a = allocateServices(state)[service];
   let count = 0;
   let affected = 0;
@@ -75,7 +75,7 @@ describe('cityProblems (P2-11)', () => {
       ['service_over_capacity', 'over_capacity'],
       ['service_out_of_range', 'out_of_range'],
     ] as const) {
-      for (const service of ['police', 'fire', 'education', 'health'] as const) {
+      for (const service of ['fire', 'education', 'health'] as const) {
         const expected = gapCount(state, service, gap);
         // Out of reach of every facility: `service_missing` when the city has none of the service.
         const listed = code === 'service_out_of_range' && services[service].facilities.length === 0 ? 'service_missing' : code;
@@ -88,10 +88,13 @@ describe('cityProblems (P2-11)', () => {
         expect({ count: entries[0]!.count, affected: entries[0]!.affected, amount: entries[0]!.amount }, `${code} ${service}`).toEqual(expected);
       }
     }
-    // At 10% the police station has 250 places: 5 of the 20 houses next to it (45 residents each) are
-    // served in full, one partly, 14 not at all; the southern 6 are out of its reach.
-    expect(find(list, 'service_over_capacity', { service: 'police' })).toMatchObject({ count: 15, affected: 15 * 45, amount: 20 * 45 - 250 });
-    expect(find(list, 'service_out_of_range', { service: 'police' }).count).toBe(6);
+    // At 10% the clinic has 400 places: 8 of the 20 houses next to it (45 residents each) are served in
+    // full, one partly, 11 not at all; the southern 6 are out of its reach.
+    expect(find(list, 'service_over_capacity', { service: 'health' })).toMatchObject({ count: 12, affected: 12 * 45, amount: 20 * 45 - 400 });
+    expect(find(list, 'service_out_of_range', { service: 'health' }).count).toBe(6);
+    // Police has no places (P3-05): no overload; the unfunded station would reach every house, so they all
+    // count under its stop, none as out of reach.
+    expect(list.some((p) => p.service === 'police')).toBe(false);
     // No fire station at all: every house, as "none yet" rather than "out of reach" (playtest observation 2).
     expect(find(list, 'service_missing', { service: 'fire' })).toMatchObject({ count: 26, affected: 26 * 45 });
     expect(list.some((p) => p.code === 'service_out_of_range' && p.service === 'fire')).toBe(false);
@@ -108,28 +111,27 @@ describe('cityProblems (P2-11)', () => {
     expect(road.count).toBe(1);
     expect(unfunded.count).toBe(1);
     // Every consumer the allocation leaves `not_working` is counted under the reason of the stopped
-    // facility that reaches it: the school (no road) for education, the clinic (unfunded) for health.
+    // facility that reaches it: the school (no road) for education; every house the unfunded police
+    // station's field would reach at full funding for police (P3-05) — all 26.
     const education = gapCount(state, 'education', 'not_working');
-    const health = gapCount(state, 'health', 'not_working');
     expect(education.count).toBeGreaterThan(0);
-    expect(health.count).toBeGreaterThan(0);
     expect(road.affected).toBe(education.affected);
-    expect(unfunded.affected).toBe(health.affected);
+    expect(unfunded).toMatchObject({ affected: 26 * 45, detail: { buildings: 26 } });
     expect(road.actions).toEqual([{ kind: 'build', target: 'road' }]);
-    expect(unfunded.actions).toEqual([{ kind: 'funding', department: 'health' }]);
+    expect(unfunded.actions).toEqual([{ kind: 'funding', department: 'police' }]);
     expect(road.exampleTile).not.toBeNull();
   });
 
   it('different causes have different fixes: places, reach, road, power, water, funding, landfill', () => {
     const { state } = troubleTown();
     const list = problems(state);
-    // Short of places at 10% funding: more funding first, then another station.
-    expect(find(list, 'service_over_capacity', { service: 'police' }).actions).toEqual([
-      { kind: 'funding', department: 'police' },
-      { kind: 'build', target: 'police_station' },
+    // Short of places at 10% funding: more funding first, then another clinic.
+    expect(find(list, 'service_over_capacity', { service: 'health' }).actions).toEqual([
+      { kind: 'funding', department: 'health' },
+      { kind: 'build', target: 'clinic' },
     ]);
-    // Out of reach: a station closer, funding would not help.
-    expect(find(list, 'service_out_of_range', { service: 'police' }).actions).toEqual([{ kind: 'build', target: 'police_station' }]);
+    // Out of reach: a clinic closer, funding would not help.
+    expect(find(list, 'service_out_of_range', { service: 'health' }).actions).toEqual([{ kind: 'build', target: 'clinic' }]);
     // Full landfills: more landfill or burning; the count is the buildings over the harmless backlog.
     const waste = find(list, 'waste_landfill_full');
     const over = state.buildings.filter((b) => isZoneKey(b.kind) && b.waste > FREE && hasRoadAccess(state, b));
@@ -392,12 +394,12 @@ describe('cityProblems (P2-11)', () => {
   it('below the penalty ramp (no services needed before 1 000 residents) service gaps are notes', () => {
     const { state } = troubleTown();
     expect(find(problems(state), 'service_missing', { service: 'fire' }).severity).toBe('warning');
-    expect(find(problems(state), 'service_out_of_range', { service: 'police' }).severity).toBe('warning');
+    expect(find(problems(state), 'service_out_of_range', { service: 'health' }).severity).toBe('warning');
     state.stats.population = 900;
     const list = problems(state);
     expect(find(list, 'service_missing', { service: 'fire' }).severity).toBe('info');
-    expect(find(list, 'service_out_of_range', { service: 'police' }).severity).toBe('info');
-    expect(find(list, 'service_over_capacity', { service: 'police' }).severity).toBe('info');
+    expect(find(list, 'service_out_of_range', { service: 'health' }).severity).toBe('info');
+    expect(find(list, 'service_over_capacity', { service: 'health' }).severity).toBe('info');
     // A stopped facility is still a warning: it costs upkeep for nothing.
     expect(find(list, 'facility_not_working', { reason: 'unfunded' }).severity).toBe('warning');
   });
@@ -410,8 +412,8 @@ describe('cityProblems (P2-11)', () => {
     const missing = find(problems(state), 'service_missing', { service: 'fire' });
     unique(problems(state));
     // Code, service and reason tell causes apart.
-    expect(causeKey(find(problems(state), 'service_over_capacity', { service: 'police' }))).not.toBe(
-      causeKey(find(problems(state), 'service_out_of_range', { service: 'police' })),
+    expect(causeKey(find(problems(state), 'service_over_capacity', { service: 'health' }))).not.toBe(
+      causeKey(find(problems(state), 'service_out_of_range', { service: 'health' })),
     );
     expect(causeKey({ code: 'facility_not_working', service: null, reason: 'no_road' })).not.toBe(
       causeKey({ code: 'facility_not_working', service: null, reason: 'unfunded' }),
@@ -455,5 +457,49 @@ describe('cityProblems (P2-11)', () => {
     civic(state, 'police_station', 2, HIGHWAY_ROW + 1);
     recomputeUtilities(state);
     expect(problems(state)).toEqual([]);
+  });
+});
+
+describe('police in the city summary (P3-05: a field, no places)', () => {
+  /** Houses by the highway, power and water; no police yet. */
+  function homes(): { state: GameState; near: Building; far: Building } {
+    const state = blankGame();
+    stampPlant(state);
+    stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+    const near = lot(state, 4, HIGHWAY_ROW + 1, { level: 3 });
+    const far = lot(state, 29, HIGHWAY_ROW + 1, { level: 3 });
+    recomputeUtilities(state);
+    state.stats.population = 5000;
+    return { state, near, far };
+  }
+
+  it('no police building: every home and workplace with a road is "none yet"; one the field does not reach is "out of reach"', () => {
+    const { state, near, far } = homes();
+    expect(find(problems(state), 'service_missing', { service: 'police' })).toMatchObject({
+      count: 2,
+      affected: people(near) + people(far),
+      amount: people(near) + people(far),
+      actions: [{ kind: 'build', target: 'police_station' }],
+      severity: 'warning',
+    });
+    // A kiosk (radius 12) by the near house: the far one, 25 tiles away, stays without police.
+    stampPlaceable(state, 'police_post', 2, HIGHWAY_ROW + 1);
+    const list = problems(state);
+    expect(list.some((p) => p.code === 'service_missing' && p.service === 'police')).toBe(false);
+    expect(find(list, 'service_out_of_range', { service: 'police' })).toMatchObject({ count: 1, affected: people(far), exampleTile: idx(state.world, far.x, far.y) });
+    expect(list.some((p) => p.code === 'service_over_capacity' && p.service === 'police')).toBe(false);
+    // A kiosk being built by the far house: it will reach it, so the house is not counted (as consumers of
+    // a site are not); unfunded, it is a stopped facility that leaves the house without police.
+    const site = stampPlaceable(state, 'police_post', 30, HIGHWAY_ROW + 2, { state: 'construction', readyAt: 45 });
+    expect(problems(state).filter((p) => p.service === 'police' || p.code === 'facility_not_working')).toEqual([]);
+    site.state = 'active';
+    site.funding = 0;
+    expect(find(problems(state), 'facility_not_working', { reason: 'unfunded' })).toMatchObject({ count: 1, affected: people(far) });
+    site.funding = 100;
+    // A kiosk without a road, power or water still works: no stopped facility, and with one by the far
+    // house nobody is without police.
+    stampPlaceable(state, 'police_post', 29, 20);
+    stampPlaceable(state, 'police_post', 28, HIGHWAY_ROW + 1);
+    expect(problems(state).filter((p) => p.service === 'police' || p.code === 'facility_not_working')).toEqual([]);
   });
 });

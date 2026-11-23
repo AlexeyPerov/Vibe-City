@@ -25,6 +25,8 @@ import {
   MAP_CELL_ALPHA,
   MAP_CELL_PATTERNS,
   PARKS_RAMP,
+  POLICE_RAMP,
+  LAND_GRADIENT_SHARE,
   patternCode,
   patternCss,
   SCENE_DIM,
@@ -203,10 +205,14 @@ describe('P2-11 maps', () => {
   }
 
   it('legends: coverage categories or a result scale with units; parks and waste scales', () => {
-    const coverage = overlayLegend('police', 'coverage').sections;
+    const coverage = overlayLegend('fire', 'coverage').sections;
     expect(coverage).toHaveLength(1);
     if (coverage[0]!.kind !== 'categories') throw new Error('categories expected');
     expect(coverage[0]!.items.map((i) => i.key)).toEqual([...COVERAGE_KEYS, 'facility', 'facility_down']);
+    // Police coverage is the strength of its field (P3-05): a scale, full from 100 and open above.
+    const police = overlayLegend('police', 'coverage').sections;
+    expect(police.map((s) => s.kind)).toEqual(['scale', 'categories']);
+    expect(police[0]).toMatchObject({ key: 'police', min: 0, max: BALANCE.crime.suppression.full, open: true });
     const result = overlayLegend('police', 'result').sections;
     expect(result.map((s) => s.kind)).toEqual(['scale', 'categories']);
     expect(result[0]).toMatchObject({ key: 'crime', min: 0, max: 100 });
@@ -228,22 +234,29 @@ describe('P2-11 maps', () => {
     const rgb = (c: number): number[] => [(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff].map((v) => v / 255);
     const cells = [MapCell.served, MapCell.out_of_range, MapCell.value, MapCell.landfill, MapCell.none, ...Array(11).fill(0)];
     const values = [0, 0, 100, 100, 0, ...Array(11).fill(0)];
-    const d = data('police', 'coverage', cells, values);
-    overlayTileColor('police', world, 0, 0, out, 0, d);
+    const d = data('fire', 'coverage', cells, values);
+    overlayTileColor('fire', world, 0, 0, out, 0, d);
     expect([...out.slice(0, 3)].map((v) => Math.round(v * 255))).toEqual(rgb(MAP_CELL_COLORS.served).map((v) => Math.round(v * 255)));
-    overlayTileColor('police', world, 1, 0, out, 0, d);
+    overlayTileColor('fire', world, 1, 0, out, 0, d);
     expect([...out.slice(0, 3)].map((v) => Math.round(v * 255))).toEqual(rgb(MAP_CELL_COLORS.out_of_range).map((v) => Math.round(v * 255)));
-    overlayTileColor('police', world, 2, 0, out, 0, d);
+    overlayTileColor('fire', world, 2, 0, out, 0, d);
     expect(out[3]).toBeCloseTo(RISK_RAMP.at(-1)!.alpha, 5);
-    overlayTileColor('police', world, 3, 0, out, 0, d);
+    overlayTileColor('fire', world, 3, 0, out, 0, d);
     expect(out[3]).toBeCloseTo(LANDFILL_RAMP.at(-1)!.alpha, 5);
-    overlayTileColor('police', world, 0, 1, out, 0, d);
+    overlayTileColor('fire', world, 0, 1, out, 0, d);
     expect(out[3]).toBe(0);
     // Data of another map, or none, draws nothing.
-    overlayTileColor('fire', world, 0, 0, out, 0, d);
+    overlayTileColor('police', world, 0, 0, out, 0, d);
     expect(out[3]).toBe(0);
-    overlayTileColor('police', world, 0, 0, out, 0, null);
+    overlayTileColor('fire', world, 0, 0, out, 0, null);
     expect(out[3]).toBe(0);
+    // Police coverage (P3-05): strength on the police ramp, lighter on bare land; the result view is crime.
+    const field = data('police', 'coverage', cells, values);
+    overlayTileColor('police', world, 2, 0, out, 0, field);
+    expect([...out.slice(0, 3)].map((v) => Math.round(v * 255))).toEqual(rgb(POLICE_RAMP.at(-1)!.color).map((v) => Math.round(v * 255)));
+    expect(out[3]).toBeCloseTo(POLICE_RAMP.at(-1)!.alpha * LAND_GRADIENT_SHARE, 5);
+    overlayTileColor('police', world, 2, 0, out, 0, data('police', 'result', cells, values));
+    expect(out[3]).toBeCloseTo(RISK_RAMP.at(-1)!.alpha, 5);
   });
 });
 
@@ -312,9 +325,9 @@ describe('colour vision (P2-D59)', () => {
       const cell = Number(cellText);
       const cells = Array(16).fill(0);
       cells[0] = cell;
-      const data: MapData = { kind: 'police', view: 'coverage', cells: Uint8Array.from(cells), values: new Float32Array(16) };
-      const code = overlayTileColor('police', world, 0, 0, out, 0, data);
-      const item = byKey.get(`police:${key}`) ?? byKey.get(`waste:${key}`);
+      const data: MapData = { kind: 'fire', view: 'coverage', cells: Uint8Array.from(cells), values: new Float32Array(16) };
+      const code = overlayTileColor('fire', world, 0, 0, out, 0, data);
+      const item = byKey.get(`fire:${key}`) ?? byKey.get(`waste:${key}`);
       expect(item, key).toBeDefined();
       expect(cssColor((Math.round(out[0]! * 255) << 16) | (Math.round(out[1]! * 255) << 8) | Math.round(out[2]! * 255)), key).toBe(item!.color);
       expect(code, key).toBe(patternCode(item!.pattern));
@@ -363,6 +376,7 @@ describe('colour vision (P2-D59)', () => {
       education: EDUCATION_RAMP,
       health: HEALTH_RAMP,
       parks: PARKS_RAMP,
+      police: POLICE_RAMP,
       waste: WASTE_RAMP,
       landfill: LANDFILL_RAMP,
     };

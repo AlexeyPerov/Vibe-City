@@ -40,7 +40,7 @@ test('budget: funding sliders preview and apply, the loan being repaid, forecast
   expect(halfPolice.upkeep).toBeLessThan(police.upkeep);
   expect(half.services!.services.find((s) => s.service === 'police')!.capacity).toBe(halfPolice.capacity);
   await expect(page.getByTestId('funding-upkeep-police')).toHaveText(`$${halfPolice.upkeep}/mo`);
-  await expect(page.getByTestId('funding-capacity-police')).toContainText(`${halfPolice.capacity!.toLocaleString('en-US')} residents`);
+  await expect(page.getByTestId('funding-capacity-police')).toContainText(`${halfPolice.capacity!.toLocaleString('en-US')} strength`); // police: the strength of its field (P3-05)
 
   // Keys stay in the panel: an arrow moves the focused slider by one step, letters pick no tool.
   await page.getByTestId('funding-education').focus();

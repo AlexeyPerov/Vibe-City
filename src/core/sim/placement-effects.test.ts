@@ -4,10 +4,12 @@ import { BALANCE } from '../config/balance.ts';
 import { defaultKindOf, placeableSpec } from '../config/civic.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
-import { SERVICE_KINDS, ZoneType, type ServiceKind, type TileIndex } from '../types.ts';
-import { removeBuilding } from '../world/buildings.ts';
+import { ALLOCATED_SERVICES, ZoneType, type ServiceKind, type TileIndex } from '../types.ts';
+import { removeBuilding, stageKeyOf } from '../world/buildings.ts';
 import { deserialize, parseSaveText } from '../../persistence/format.ts';
-import { facilityDiagnostics } from './diagnostics.ts';
+import { coverageField, sourceStrengthAt, strengthAt, withStations } from './coverage-field.ts';
+import { diagnosticsContext, facilityDiagnostics } from './diagnostics.ts';
+import { capacityOf } from './economy.ts';
 import { pollutionTerm, recomputeFields, recomputePollution, desirabilityTermsAt } from './fields.ts';
 import { parkField, parkShare } from './parks.ts';
 import {
@@ -18,12 +20,14 @@ import {
   parkLift,
   placedPollution,
   placementEffect,
+  policeGain,
   pollutionHarm,
   serviceBase,
   serviceGain,
   type DesirabilityHarm,
 } from './placement-effects.ts';
 import { allocateService } from './services.ts';
+import { cityCrime } from './social.ts';
 import { BURNER_POLLUTION } from './waste-effects.ts';
 import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 
@@ -218,26 +222,28 @@ function stampWorking(state: GameState, service: ServiceKind, x: number, y: numb
 }
 
 describe('service gain of a placement (P2-D55)', () => {
-  it('police beyond the reach of the only station: exactly what the allocation serves more once it works', () => {
+  it('a clinic beyond the reach of the only one: exactly what the allocation serves more once it works', () => {
     const state = blankGame({ funds: 100_000 });
     zone(state, 0, NEAR, W, 2, 'R');
     for (let x = 0; x < W; x += 2) stampBuilding(state, { x, y: NEAR, level: 3 });
-    stampWorking(state, 'police', 0, NEAR + 2);
-    const before = allocateService(state, 'police');
+    stampWorking(state, 'health', 0, NEAR + 2);
+    const before = allocateService(state, 'health');
     expect(before.consumers.some((c) => c.gap === 'out_of_range')).toBe(true);
-    const gain = serviceGain(state, 'police_station', 26, NEAR + 2)!;
-    expect(gain).toMatchObject({ service: 'police', capacity: placeableSpec('police_station').capacity, radius: placeableSpec('police_station').reach });
+    const gain = serviceGain(state, 'clinic', 26, NEAR + 2)!;
+    expect(gain).toMatchObject({ service: 'health', capacity: placeableSpec('clinic').capacity, radius: placeableSpec('clinic').reach });
     expect(gain.gain).toBeGreaterThan(0);
     expect(gain.unservedInReach).toBe(gain.gain); // capacity to spare: everyone short in its reach
-    stampWorking(state, 'police', 26, NEAR + 2);
-    const after = allocateService(state, 'police');
+    stampWorking(state, 'health', 26, NEAR + 2);
+    const after = allocateService(state, 'health');
     expect(after.served - before.served).toBe(gain.gain);
     const placed = state.buildings.at(-1)!;
-    const diag = facilityDiagnostics(state, { services: { ...emptyServices(state), police: after }, risks: new Map() }, placed);
+    const diag = facilityDiagnostics(state, diagnosticsContext(state), placed);
     expect(diag.demandInReach).toBe(gain.demandInReach);
     expect(diag.served).toBe(gain.served);
-    // A second station there now serves nobody new.
-    expect(serviceGain(state, 'police_station', 28, NEAR + 2)!.gain).toBe(0);
+    // A second clinic there now serves nobody new.
+    expect(serviceGain(state, 'clinic', 28, NEAR + 2)!.gain).toBe(0);
+    // Police has no places (P3-05): no service gain, its own effect instead.
+    expect(serviceGain(state, 'police_station', 28, NEAR + 2)).toBeNull();
   });
 
   it('a short-funded station at its limit: the new one relieves it, and the gain still matches the allocation', () => {
@@ -263,34 +269,34 @@ describe('service gain of a placement (P2-D55)', () => {
     const state = blankGame({ funds: 100_000 });
     zone(state, 0, NEAR, W, 2, 'R');
     for (let x = 0; x < W; x += 2) stampBuilding(state, { x, y: NEAR, level: 3 });
-    stampWorking(state, 'police', 0, NEAR + 2);
-    const before = allocateService(state, 'police');
-    // The 3×2 station on tiles 20..22 of the house row takes the houses at x 20 and 22.
-    const { w } = placeableSpec('police_station');
+    stampWorking(state, 'health', 0, NEAR + 2);
+    const before = allocateService(state, 'health');
+    // The 2×2 clinic on tiles 20..21 of the house row takes the house at x 20.
+    const { w } = placeableSpec('clinic');
     const replaced = state.buildings.filter((b) => b.kind === 'R' && b.x >= 20 && b.x < 20 + w).map((b) => b.id);
-    expect(replaced).toHaveLength(2);
-    const gain = serviceGain(state, 'police_station', 20, NEAR, undefined, replaced)!;
+    expect(replaced).toHaveLength(1);
+    const gain = serviceGain(state, 'clinic', 20, NEAR, undefined, replaced)!;
     expect(gain.gain).toBeGreaterThan(0);
     const replacedServed = before.consumers.filter((c) => replaced.includes(c.id)).reduce((sum, c) => sum + c.served, 0);
-    // The real thing: the station put there with Shift, finished and working.
-    expect(run(state, { type: 'placeBuilding', kind: 'police_station', x: 20, y: NEAR, replace: true }).result.ok).toBe(true);
+    // The real thing: the clinic put there with Shift, finished and working.
+    expect(run(state, { type: 'placeBuilding', kind: 'clinic', x: 20, y: NEAR, replace: true }).result.ok).toBe(true);
     for (const id of replaced) expect(state.buildingIndex.has(id)).toBe(false);
-    const station = state.buildings.find((b) => b.kind === 'police_station' && b.x === 20)!;
-    station.state = 'active';
+    const clinic = state.buildings.find((b) => b.kind === 'clinic' && b.x === 20)!;
+    clinic.state = 'active';
     // The placement recomputed the utilities of a map without plants: power and water by hand again.
     for (const i of [at(20, NEAR), at(0, NEAR + 2)]) {
       state.world.power[i] = 1;
       state.world.water[i] = 1;
     }
-    expect(allocateService(state, 'police').served - (before.served - replacedServed)).toBe(gain.gain);
+    expect(allocateService(state, 'health').served - (before.served - replacedServed)).toBe(gain.gain);
   });
 
-  it('demo-64: for free spots with a road, every service matches a working building stamped there', () => {
+  it('demo-64: for free spots with a road, every allocated service matches a working building stamped there', () => {
     const base = fixture('demo-64');
     const { width, height } = base.world;
-    // Spots where the footprint of every service's kind fits (police 3×2, fire 1×2, school and clinic 2×2)
+    // Spots where the footprint of every service's kind fits (fire 1×2, school and clinic 2×2)
     // and has road access: an access tile in the part all of them share (the fire station's 1×2).
-    const kinds = SERVICE_KINDS.map((s) => placeableSpec(defaultKindOf(s)));
+    const kinds = ALLOCATED_SERVICES.map((s) => placeableSpec(defaultKindOf(s)));
     const box = (x: number, y: number, w: number, h: number): TileIndex[] => {
       const tiles: TileIndex[] = [];
       for (let ty = y; ty < y + h; ty++) for (let tx = x; tx < x + w; tx++) tiles.push(ty * width + tx);
@@ -307,7 +313,7 @@ describe('service gain of a placement (P2-D55)', () => {
     }
     expect(spots.length).toBeGreaterThanOrEqual(4);
     let anyGain = false;
-    for (const service of SERVICE_KINDS) {
+    for (const service of ALLOCATED_SERVICES) {
       const prepared = serviceBase(base, service);
       for (const { x, y } of spots) {
         const kind = defaultKindOf(service);
@@ -325,9 +331,57 @@ describe('service gain of a placement (P2-D55)', () => {
   });
 });
 
-function emptyServices(state: GameState) {
-  return Object.fromEntries(SERVICE_KINDS.map((s) => [s, allocateService(state, s)])) as Record<ServiceKind, ReturnType<typeof allocateService>>;
-}
+describe('police gain of a placement (P3-05)', () => {
+  /** A row of houses under the highway (education 30), unemployment 10 %. */
+  function homes(): GameState {
+    const state = blankGame({ funds: 100_000 });
+    zone(state, 0, NEAR, W, 2, 'R');
+    for (let x = 0; x < W; x += 2) stampBuilding(state, { x, y: NEAR, level: 3, education: 30 });
+    state.stats.unemployment = 0.1;
+    return state;
+  }
+
+  it('the field with the new station and the crime of every home it reaches: what cityCrime gives once it stands', () => {
+    const state = homes();
+    stampPlaceable(state, 'police_post', 0, NEAR + 2);
+    const before = cityCrime(state).byId;
+    const gain = policeGain(state, 'police_station', 24, NEAR + 2);
+    expect(gain).toMatchObject({ strength: 200, radius: 24 });
+    expect(gain.source).toMatchObject({ id: state.nextBuildingId, cx: 25.5, cy: NEAR + 3 });
+    // The field with it: the moment's field plus its own strength on every tile.
+    const field = withStations(state, 'police', [gain.source!]);
+    const base = coverageField(state, 'police');
+    for (const x of [0, 10, 20, 30]) {
+      expect(strengthAt(field, x, NEAR)).toBeCloseTo(strengthAt(base, x, NEAR) + sourceStrengthAt(gain.source!, x, NEAR), 10);
+    }
+    // Stamped there and finished: the homes whose crime fell are those it counted, by those amounts.
+    stampPlaceable(state, 'police_station', 24, NEAR + 2);
+    const after = cityCrime(state).byId;
+    const homesOf = state.buildings.filter((b) => b.kind === 'R');
+    const fell = homesOf.filter((b) => after.get(b.id)! < before.get(b.id)!);
+    expect(gain.homes).toBe(fell.length);
+    expect(gain.homes).toBeGreaterThan(0);
+    expect(gain.residents).toBe(fell.reduce((n, b) => n + capacityOf('R', stageKeyOf(b)), 0));
+    const drops = fell.map((b) => before.get(b.id)! - after.get(b.id)!);
+    expect(gain.most).toBe(Math.max(...drops));
+    expect(gain.mean).toBeCloseTo(drops.reduce((a, b) => a + b, 0) / drops.length, 10);
+    expect(gain.inReach).toBeGreaterThanOrEqual(gain.homes);
+    // Never more than half of a home's crime (AP-05).
+    for (const b of fell) expect(after.get(b.id)! * 2).toBeGreaterThanOrEqual(before.get(b.id)! - 1);
+    // The placement effect of the tool is this gain.
+    expect(placementEffect(state, 'police_post', 12, NEAR + 2)).toMatchObject({ type: 'police' });
+  });
+
+  it('with Shift the homes it replaces are left out; at 0 % funding it gives nothing', () => {
+    const state = homes();
+    const replaced = state.buildings.filter((b) => b.kind === 'R' && b.x >= 10 && b.x < 13).map((b) => b.id);
+    const full = policeGain(state, 'police_station', 10, NEAR);
+    const without = policeGain(state, 'police_station', 10, NEAR, replaced);
+    expect(without.homes).toBe(full.homes - replaced.length);
+    applyDepartmentFunding(state, 'police', 0);
+    expect(policeGain(state, 'police_station', 10, NEAR + 2)).toMatchObject({ source: null, strength: 0, homes: 0, inReach: 0 });
+  });
+});
 
 describe('park lift of a placement (P2-D55)', () => {
   it('the park term of every home and shop lot it reaches, with it and without it, under the cap and funding', () => {

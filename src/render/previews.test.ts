@@ -13,8 +13,10 @@ describe('effectArea (P2-08 for P2-09)', () => {
     expect(r).toBeGreaterThan(0);
     expect(effectArea('primary_school', 30, 30, 64, 64)).toEqual({ x: 30 - r, y: 30 - r, w: 2 + 2 * r, h: 2 + 2 * r });
     expect(effectArea('primary_school', 0, 0, 64, 64)).toEqual({ x: 0, y: 0, w: 2 + r, h: 2 + r });
-    const s = placeableSpec('police_station').reach;
-    expect(effectArea('police_station', 30, 30, 128, 128)).toEqual({ x: 30 - s, y: 30 - s, w: 3 + 2 * s, h: 2 + 2 * s });
+    const s = placeableSpec('fire_station').reach;
+    expect(effectArea('fire_station', 30, 30, 128, 128)).toEqual({ x: 30 - s, y: 30 - s, w: 1 + 2 * s, h: 2 + 2 * s });
+    // Police (P3-05): the square around the circle of its field, 24 tiles from the centre (31.5, 31).
+    expect(effectArea('police_station', 30, 30, 128, 128)).toEqual({ x: 7, y: 7, w: 49, h: 48 });
     const p = placeableSpec('park').reach;
     expect(effectArea('park', 10, 10, 64, 64)).toEqual({ x: 10 - p, y: 10 - p, w: 1 + 2 * p, h: 1 + 2 * p });
     expect(effectArea('coal_plant', 10, 10, 64, 64)).toBeNull();

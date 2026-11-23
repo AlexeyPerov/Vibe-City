@@ -21,7 +21,9 @@ import { withFunding } from '../../src/core/sim/departments.ts';
 import { loanPaymentDue, newLoan } from '../../src/core/sim/finance.ts';
 import { isParkKind } from '../../src/core/sim/parks.ts';
 import { footprintsDistance } from '../../src/core/sim/service-allocation.ts';
-import { allocateService, allocateServices, cityCoverage, type CityServices } from '../../src/core/sim/services.ts';
+import { coverageField, footprintStrength } from '../../src/core/sim/coverage-field.ts';
+import { capacityOf } from '../../src/core/sim/economy.ts';
+import { allocateServices, serviceCoverage, type CityServices } from '../../src/core/sim/services.ts';
 import { cityGenerationMilli, wasteCapacities } from '../../src/core/sim/waste.ts';
 import type { GameState, PerZone } from '../../src/core/state.ts';
 import {
@@ -37,7 +39,7 @@ import {
   type ZoneDensity,
   type ZoneKey,
 } from '../../src/core/types.ts';
-import { getBuilding } from '../../src/core/world/buildings.ts';
+import { getBuilding, stageKeyOf } from '../../src/core/world/buildings.ts';
 import type { Strategy, StrategyContext } from '../autoplayer.ts';
 import { blockStreets, createLayout, neighbours, rectTiles, type Block, type Layout } from './layout.ts';
 
@@ -232,6 +234,21 @@ function unservedOf(state: GameState, a: ServiceAllocation): Unserved[] {
     if (c.gap === 'none' || c.gap === 'no_road') continue;
     const b = getBuilding(state, c.id);
     if (b) out.push({ x: b.x, y: b.y, w: b.w, h: b.h, units: c.demand - c.served });
+  }
+  return out;
+}
+
+/**
+ * Homes the police field does not protect fully (strength below `crime.suppression.full`, P3-05), with
+ * their residents as units: what a new police station should reach.
+ */
+function unprotectedHomes(state: GameState): Unserved[] {
+  const field = coverageField(state, 'police');
+  const full = BALANCE.crime.suppression.full;
+  const out: Unserved[] = [];
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || b.kind !== 'R' || footprintStrength(field, b) >= full) continue;
+    out.push({ x: b.x, y: b.y, w: b.w, h: b.h, units: capacityOf('R', stageKeyOf(b)) });
   }
   return out;
 }
@@ -533,7 +550,7 @@ export class PlannerStrategy implements Strategy {
     const { state } = ctx;
     if (!plan || state.stats.population < plan.fromPopulation || state.stats.waterSupply === 0) return true;
     const services = allocateServices(state);
-    const order = SERVICE_KINDS.map((s) => ({ s, coverage: cityCoverage(services[s]) }))
+    const order = SERVICE_KINDS.map((s) => ({ s, coverage: serviceCoverage(state, s, services) }))
       .filter((x) => x.coverage < plan.buildBelow)
       .sort((a, b) => a.coverage - b.coverage);
     const saving = (coverage: number): boolean => state.stats.population >= plan.saveFrom && coverage < plan.saveBelow;
@@ -547,7 +564,12 @@ export class PlannerStrategy implements Strategy {
       const spec = placeableSpec(kind);
       // The budget must carry the upkeep: the worst of the last three operating results covers it.
       if (this.#recentNet(ctx) < spec.upkeep) return true;
-      const spot = this.#serviceSpot(ctx, services[s], kind, spec.capacity * plan.minUse);
+      // Police has no places (P3-05): it should reach homes without full police, at least the residents a
+      // proto-2 station held times `minUse`, within half its radius (where its strength is at least half).
+      const spot =
+        s === 'police'
+          ? this.#serviceSpot(ctx, unprotectedHomes(state), kind, Math.floor(spec.radius / 2), POLICE_STATION_RESIDENTS * plan.minUse, s)
+          : this.#serviceSpot(ctx, unservedOf(state, services[s]), kind, spec.reach, spec.capacity * plan.minUse, s);
       if (!spot) continue;
       if (!this.#canPayEssential(ctx, spec.cost + (spot.block ? this.#streetsCost(ctx, spot.block) : 0))) return !saving(coverage);
       if (spot.block && !this.#claimBlock(ctx, 'civic', false, spot.block)) return !saving(coverage);
@@ -578,9 +600,15 @@ export class PlannerStrategy implements Strategy {
    * a civic block, or the first slot of a free block (claimed as civic) when that reaches clearly more.
    * Null when no slot reaches `minUnits`.
    */
-  #serviceSpot(ctx: StrategyContext, a: ServiceAllocation, kind: PlaceableKind, minUnits: number): (TileCoord & { block: Block | null }) | null {
-    const { w, h, reach: radius } = placeableSpec(kind);
-    const unserved = unservedOf(ctx.state, a);
+  #serviceSpot(
+    ctx: StrategyContext,
+    unserved: readonly Unserved[],
+    kind: PlaceableKind,
+    radius: number,
+    minUnits: number,
+    service: ServiceKind,
+  ): (TileCoord & { block: Block | null }) | null {
+    const { w, h } = placeableSpec(kind);
     if (unserved.length === 0) return null;
     let best: (TileCoord & { block: Block | null; units: number }) | null = null;
     for (const [id, use] of this.#uses) {
@@ -597,7 +625,7 @@ export class PlannerStrategy implements Strategy {
       if (!slot) continue;
       // Civic blocks among homes, away from plants and landfills — but fire stations go where the risk is.
       const around = neighbours(this.layout, block, true).map((b) => this.#uses.get(b.id));
-      if (a.service !== 'fire' && around.some((u) => u === 'utility' || u === 'landfill')) continue;
+      if (service !== 'fire' && around.some((u) => u === 'utility' || u === 'landfill')) continue;
       const units = reach(unserved, slot.x, slot.y, w, h, radius);
       if (!fresh || units > fresh.units) fresh = { ...slot, block, units };
     }
@@ -651,7 +679,7 @@ export class PlannerStrategy implements Strategy {
     for (const s of SERVICE_KINDS) {
       if (funding[s] >= max) continue;
       services ??= allocateServices(state);
-      if (cityCoverage(services[s]) < target) ctx.dispatch({ type: 'setFunding', department: s, level: Math.min(max, funding[s] + 2 * step) });
+      if (serviceCoverage(state, s, services) < target) ctx.dispatch({ type: 'setFunding', department: s, level: Math.min(max, funding[s] + 2 * step) });
     }
     const last = state.economy.lastMonth;
     if (!last || last.operatingNet >= 0) return;
@@ -661,7 +689,7 @@ export class PlannerStrategy implements Strategy {
       for (const b of state.buildings) if (serviceOfKind(b.kind) === s) upkeep += placeableSpec(b.kind as PlaceableKind).upkeep;
       if (upkeep === 0) continue;
       let level = funding[s];
-      while (level - step >= step && cityCoverage(allocateService(withFunding(state, s, level - step), s)) >= target) level -= step;
+      while (level - step >= step && serviceCoverage(withFunding(state, s, level - step), s) >= target) level -= step;
       if (level === funding[s]) continue;
       const saving = (funding[s] - level) * upkeep;
       if (!best || saving > best.saving) best = { s, level, saving };
@@ -720,3 +748,8 @@ export class PlannerStrategy implements Strategy {
 const UPZONE_CAPPED = 0.4;
 /** A new civic block is claimed only if its slot reaches this many times the best existing slot. */
 const NEW_CIVIC_BLOCK_GAIN = 1.5;
+/**
+ * The residents a police station is worth to the planner (P3-05: no places any more): what the proto-2
+ * station held (2 500), so a new one is built where it reaches `minUse` of that without full police.
+ */
+const POLICE_STATION_RESIDENTS = 2500;

@@ -11,6 +11,9 @@
 // - services: the allocation (`allocate`) of the service with the building added — finished, working at
 //   today's funding — against the allocation without it: exact for the city of the moment, including
 //   people a nearer station frees capacity for elsewhere;
+// - police (P3-05): the police field with the station added (`plannedSource`) against the field now, and
+//   the crime of every home it reaches with and without it (`homeCrime`, `suppressedCrime`: the rule of
+//   `cityCrime`);
 // - parks: `parkBonusAt` added to the bonuses of today's working parks, through `parkTerm` (cap, funding)
 //   and the zone's share.
 // Pure and read-only: no state, layer or RNG changes.
@@ -20,16 +23,21 @@ import { placeableSpec } from '../config/civic.ts';
 import type { ServiceAllocation } from '../contracts.ts';
 import type { PlacementClearance } from '../rules/cmd-place.ts';
 import type { GameState } from '../state.ts';
-import { ZoneType, zoneKeyOf, type PlaceableKind, type ServiceKind, type TileIndex } from '../types.ts';
-import { footprintTiles } from '../world/buildings.ts';
+import { ZoneType, zoneKeyOf, type AllocatedService, type PlaceableKind, type TileIndex } from '../types.ts';
+import { footprintTiles, stageKeyOf } from '../world/buildings.ts';
 import { summedArea } from '../world/summed-area.ts';
+import { coverageField, footprintStrength, plannedSource, sourceBox, sourceStrengthAt, type CoverageSource } from './coverage-field.ts';
 import { peopleOf } from './diagnostics.ts';
+import { capacityOf } from './economy.ts';
 import { pollutionSourceOf, pollutionTerm, stampSource, weightsKeyOf, type PollutionSource } from './fields.ts';
 import { footprintDistance, isParkKind, parkBonusAt, parkShare, parkTerm, workingParks, type ParkBuilding, type ParkKind } from './parks.ts';
 import { placeableTerms } from './placement.ts';
 import { allocate, footprintsDistance, type AllocationConsumer, type AllocationFacility } from './service-allocation.ts';
 import { serviceConsumers, serviceFacilities } from './services.ts';
+import { homeCrime, suppressedCrime } from './social.ts';
 import { landfillDistance, landfillNuisanceAt } from './social-field.ts';
+import { initialFunding } from './funding.ts';
+import { ordinanceFactor } from './ordinances.ts';
 import { BURNER_POLLUTION } from './waste-effects.ts';
 
 /**
@@ -228,9 +236,9 @@ export function landfillHarm(state: GameState, tiles: readonly TileIndex[]): Des
 
 // ---------------------------------------------------------------- services
 
-/** One service of the city now, prepared once for any number of hypothetical buildings. */
+/** One allocated service of the city now, prepared once for any number of hypothetical buildings. */
 export interface ServiceBase {
-  service: ServiceKind;
+  service: AllocatedService;
   facilities: AllocationFacility[];
   /** Every active R/C/I with its demand of the service (`serviceConsumers`), in id order. */
   consumers: AllocationConsumer[];
@@ -239,7 +247,7 @@ export interface ServiceBase {
   served: Float64Array;
 }
 
-export function serviceBase(state: GameState, service: ServiceKind): ServiceBase {
+export function serviceBase(state: GameState, service: AllocatedService): ServiceBase {
   const facilities = serviceFacilities(state, service);
   const consumers = serviceConsumers(state, service);
   const allocation = allocate(service, facilities, consumers);
@@ -253,9 +261,9 @@ export function serviceBase(state: GameState, service: ServiceKind): ServiceBase
   return { service, facilities, consumers, allocation, served };
 }
 
-/** What a service building would add to its service if it stood finished and working at a spot now. */
+/** What a building of an allocated service would add to its service if it stood finished and working at a spot now. */
 export interface ServiceGain {
-  service: ServiceKind;
+  service: AllocatedService;
   /** Its capacity at today's funding (`effectiveCapacity`). */
   capacity: number;
   radius: number;
@@ -287,7 +295,7 @@ export function serviceGain(
 ): ServiceGain | null {
   const spec = placeableSpec(kind);
   const service = spec.service;
-  if (!service) return null;
+  if (!service || service === 'police') return null;
   const b = base ?? serviceBase(state, service);
   const { capacity } = placeableTerms(kind, state.economy.funding);
   const facility: AllocationFacility = {
@@ -318,6 +326,63 @@ export function serviceGain(
   const after = allocate(service, [...b.facilities, facility], consumers);
   const own = after.facilities.find((f) => f.id === facility.id)?.served ?? 0;
   return { service, capacity, radius: spec.reach, gain: after.served - before, served: own, demandInReach, unservedInReach };
+}
+
+// ---------------------------------------------------------------- police (P3-05)
+
+/** What a police building would do if it stood finished and working at a spot now: its field and the crime of the homes it reaches. */
+export interface PoliceGain {
+  /** Strength at its centre and its radius in tiles (Euclidean from the centre) at today's funding and strike. */
+  strength: number;
+  radius: number;
+  /** The station as a source of the police field (`null` at 0 % funding): the field with it is `withStations`. */
+  source: CoverageSource | null;
+  /** Active homes whose police strength would rise. */
+  inReach: number;
+  /** Of them, homes whose crime would fall, their residents, the largest fall and the mean fall over them (points). */
+  homes: number;
+  residents: number;
+  most: number;
+  mean: number;
+}
+
+/**
+ * `kind` (a police building) with its top-left tile at (x, y), as if finished and working at the funding
+ * a new one starts with: the police field with it against the field now, and the crime of every active
+ * home it reaches with and without it — the rule of `cityCrime` (crime of homes does not depend on the
+ * field elsewhere). `replaced`: ids of buildings it takes down (Shift) — they are left out.
+ */
+export function policeGain(state: GameState, kind: PlaceableKind, x: number, y: number, replaced: readonly number[] = []): PoliceGain {
+  const spec = placeableSpec(kind);
+  if (spec.service !== 'police') throw new TypeError(`policeGain: a ${kind} is not a police building`);
+  const source = plannedSource(state, { kind, x, y, funding: initialFunding(state.economy.funding, kind).funding });
+  const gain: PoliceGain = { strength: source?.strength ?? 0, radius: source?.radius ?? 0, source, inReach: 0, homes: 0, residents: 0, most: 0, mean: 0 };
+  if (!source) return gain;
+  const field = coverageField(state, 'police');
+  const { width, height } = state.world;
+  const box = sourceBox(source, width, height);
+  const gone = replaced.length > 0 ? new Set(replaced) : null;
+  const ordinance = ordinanceFactor(state, 'crime');
+  const { unemployment } = state.stats;
+  let falls = 0;
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || b.kind !== 'R' || gone?.has(b.id)) continue;
+    if (b.x > box.x1 || b.y > box.y1 || b.x + b.w - 1 < box.x0 || b.y + b.h - 1 < box.y0) continue;
+    let added = 0;
+    for (let ty = b.y; ty < b.y + b.h; ty++) for (let tx = b.x; tx < b.x + b.w; tx++) added += sourceStrengthAt(source, tx, ty);
+    if (!(added > 0)) continue;
+    gain.inReach += 1;
+    const before = footprintStrength(field, b);
+    const raw = homeCrime(b.education, unemployment, ordinance);
+    const drop = suppressedCrime(raw, before) - suppressedCrime(raw, before + added / (b.w * b.h));
+    if (drop <= 0) continue;
+    gain.homes += 1;
+    gain.residents += capacityOf('R', stageKeyOf(b));
+    gain.most = Math.max(gain.most, drop);
+    falls += drop;
+  }
+  gain.mean = gain.homes > 0 ? falls / gain.homes : 0;
+  return gain;
 }
 
 // ---------------------------------------------------------------- parks
@@ -372,13 +437,14 @@ export type PlacementEffect =
   /** A power plant or an incinerator; `whileWorking`: it pollutes only while it works (the incinerator). */
   | { type: 'pollution'; harm: DesirabilityHarm; whileWorking: boolean }
   | { type: 'service'; gain: ServiceGain }
+  | { type: 'police'; gain: PoliceGain }
   | { type: 'park'; lift: ParkLift };
 
 /** What the caller already has of the moment (the tool preview keeps these per city revision). */
 export interface EffectContext {
   /** What a placement with `replace` takes down (`PlacementClearance`): those buildings are gone. */
   replaced?: Pick<PlacementClearance, 'buildings' | 'demolished'> | null;
-  serviceBase?: (service: ServiceKind) => ServiceBase;
+  serviceBase?: (service: AllocatedService) => ServiceBase;
   parks?: () => readonly ParkBuilding[];
 }
 
@@ -391,6 +457,7 @@ export function placementEffect(state: GameState, kind: PlaceableKind, x: number
     const harm = pollutionHarm(state, [{ x, y, w: spec.w, h: spec.h, ...source }], skip);
     return { type: 'pollution', harm, whileWorking: burnsWaste(kind) };
   }
+  if (spec.service === 'police') return { type: 'police', gain: policeGain(state, kind, x, y, ctx.replaced?.buildings ?? []) };
   if (spec.service) {
     const gain = serviceGain(state, kind, x, y, ctx.serviceBase?.(spec.service), ctx.replaced?.buildings ?? []);
     return gain ? { type: 'service', gain } : null;

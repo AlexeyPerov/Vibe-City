@@ -33,10 +33,11 @@ import type { Command } from '../src/core/rules/commands.ts';
 import { computeStats } from '../src/core/sim/economy.ts';
 import { hasRoadAccess } from '../src/core/sim/growth-rules.ts';
 import { allocate, footprintsDistance, type AllocationConsumer, type AllocationFacility } from '../src/core/sim/service-allocation.ts';
+import { buildField, COVERAGE_SERVICES, coverageSources } from '../src/core/sim/coverage-field.ts';
 import { serviceDemandOf, serviceFacilities } from '../src/core/sim/services.ts';
 import { stepTick, SYSTEMS, type MonthlyStep, type SimSystem } from '../src/core/sim/tick.ts';
 import { isSimMapSize, SIM_MAP_SIZES, type GameState, type SimMapSize } from '../src/core/state.ts';
-import { isZoneKey, SERVICE_KINDS, ZoneType } from '../src/core/types.ts';
+import { ALLOCATED_SERVICES, isZoneKey, SERVICE_KINDS, ZoneType } from '../src/core/types.ts';
 import { GameSession } from '../src/game/session.ts';
 import { deserialize, parseSaveText, saveFileText, serialize } from '../src/persistence/format.ts';
 import { decodeHistory, encodeHistory } from '../src/persistence/history-table.ts';
@@ -61,6 +62,7 @@ import {
   type Scenario,
   type ScenarioResult,
   type ServicePairs,
+  type FieldResult,
 } from './bench-report.ts';
 import { createStrategy, isStrategyName, type StrategyName } from './strategies/index.ts';
 
@@ -190,11 +192,11 @@ function timeIt(run: () => unknown, times = 5): number {
   return median(out);
 }
 
-/** The allocation of each service: facilities, pairs it orders against an all-pairs pass, time. */
+/** The allocation of each allocated service: facilities, pairs it orders against an all-pairs pass, time. */
 function servicePairs(state: GameState): ServicePairs[] {
   const zone = state.buildings.filter((b) => b.state === 'active' && isZoneKey(b.kind));
   const road = zone.map((b) => hasRoadAccess(state, b));
-  return SERVICE_KINDS.map((service) => {
+  return ALLOCATED_SERVICES.map((service) => {
     const facilities = serviceFacilities(state, service);
     const consumers: AllocationConsumer[] = zone.map((b, k) => ({ id: b.id, x: b.x, y: b.y, w: b.w, h: b.h, demand: serviceDemandOf(b, service), road: road[k]! }));
     let admissible = 0;
@@ -217,6 +219,26 @@ function servicePairs(state: GameState): ServicePairs[] {
   });
 }
 
+/**
+ * A full rebuild of each coverage field of the city (P3-05, PLAN proto-3 §8): the stations as sources and
+ * the field summed over the map — what a building, funding, strike or road change costs between two ticks
+ * (`coverageField` keeps the field otherwise). Fire is measured too, though it joins the field in P3-06.
+ */
+function fieldRebuilds(state: GameState): FieldResult[] {
+  const { width, height } = state.world;
+  return COVERAGE_SERVICES.map((service) => {
+    const sources = coverageSources(state, service);
+    let tiles = 0;
+    for (const s of sources) tiles += Math.PI * s.radius * s.radius;
+    return {
+      service,
+      sources: sources.length,
+      tiles: Math.round(tiles),
+      ms: timeIt(() => buildField(service, width, height, coverageSources(state, service)), 9),
+    };
+  });
+}
+
 /** A deterministic generator for synthetic layouts. */
 function lcg(seed: number): () => number {
   let s = seed >>> 0;
@@ -227,14 +249,14 @@ function lcg(seed: number): () => number {
 }
 
 /**
- * One service on a synthetic map: a consumer (10 units) on 60 % of the tiles, `facilities` police stations
- * of the catalogue at random places — with 25 every station is over capacity, with 400 their circles
- * overlap many times. The admissible pairs follow facilities × the consumers within their radius, not
- * facilities × all consumers.
+ * One service on a synthetic map: a consumer (10 units) on 60 % of the tiles, `facilities` clinics of the
+ * catalogue at random places (police has no places since P3-05) — with 25 every clinic is over capacity,
+ * with 400 their reaches overlap many times. The admissible pairs follow facilities × the consumers within
+ * their radius, not facilities × all consumers.
  */
 function allocationScaling(): ScalingResult[] {
   const out: ScalingResult[] = [];
-  const spec = { ...placeableSpec('police_station'), radius: placeableSpec('police_station').reach };
+  const spec = { ...placeableSpec('clinic'), radius: placeableSpec('clinic').reach };
   for (const size of [128, 256]) {
     const rnd = lcg(size);
     const consumers: AllocationConsumer[] = [];
@@ -253,14 +275,14 @@ function allocationScaling(): ScalingResult[] {
       }));
       let admissible = 0;
       for (const f of facilities) for (const c of consumers) if (footprintsDistance(f, c) <= f.radius) admissible++;
-      allocate('police', facilities, consumers);
+      allocate('health', facilities, consumers);
       out.push({
         size,
         facilities: count,
         consumers: consumers.length,
         admissible,
         allPairs: count * consumers.length,
-        ms: timeIt(() => allocate('police', facilities, consumers)),
+        ms: timeIt(() => allocate('health', facilities, consumers)),
       });
     }
   }
@@ -409,6 +431,7 @@ function runScenario(sc: Scenario, opts: Opts, log: (s: string) => void): Scenar
     daily: Object.fromEntries(Object.entries(t.daily).map(([k, v]) => [k, stats(v)])),
     monthly: Object.fromEntries(Object.entries(t.monthly).map(([k, v]) => [k, stats(v)])),
     services: servicePairs(state),
+    fields: fieldRebuilds(state),
     edits: runEdits(state),
     save,
     saveParts: runSaveParts(state, save.bytes),

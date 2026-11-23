@@ -187,6 +187,21 @@ export function isServiceKind(value: unknown): value is ServiceKind {
 }
 
 /**
+ * Services that cover the city by a strength field (`core/sim/coverage-field.ts`, GAME_DESIGN proto-3 §10):
+ * police since P3-05; fire joins with P3-06. They have no places: nothing is allocated to them.
+ */
+export type FieldService = 'police';
+export const FIELD_SERVICES: readonly FieldService[] = ['police'];
+
+/** Services whose places the proto-2 allocation shares out (`core/sim/service-allocation.ts`). */
+export type AllocatedService = Exclude<ServiceKind, FieldService>;
+export const ALLOCATED_SERVICES: readonly AllocatedService[] = ['fire', 'education', 'health'];
+
+export function isAllocatedService(value: unknown): value is AllocatedService {
+  return (ALLOCATED_SERVICES as readonly unknown[]).includes(value);
+}
+
+/**
  * Ordinances of proto-3 (GAME_DESIGN proto-3 §6), own ids. `economy.ordinances` holds the enacted ones
  * in this order. Their prices, conditions and effects are P3-04's (`core/sim/ordinances.ts`).
  */

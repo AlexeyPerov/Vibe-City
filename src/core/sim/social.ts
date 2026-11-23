@@ -5,8 +5,15 @@
 // health and the risks after the waste of the month (`socialSystem`, step 5, P2-06). Their effect on
 // desirability is social-field.ts. Nothing here touches the RNG.
 //
-// Effect coverage (P2-D19): served / demand for a building with demand of the service, 1 for a building
-// without demand that a working facility reaches (C/I for police), 0 otherwise.
+// Crime (proto-3 P3-05, GAME_DESIGN proto-3 §10; AP-05, AP-06): homes breed it — a home's index is its
+// criminality (the SC4 middle-class curve of its education) plus up to +10 points of unemployment, times the
+// ordinances, on the scale `crime.fullScale` % = 100; shops and factories breed none and carry the mean of
+// the homes within `crime.district` tiles. The police field on a building's footprint then prevents up to
+// half of it (`suppression`). `cityCrime` computes the whole city in one pass; the inspector, the maps, the
+// city summary, desirability and the placement preview all read it.
+//
+// Effect coverage (P2-D19) of the allocated services: served / demand for a building with demand of the
+// service, 1 for a building without demand that a working facility reaches, 0 otherwise.
 //
 // Carrying indicators over (records keep whole points; P2-06 calls these in growth):
 // - an upgrade (more residents on the same record): newcomers arrive neutral — `grownIndicators`;
@@ -19,7 +26,10 @@ import { BALANCE } from '../config/balance.ts';
 import type { GameState } from '../state.ts';
 import { isZoneKey, type StageKey, type ZoneKey } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
+import { summedArea, areaSum } from '../world/summed-area.ts';
+import { coverageField, footprintStrength, type CoverageField } from './coverage-field.ts';
 import { capacityOf } from './economy.ts';
+import { ordinanceFactor } from './ordinances.ts';
 import { coverageMap } from './service-allocation.ts';
 import { allocateServices, type CityServices } from './services.ts';
 import type { SimSystem } from './tick.ts';
@@ -73,15 +83,118 @@ export function stepIndicator(value: number, target: number, rate: number): numb
   return points(value + move);
 }
 
+const C = BALANCE.crime;
+
 /**
- * Crime of an active R/C/I building, 0..100 whole points: the zone's base plus `unemploymentPer` per
- * percent of city unemployment (`stats.unemployment`, 0..1) plus `extra`, of which full police coverage
- * removes `policeReduction`. Bounded and linear: no runaway feedback.
+ * Criminality of a home, percent of its residents (AP-06): the SC4 middle-class curve over our education
+ * 0–100 (≈ EQ 0–200), linear between the points of `crime.criminality` — 15 % at 0, 11 % at 50, 0 at 100.
  */
-export function crimeOf(zone: ZoneKey, policeCoverage: number, unemployment: number, extra = 0): number {
-  const { base, unemploymentPer, policeReduction } = S.crime;
-  const raw = base[zone] + unemploymentPer * clamp(unemployment, 0, 1) * 100 + extra;
-  return points(raw * (1 - policeReduction * clamp(policeCoverage, 0, 1)));
+export function criminality(education: number): number {
+  const { education: xs, percent: ys } = C.criminality;
+  const e = clamp(education, xs[0]!, xs[xs.length - 1]!);
+  let k = 1;
+  while (k < xs.length - 1 && xs[k]! < e) k++;
+  const x0 = xs[k - 1]!;
+  const x1 = xs[k]!;
+  return ys[k - 1]! + ((ys[k]! - ys[k - 1]!) * (e - x0)) / (x1 - x0);
+}
+
+/** Percentage points unemployment adds to criminality (AP-06): up to `points` (+10), reached at a jobless share of `full`. */
+export function unemploymentCrime(unemployment: number): number {
+  return C.unemployment.points * clamp(unemployment / C.unemployment.full, 0, 1);
+}
+
+/**
+ * Crime a home breeds before the police, on the index scale (100 = `fullScale` % criminality), unrounded
+ * and not capped: its criminality plus the unemployment points, times the ordinances' factor (`ordinance`:
+ * `ordinanceFactor(state, 'crime')`).
+ */
+export function homeCrime(education: number, unemployment: number, ordinance = 1): number {
+  return ((criminality(education) + unemploymentCrime(unemployment)) * ordinance * 100) / C.fullScale;
+}
+
+/**
+ * Share of crime police strength `strength` prevents (AP-05): `max · min(1, strength / full)` — linear up
+ * to strength `full` (100), never above `max` (50 %, BALANCE §18 P); 0 without police.
+ */
+export function suppression(strength: number): number {
+  if (!(strength > 0)) return 0;
+  return C.suppression.max * Math.min(1, strength / C.suppression.full);
+}
+
+/** Crime index after the police: `raw · (1 − suppression(strength))`, whole points 0..100. */
+export function suppressedCrime(raw: number, strength: number): number {
+  return points(raw * (1 - suppression(strength)));
+}
+
+/** Crime of the city's active R/C/I and where it comes from (one moment, `cityCrime`). */
+export interface CityCrime {
+  /** Crime 0..100 of every active R/C/I by id (whole points, after the police). */
+  byId: Map<number, number>;
+  /** Before the police (unrounded, uncapped): a home's own, a shop's or factory's district mean, by id. */
+  raw: Map<number, number>;
+  /** The police strength on each footprint (the mean of its tiles), by id. */
+  strength: Map<number, number>;
+  /** `ordinanceFactor(state, 'crime')` it used. */
+  ordinance: number;
+}
+
+/**
+ * Crime of every active R/C/I building now (GAME_DESIGN proto-3 §10, AP-05, AP-06): a home's `homeCrime`
+ * from its education, the city's unemployment and the ordinances; a shop's or factory's — the mean of the
+ * homes' (before the police) within `crime.district` tiles of its footprint, weighted by residents, 0
+ * without homes there; each then × (1 − `suppression`) of the police strength on its own footprint.
+ * `field`: the police field to read (the moment's by default; a preview passes one with a new station).
+ */
+export function cityCrime(state: GameState, field: CoverageField = coverageField(state, 'police')): CityCrime {
+  const ordinance = ordinanceFactor(state, 'crime');
+  const { unemployment } = state.stats;
+  const { width, height } = state.world;
+  const out: CityCrime = { byId: new Map(), raw: new Map(), strength: new Map(), ordinance };
+  // Homes first: their own crime, and residents and residents × crime stamped on their tiles.
+  let weights: Float64Array | null = null;
+  let crimes: Float64Array | null = null;
+  const workplaces: Building[] = [];
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || !isZoneKey(b.kind)) continue;
+    if (b.kind !== 'R') {
+      workplaces.push(b);
+      continue;
+    }
+    const raw = homeCrime(b.education, unemployment, ordinance);
+    const s = footprintStrength(field, b);
+    out.raw.set(b.id, raw);
+    out.strength.set(b.id, s);
+    out.byId.set(b.id, suppressedCrime(raw, s));
+    const perTile = capacityOf('R', stageKeyOf(b)) / (b.w * b.h);
+    weights ??= new Float64Array(width * height);
+    crimes ??= new Float64Array(width * height);
+    for (let y = b.y; y < b.y + b.h; y++) {
+      for (let x = b.x; x < b.x + b.w; x++) {
+        weights[y * width + x]! += perTile;
+        crimes[y * width + x]! += perTile * raw;
+      }
+    }
+  }
+  const residents = weights ? summedArea(width, height, weights) : null;
+  const bred = crimes ? summedArea(width, height, crimes) : null;
+  const r = C.district;
+  for (const b of workplaces) {
+    let raw = 0;
+    if (residents && bred) {
+      const x0 = b.x - r;
+      const y0 = b.y - r;
+      const x1 = b.x + b.w - 1 + r;
+      const y1 = b.y + b.h - 1 + r;
+      const n = areaSum(residents, x0, y0, x1, y1);
+      if (n > 1e-9) raw = areaSum(bred, x0, y0, x1, y1) / n;
+    }
+    const s = footprintStrength(field, b);
+    out.raw.set(b.id, raw);
+    out.strength.set(b.id, s);
+    out.byId.set(b.id, suppressedCrime(raw, s));
+  }
+  return out;
 }
 
 /**
@@ -94,23 +207,6 @@ export function fireRiskOf(zone: ZoneKey, stage: StageKey, fireCoverage: number,
   return points(raw * (1 - fireReduction * clamp(fireCoverage, 0, 1)));
 }
 
-/** Effect coverage of the four services by building id (missing: 0). */
-export interface CoverageMaps {
-  police: ReadonlyMap<number, number>;
-  fire: ReadonlyMap<number, number>;
-  education: ReadonlyMap<number, number>;
-  health: ReadonlyMap<number, number>;
-}
-
-export function coverageMaps(services: CityServices): CoverageMaps {
-  return {
-    police: coverageMap(services.police),
-    fire: coverageMap(services.fire),
-    education: coverageMap(services.education),
-    health: coverageMap(services.health),
-  };
-}
-
 /** Crime and fire risk of one active R/C/I building. */
 export interface BuildingRisk {
   id: number;
@@ -119,23 +215,23 @@ export interface BuildingRisk {
 }
 
 /**
- * Crime and fire risk of every active R/C/I building, in id order, from the given allocations and the
- * last stats. Derived (P2-D14). With `waste` (the default: maps, inspector, local fires) the street
- * backlog of the building adds its fire risk (`streetWastePressure`); desirability reads the risks
- * without it, because street waste already has its own term there (P2-D21).
+ * Crime and fire risk of every active R/C/I building, in id order, from the given allocations, the police
+ * field (`cityCrime`, or `crime` when the caller has it) and the last stats. Derived (P2-D14). With
+ * `waste` (the default: maps, inspector, local fires) the street backlog of the building adds its fire
+ * risk (`streetWastePressure`); desirability reads the risks without it, because street waste already has
+ * its own term there (P2-D21).
  */
-export function cityRisks(state: GameState, services: CityServices, options: { waste?: boolean } = {}): BuildingRisk[] {
+export function cityRisks(state: GameState, services: CityServices, options: { waste?: boolean; crime?: CityCrime } = {}): BuildingRisk[] {
   const withWaste = options.waste ?? true;
-  const police = coverageMap(services.police);
+  const crime = (options.crime ?? cityCrime(state)).byId;
   const fire = coverageMap(services.fire);
-  const { unemployment } = state.stats;
   const out: BuildingRisk[] = [];
   for (const b of state.buildings) {
     if (b.state !== 'active' || !isZoneKey(b.kind)) continue;
     const extra = withWaste ? streetWastePressure(b.waste).fireRisk : 0;
     out.push({
       id: b.id,
-      crime: crimeOf(b.kind, police.get(b.id) ?? 0, unemployment),
+      crime: crime.get(b.id) ?? 0,
       fireRisk: fireRiskOf(b.kind, stageKeyOf(b), fire.get(b.id) ?? 0, extra),
     });
   }
@@ -176,7 +272,7 @@ export function updateHealth(state: GameState, services: CityServices, extra: (b
 }
 
 /**
- * Services and indicators of one month in one call (tests and tools): allocate the four services, one
+ * Services and indicators of one month in one call (tests and tools): allocate the services, one
  * step of education and one of health. The game splits it around the waste step (`servicesSystem`,
  * `socialSystem`), so health sees the backlog after this month's collection.
  */

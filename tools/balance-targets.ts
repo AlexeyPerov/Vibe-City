@@ -13,7 +13,7 @@ import { departmentEffect, withFunding } from '../src/core/sim/departments.ts';
 import { diagnosticsContext } from '../src/core/sim/diagnostics.ts';
 import { forecast } from '../src/core/sim/forecast.ts';
 import { parkEffectAt } from '../src/core/sim/parks.ts';
-import { allocateService, cityCoverage } from '../src/core/sim/services.ts';
+import { serviceCoverage } from '../src/core/sim/services.ts';
 import type { GameState } from '../src/core/state.ts';
 import { RoadType, SERVICE_KINDS, ZoneType, type CivicKind, type ServiceKind, type TileCoord, type TileRect } from '../src/core/types.ts';
 import { getBuilding, type Building } from '../src/core/world/buildings.ts';
@@ -405,7 +405,7 @@ export function overspendScenario(seed: number): OverspendResult {
   let loanTaken = false;
   let overspentAt: number | null = null;
   let month = 0;
-  const coverageBefore = Object.fromEntries(SERVICE_KINDS.map((s) => [s, cityCoverage(allocateService(city, s))])) as Record<ServiceKind, number>;
+  const coverageBefore = Object.fromEntries(SERVICE_KINDS.map((s) => [s, serviceCoverage(city, s)])) as Record<ServiceKind, number>;
   const overspend = (ctx: StrategyContext): void => {
     const k = month++;
     if (overspentAt !== null) return;
@@ -437,7 +437,7 @@ export function overspendScenario(seed: number): OverspendResult {
     const { step } = BALANCE.funding;
     for (const s of departments) {
       let level = 100;
-      while (level - step > 0 && cityCoverage(allocateService(withFunding(ctx.state, s, level - step), s)) >= Math.min(0.85, coverageBefore[s])) level -= step;
+      while (level - step > 0 && serviceCoverage(withFunding(ctx.state, s, level - step), s) >= Math.min(0.85, coverageBefore[s])) level -= step;
       ctx.dispatch({ type: 'setFunding', department: s, level });
     }
   };

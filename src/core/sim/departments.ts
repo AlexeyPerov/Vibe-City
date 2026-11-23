@@ -3,7 +3,7 @@
 // the building window (P3-13) before `setBuildingFunding`. Nothing is estimated here: the city is read
 // through a view with that level changed — the department's and all its buildings', as the command does —
 // by the very functions the month close (`operatingExpenses`), the service allocation
-// (`serviceFacilities`) and the waste step (`wastePlants`, `wasteCapacities`) use, so the preview is what
+// (`serviceFacilities`), the police field (`coverageSources`) and the waste step (`wastePlants`, `wasteCapacities`) use, so the preview is what
 // the city has after the command. Pure and read-only: the state, its objects and the RNG stay exactly as
 // they were.
 
@@ -15,8 +15,9 @@ import { SERVICE_KINDS, type Department, type PlaceableKind, type ServiceKind } 
 import type { Building } from '../world/buildings.ts';
 import { buildingUpkeepOf, operatingExpenses, roundMoney } from './finance.ts';
 import { departmentLevel, fundingEffect, hasFleet, strikeFactor } from './funding.ts';
+import { coverageSources } from './coverage-field.ts';
 import { isParkBuilding, workingParks } from './parks.ts';
-import { serviceFacilities } from './services.ts';
+import { facilityStatus, serviceFacilities } from './services.ts';
 import { wasteCapacities, wastePlants } from './waste.ts';
 
 /** One department at one funding level. */
@@ -37,9 +38,10 @@ export interface DepartmentEffect {
   /** Of them, working at `level` (finished, with road, power and water as needed, and level > 0). */
   working: number;
   /**
-   * What the working buildings can do at `level`. Services: the sum of `effectiveCapacity` in the
-   * service's units (residents, risk-weighted capacity, pupils, residents). Waste: units a month —
-   * recycling + incineration + landfill intake (`wasteCapacities`). Parks: `null`, the park effect
+   * What the working buildings can do at `level`. Police: the sum of their strength at the centre
+   * (coverage field, P3-05: funding curve and strike), rounded. Other services: the sum of
+   * `effectiveCapacity` in the service's units (risk-weighted capacity, pupils, residents). Waste: units a
+   * month — recycling + incineration + landfill intake (`wasteCapacities`). Parks: `null`, the park effect
    * itself scales with `level`.
    */
   capacity: number | null;
@@ -82,6 +84,17 @@ export function departmentEffect(state: GameState, department: Department, level
   const shown = level ?? departmentLevel(state, department);
   const strike = isServiceDepartment(department) ? state.economy.strikes[department] : null;
   const upkeep = operatingExpenses(view)[department];
+  if (department === 'police') {
+    let buildings = 0;
+    let working = 0;
+    for (const b of view.buildings) {
+      if (catalogSpec(b.kind)?.service !== 'police') continue;
+      buildings += 1;
+      if (facilityStatus(view, b) === 'working') working += 1;
+    }
+    const capacity = Math.round(coverageSources(view, 'police').reduce((sum, s) => sum + s.strength, 0));
+    return { department, level: shown, upkeep, buildings, working, capacity, strike };
+  }
   if (isServiceDepartment(department)) {
     const facilities = serviceFacilities(view, department);
     let working = 0;

@@ -164,6 +164,9 @@ test('resource outage: bulldozed water pumps stop civic buildings; the summary l
 });
 
 test('service overload: clinics at 50% funding run out of places; full funding gives them back', async ({ page }) => {
+  // Three clinics, eleven month closes, every clinic inspected and four budget visits on software WebGL:
+  // ~56 s alone, past the default minute under a full run (P3-04 and P3-05 saw it time out there).
+  test.slow();
   const errors = await boot(page, 'demo-64');
   const health = async () => (await snapshot(page)).services!.services.find((s) => s.service === 'health')!;
 
@@ -213,6 +216,9 @@ test('service overload: clinics at 50% funding run out of places; full funding g
     expect(await applyAt(page, site)).toBe(clinicCost);
     worst = (await worstNow()) ?? worst;
   }
+  // The demo city's player cut health to 80 % in a lean month (as regrown by P3-05): the player funds the
+  // clinics in full again, so the city has all the places it built.
+  if ((await snapshot(page)).funding.health < 100) await setFundingInBudget(page, 'health', 100);
   // Month by month: the alerts look at the city once per batch of time, and the cooldown counts months.
   for (let m = 0; m < 9; m++) await advance(page, 30);
 

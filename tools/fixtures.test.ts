@@ -22,14 +22,15 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * Each fixture: `hashState` of the loaded city (what `__city.hash()` and the console run print). The
  * autoplayer cities were regrown under the proto-3 catalog by P3-00 (SC4 prices and the 100 000 start,
  * the proto-2 rules through the bridge, DECISIONS P3-D09), again by P3-01 (SC4 zoning, road and landfill
- * prices, P3-D13); P3-15 regrows them for the proto-3 systems.
+ * prices, P3-D13) and by every later task that changed what they grow (P3-05: police as a field, crime
+ * from homes, P3-D17); P3-15 regrows them for the proto-3 systems.
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: 'ea0fbf2da7139a76' },
-  'stress-64': { hash: '18830fed9e3204c5' },
-  'stress-128': { hash: '1a4db1550b89b5d8' },
+  'demo-64': { hash: '48aaa3ae436d0e3e' },
+  'stress-64': { hash: 'e26498b79e9ddca3' },
+  'stress-128': { hash: 'a36ab2f2bc341fff' },
   'e2e-start': { hash: '3abf64e56c06894f' },
-  'e2e-fire': { hash: '2aecd82ff0abdeda' },
+  'e2e-fire': { hash: 'b4721203b64c6506' },
   'e2e-town-32': { hash: 'b215b981f3cfb675' },
 };
 
@@ -102,7 +103,10 @@ describe('what the fixtures show (P2-12, P2-14, P3-00)', () => {
   });
 
   it('the stress cities carry many services, landfills and a recycling center', () => {
-    for (const [name, services, landfillCells] of [['stress-64', 15, 20], ['stress-128', 60, 80]] as const) {
+    // stress-128: since P3-05 its player reaches its police target with fewer stations (a field, not 2 500
+    // places each) and spends on the dearer schools and clinics sooner: a smaller city, 56 service buildings
+    // and 65 landfill cells.
+    for (const [name, services, landfillCells] of [['stress-64', 15, 20], ['stress-128', 50, 60]] as const) {
       const state = load(name);
       const count = (kinds: readonly string[]): number => state.buildings.filter((b) => kinds.includes(b.kind)).length;
       const services4 = [...kindsOf('police'), ...kindsOf('fire'), ...kindsOf('education'), ...kindsOf('health')];

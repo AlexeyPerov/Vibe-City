@@ -22,6 +22,8 @@ const months = (n: number): string => plural(n, 'month', 'months');
 const FREE = BALANCE.waste.street.freePerBuilding;
 const CAP = BALANCE.parks.cap;
 const RAMP = BALANCE.social.effects.penaltyRamp;
+/** The most of crime police prevents (BALANCE §18: 50 %). */
+const SUPPRESSION_MAX = BALANCE.crime.suppression.max;
 /** Crime / fire risk level the risk alert counts from. */
 const ALERT_LEVEL = ALERT_RULES.risk.level;
 
@@ -32,8 +34,8 @@ const serviceBuilding: Record<ServiceKind, [string, string]> = {
   education: ['school', 'schools'],
   health: ['clinic', 'clinics'],
 };
-/** What a service's demand counts. */
-const serviceUnits: Record<ServiceKind, string> = { police: 'residents', fire: 'risk points', education: 'pupils', health: 'residents' };
+/** What a service's demand counts (police: the strength of its field, no places since P3-05). */
+const serviceUnits: Record<ServiceKind, string> = { police: 'strength', fire: 'risk points', education: 'pupils', health: 'residents' };
 const departmentNames: Record<Department, string> = { police: 'Police', fire: 'Fire', education: 'Education', health: 'Health', parks: 'Parks', waste: 'Waste' };
 
 const kindNames: Record<BuildingKind, string> = {
@@ -56,7 +58,7 @@ const mapNames: Record<MapKind, string> = {
 
 const mapHints: Record<MapKind, string> = {
   parks: `Working parks lift homes and shops nearby, all together at most +${CAP} desirability; industry gets none`,
-  police: 'Coverage: who the police stations really serve, not just who is in range. Result: crime 0–100',
+  police: `Coverage: the strength of the police field (at ${BALANCE.crime.suppression.full}+ it prevents the most, half of crime). Result: crime 0–100, bred by homes`,
   fire: 'Coverage: who the fire stations really cover. Result: fire risk 0–100 (street waste raises it)',
   education: `Coverage: who has a school place. Result: education 0–100 of homes (new homes start at ${BALANCE.social.neutral.education})`,
   health: `Coverage: who a clinic treats. Result: health 0–100 of homes (new homes start at ${BALANCE.social.neutral.health})`,
@@ -92,6 +94,7 @@ const scales: Record<ScaleKey, ScaleText> = {
   desirability: { title: 'Desirability, 0–100', ends: ['Low', 'High'] },
   parks: { title: `Park lift, desirability points (max +${CAP})`, ends: ['None', 'Most'] },
   crime: { title: 'Crime, 0–100', ends: ['Safe', 'High'] },
+  police: { title: `Police strength (full effect from ${BALANCE.crime.suppression.full})`, ends: ['Weak', 'Full'] },
   fire: { title: 'Fire risk, 0–100', ends: ['Low', 'High'] },
   education: { title: `Education, 0–100 (new homes ${BALANCE.social.neutral.education})`, ends: ['Low', 'High'] },
   health: { title: `Health, 0–100 (new homes ${BALANCE.social.neutral.health})`, ends: ['Poor', 'Good'] },
@@ -116,6 +119,11 @@ export const mapTexts = {
     coverage: 'What each building really gets: places run out, so being in range is not being served',
     result: 'The value the service moves, per building',
   } as Record<MapView, string>,
+  /** The hint of a view of map `kind`: police coverage is a field of strength, not places (P3-05). */
+  viewHint: (kind: MapKind, view: MapView): string =>
+    kind === 'police' && view === 'coverage'
+      ? `Strength of the police field: stations add up, each fading out at its radius; from ${BALANCE.crime.suppression.full} it prevents half of crime`
+      : mapTexts.viewHints[view],
   resultNames: { police: 'Crime', fire: 'Fire risk', education: 'Education', health: 'Health' } as Record<ServiceKind, string>,
 };
 
@@ -152,9 +160,17 @@ const stopReasons: Record<StoppedReason, string> = {
   unfunded: 'its department is funded at 0%',
 };
 
+/** Police strength as a whole number ("strength 142"). */
+const strengthText = (strength: number): string => formatCount(Math.round(strength));
+
 function serviceLine(s: BuildingService): string {
   const [one] = serviceBuilding[s.service];
   const unit = serviceUnits[s.service];
+  if (s.service === 'police') {
+    // A field without places (P3-05): its strength here and the share of crime it prevents.
+    if (s.gap === 'none') return `Strength ${strengthText(s.strength ?? 0)}: prevents ${Math.round(s.coverage * SUPPRESSION_MAX * 100)}% of crime`;
+    return s.gap === 'not_working' ? `No police here: the ${one} in reach does not work` : `No police here: no ${one} within reach`;
+  }
   switch (s.gap) {
     case 'not_needed':
       return s.reached ? `Needs none; a working ${one} reaches it` : `Needs none; no working ${one} reaches it`;
@@ -243,6 +259,11 @@ export const inspectorTexts = {
       : 'At its limit: people in reach go short. Build another one nearby',
   wasteOverloaded: 'Ran at its limit last month while waste stayed on the streets',
   reach: (radius: number): string => `Reach: ${radius} tiles`,
+  /** Police (P3-05): the radius of its field, from the centre of the building. */
+  fieldRadius: (radius: number): string => `Strength fades out at ${radius.toLocaleString('en-US', { maximumFractionDigits: 1 })} tiles from its centre`,
+  /** What a building that works without them lacks (police works without a road, power and water). */
+  worksWithout: (shortages: readonly string[]): string =>
+    `Works without ${shortages.map((x) => (x === 'no_road' ? 'a road' : x === 'no_power' ? 'power' : 'water')).join(' and ')}, but has none here`,
   wasteUnits: 'units a month',
   recyclingNote: `Recycles at most ${Math.round(BALANCE.waste.recycling.maxShare * 100)}% of the new waste`,
   upkeep: (now: number, full: number): string => (now === full ? `${formatMoney(now)}/month` : `${formatMoney(now)}/month (${formatMoney(full)} at 100%)`),
@@ -402,7 +423,8 @@ function problemTitle(p: CityProblem): string {
 
 function problemBody(p: CityProblem): string {
   const d = p.detail;
-  const unit = p.service ? serviceUnits[p.service] : '';
+  // Police problems count people (residents and jobs) the field does not reach: no places since P3-05.
+  const unit = p.service === 'police' ? 'people' : p.service ? serviceUnits[p.service] : '';
   const [one, many] = p.service ? serviceBuilding[p.service] : ['', ''];
   switch (p.code) {
     case 'funds_negative':

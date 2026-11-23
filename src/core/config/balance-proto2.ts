@@ -33,11 +33,13 @@ export const PROTO2_BALANCE = {
     zoneShare: { R: 1, C: 0.75, I: 0 },
   },
 
-  /** Service demand (GAME_DESIGN §3.2). Owner: P2-04. */
+  /**
+   * Service demand (GAME_DESIGN §3.2). Owner: P2-04. Police has none since proto-3 P3-05 (a coverage
+   * field, no places: `coverage` and `crime` in balance-proto3.ts).
+   */
   services: {
     /** Demand units of an active R/C/I building per unit of its capacity, rounded to a whole unit. */
     demand: {
-      police: { R: 1, C: 0, I: 0 },
       fire: { R: 1, C: 1.5, I: 2 },
       education: { R: 0.18, C: 0, I: 0 },
       health: { R: 1, C: 0, I: 0 },
@@ -59,8 +61,7 @@ export const PROTO2_BALANCE = {
       education: { unserved: 25, served: 85 },
       health: { unserved: 45, served: 85, pollutionPer: -0.25, min: 10 },
     },
-    /** Crime 0..100 of R/C/I: base by zone, + per percent of unemployment, − share removed at full police coverage. */
-    crime: { base: { R: 25, C: 30, I: 35 }, unemploymentPer: 0.6, policeReduction: 0.75 },
+    // Crime 0..100 of R/C/I: `crime` in balance-proto3.ts (P3-05: bred by homes, suppressed by the police field).
     /** Fire risk 0..100 of R/C/I: base by zone and stage, − share removed at full fire coverage. */
     fireRisk: { base: { R: 15, C: 20, I: 35 }, stageExtra: { 1: 0, 2: 5, 3: 10, big: 15 }, fireReduction: 0.5 },
     /**

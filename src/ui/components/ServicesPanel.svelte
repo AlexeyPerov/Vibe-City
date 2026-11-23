@@ -83,7 +83,7 @@
               {#if s.demand > 0}
                 {@render bar(s.coverage, 'coverage')}
                 <span class="num">{formatShare(s.coverage)}</span>
-                <small class="num">{t.servedOf(formatCount(s.served), formatCount(s.demand), unit(s))}</small>
+                <small class="num">{t.servedOf(formatCount(s.served), formatCount(s.demand), t.servedUnits[s.service])}</small>
               {:else}
                 <span class="muted">{t.noDemand}</span>
               {/if}
@@ -102,7 +102,7 @@
             <ul class="unserved" data-testid={`service-${s.service}-unserved`}>
               {#each REASONS as r (r)}
                 {#if s.unserved[r] > 0}
-                  <li data-tip={t.unservedHints[r]} data-reason={r}><span class="num">{formatCount(s.unserved[r])}</span> {t.unserved[r]}</li>
+                  <li data-tip={t.unservedHintOf(s.service, r)} data-reason={r}><span class="num">{formatCount(s.unserved[r])}</span> {t.unservedOf(s.service, r)}</li>
                 {/if}
               {/each}
             </ul>

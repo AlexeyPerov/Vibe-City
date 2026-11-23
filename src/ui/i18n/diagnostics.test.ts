@@ -64,7 +64,7 @@ describe('diagnostics texts (P2-11)', () => {
       detail: {},
     };
     expect(t.problemTitle(base)).toBe('Police: no police station yet');
-    expect(t.problemBody(base)).toBe('450 residents need a police station, and the city has none yet. Build the first one among them.');
+    expect(t.problemBody(base)).toBe('450 people need a police station, and the city has none yet. Build the first one among them.');
     const range = { ...base, code: 'service_out_of_range' as const };
     expect(t.problemTitle(range)).toBe('Police: out of reach');
     expect(t.problemBody(range)).toContain('police stations elsewhere do not help them. Build one closer.');

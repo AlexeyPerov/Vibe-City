@@ -19,7 +19,7 @@ import { monthIndexOf } from '../core/sim/clock.ts';
 import { peopleOf, type DiagnosticsContext } from '../core/sim/diagnostics.ts';
 import { cityProblems } from '../core/sim/problems.ts';
 import type { GameState } from '../core/state.ts';
-import type { TileIndex } from '../core/types.ts';
+import { isAllocatedService, type TileIndex } from '../core/types.ts';
 
 /** Severity of each alert (keys next to the core's `NotificationKey`s; texts in ui/i18n/notifications.ts). */
 export const ALERTS = {
@@ -104,7 +104,8 @@ export function alertConditions(state: GameState, ctx: DiagnosticsContext, probl
   const out: Condition[] = [];
   const R = ALERT_RULES;
   for (const p of problems) {
-    if (p.code === 'service_over_capacity' && p.service) {
+    // Police has no places (P3-05): only the allocated services run out of them.
+    if (p.code === 'service_over_capacity' && isAllocatedService(p.service)) {
       const demand = ctx.services[p.service].demand;
       const o = R.overload;
       if (p.amount < Math.max(o.holdUnits, o.holdShare * demand)) continue;

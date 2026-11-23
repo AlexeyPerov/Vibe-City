@@ -15,9 +15,10 @@ import {
 // What a building will do before it is placed (UX review Medium 2, DECISIONS P2-D55), like a player in
 // demo-64: a coal power plant hovered next to homes draws its smoke and the tooltip counts the homes it
 // pollutes (the same number the preview computed); far from homes the smoke is drawn but no line comes; a
-// police station hovered by an uncovered district says how many more residents it would protect — more
-// than none, no more than the city's police shortfall that the Services panel shows. The debug API only
-// aims and reads state. Paused (speed=0).
+// police station hovered by a district with weak police says in how many homes it would cut crime (P3-05:
+// its field with the station against the field now) — more than none, and only among the residents
+// without full police that the Services panel shows. The debug API only aims and reads state. Paused
+// (speed=0).
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -26,7 +27,7 @@ interface Sites {
   smoky: Tile;
   /** A free 4×4 with no home, shop or R/C lot within 10 tiles. */
   clean: Tile;
-  /** A free 3×2 (the police station) with a road, reaching the most homes beyond the reach of every police station. */
+  /** A free 3×2 (the police station) with a road, its centre near the most homes far from every police station. */
   uncovered: Tile;
 }
 
@@ -55,8 +56,12 @@ async function sites(page: Page): Promise<Sites> {
       // Chebyshev distance between a footprint of size `s` at (x, y) and a building's footprint.
       const dist = (x: number, y: number, s: Size, b: { x: number; y: number; w: number; h: number }): number =>
         Math.max(Math.max(0, b.x - (x + s.w - 1), x - (b.x + b.w - 1)), Math.max(0, b.y - (y + s.h - 1), y - (b.y + b.h - 1)));
-      const reachOf = 12; // police reach of the station (the proto-2 rule through the P3-D09 bridge)
-      const outOfReach = homes.filter((h) => stations.every((s) => dist(s.x, s.y, s.buildingInfo!, h.buildingInfo!) > reachOf));
+      // Euclidean distance between footprint centres: the police field falls off from the centre (P3-05);
+      // at more than half its radius (24) from every station a home has less than full police.
+      const centre = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+      const apart = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+      const half = 12;
+      const weak = homes.filter((h) => stations.every((s) => apart(centre(s.buildingInfo!), centre(h.buildingInfo!)) > half));
       let smoky: { x: number; y: number; k: number } | null = null;
       let clean: { x: number; y: number } | null = null;
       let uncovered: { x: number; y: number; k: number } | null = null;
@@ -76,7 +81,7 @@ async function sites(page: Page): Promise<Sites> {
           }
           if (free(x, y, station)) {
             const road = cells(x, y, station).some((t) => t!.access === 1);
-            const reach = outOfReach.filter((h) => dist(x, y, station, h.buildingInfo!) <= reachOf).length;
+            const reach = weak.filter((h) => apart(centre({ x, y, ...station }), centre(h.buildingInfo!)) <= half).length;
             if (road && (!uncovered || reach > uncovered.k)) uncovered = { x, y, k: reach };
           }
         }
@@ -95,13 +100,13 @@ function countAfter(text: string | null, prefix: string): number {
   return Number(m![1]!.replace(/,/g, ''));
 }
 
-test('a power plant: its smoke over the homes nearby, counted in the tooltip; a police station: residents it would protect', async ({ page }) => {
+test('a power plant: its smoke over the homes nearby, counted in the tooltip; a police station: homes whose crime it would cut', async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await gotoGame(page, { load: 'fixture:demo-64', speed: 0, autosave: 0 });
   const { smoky, clean, uncovered } = await sites(page);
   const effect = page.getByTestId('tool-effect');
 
-  // The city's police shortfall now, as the Services panel shows it.
+  // The city's police shortfall now, as the Services panel shows it: residents without full police (P3-05).
   await page.getByTestId('open-services').click();
   await expect(page.getByTestId('services-panel')).toBeVisible();
   const police = (await snapshot(page)).services!.services.find((s) => s.service === 'police')!;
@@ -137,20 +142,21 @@ test('a power plant: its smoke over the homes nearby, counted in the tooltip; a 
   const far = await preview(page);
   expect(far?.info).toMatchObject({ type: 'placement', effect: { type: 'pollution', harm: { homes: 0, shops: 0, lots: 0 } } });
 
-  // A police station by the district no station reaches: residents it would protect, in green.
+  // A police station by the district with weak police: the homes whose crime it would cut, in green.
   await selectFamilyTool(page, 'services', 'place-police');
   await aimAt(page, uncovered);
   await waitForCameraIdle(page);
   await hoverTile(page, uncovered);
   await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'police_station', ...uncovered });
-  await expect(effect).toHaveText(/^Would protect [\d,]+ more residents/);
+  await expect(effect).toHaveText(/^Would cut crime in [\d,]+ homes? \([\d,]+ residents?\) by up to \d+$/);
   await expect(effect).toHaveAttribute('data-effect', 'gain');
-  const served = countAfter(await effect.textContent(), 'Would protect');
+  const cut = countAfter(await effect.textContent(), 'Would cut crime in');
   const p = await preview(page);
-  const gain = p?.info?.type === 'placement' && p.info.effect?.type === 'service' ? p.info.effect.gain : null;
-  expect(gain).toMatchObject({ service: 'police', gain: served });
-  expect(served).toBeGreaterThan(0);
-  expect(served).toBeLessThanOrEqual(shortfall);
-  expect(served).toBeLessThanOrEqual(gain!.capacity);
+  const gain = p?.info?.type === 'placement' && p.info.effect?.type === 'police' ? p.info.effect.gain : null;
+  expect(gain).toMatchObject({ strength: 200, radius: 24, homes: cut });
+  expect(cut).toBeGreaterThan(0);
+  expect(cut).toBeLessThanOrEqual(gain!.inReach);
+  // Only homes below full police can gain: their residents are part of the shortfall.
+  expect(gain!.residents).toBeLessThanOrEqual(shortfall);
   expect(errors).toEqual([]);
 });

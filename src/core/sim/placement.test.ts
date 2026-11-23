@@ -46,6 +46,18 @@ describe('placeableTerms', () => {
       for (const d of DEPARTMENTS) applyDepartmentFunding(state, d, level);
       for (const kind of CIVIC_KINDS) {
         const spec = placeableSpec(kind);
+        if (spec.service === 'police') {
+          // A field, no places (P3-05): strength and radius at the funding (AP-17, linear below 100 %).
+          expect(placeableTerms(kind, state.economy.funding)).toMatchObject({
+            kind,
+            upkeep: upkeepAtFunding(spec.upkeep, level),
+            funding: level,
+            capacity: Math.round((spec.strength * level) / 100),
+            nominal: spec.strength,
+            radius: Math.round((spec.radius * level) / 10) / 10,
+          });
+          continue;
+        }
         expect(placeableTerms(kind, state.economy.funding)).toMatchObject({
           kind,
           cost: spec.cost,
@@ -82,8 +94,12 @@ describe('placeableTerms', () => {
 describe('placementGaps', () => {
   it('on a blank map: services lack power and water, far away a road too; parks only need a road', () => {
     const state = blankGame();
-    expect(placementGaps(state, 'police_station', 10, NEAR)).toEqual(['no_power', 'no_water']);
-    expect(placementGaps(state, 'police_station', 10, 20)).toEqual(['no_road', 'no_power', 'no_water']);
+    expect(placementGaps(state, 'fire_station', 10, NEAR)).toEqual(['no_power', 'no_water']);
+    expect(placementGaps(state, 'fire_station', 10, 20)).toEqual(['no_road', 'no_power', 'no_water']);
+    // Police works without a road, power and water (P3-05): only 0 % funding stops it.
+    expect(placementGaps(state, 'police_station', 10, 20)).toEqual([]);
+    applyDepartmentFunding(state, 'police', 0);
+    expect(placementGaps(state, 'police_post', 10, 20)).toEqual(['unfunded']);
     expect(placementGaps(state, 'park', 10, NEAR)).toEqual([]);
     expect(placementGaps(state, 'plaza', 10, 20)).toEqual(['no_road']);
     expect(placementGaps(state, 'coal_plant', 10, NEAR)).toEqual([]);
@@ -130,9 +146,13 @@ describe('placementGaps', () => {
 
 describe('reachRect', () => {
   it('grows the footprint by the reach, clipped to the map; none without a reach', () => {
-    // The proto-2 reach of the rules (bridge until P3-05–P3-07), not the SC4 radius.
-    const r = placeableSpec('police_station').reach;
-    expect(reachRect('police_station', 30, 30, 64, 64)).toEqual({ x: 30 - r, y: 30 - r, w: 3 + 2 * r, h: 2 + 2 * r });
+    // The proto-2 reach of the rules (bridge until P3-06, P3-07), not the SC4 radius.
+    const r = placeableSpec('clinic').reach;
+    expect(reachRect('clinic', 30, 30, 64, 64)).toEqual({ x: 30 - r, y: 30 - r, w: 2 + 2 * r, h: 2 + 2 * r });
+    // Police (P3-05): the tiles whose centres its field may reach — the square around its circle of 24
+    // tiles from the centre (31.5, 31) of a 3×2 at (30, 30).
+    expect(reachRect('police_station', 30, 30, 64, 64)).toEqual({ x: 7, y: 7, w: 49, h: 48 });
+    expect(reachRect('police_headquarters', 0, 0, 32, 32)).toEqual({ x: 0, y: 0, w: 32, h: 32 });
     expect(reachRect('park', 0, 0, 32, 32)).toEqual({ x: 0, y: 0, w: 1 + placeableSpec('park').reach, h: 1 + placeableSpec('park').reach });
     for (const kind of [...UTILITY_KINDS, ...kindsOfRole('waste')]) {
       expect(reachRect(kind, 10, 10, 64, 64), kind).toBeNull();

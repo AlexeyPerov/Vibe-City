@@ -285,7 +285,7 @@ export interface ServiceAllocation {
   /** Consumers with demand, ascending id. */
   consumers: ConsumerCoverage[];
   /**
-   * Active R/C/I without demand of this service (C/I for police) that a working facility reaches,
+   * Active R/C/I without demand of this service (C/I for schools) that a working facility reaches,
    * both with road access, ascending id. Their effect coverage is 1; any other building without demand
    * has 0 — no facility, no effect (P2-D19). They take no capacity.
    */
@@ -404,9 +404,12 @@ export type CityProblemCode =
   | 'forecast_deficit'
   /** Consumers in reach of a working facility of `service` that has no places left (`amount`: unserved units). */
   | 'service_over_capacity'
-  /** Consumers with no facility of `service` within its radius while the city has some (`amount`: unserved units). */
+  /**
+   * Consumers with no facility of `service` within its radius while the city has some (`amount`: unserved
+   * units); police (P3-05): R/C/I the police field does not reach (`amount`: their residents and jobs).
+   */
   | 'service_out_of_range'
-  /** Consumers of `service` while the city has no facility of it at all, built or being built (`amount`: unserved units). */
+  /** Consumers of `service` while the city has no facility of it at all, built or being built (`amount`: unserved units; police: people). */
   | 'service_missing'
   /** Civic buildings stopped for `reason` (`count`: facilities; `affected`: people they left unserved). */
   | 'facility_not_working'

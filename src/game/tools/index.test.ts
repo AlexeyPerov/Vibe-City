@@ -551,7 +551,8 @@ describe('ToolController memo of the moment (P2-D55)', () => {
   it('paused: an anchor computed once while the city stays; any change starts a new moment', () => {
     const t = town();
     const first = effectAt(t, 14, 9);
-    expect(first).toMatchObject({ type: 'service', gain: { gain: 6 * BALANCE.buildings.capacity.R[1] } });
+    // Police has no places (P3-05): the homes whose crime its field would cut.
+    expect(first).toMatchObject({ type: 'police', gain: { homes: 6, residents: 6 * BALANCE.buildings.capacity.R[1] } });
     effectAt(t, 20, 9);
     expect(effectAt(t, 14, 9)).toBe(first); // the same object: kept
     t.session.dispatch({ type: 'buildRoad', path: [{ x: 0, y: 12 }] });
@@ -584,6 +585,6 @@ describe('ToolController memo of the moment (P2-D55)', () => {
     t.session.state.world.power[at(4, HIGHWAY_ROW + 2)] = 1;
     t.session.state.world.water[at(4, HIGHWAY_ROW + 2)] = 1;
     effectAt(t, 20, 9);
-    expect(effectAt(t, 14, 9)).toMatchObject({ type: 'service', gain: { gain: 0 } });
+    expect(effectAt(t, 14, 9)).toMatchObject({ type: 'police', gain: { homes: 0, inReach: 6 } });
   });
 });

@@ -483,7 +483,7 @@ describe('UiBridge city summary and alerts (P2-11)', () => {
     // What was wrong at the start stays quiet.
     const quiet = bridge.notifications.filter((n) => n.key === 'facilities_stopped' || n.key === 'service_overloaded');
     expect(quiet).toEqual([]);
-    bridge.setFunding('police', 0); // the police station stops: a second unfunded facility doubles the cause
+    bridge.setFunding('health', 0); // the clinic stops: a second unfunded facility doubles the cause
     session.step(BALANCE.time.daysPerMonth);
     const alerts = bridge.notifications.filter((n) => n.key === 'facilities_stopped');
     expect(alerts).toHaveLength(1);

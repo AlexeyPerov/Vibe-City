@@ -160,9 +160,12 @@ first steps** at the top of the Controls window (`?`) brings it back.
      today's pollution map, as the next month's update will count it (an incinerator pollutes only while
      it works). Far from homes the smoke is still drawn, and no line comes. Industrial zoning shows the
      same for the industry it will grow (at stage 1, the least it will pollute), a landfill its nuisance
-     within 3 tiles. A **service building** says how many more people it would serve — *Would protect
-     1,189 more residents*, "of 2,300 in its reach without police now" when its capacity or nearer
-     stations leave some short; *Everyone within 12 tiles already has police* when it would add nothing.
+     within 3 tiles. A **service building** says how many more people it would serve — *Would treat
+     1,189 more residents*, "of 2,300 in its reach without health care now" when its capacity or nearer
+     stations leave some short; *Everyone within 16 tiles already has health care* when it would add
+     nothing. A **police station** says in how many homes its strength would cut crime — *Would cut
+     crime in 34 homes (812 residents) by up to 21* — with the crime of every home it reaches counted
+     with and without it.
      The number is the city's service allocation now with the building added, finished and working at
      today's funding — exact for the city as it is, people elsewhere that a relieved station can now take
      included ("Once it works:" when it lacks a road, power or water). A **park** or **plaza** says how
@@ -180,15 +183,19 @@ first steps** at the top of the Controls window (`?`) brings it back.
      pumps stay obstacles — bulldoze those yourself — and so does a landfill that still holds waste. So
      the fix *Build a fire station* in City issues can put the station right inside a district out of
      reach.
-   - **How services work.** Each building serves a limited number of people within its radius, nearest
-     first: a police station protects 2,500 residents within 12 tiles, a fire station covers 5,000
+   - **How services work.** Police has no places (proto-3): each station gives a *strength* — 200 at the
+     centre of a police station, fading to nothing 24 tiles away — and the strengths of stations add up;
+     it works without a road, power or water (a marker shows what it lacks). Crime is bred by homes (less
+     with better education, more with unemployment) and carried by the shops and factories among them;
+     police prevents up to half of it, all it can from strength 100. The other services serve a limited
+     number of people within their radius, nearest first: a fire station covers 5,000
      *risk points* within 12 (homes, shops and — most — factories carry fire risk), a school teaches
      500 pupils within 14 (about one resident in five is a pupil), a hospital treats 4,000 residents
      within 16. A building out of reach of every station is *out of reach* — spare places elsewhere do
      not help it; one in reach of a station whose places are taken is *over capacity*. A
-     service building works only when it is built, has a road to the highway, power and water, and
-     its department's funding is above 0 %; its capacity follows the funding (50 % funding, half the
-     places). Police lowers crime, fire stations lower fire risk and make local fires rarer and less
+     service building of these works only when it is built, has a road to the highway, power and water,
+     and its department's funding is above 0 %; its capacity follows the funding (50 % funding, half the
+     places; for police, half the strength and radius). Police lowers crime, fire stations lower fire risk and make local fires rarer and less
      damaging, schools raise education slowly (years) and hospitals raise health faster (months);
      crime, fire risk, poor education and health and street waste lower a district's desirability,
      good education and health raise it. Shortage penalties start at 1,000 residents and reach full
@@ -302,7 +309,7 @@ tooltip always shows the exact price before you pay.
 | Water pump | $1,400 | $350 | $100 | 250 water; needs 1 power |
 | Small park | $40 | $5 | $10 | Lifts homes and shops within 4 tiles, up to +8 |
 | Plaza (2×2) | $210 | $25 | $20 | Lifts homes and shops within 6 tiles, up to +12 |
-| Police station (3×2) | $250 | $125 | $20 | 2,500 residents within 12 tiles |
+| Police station (3×2) | $250 | $125 | $20 | Strength 200 at its centre, fading out at 24 tiles; needs no road, power or water |
 | Fire station (1×2) | $250 | $125 | $20 | 5,000 risk points within 12 tiles |
 | Primary school (2×2) | $300 | $400 | $30 | 500 pupils within 14 tiles |
 | Clinic (2×2) | $400 | $400 | $40 | 4,000 residents within 16 tiles |

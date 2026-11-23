@@ -6,9 +6,9 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import { placeableSpec, type KindRole } from '../../core/config/civic.ts';
 import type { PlacementClearance } from '../../core/rules/cmd-place.ts';
-import type { DesirabilityHarm, ParkLift, PlacementEffect, ServiceGain } from '../../core/sim/placement-effects.ts';
+import type { DesirabilityHarm, ParkLift, PlacementEffect, PoliceGain, ServiceGain } from '../../core/sim/placement-effects.ts';
 import type { LandfillOutlook, LandfillTerms, PlaceableTerms, PlacementGap, ZoneOutlook } from '../../core/sim/placement.ts';
-import type { Department, PlaceableKind, ServiceKind, ZoneDensity } from '../../core/types.ts';
+import type { AllocatedService, Department, PlaceableKind, ZoneDensity } from '../../core/types.ts';
 import type { DensityChange, ToolFamily, ToolId } from '../../game/tools/index.ts';
 import { PLACED_KIND } from '../../game/tools/place.ts';
 import { formatCount, formatMoney, formatSigned } from '../format.ts';
@@ -71,7 +71,7 @@ export const newToolHints = {
     'Drag over zoned lots to change their density, built or not. Buildings stay; one above the new limit stops growing',
   'place-park': `Lifts nearby homes and shops within ${spec(placed('place-park')).reach} tiles; needs a road`,
   'place-plaza': `Lifts homes and shops within ${spec(placed('place-plaza')).reach} tiles; needs a road`,
-  'place-police': `Protects ${formatCount(spec(placed('place-police')).capacity)} residents within ${spec(placed('place-police')).reach} tiles; ${NEEDS_ALL}`,
+  'place-police': `Cuts crime: strength ${formatCount(spec(placed('place-police')).strength)} at its centre, fading out at ${spec(placed('place-police')).radius} tiles; works without a road, power or water`,
   'place-fire': `Fewer and smaller fires within ${spec(placed('place-fire')).reach} tiles; ${NEEDS_ALL}`,
   'place-school': `Teaches ${formatCount(spec(placed('place-school')).capacity)} pupils within ${spec(placed('place-school')).reach} tiles; ${NEEDS_ALL}`,
   'place-hospital': `Treats ${formatCount(spec(placed('place-hospital')).capacity)} residents within ${spec(placed('place-hospital')).reach} tiles; ${NEEDS_ALL}`,
@@ -102,7 +102,7 @@ const familyHints: Record<ToolFamily, string> = {
 const capacityLines: Partial<Record<KindRole, (capacity: string, radius: number, kind: PlaceableKind) => string>> = {
   power: (c) => `${c} power along connected roads`,
   water: (c) => `${c} water along connected roads`,
-  police: (c, r) => `Protects ${c} residents within ${r} tiles`,
+  police: (c, r) => `Strength ${c} at its centre, fading out at ${formatCount(r)} tiles`,
   fire: (c, r) => `Covers ${c} risk points within ${r} tiles`,
   education: (c, r) => `Teaches ${c} pupils within ${r} tiles`,
   health: (c, r) => `Treats ${c} residents within ${r} tiles`,
@@ -153,17 +153,15 @@ function harmed(h: Pick<DesirabilityHarm, 'homes' | 'shops' | 'lots'>): string |
   return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`;
 }
 
-/** What a service building gives, as "Would …" + the number (`ServiceGain` units). */
-const serviceGains: Record<ServiceKind, (n: string) => string> = {
-  police: (n) => `protect ${n} more residents`,
+/** What a service building gives, as "Would …" + the number (`ServiceGain` units; police: `PoliceGain`, P3-05). */
+const serviceGains: Record<AllocatedService, (n: string) => string> = {
   fire: (n) => `cover ${n} more risk points`,
   education: (n) => `teach ${n} more pupils`,
   health: (n) => `treat ${n} more residents`,
 };
 
-/** What people in reach go without, and who needs it ("needs police"). */
-const serviceLacks: Record<ServiceKind, { without: string; needs: string; has: string }> = {
-  police: { without: 'without police', needs: 'needs police', has: 'has police' },
+/** What people in reach go without, and who needs it ("needs a school"). */
+const serviceLacks: Record<AllocatedService, { without: string; needs: string; has: string }> = {
   fire: { without: 'without fire cover', needs: 'needs fire cover', has: 'has fire cover' },
   education: { without: 'without a school place', needs: 'needs a school', has: 'has a school place' },
   health: { without: 'without health care', needs: 'needs a clinic', has: 'has health care' },
@@ -260,7 +258,7 @@ export const toolTexts = {
       if (!text) return null;
       return { text: e.whileWorking ? `While it works: ${lowerFirst(text)}` : text, tone: 'harm' };
     }
-    const line = e.type === 'service' ? toolTexts.serves(e.gain) : toolTexts.lifts(e.lift);
+    const line = e.type === 'service' ? toolTexts.serves(e.gain) : e.type === 'police' ? toolTexts.polices(e.gain) : toolTexts.lifts(e.lift);
     if (!line) return null;
     return { text: stopped && line.tone === 'gain' ? `Once it works: ${lowerFirst(line.text)}` : line.text, tone: line.tone };
   },
@@ -293,6 +291,20 @@ export const toolTexts = {
     const text = `Would ${serviceGains[g.service](formatCount(g.gain))}`;
     return {
       text: g.unservedInReach > g.gain ? `${text} of ${formatCount(g.unservedInReach)} in its reach ${lack.without} now` : text,
+      tone: 'gain',
+    };
+  },
+  /**
+   * A police building (P3-05): the homes whose crime its field would cut, by how much at most. `null` at 0 %
+   * funding (the warning says it).
+   */
+  polices: (g: PoliceGain): { text: string; tone: 'gain' | 'muted' } | null => {
+    if (!g.source) return null;
+    const r = formatCount(Math.round(g.radius));
+    if (g.inReach === 0) return { text: `No homes within ${r} tiles yet`, tone: 'muted' };
+    if (g.homes === 0) return { text: `Homes within ${r} tiles already have all the police can do`, tone: 'muted' };
+    return {
+      text: `Would cut crime in ${plural(g.homes, 'home', 'homes')} (${plural(g.residents, 'resident', 'residents')}) by up to ${formatCount(g.most)}`,
       tone: 'gain',
     };
   },

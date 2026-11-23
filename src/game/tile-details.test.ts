@@ -155,17 +155,22 @@ describe('describeTile', () => {
 
   it('a service facility says whether it works and why not: power, water, funding (P2-04)', () => {
     const state = blankGame();
-    stampPlaceable(state, 'police_station', 2, HIGHWAY_ROW + 1); // 3×2: tiles 2..4 × 5..6
+    stampPlaceable(state, 'fire_station', 2, HIGHWAY_ROW + 1); // 1×2: tiles 2 × 5..6
+    stampPlaceable(state, 'police_station', 4, HIGHWAY_ROW + 1); // 3×2: tiles 4..6 × 5..6
     recomputeUtilities(state);
-    const status = (): unknown => describeTile(state, 3, HIGHWAY_ROW + 2)?.building?.status;
+    const status = (): unknown => describeTile(state, 2, HIGHWAY_ROW + 2)?.building?.status;
+    const police = () => describeTile(state, 5, HIGHWAY_ROW + 2)?.building;
     expect(status()).toBe('no_power');
+    // Police works without power and water (P3-05): it says what it lacks.
+    expect(police()).toMatchObject({ status: 'working', facility: { shortages: ['no_power', 'no_water'] } });
     stampPlant(state);
     recomputeUtilities(state);
     expect(status()).toBe('no_water');
     stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
     recomputeUtilities(state);
-    expect(describeTile(state, 3, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'working', upkeep: placeableSpec('police_station').upkeep });
-    applyDepartmentFunding(state, 'police', 0);
+    expect(describeTile(state, 2, HIGHWAY_ROW + 2)?.building).toMatchObject({ status: 'working', upkeep: placeableSpec('fire_station').upkeep });
+    expect(police()).toMatchObject({ status: 'working', facility: { shortages: [] } });
+    applyDepartmentFunding(state, 'fire', 0);
     expect(status()).toBe('unfunded');
   });
 });
@@ -180,6 +185,11 @@ describe('describeTile: proto-2 diagnostics (P2-11)', () => {
     const zone = tile.building!.zoneInfo!;
     const allocation = allocateServices(state);
     for (const s of zone.services) {
+      if (s.service === 'police') {
+        // A field, no places (P3-05): the unfunded station would reach it.
+        expect(s).toMatchObject({ demand: 0, strength: 0, gap: 'not_working' });
+        continue;
+      }
       const c = allocation[s.service].consumers.find((x) => x.id === house.id)!;
       expect(s).toMatchObject({ demand: c.demand, served: c.served, gap: c.gap });
     }
@@ -212,13 +222,14 @@ describe('describeTile: proto-2 diagnostics (P2-11)', () => {
 
   it('a civic building: status, funding, capacity, load and upkeep at its funding; a park its effect', () => {
     const { state, police, school, hospital } = troubleTown();
-    const p = describeTile(state, police.x, police.y)!.building!;
+    const p = describeTile(state, hospital.x, hospital.y)!.building!;
     expect(p.facility).toMatchObject({ status: 'working', funding: 10, overloaded: true });
-    expect(p.upkeep).toBe(upkeepAtFunding(placeableSpec('police_station').upkeep, 10));
-    expect(p.upkeepFull).toBe(placeableSpec('police_station').upkeep);
+    expect(p.upkeep).toBe(Math.round(placeableSpec('clinic').upkeep * 0.1));
+    expect(p.upkeepFull).toBe(placeableSpec('clinic').upkeep);
     expect(describeTile(state, school.x, school.y)!.building!.facility!.status).toBe('no_road');
-    expect(describeTile(state, hospital.x + 1, hospital.y + 1)!.building!.facility!.status).toBe('unfunded');
-    expect(describeTile(state, police.x, police.y)!.breakdown).toBeNull();
+    expect(describeTile(state, police.x + 1, police.y + 1)!.building!.facility!.status).toBe('unfunded');
+    expect(describeTile(state, police.x, police.y)!.building!.upkeep).toBe(upkeepAtFunding(placeableSpec('police_station').upkeep, 0));
+    expect(describeTile(state, hospital.x, hospital.y)!.breakdown).toBeNull();
 
     const park = stampBuilding(state, { kind: 'park', x: 13, y: 9 });
     const parkTile = describeTile(state, park.x, park.y)!;

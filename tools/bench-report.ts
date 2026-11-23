@@ -1,6 +1,7 @@
 // Results of `npm run bench` (tools/bench.ts, T19, P2-13): statistics, the console table and the
 // PASS/FAIL rows of the proto-2 PLAN §7 that a Node run checks.
 
+import type { CoverageService } from '../src/core/sim/coverage-field.ts';
 import type { ServiceKind } from '../src/core/types.ts';
 import type { SimMapSize } from '../src/core/state.ts';
 import type { StrategyName } from './strategies/index.ts';
@@ -103,6 +104,16 @@ export interface ServicePairs {
   ms: number;
 }
 
+/** One full rebuild of a coverage field of the city (P3-05): stations, the tiles their circles cover, time. */
+export interface FieldResult {
+  service: CoverageService;
+  sources: number;
+  /** Σ π r² of the stations: the tiles a rebuild visits. */
+  tiles: number;
+  /** One rebuild (sources and field), median of 9. */
+  ms: number;
+}
+
 export interface ScenarioResult extends Scenario {
   name: string;
   seed: number | null;
@@ -121,6 +132,7 @@ export interface ScenarioResult extends Scenario {
   daily: Record<string, Stats>;
   monthly: Record<string, Stats>;
   services: ServicePairs[];
+  fields: FieldResult[];
   edits: EditResult[];
   save: SaveResult;
   saveParts: SavePartsResult;
@@ -159,6 +171,9 @@ export function printScenario(r: ScenarioResult, log: (s: string) => void): void
         `${s.admissible} pairs of ${s.allPairs} all-pairs, served ${s.served} of ${s.demand}, allocate ${s.ms.toFixed(2)} ms`,
     );
   }
+  for (const f of r.fields) {
+    log(`  ${f.service.padEnd(9)} field: ${String(f.sources).padStart(3)} stations, ~${f.tiles} tiles, rebuild ${f.ms.toFixed(3)} ms`);
+  }
   for (const e of r.edits) log(`  edit ${e.name.padEnd(23)} ${ms(e.ms)}   (${e.ms.n} edits)`);
   log(`  save ${r.save.serializeMs.toFixed(1)} ms, load ${r.save.loadMs.toFixed(1)} ms, ${Math.round(r.save.bytes / 1024)} KB; hash ${r.hash}`);
   const p = r.saveParts;
@@ -169,7 +184,7 @@ export function printScenario(r: ScenarioResult, log: (s: string) => void): void
 }
 
 export function printScaling(rows: readonly ScalingResult[], log: (s: string) => void): void {
-  log('\nAllocation scaling (one service, synthetic map, catalogue police stations)');
+  log('\nAllocation scaling (one service, synthetic map, catalogue clinics)');
   log('  map    facilities  consumers  admissible pairs   all-pairs    allocate ms');
   for (const r of rows) {
     log(
@@ -226,6 +241,17 @@ export function checks(results: readonly ScenarioResult[]): Check[] {
       actual: `${f(r.month.p95)} ms (max ${f(r.month.max)})`,
       pass: month === undefined ? null : r.month.p95 <= month,
     });
+    // A coverage field is rebuilt within one tick when a station, its funding, a strike or its road changes
+    // (PLAN proto-3 §8: by change, not every tick): the rebuild must fit the ordinary tick budget.
+    for (const field of r.fields) {
+      if (field.sources === 0) continue;
+      out.push({
+        metric: `${field.service[0]!.toUpperCase()}${field.service.slice(1)} field rebuild, ${r.name}`,
+        budget: tick === undefined ? 'no budget' : `≤ ${tick} ms`,
+        actual: `${f(field.ms)} ms (${field.sources} stations)`,
+        pass: tick === undefined ? null : field.ms <= tick,
+      });
+    }
     if (r.size === 64 || r.size === 128) {
       const scale = r.size === 128 ? 4 : 1;
       const note = scale > 1 ? ' (×4 area)' : '';

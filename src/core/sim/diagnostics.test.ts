@@ -36,9 +36,12 @@ describe('zoneDiagnostics (P2-11)', () => {
     for (const b of [...near, ...far]) {
       const d = zoneDiagnostics(state, ctx, b);
       for (const s of d.services) {
+        if (s.service === 'police') continue; // a field, no places (P3-05): below
         const c = services[s.service].consumers.find((x) => x.id === b.id)!;
         expect({ demand: s.demand, served: s.served, gap: s.gap }).toEqual({ demand: c.demand, served: c.served, gap: c.gap });
       }
+      // The unfunded police station would reach every house: none has police, for that reason.
+      expect(d.services.find((s) => s.service === 'police')).toMatchObject({ demand: 0, strength: 0, coverage: 0, gap: 'not_working', reached: false });
       expect(d.crime).toBe(risks.get(b.id)!.crime);
       expect(d.fireRisk).toBe(risks.get(b.id)!.fireRisk);
       const edu = d.services.find((s) => s.service === 'education')!;
@@ -47,22 +50,47 @@ describe('zoneDiagnostics (P2-11)', () => {
     // The southern houses: street waste over the harmless backlog, with its penalties.
     const south = zoneDiagnostics(state, ctx, far[0]!);
     expect(south.backlog).toMatchObject({ units: 12, free: W.street.freePerBuilding, reachable: true, desirability: -8, health: -8, fireRisk: 8 });
-    expect(south.services.find((s) => s.service === 'police')!.gap).toBe('out_of_range');
+    expect(south.services.find((s) => s.service === 'health')!.gap).toBe('out_of_range');
   });
 
   it('a building without demand of a service is "not needed": reached or not, never 100% served', () => {
     const state = blankGame();
     stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
-    civic(state, 'police_station', 2, HIGHWAY_ROW + 1);
+    civic(state, 'primary_school', 2, HIGHWAY_ROW + 1);
     const shop = lot(state, 5, HIGHWAY_ROW + 1, { kind: 'C' });
     const far = lot(state, 26, HIGHWAY_ROW + 1, { kind: 'C' });
     recomputeUtilities(state);
-    const police = (id: number) => zoneDiagnostics(state, diagnosticsContext(state), state.buildingIndex.get(id)!).services.find((s) => s.service === 'police')!;
-    expect(police(shop.id)).toMatchObject({ demand: 0, gap: 'not_needed', reached: true, coverage: 1 });
-    expect(police(far.id)).toMatchObject({ demand: 0, gap: 'not_needed', reached: false, coverage: 0 });
+    const school = (id: number) => zoneDiagnostics(state, diagnosticsContext(state), state.buildingIndex.get(id)!).services.find((s) => s.service === 'education')!;
+    expect(school(shop.id)).toMatchObject({ demand: 0, gap: 'not_needed', reached: true, coverage: 1, strength: null });
+    expect(school(far.id)).toMatchObject({ demand: 0, gap: 'not_needed', reached: false, coverage: 0 });
     // Shops have no education or health indicators.
     expect(zoneDiagnostics(state, diagnosticsContext(state), shop)).toMatchObject({ education: null, health: null });
+  });
+
+  it('police (P3-05): the strength of the field on the footprint and the share of crime it prevents; why there is none', () => {
+    const state = blankGame();
+    const station = civic(state, 'police_station', 2, HIGHWAY_ROW + 1); // no power or water: works all the same
+    const shop = lot(state, 5, HIGHWAY_ROW + 1, { kind: 'C' });
+    const home = lot(state, 18, HIGHWAY_ROW + 1);
+    const far = lot(state, 30, HIGHWAY_ROW + 1);
+    const ctx = diagnosticsContext(state);
+    const police = (b: typeof shop) => zoneDiagnostics(state, ctx, b).services.find((s) => s.service === 'police')!;
+    const near = ctx.crime.strength.get(shop.id)!;
+    expect(near).toBeGreaterThan(BALANCE.crime.suppression.full);
+    expect(police(shop)).toMatchObject({ demand: 0, served: 0, gap: 'none', reached: true, coverage: 1, strength: near });
+    const mid = police(home);
+    expect(mid.strength!).toBeGreaterThan(0);
+    expect(mid.strength!).toBeLessThan(BALANCE.crime.suppression.full);
+    expect(mid.coverage).toBeCloseTo(mid.strength! / BALANCE.crime.suppression.full, 10);
+    expect(police(far)).toMatchObject({ gap: 'out_of_range', reached: false, strength: 0, coverage: 0 });
+    // Unfunded: the houses its field would reach have no police because it does not work.
+    applyDepartmentFunding(state, 'police', 0);
+    const stopped = diagnosticsContext(state);
+    expect(zoneDiagnostics(state, stopped, shop).services.find((s) => s.service === 'police')).toMatchObject({ gap: 'not_working', strength: 0 });
+    expect(zoneDiagnostics(state, stopped, far).services.find((s) => s.service === 'police')).toMatchObject({ gap: 'out_of_range' });
+    expect(zoneDiagnostics(state, stopped, home).crime).toBe(stopped.crime.byId.get(home.id));
+    expect(station.state).toBe('active');
   });
 
   it('density: what the lot allows and whether the building stands above it', () => {
@@ -88,9 +116,9 @@ describe('facilityDiagnostics (P2-11)', () => {
   it('status, funding, capacity, what it serves of the demand in its reach, overload', () => {
     const { state, police, school, hospital } = troubleTown();
     const ctx = diagnosticsContext(state);
-    const d = facilityDiagnostics(state, ctx, police);
-    const spec = placeableSpec('police_station');
-    const a = allocateServices(state).police;
+    const d = facilityDiagnostics(state, ctx, hospital);
+    const spec = placeableSpec('clinic');
+    const a = allocateServices(state).health;
     // Independent: the demand of consumers with a road within its reach.
     let demand = 0;
     let unserved = 0;
@@ -102,7 +130,8 @@ describe('facilityDiagnostics (P2-11)', () => {
     }
     expect(d).toMatchObject({
       status: 'working',
-      department: 'police',
+      shortages: [],
+      department: 'health',
       funding: 10,
       nominal: spec.capacity,
       effective: effectiveCapacity(spec.capacity, 10),
@@ -115,7 +144,33 @@ describe('facilityDiagnostics (P2-11)', () => {
     });
     expect(d.upkeep).toBeLessThan(spec.upkeep);
     expect(facilityDiagnostics(state, ctx, school)).toMatchObject({ status: 'no_road', effective: 0, served: 0, overloaded: false });
-    expect(facilityDiagnostics(state, ctx, hospital)).toMatchObject({ status: 'unfunded', funding: 0, effective: 0 });
+    expect(facilityDiagnostics(state, ctx, police)).toMatchObject({ status: 'unfunded', funding: 0, effective: 0, radius: 0 });
+  });
+
+  it('police (P3-05): strength at its centre and the radius of its field at its funding, what it works without', () => {
+    const state = blankGame();
+    const station = civic(state, 'police_headquarters', 2, HIGHWAY_ROW + 1); // no power or water
+    const remote = civic(state, 'police_post', 20, 20); // no road either
+    const ctx = diagnosticsContext(state);
+    const spec = placeableSpec('police_headquarters');
+    expect(facilityDiagnostics(state, ctx, station)).toMatchObject({
+      status: 'working',
+      shortages: ['no_power', 'no_water'],
+      service: 'police',
+      nominal: 300,
+      effective: 300,
+      radius: 37,
+      served: null,
+      demandInReach: null,
+      unservedInReach: null,
+      overloaded: false,
+      upkeepFull: spec.upkeep,
+    });
+    expect(facilityDiagnostics(state, ctx, remote).shortages).toEqual(['no_road', 'no_power', 'no_water']);
+    applyDepartmentFunding(state, 'police', 50);
+    expect(facilityDiagnostics(state, diagnosticsContext(state), station)).toMatchObject({ funding: 50, effective: 150, radius: 18.5 });
+    state.economy.strikes.police = { untilTick: 9999 };
+    expect(facilityDiagnostics(state, diagnosticsContext(state), station)).toMatchObject({ effective: 30, radius: 3.7 });
   });
 });
 

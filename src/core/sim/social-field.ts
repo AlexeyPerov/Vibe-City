@@ -4,7 +4,8 @@
 // around them — not only the buildings it serves. Terms by the tile's zone weights (no zone: R):
 // - health, education (of active R): a bonus above `neutral` up to the effect at 100, a penalty below
 //   it down to the negative effect at 0;
-// - crime, fire risk (of active R/C/I): `value / 100` of the (negative) effect. Fire risk here leaves
+// - crime, fire risk (of active R/C/I): `value / 100` of the (negative) effect — crime as `cityCrime`
+//   gives it (bred by homes, suppressed by the police field, proto-3 P3-05). Fire risk here leaves
 //   street waste out — waste has its own term, so one backlog is not charged twice;
 // - waste: street backlog pressure of R/C/I buildings (any state) and street piles, by
 //   `streetWastePressure` — not ramped, the threshold per building lets a small town build collection;
@@ -23,7 +24,7 @@ import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { squareSum, summedArea, type SummedArea } from '../world/summed-area.ts';
 import { coverageMap } from './service-allocation.ts';
 import type { CityServices } from './services.ts';
-import { crimeOf, fireRiskOf } from './social.ts';
+import { cityCrime, fireRiskOf } from './social.ts';
 import { streetWastePressure } from './waste-effects.ts';
 
 const S = BALANCE.social;
@@ -155,7 +156,7 @@ function prefix(width: number, height: number, sums: Float64Array): SummedArea {
   return { width, height, sums };
 }
 
-/** Prepares the social terms of every tile from the state and the given allocation of the four services. */
+/** Prepares the social terms of every tile from the state, the given allocations and the police field of the moment. */
 export function socialInputs(state: GameState, services: CityServices): SocialInputs {
   const { world } = state;
   const { width, height } = world;
@@ -168,15 +169,14 @@ export function socialInputs(state: GameState, services: CityServices): SocialIn
       : null;
   let homes: Tables | null = null;
   let risks: Tables | null = null;
-  const police = coverageMap(services.police);
+  const crimes = cityCrime(state).byId;
   const fire = coverageMap(services.fire);
-  const { unemployment } = state.stats;
   for (const b of state.buildings) {
     if (!isZoneKey(b.kind)) continue;
     if (waste) waste.stamp(b.x, b.y, b.w, b.h, b.waste > free ? streetWastePressure(b.waste).desirability : 0);
     if (b.state !== 'active') continue;
     if (b.kind === 'R') (homes ??= new Tables(width, height, 2)).stamp(b.x, b.y, b.w, b.h, b.health, b.education);
-    const crime = crimeOf(b.kind, police.get(b.id) ?? 0, unemployment);
+    const crime = crimes.get(b.id) ?? 0;
     const risk = fireRiskOf(b.kind, stageKeyOf(b), fire.get(b.id) ?? 0);
     (risks ??= new Tables(width, height, 2)).stamp(b.x, b.y, b.w, b.h, crime, risk);
   }

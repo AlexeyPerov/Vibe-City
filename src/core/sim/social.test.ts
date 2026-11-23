@@ -7,19 +7,26 @@ import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlant } from '../rules/test
 import { createNewGame, type GameState } from '../state.ts';
 import type { CivicKind } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
+import { capacityOf } from './economy.ts';
+import { desirabilityTermsAt } from './fields.ts';
 import { allocateServices } from './services.ts';
 import {
+  cityCrime,
   cityRisks,
-  crimeOf,
+  criminality,
   educationTarget,
   fireRiskOf,
   grownIndicators,
   healthTarget,
+  homeCrime,
   mergedIndicators,
   servicesSystem,
   socialMonthly,
   socialSystem,
   stepIndicator,
+  suppressedCrime,
+  suppression,
+  unemploymentCrime,
 } from './social.ts';
 import { stepTick, type SimSystem } from './tick.ts';
 import { recomputeUtilities, utilitiesSystem } from './utilities.ts';
@@ -198,8 +205,9 @@ describe('education and health over time in a city', () => {
 
     const empty = createNewGame({ seed: 3, size: 32 });
     const services = socialMonthly(empty);
-    expect(services.police.demand).toBe(0);
+    expect(services.education.demand).toBe(0);
     expect(cityRisks(empty, services)).toEqual([]);
+    expect(cityCrime(empty).byId.size).toBe(0);
   });
 
   it('is deterministic: the same city and commands give the same hash; allocation alone changes nothing', () => {
@@ -217,16 +225,6 @@ describe('education and health over time in a city', () => {
 });
 
 describe('crime and fire risk (GAME_DESIGN §3.3)', () => {
-  it('crime: base by zone, plus unemployment, minus police coverage; bounded 0..100', () => {
-    expect(crimeOf('R', 0, 0)).toBe(S.crime.base.R);
-    expect(crimeOf('I', 0, 0)).toBe(S.crime.base.I);
-    expect(crimeOf('R', 1, 0)).toBe(Math.round(25 * (1 - S.crime.policeReduction)));
-    expect(crimeOf('R', 0, 0.1)).toBe(25 + 6);
-    expect(crimeOf('C', 0.5, 0.2)).toBe(Math.round((30 + 12) * (1 - 0.75 * 0.5)));
-    expect(crimeOf('R', 0, 5, 500)).toBe(100);
-    expect(crimeOf('R', 9, 0)).toBe(crimeOf('R', 1, 0));
-  });
-
   it('fire risk: base by zone and stage, minus fire coverage; bounded 0..100', () => {
     expect(fireRiskOf('R', 1, 0)).toBe(15);
     expect(fireRiskOf('I', 'big', 0)).toBe(50);
@@ -235,23 +233,121 @@ describe('crime and fire risk (GAME_DESIGN §3.3)', () => {
     expect(fireRiskOf('C', 3, 0, 1000)).toBe(100);
   });
 
-  it('in the city: police lowers crime of housing it serves and of shops it reaches; nothing out of reach', () => {
+  it('in the city: a fire station lowers the fire risk of what it serves', () => {
     const state = blankGame();
     stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
-    civic(state, 'police_station', 2, ROW);
     civic(state, 'fire_station', 2, ROW + 2);
     const near = stampBuilding(state, { kind: 'R', x: 6, y: ROW });
     const shop = stampBuilding(state, { kind: 'C', x: 8, y: ROW });
     const farHouse = stampBuilding(state, { kind: 'R', x: 22, y: ROW });
-    const farShop = stampBuilding(state, { kind: 'C', x: 24, y: ROW });
     recomputeUtilities(state);
     const risks = new Map(cityRisks(state, allocateServices(state)).map((r) => [r.id, r]));
-    expect(risks.get(near.id)!.crime).toBeLessThan(risks.get(farHouse.id)!.crime);
-    expect(risks.get(shop.id)!.crime).toBeLessThan(risks.get(farShop.id)!.crime);
-    expect(risks.get(farShop.id)!.crime).toBe(crimeOf('C', 0, 0));
     expect(risks.get(near.id)!.fireRisk).toBeLessThan(risks.get(farHouse.id)!.fireRisk);
     expect(risks.get(shop.id)!.fireRisk).toBe(fireRiskOf('C', 1, 1));
+  });
+});
+
+const CR = BALANCE.crime;
+
+describe('crime bred by homes (P3-05, GAME_DESIGN proto-3 §10, AP-05, AP-06)', () => {
+  it('criminality: 15 % at education 0, 11 % at 50, 0 at 100 (the SC4 middle class over EQ 0–200), linear between', () => {
+    expect([0, 25, 50, 75, 100].map(criminality)).toEqual([15, 13, 11, 5.5, 0]);
+    expect(criminality(-5)).toBe(15);
+    expect(criminality(140)).toBe(0);
+  });
+
+  it('unemployment adds up to 10 points, reached at a 20 % jobless share', () => {
+    expect([0, 0.05, 0.1, 0.2, 0.6, -1].map(unemploymentCrime)).toEqual([0, 2.5, 5, 10, 10, 0]);
+  });
+
+  it('a home: criminality plus unemployment, times the ordinances, on the scale 25 % = 100', () => {
+    expect(CR.fullScale).toBe(25);
+    expect(homeCrime(50, 0)).toBe(44);
+    expect(homeCrime(0, 0.2)).toBe(100);
+    expect(homeCrime(100, 0)).toBe(0);
+    expect(homeCrime(50, 0.1, 0.95 ** 3)).toBeCloseTo(((11 + 5) * 0.95 ** 3 * 100) / 25, 10);
+    // Gambling may take it past 100 before the police; the index is capped after.
+    expect(homeCrime(0, 0.2, 1.2)).toBeCloseTo(120, 10);
+    expect(suppressedCrime(120, 0)).toBe(100);
+  });
+
+  it('suppression: linear up to strength 100, never more than 50 %', () => {
+    expect([0, -3, 20, 50, 100, 200, 600].map(suppression)).toEqual([0, 0, 0.1, 0.25, 0.5, 0.5, 0.5]);
+    for (let s = 0; s <= 1000; s += 7) expect(suppression(s)).toBeLessThanOrEqual(CR.suppression.max);
+    // With police a home keeps at least half of its crime (rounded): never more than twice apart.
+    for (let raw = 0; raw <= 100; raw += 3) {
+      for (const s of [0, 40, 100, 400]) {
+        expect(suppressedCrime(raw, s)).toBeGreaterThanOrEqual(Math.floor(raw / 2));
+        expect(suppressedCrime(raw, s)).toBeLessThanOrEqual(Math.round(raw));
+      }
+    }
+  });
+
+  /** A town with power and water, unemployment `jobless`. */
+  function crimeTown(jobless = 0): GameState {
+    const state = blankGame();
+    stampPlant(state);
+    stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+    recomputeUtilities(state);
+    state.stats.unemployment = jobless;
+    return state;
+  }
+
+  it('shops and factories breed none: without homes within 3 tiles their crime is 0', () => {
+    const state = crimeTown(0.2);
+    const shop = stampBuilding(state, { kind: 'C', x: 6, y: ROW });
+    const factory = stampBuilding(state, { kind: 'I', x: 12, y: ROW + 4 });
+    const home = stampBuilding(state, { kind: 'R', x: 10, y: ROW, education: 0 }); // 4 tiles from the shop
+    const crime = cityCrime(state);
+    expect(crime.byId.get(shop.id)).toBe(0);
+    expect(crime.byId.get(factory.id)).toBe(0);
+    expect(crime.byId.get(home.id)).toBe(100);
+  });
+
+  it('next to homes: the mean crime of the homes within 3 tiles, weighted by residents', () => {
+    const state = crimeTown();
+    const shop = stampBuilding(state, { kind: 'C', x: 10, y: ROW + 4 });
+    const small = stampBuilding(state, { kind: 'R', x: 7, y: ROW + 4, level: 1, education: 0 }); // 3 tiles west
+    const big = stampBuilding(state, { kind: 'R', x: 12, y: ROW + 5, level: 3, education: 50 }); // 2 tiles away
+    stampBuilding(state, { kind: 'R', x: 20, y: ROW + 4, level: 3, education: 100 }); // 10 tiles: not in its district
+    const crime = cityCrime(state);
+    const [a, b] = [capacityOf('R', 1), capacityOf('R', 3)];
+    const mean = (homeCrime(0, 0) * a + homeCrime(50, 0) * b) / (a + b);
+    expect(crime.raw.get(shop.id)).toBeCloseTo(mean, 10);
+    expect(crime.byId.get(shop.id)).toBe(Math.round(mean));
+    expect(crime.byId.get(small.id)).toBe(60);
+    expect(crime.byId.get(big.id)).toBe(44);
+  });
+
+  it('police prevents up to half: homes and shops near a station, less the farther, nothing beyond its radius', () => {
+    const state = crimeTown();
+    civic(state, 'police_station', 2, ROW); // centre (3.5, ROW + 1), radius 24, needs no power or water
+    const near = stampBuilding(state, { kind: 'R', x: 5, y: ROW, education: 40 });
+    const shop = stampBuilding(state, { kind: 'C', x: 6, y: ROW });
+    const mid = stampBuilding(state, { kind: 'R', x: 18, y: ROW, education: 40 });
+    const far = stampBuilding(state, { kind: 'R', x: 29, y: ROW + 6, education: 40 });
+    const crime = cityCrime(state);
+    const raw = homeCrime(40, 0);
+    expect(crime.byId.get(far.id)).toBe(Math.round(raw));
+    expect(crime.byId.get(near.id)).toBe(Math.round(raw / 2));
+    expect(crime.byId.get(mid.id)).toBeGreaterThan(crime.byId.get(near.id)!);
+    expect(crime.byId.get(mid.id)).toBeLessThan(crime.byId.get(far.id)!);
+    expect(crime.byId.get(shop.id)).toBeLessThan(Math.round(crime.raw.get(shop.id)!));
+    for (const b of [near, mid, far]) expect(crime.byId.get(b.id)! * 2).toBeGreaterThanOrEqual(Math.round(raw) - 1);
+    // The risks the city reads are these numbers.
+    const risks = new Map(cityRisks(state, allocateServices(state)).map((r) => [r.id, r.crime]));
+    for (const b of [near, shop, mid, far]) expect(risks.get(b.id)).toBe(crime.byId.get(b.id));
+  });
+
+  it('ordinances multiply it: three against crime ×0.95³, gambling ×1.20', () => {
+    const state = crimeTown();
+    const home = stampBuilding(state, { kind: 'R', x: 6, y: ROW, education: 20 });
+    const before = cityCrime(state).raw.get(home.id)!;
+    state.economy.ordinances = ['curfew', 'neighborhood_watch', 'youth_sports'];
+    expect(cityCrime(state).raw.get(home.id)).toBeCloseTo(before * 0.95 ** 3, 10);
+    state.economy.ordinances = ['gambling'];
+    expect(cityCrime(state).raw.get(home.id)).toBeCloseTo(before * 1.2, 10);
   });
 });
 
@@ -270,5 +366,40 @@ describe('carrying indicators over (GAME_DESIGN §3.3)', () => {
     expect(mergedIndicators([])).toEqual(S.neutral);
     const shop = { ...part(10, 10), kind: 'C' as const };
     expect(mergedIndicators([shop, shop, shop, shop])).toEqual(S.neutral);
+  });
+});
+
+describe('police in a closing city: a paired scenario (P3-05, K08)', () => {
+  /** A street of homes with power and water, unemployment 10 %, past the penalty ramp; with or without a police station. */
+  function street(police: boolean): { state: GameState; homes: Building[] } {
+    const state = blankGame();
+    stampPlant(state);
+    stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+    const homes: Building[] = [];
+    for (let x = 2; x < 24; x += 2) homes.push(stampBuilding(state, { kind: 'R', x, y: ROW, level: 2, education: 30 }));
+    if (police) civic(state, 'police_station', 10, ROW + 2);
+    recomputeUtilities(state);
+    state.stats.unemployment = 0.1;
+    state.stats.population = 5000;
+    return { state, homes };
+  }
+
+  it('the same street over three month closes: police lowers crime at most by half, and the crime term of desirability with it', () => {
+    const MONTHLY: SimSystem[] = [utilitiesSystem, servicesSystem, socialSystem];
+    const runs = [false, true].map((police) => {
+      const { state, homes } = street(police);
+      for (let m = 0; m < 3; m++) for (let d = 0; d < DAYS; d++) stepTick(state, [], MONTHLY);
+      state.stats.unemployment = 0.1;
+      state.stats.population = 5000;
+      const crime = cityCrime(state).byId;
+      return { state, crimes: homes.map((h) => crime.get(h.id)!), desirability: homes.map((h) => desirabilityTermsAt(state, h.x, h.y).crime) };
+    });
+    const [without, withPolice] = runs as [(typeof runs)[0], (typeof runs)[0]];
+    for (let k = 0; k < without.crimes.length; k++) {
+      expect(withPolice.crimes[k]!).toBeLessThan(without.crimes[k]!);
+      expect(withPolice.crimes[k]! * 2).toBeGreaterThanOrEqual(without.crimes[k]! - 1);
+      expect(withPolice.desirability[k]!).toBeGreaterThan(without.desirability[k]!);
+    }
+    expect(without.crimes.every((c) => c > 0)).toBe(true);
   });
 });

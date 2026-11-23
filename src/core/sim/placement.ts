@@ -1,6 +1,6 @@
 // What a building or a landfill would have at a spot if it stood there now (P2-09 tool preview,
 // ARCHITECTURE proto-2 §3): monthly upkeep at the department's current funding, capacity at that
-// funding, reach, and what it would lack to work. Nothing here is a formula of its own: upkeep is
+// funding (police: the strength of its field, P3-05), reach, and what it would lack to work. Nothing here is a formula of its own: upkeep is
 // `upkeepAtFunding` of one building, and for landfill the change of the waste line (`lineUpkeepChange`,
 // the line is rounded once a month as the close rounds it, P3-D04),
 // capacity `effectiveCapacity`, and the needs are those of `facilityStatus` (road access, power and
@@ -20,7 +20,8 @@ import { RoadType, type PlaceableKind, type TileIndex, type TileRect } from '../
 import { footprintTiles, type Building } from '../world/buildings.ts';
 import type { World } from '../world/world.ts';
 import { effectiveCapacity, exactUpkeepAtFunding, kindUpkeepAt, lineUpkeepChange, roundMoney, upkeepAtFunding } from './finance.ts';
-import { initialFunding } from './funding.ts';
+import { coverageSource, sourceBox } from './coverage-field.ts';
+import { fundingEffect, initialFunding } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { serviceCapacity } from './services.ts';
 import { inNetwork, spareCapacity, type Resource } from './utilities.ts';
@@ -37,11 +38,17 @@ export interface PlaceableTerms {
   upkeep: number;
   /** Funding percent of its department; `null` for utilities (fixed upkeep, fixed output). */
   funding: number | null;
-  /** Capacity at that funding (`effectiveCapacity`) once working; utilities: their output. */
+  /**
+   * Capacity at that funding (`effectiveCapacity`) once working; utilities: their output; police: the
+   * strength at the centre of its field (P3-05, the `coverage` curve), rounded.
+   */
   capacity: number;
-  /** Capacity at 100% funding (the catalog's). */
+  /** Capacity at 100% funding (the catalog's); police: its catalog strength. */
   nominal: number;
-  /** Chebyshev reach from the nearest footprint tile; 0 — the whole road network (or no reach). */
+  /**
+   * Chebyshev reach from the nearest footprint tile; 0 — the whole road network (or no reach). Police: the
+   * radius of its field at that funding, tiles from the centre (Euclidean), one decimal.
+   */
   radius: number;
   /** Days of construction before it works (0: at once, the utilities). */
   buildDays: number;
@@ -58,10 +65,18 @@ export function placeableTerms(kind: PlaceableKind, funding: Readonly<FundingLev
   // Its staff funding: its own starts at the department's level (`initialFunding`), the rest follow it.
   const start = initialFunding(funding, kind);
   const staff = spec.buildingFunding ? start.funding : (level ?? 100);
+  const upkeep = level === null ? spec.upkeep : roundMoney(kindUpkeepAt(kind, staff, start.fleetFunding));
+  if (spec.service === 'police') {
+    // A coverage field, not places (P3-05): strength and radius follow the funding curve.
+    const factor = fundingEffect(kind, staff);
+    const capacity = Math.round(spec.strength * factor);
+    const radius = Math.round(spec.radius * factor * 10) / 10;
+    return { kind, cost: spec.cost, upkeep, funding: level, capacity, nominal: spec.strength, radius, buildDays: spec.buildDays };
+  }
   return {
     kind,
     cost: spec.cost,
-    upkeep: level === null ? spec.upkeep : roundMoney(kindUpkeepAt(kind, staff, start.fleetFunding)),
+    upkeep,
     funding: level,
     capacity: level === null ? spec.capacity : spec.service ? serviceCapacity(kind, staff) : effectiveCapacity(spec.capacity, staff),
     nominal: spec.capacity,
@@ -74,9 +89,17 @@ export function placeableTerms(kind: PlaceableKind, funding: Readonly<FundingLev
  * What a kind placed with its top-left tile at (x, y) would reach: its footprint grown by the catalog
  * radius (Chebyshev distance from the nearest footprint tile, GAME_DESIGN §2–§3), clipped to a
  * `width × height` map; `null` without a radius (utilities and waste plants serve the whole network).
+ * Police (P3-05): the square around the circle of its catalog radius — the tiles whose centres its field
+ * may reach.
  */
 export function reachRect(kind: PlaceableKind, x: number, y: number, width: number, height: number): TileRect | null {
-  const { reach: r, w, h } = placeableSpec(kind);
+  const { reach: r, w, h, service, radius } = placeableSpec(kind);
+  if (service === 'police') {
+    const source = coverageSource(kind, { x, y, w, h }, 1, 0);
+    if (!source) return null;
+    const box = sourceBox(source, width, height);
+    return box.x1 >= box.x0 && box.y1 >= box.y0 && radius > 0 ? { x: box.x0, y: box.y0, w: box.x1 - box.x0 + 1, h: box.y1 - box.y0 + 1 } : null;
+  }
   if (r <= 0) return null;
   const x0 = Math.max(0, x - r);
   const y0 = Math.max(0, y - r);

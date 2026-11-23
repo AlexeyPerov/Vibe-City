@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { MAP_VIEWS, type MapView } from '../../core/sim/maps.ts';
+  import { isMapKind, MAP_VIEWS, type MapView } from '../../core/sim/maps.ts';
   import { hasViews, overlayLegend, patternCss, type LegendScale, type OverlayKind } from '../../render/overlay-modes.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
@@ -45,7 +45,7 @@
           role="radio"
           class={['hud-button', { active: view === v }]}
           aria-checked={view === v}
-          data-tip={m.viewHints[v]}
+          data-tip={isMapKind(mode) ? m.viewHint(mode, v) : m.viewHints[v]}
           data-testid={`legend-view-${v}`}
           onclick={() => bridge.setOverlayView(v)}
         >{viewLabel(v)}</button>
@@ -75,7 +75,7 @@
       </div>
     {/if}
   {/each}
-  <p class="hint">{views ? m.viewHints[view] : t.hints[mode]}</p>
+  <p class="hint">{views && isMapKind(mode) ? m.viewHint(mode, view) : t.hints[mode]}</p>
   <p class="key">{t.cycleHint}</p>
 </div>
 

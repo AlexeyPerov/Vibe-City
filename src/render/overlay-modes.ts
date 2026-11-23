@@ -5,7 +5,8 @@
 // (pollution, desirability) map the 0..100 layer onto a colour ramp. Tiles of the city (zoned,
 // built, roads) are tinted stronger than bare land, so the city reads first. The maps of P2-11 (parks,
 // the four services, waste) colour the cells and values of `core/sim/maps.ts`: a service map shows
-// either the actual coverage of each building or the indicator it moves (`MapView`).
+// either the actual coverage of each building or the indicator it moves (`MapView`); police coverage is
+// the strength of its field on every tile (proto-3 P3-05).
 //
 // Colour vision (P2-D59): the maps read without telling red from green. "Good" is a bluish teal and
 // "bad" a vermilion, apart on the blue–yellow axis and in lightness that protanopia and deuteranopia
@@ -267,6 +268,20 @@ export const WASTE_RAMP: readonly RampStop[] = [
   { at: (2 * WASTE_FULL_EXCESS) / 3, color: 0xc22f45, alpha: 0.78 },
   { at: WASTE_FULL_EXCESS, color: WORST, alpha: 0.86 },
 ];
+/**
+ * Police strength (proto-3 P3-05, the coverage view of the police map): untinted without police, pale blue
+ * to a deep indigo, darker with every step; full from `crime.suppression.full`, where police prevents the
+ * most it can (the scale is open above).
+ */
+const POLICE_FULL = BALANCE.crime.suppression.full;
+export const POLICE_RAMP: readonly RampStop[] = [
+  { at: 0, color: 0xe3ecff, alpha: 0 },
+  { at: 1, color: 0xe3ecff, alpha: 0.3 },
+  { at: POLICE_FULL / 3, color: 0x9dbcff, alpha: 0.5 },
+  { at: (2 * POLICE_FULL) / 3, color: 0x4f7be8, alpha: 0.66 },
+  { at: POLICE_FULL, color: 0x1d2f86, alpha: 0.8 },
+];
+
 /** Landfill fill, percent (the steps of the landfill drawing: 25 / 60 / 100%, P2-D23). */
 export const LANDFILL_RAMP: readonly RampStop[] = [
   { at: 0, color: 0xe8d9b0, alpha: 0.55 },
@@ -284,7 +299,7 @@ export interface LegendItem {
 }
 
 /** Scales of the legends; i18n names each with its unit. */
-export type ScaleKey = 'pollution' | 'desirability' | 'parks' | 'crime' | 'fire' | 'education' | 'health' | 'waste' | 'landfill';
+export type ScaleKey = 'pollution' | 'desirability' | 'parks' | 'police' | 'crime' | 'fire' | 'education' | 'health' | 'waste' | 'landfill';
 
 export interface LegendScale {
   kind: 'scale';
@@ -324,10 +339,11 @@ function items(keys: readonly MapLegendKey[]): LegendCategories {
   return { kind: 'categories', items: keys.map((key) => ({ key, color: cssColor(MAP_CELL_COLORS[key]), pattern: MAP_CELL_PATTERNS[key] })) };
 }
 
-/** The ramp of a map's values (`result` view of the services, parks, waste). */
-function mapRamp(kind: MapKind): readonly RampStop[] {
+/** The ramp of a map's values (`result` view of the services, the police field's coverage view, parks, waste). */
+function mapRamp(kind: MapKind, view: MapView): readonly RampStop[] {
   switch (kind) {
     case 'police':
+      return view === 'coverage' ? POLICE_RAMP : RISK_RAMP;
     case 'fire':
       return RISK_RAMP;
     case 'education':
@@ -354,9 +370,11 @@ export function overlayLegend(mode: OverlayKind, view: MapView = 'coverage'): Ov
   }
   if (isMapKind(mode)) {
     if (isServiceMap(mode)) {
+      // Police has no places (P3-05): its coverage is the strength of its field.
+      if (view === 'coverage' && mode === 'police') return { sections: [scale('police', POLICE_RAMP, POLICE_FULL, true), items(['facility', 'facility_down'])] };
       if (view === 'coverage') return { sections: [items([...COVERAGE_KEYS, 'facility', 'facility_down'])] };
       const key: ScaleKey = mode === 'police' ? 'crime' : mode;
-      return { sections: [scale(key, mapRamp(mode), 100), items(['facility', 'facility_down'])] };
+      return { sections: [scale(key, mapRamp(mode, view), 100), items(['facility', 'facility_down'])] };
     }
     if (mode === 'parks') return { sections: [scale('parks', PARKS_RAMP, BALANCE.parks.cap), items(['facility', 'facility_down'])] };
     return {
@@ -466,9 +484,10 @@ export function mapTileColor(data: MapData | null, world: World, i: number, out:
     return NO_PATTERN;
   }
   if (cell === MapCell.value) {
-    rampColor(mapRamp(data.kind), value, out, o);
-    // The park term of bare land is what a lot would get there: lighter, like desirability.
-    if (data.kind === 'parks' && !isCityTile(world, i)) out[o + 3] = (out[o + 3] ?? 0) * LAND_GRADIENT_SHARE;
+    rampColor(mapRamp(data.kind, data.view), value, out, o);
+    // The park term and the police field on bare land are what a lot would get there: lighter, like desirability.
+    const field = data.kind === 'parks' || (data.kind === 'police' && data.view === 'coverage');
+    if (field && !isCityTile(world, i)) out[o + 3] = (out[o + 3] ?? 0) * LAND_GRADIENT_SHARE;
     return NO_PATTERN;
   }
   const key = CELL_KEY[cell];

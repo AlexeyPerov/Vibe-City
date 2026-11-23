@@ -101,7 +101,8 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
       expect(DEPARTMENTS).toContain(s.department);
       expect(s.expenseLine).toBe(s.department);
       expect(EXPENSE_LINES).toContain(s.expenseLine);
-      expect(s.needs.road).toBe(true);
+      // Police works without a road (P3-05); every other civic kind needs one.
+      expect(s.needs.road).toBe(s.role !== 'police');
     }
     expect(DEPARTMENTS.flatMap(kindsOfDepartment).sort()).toEqual([...CIVIC_KINDS].sort());
     expect(kindsOfRole('parks')).toEqual(['lawn', 'park', 'playground', 'square', 'green', 'plaza', 'large_park', 'large_plaza']);
@@ -157,8 +158,8 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
     expect(placeableSpec('coal_plant').capacity).toBe(500);
     expect(placeableSpec('water_pump').capacity).toBe(250);
     expect(placeableSpec('coal_plant').pollution).toEqual({ strength: 90, radius: 8 });
-    // Service places and reach of the proto-2 buildings.
-    expect(placeableSpec('police_station')).toMatchObject({ capacity: 2500, reach: 12, buildDays: 45 });
+    // Service places and reach of the proto-2 buildings; police left the bridge with P3-05 (a field).
+    expect(placeableSpec('police_station')).toMatchObject({ capacity: 0, reach: 0, strength: 200, radius: 24, buildDays: 45 });
     expect(placeableSpec('fire_station')).toMatchObject({ capacity: 5000, reach: 12, buildDays: 45 });
     expect(placeableSpec('primary_school')).toMatchObject({ capacity: 500, reach: 14, buildDays: 60 });
     expect(placeableSpec('clinic')).toMatchObject({ capacity: 4000, reach: 16, buildDays: 60 });
@@ -166,9 +167,15 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
     expect(placeableSpec('waste_to_energy').capacity).toBe(BALANCE.bridge.burnCapacity);
     expect(placeableSpec('park')).toMatchObject({ reach: 4, buildDays: 10 });
     expect(placeableSpec('plaza')).toMatchObject({ reach: 6, buildDays: 20 });
-    // A kind needs a resource exactly when it draws some; parks and plants need only a road.
+    // A kind needs a resource exactly when it draws some — except police, which draws both and needs
+    // neither (P3-05); parks and plants need only a road.
     for (const kind of PLACEABLE_KINDS) {
       const s = placeableSpec(kind);
+      if (s.role === 'police') {
+        expect(s.needs, kind).toEqual({ road: false, power: false, water: false });
+        expect(s.powerUse > 0 && s.waterUse > 0, kind).toBe(true);
+        continue;
+      }
       expect(s.needs.power, kind).toBe(s.powerUse > 0);
       expect(s.needs.water, kind).toBe(s.waterUse > 0);
     }

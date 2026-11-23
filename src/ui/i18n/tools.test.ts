@@ -23,7 +23,8 @@ describe('build tool texts (P2-09)', () => {
     const police = placeableTerms('police_station', { ...full, police: 50 });
     // The police station's SC4 upkeep, $125 a month at 100 % (P3-00), at 50 % funding.
     expect(en.tools.placementUpkeep(police)).toBe('+$63/month upkeep at 50% police funding'); // 62.5, a half goes up
-    expect(en.tools.placementEffect(police)).toBe('Protects 1,250 residents within 12 tiles (2,500 at 100%)');
+    // A field, no places (P3-05): strength and radius at 50 % (AP-17: both halve).
+    expect(en.tools.placementEffect(police)).toBe('Strength 100 at its centre, fading out at 12 tiles (200 at 100%)');
     expect(en.tools.placementEffect(placeableTerms('park', full))).toBe('Lifts nearby homes and shops within 4 tiles');
     expect(en.tools.placementUpkeep(placeableTerms('coal_plant', full))).toBe('+$250/month upkeep');
     expect(en.tools.buildTime(45)).toBe('Ready 45 days after placing');
@@ -116,25 +117,33 @@ describe('placement effects (UX review, Medium 2, P2-D55)', () => {
   });
 
   it('services: how many more it would serve, against those in reach who go without; nobody new — a muted line', () => {
-    const gain = { service: 'police', capacity: 2500, radius: 12, gain: 1840, served: 1900, demandInReach: 3000, unservedInReach: 2300 } as const;
-    expect(en.tools.serves(gain)).toEqual({ text: 'Would protect 1,840 more residents of 2,300 in its reach without police now', tone: 'gain' });
-    expect(en.tools.serves({ ...gain, unservedInReach: 1840 })?.text).toBe('Would protect 1,840 more residents');
+    const gain = { service: 'health', capacity: 4000, radius: 16, gain: 1840, served: 1900, demandInReach: 3000, unservedInReach: 2300 } as const;
+    expect(en.tools.serves(gain)).toEqual({ text: 'Would treat 1,840 more residents of 2,300 in its reach without health care now', tone: 'gain' });
+    expect(en.tools.serves({ ...gain, unservedInReach: 1840 })?.text).toBe('Would treat 1,840 more residents');
     expect(en.tools.serves({ ...gain, service: 'education', gain: 320, unservedInReach: 320 })?.text).toBe('Would teach 320 more pupils');
     expect(en.tools.serves({ ...gain, service: 'fire', gain: 50, unservedInReach: 40 })?.text).toBe('Would cover 50 more risk points');
-    expect(en.tools.serves({ ...gain, service: 'health', gain: 10, unservedInReach: 30 })?.text).toBe(
-      'Would treat 10 more residents of 30 in its reach without health care now',
-    );
     expect(en.tools.serves({ ...gain, gain: 0, unservedInReach: 0 })).toEqual({
-      text: 'Everyone within 12 tiles already has police: it would serve nobody new',
+      text: 'Everyone within 16 tiles already has health care: it would serve nobody new',
       tone: 'muted',
     });
-    expect(en.tools.serves({ ...gain, gain: 0, demandInReach: 0, unservedInReach: 0 })).toEqual({ text: 'Nobody within 12 tiles needs police yet', tone: 'muted' });
+    expect(en.tools.serves({ ...gain, gain: 0, demandInReach: 0, unservedInReach: 0 })).toEqual({ text: 'Nobody within 16 tiles needs a clinic yet', tone: 'muted' });
     expect(en.tools.serves({ ...gain, capacity: 0 })).toBeNull(); // 0% funding: the warning says it
     const effect = { type: 'service', gain } as const;
     expect(en.tools.effect(effect, ['no_power', 'no_water'])?.text).toBe(
-      'Once it works: would protect 1,840 more residents of 2,300 in its reach without police now',
+      'Once it works: would treat 1,840 more residents of 2,300 in its reach without health care now',
     );
     expect(en.tools.effect(effect, ['unfunded'])?.text).toBe(en.tools.serves(gain)!.text);
+  });
+
+  it('police (P3-05): the homes whose crime it would cut and by how much; none in reach — a muted line', () => {
+    const source = { id: 9, cx: 3.5, cy: 6, strength: 200, edge: 0, radius: 24 };
+    const gain = { strength: 200, radius: 24, source, inReach: 40, homes: 34, residents: 812, most: 21, mean: 12.5 };
+    expect(en.tools.polices(gain)).toEqual({ text: 'Would cut crime in 34 homes (812 residents) by up to 21', tone: 'gain' });
+    expect(en.tools.polices({ ...gain, homes: 1, residents: 1 })?.text).toBe('Would cut crime in 1 home (1 resident) by up to 21');
+    expect(en.tools.polices({ ...gain, homes: 0 })).toEqual({ text: 'Homes within 24 tiles already have all the police can do', tone: 'muted' });
+    expect(en.tools.polices({ ...gain, homes: 0, inReach: 0, radius: 18.5 })).toEqual({ text: 'No homes within 19 tiles yet', tone: 'muted' });
+    expect(en.tools.polices({ ...gain, source: null })).toBeNull(); // 0% funding: the warning says it
+    expect(en.tools.effect({ type: 'police', gain }, [])?.text).toBe(en.tools.polices(gain)!.text);
   });
 
   it('parks: the lots it lifts and by how much; lots at the cap apart; none in reach — a muted line', () => {

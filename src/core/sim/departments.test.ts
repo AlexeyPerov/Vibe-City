@@ -3,12 +3,13 @@ import { placeableSpec } from '../config/civic.ts';
 import { hashState } from '../hash.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlant } from '../rules/test-helpers.ts';
 import { fundingMax, type GameState } from '../state.ts';
-import { DEPARTMENTS, SERVICE_KINDS, type CivicKind, type Department } from '../types.ts';
+import { DEPARTMENTS, isAllocatedService, type CivicKind, type Department } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { departmentEffect, withFunding } from './departments.ts';
 import { operatingExpenses } from './finance.ts';
 import { workingParks } from './parks.ts';
-import { allocateServices } from './services.ts';
+import { coverageSources } from './coverage-field.ts';
+import { allocateServices, facilityStatus } from './services.ts';
 import { recomputeUtilities } from './utilities.ts';
 import { wasteCapacities, wastePlants } from './waste.ts';
 
@@ -20,7 +21,7 @@ function civic(state: GameState, kind: CivicKind, x: number, y: number, extra: P
 }
 
 /**
- * Every department has something: two police stations (one cut off from the roads), a fire station
+ * Every department has something: two police stations (one cut off from the roads: police works anyway, P3-05), a fire station
  * under construction, a school, a clinic, a park and a plaza, a recycling center, a waste-to-energy
  * plant and a landfill strip, with houses around them. Power and water reach the buildings by the highway.
  */
@@ -46,8 +47,14 @@ function city(): GameState {
 /** What the city really has now, read the way the month close and the allocation read it. */
 function actual(state: GameState, d: Department): { upkeep: number; working: number; capacity: number | null } {
   const upkeep = operatingExpenses(state)[d];
-  if ((SERVICE_KINDS as readonly string[]).includes(d)) {
-    const { facilities } = allocateServices(state)[d as (typeof SERVICE_KINDS)[number]];
+  if (d === 'police') {
+    // No places (P3-05): the strength of the working stations of the police field.
+    const police = state.buildings.filter((b) => b.kind.startsWith('police_'));
+    const working = police.filter((b) => facilityStatus(state, b) === 'working').length;
+    return { upkeep, working, capacity: Math.round(coverageSources(state, 'police').reduce((n, s) => n + s.strength, 0)) };
+  }
+  if (isAllocatedService(d)) {
+    const { facilities } = allocateServices(state)[d];
     return { upkeep, working: facilities.filter((f) => f.status === 'working').length, capacity: facilities.reduce((n, f) => n + f.effective, 0) };
   }
   if (d === 'waste') {
@@ -72,8 +79,10 @@ describe('departmentEffect (P2-10 funding preview)', () => {
 
   it('counts buildings in any status and capacity only of the working ones', () => {
     const state = city();
+    // Police works without a road (P3-05): both stations, their strength added up.
     const police = departmentEffect(state, 'police');
-    expect(police).toMatchObject({ buildings: 2, working: 1, capacity: placeableSpec('police_station').capacity });
+    expect(police).toMatchObject({ buildings: 2, working: 2, capacity: 2 * placeableSpec('police_station').strength });
+    expect(departmentEffect(state, 'police', 50).capacity).toBe(placeableSpec('police_station').strength);
     expect(departmentEffect(state, 'fire')).toMatchObject({ buildings: 1, working: 0, capacity: 0 });
     expect(departmentEffect(state, 'fire').upkeep).toBe(placeableSpec('fire_station').upkeep); // construction pays
     expect(departmentEffect(state, 'parks')).toMatchObject({ buildings: 2, working: 2, capacity: null });

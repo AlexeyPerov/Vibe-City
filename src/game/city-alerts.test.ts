@@ -102,11 +102,13 @@ describe('CityAlerts (P2-11)', () => {
   it('overload has hysteresis: raised above the raise threshold, kept down to the hold threshold', () => {
     const { state } = troubleTown();
     const ctx = diagnosticsContext(state);
-    const overload = alertConditions(state, ctx).find((c) => c.slot === 'overload:police')!;
-    // 650 residents unserved of 1 170 needed: well above 25 and 5%.
-    expect(overload).toMatchObject({ raise: true, measure: 650 });
-    applyDepartmentFunding(state, 'police', 60); // 1 500 places for 900 next to it: none left short
-    expect(alertConditions(state, diagnosticsContext(state)).some((c) => c.slot === 'overload:police')).toBe(false);
+    const overload = alertConditions(state, ctx).find((c) => c.slot === 'overload:health')!;
+    // 500 residents unserved of 1 170 needed: well above 25 and 5%.
+    expect(overload).toMatchObject({ raise: true, measure: 500 });
+    applyDepartmentFunding(state, 'health', 60); // 2 400 places for 900 next to it: none left short
+    expect(alertConditions(state, diagnosticsContext(state)).some((c) => c.slot === 'overload:health')).toBe(false);
+    // Police has no places (P3-05): it never overloads.
+    expect(alertConditions(state, ctx).some((c) => c.slot === 'overload:police')).toBe(false);
   });
 
   it('street waste is one alert whatever the number of buildings; a full landfill stays the same cause', () => {

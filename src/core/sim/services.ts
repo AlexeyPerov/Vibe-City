@@ -1,9 +1,13 @@
-// City services (GAME_DESIGN proto-2 §3.1–§3.2, P2-04): police, fire, education and health. A built
-// facility serves only while it works — finished, with road access, power and water, funded above 0 % —
-// and only up to `serviceCapacity`: its bridge capacity times its funding curve (proto-3 P3-02:
-// `fundingEffect` of its own funding) times the strike factor of its department; upkeep is due in every
-// status (finance.ts). This module turns the GameState into the plain lists of service-allocation.ts:
-// facilities with their status and capacity, active R/C/I with their demand and road access.
+// City services (GAME_DESIGN proto-2 §3.1–§3.2, P2-04; proto-3 §10–§12): police, fire, education and
+// health. Since proto-3 P3-05 police has no places: it covers the city by a strength field
+// (coverage-field.ts) and works without a road, power and water — its status is construction, unfunded or
+// working, and what it lacks is shown apart (`facilityShortages`). Fire, education and health are still
+// the proto-2 allocation (until P3-06, P3-07): a built facility serves only while it works — finished, with
+// road access, power and water, funded above 0 % — and only up to `serviceCapacity`: its bridge capacity
+// times its funding curve (P3-02: `fundingEffect` of its own funding) times the strike factor of its
+// department; upkeep is due in every status (finance.ts). This module turns the GameState into the plain
+// lists of service-allocation.ts — facilities with their status and capacity, active R/C/I with their
+// demand and road access — and sums the police field over the homes (`policeCoverage`).
 //
 // Everything here is derived (ARCHITECTURE proto-2 §2): a pure function of buildings, layers and
 // funding, never saved and never touching the RNG. The month close (P2-06) allocates once after the
@@ -13,20 +17,33 @@ import { BALANCE } from '../config/balance.ts';
 import { placeableSpec, serviceOfKind } from '../config/civic.ts';
 import type { FacilityStatus, ServiceAllocation } from '../contracts.ts';
 import type { GameState } from '../state.ts';
-import { isCivicKind, isZoneKey, SERVICE_KINDS, ZONE_KEYS, type PlaceableKind, type ServiceKind, type StageKey, type ZoneKey } from '../types.ts';
+import {
+  ALLOCATED_SERVICES,
+  isAllocatedService,
+  isCivicKind,
+  isZoneKey,
+  ZONE_KEYS,
+  type AllocatedService,
+  type PlaceableKind,
+  type ServiceKind,
+  type StageKey,
+  type ZoneKey,
+} from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
+import { capacityOf } from './economy.ts';
+import { coverageField, footprintStrength, type CoverageField } from './coverage-field.ts';
 import { fundingEffect, fundingOf, strikeFactor, wholeUnits } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { allocate, type AllocationConsumer, type AllocationFacility } from './service-allocation.ts';
-import { hasResource } from './utilities.ts';
+import { consumptionOf, hasResource } from './utilities.ts';
 
 const DEMAND = BALANCE.services.demand;
 
 /**
  * Whether a civic building works now and, if not, the first reason (GAME_DESIGN §3.1): still being
  * built, no road connected to the highway within reach of its footprint, no power, no water (only what
- * its catalog record needs), or funded at 0 % (`fundingOf`: its own funding or its department's). For
- * parks it says what `parkStatus` says.
+ * its catalog record needs: police needs none, P3-05), or funded at 0 % (`fundingOf`: its own funding or
+ * its department's). For parks it says what `parkStatus` says.
  */
 export function facilityStatus(state: GameState, b: Building): FacilityStatus {
   if (!isCivicKind(b.kind)) throw new TypeError(`facilityStatus: ${b.kind} is not a civic building`);
@@ -39,22 +56,41 @@ export function facilityStatus(state: GameState, b: Building): FacilityStatus {
   return 'working';
 }
 
+/** What a finished building lacks without needing it to work: shown by its status, never stopping it. */
+export type FacilityShortage = 'no_road' | 'no_power' | 'no_water';
+
 /**
- * Capacity of a service kind in the proto-2 allocation (bridge until P3-05–P3-07) at staff funding
- * `funding` and strike factor `strike`: `floor(capacity · fundingEffect · strike)` — +10 % at most above
- * 100 %, 20 % of it on strike (GAME_DESIGN §3).
+ * What a finished civic building that works without them lacks now (GAME_DESIGN proto-3 §10: police works
+ * without a road, power and water, "the status shows the shortage"): no road connected to the highway
+ * within reach, no power or no water it would draw (`consumptionOf`). A need of its catalog record is not
+ * listed here — missing, it stops the building (`facilityStatus`). Empty while it is being built.
+ */
+export function facilityShortages(state: GameState, b: Building): FacilityShortage[] {
+  if (!isCivicKind(b.kind) || b.state !== 'active') return [];
+  const { needs } = placeableSpec(b.kind);
+  const out: FacilityShortage[] = [];
+  if (!needs.road && !hasRoadAccess(state, b)) out.push('no_road');
+  if (!needs.power && consumptionOf(b, 'power') > 0 && !hasResource(state.world, b, 'power')) out.push('no_power');
+  if (!needs.water && consumptionOf(b, 'water') > 0 && !hasResource(state.world, b, 'water')) out.push('no_water');
+  return out;
+}
+
+/**
+ * Capacity of an allocated service kind in the proto-2 allocation (bridge until P3-06, P3-07) at staff
+ * funding `funding` and strike factor `strike`: `floor(capacity · fundingEffect · strike)` — +10 % at most
+ * above 100 %, 20 % of it on strike (GAME_DESIGN §3). 0 for police (no places since P3-05).
  */
 export function serviceCapacity(kind: PlaceableKind, funding: number, strike = 1): number {
   return wholeUnits(placeableSpec(kind).capacity, fundingEffect(kind, funding) * strike);
 }
 
-type DemandTable = Record<ServiceKind, Record<ZoneKey, Record<StageKey, number>>>;
+type DemandTable = Record<AllocatedService, Record<ZoneKey, Record<StageKey, number>>>;
 
 /** `serviceDemandOf` of an active building by service, zone and stage, computed once (P2-13: a month close asks ~40 000 times on 128×128). */
 const DEMAND_TABLE: DemandTable = (() => {
   const capacity = BALANCE.buildings.capacity;
   const out = {} as DemandTable;
-  for (const service of SERVICE_KINDS) {
+  for (const service of ALLOCATED_SERVICES) {
     const byZone = {} as Record<ZoneKey, Record<StageKey, number>>;
     for (const zone of ZONE_KEYS) {
       const c = capacity[zone];
@@ -67,21 +103,22 @@ const DEMAND_TABLE: DemandTable = (() => {
 })();
 
 /**
- * Whole units of `service` an active R/C/I building needs (GAME_DESIGN §3.2): its capacity (residents
- * or jobs) times `services.demand[service][zone]`, rounded. 0 for construction, abandoned and every
- * non-R/C/I building. Education and health never change what a building needs.
+ * Whole units of an allocated `service` an active R/C/I building needs (GAME_DESIGN §3.2): its capacity
+ * (residents or jobs) times `services.demand[service][zone]`, rounded. 0 for construction, abandoned and
+ * every non-R/C/I building. Education and health never change what a building needs.
  */
-export function serviceDemandOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>, service: ServiceKind): number {
+export function serviceDemandOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>, service: AllocatedService): number {
   if (b.state !== 'active' || !isZoneKey(b.kind)) return 0;
   return DEMAND_TABLE[service][b.kind][stageKeyOf(b)];
 }
 
 /**
- * Facility side of one service building: status, catalog capacity and radius, capacity at its funding and
- * its department's strike (`serviceCapacity`).
+ * Facility side of one building of an allocated service: status, catalog capacity and radius, capacity at
+ * its funding and its department's strike (`serviceCapacity`).
  */
 export function allocationFacility(state: GameState, b: Building): AllocationFacility {
   if (!isCivicKind(b.kind)) throw new TypeError(`allocationFacility: ${b.kind} is not a civic building`);
+  if (!isAllocatedService(placeableSpec(b.kind).service)) throw new TypeError(`allocationFacility: a ${b.kind} has no places`);
   const spec = placeableSpec(b.kind);
   const status = facilityStatus(state, b);
   const service = spec.service;
@@ -98,14 +135,14 @@ export function allocationFacility(state: GameState, b: Building): AllocationFac
   };
 }
 
-/** Every facility of `service` in the city — every kind that provides it — in id order (any status). */
-export function serviceFacilities(state: GameState, service: ServiceKind): AllocationFacility[] {
+/** Every facility of an allocated `service` in the city — every kind that provides it — in id order (any status). */
+export function serviceFacilities(state: GameState, service: AllocatedService): AllocationFacility[] {
   const out: AllocationFacility[] = [];
   for (const b of state.buildings) if (serviceOfKind(b.kind) === service) out.push(allocationFacility(state, b));
   return out;
 }
 
-/** Active R/C/I of the city with their geometry and road access, in id order (shared by the four services). */
+/** Active R/C/I of the city with their geometry and road access, in id order (shared by the allocated services). */
 interface ZoneConsumers {
   /** One consumer per building; `demand` is set for the service being allocated. */
   consumers: AllocationConsumer[];
@@ -129,9 +166,9 @@ function activeZoneBuildings(state: GameState): ZoneConsumers {
 
 /**
  * The consumer list with the demands of `service`. `allocate` only reads its input during the call, so
- * the four services share one list of objects (P2-13); the next call rewrites the demands.
+ * the allocated services share one list of objects (P2-13); the next call rewrites the demands.
  */
-function consumersOf(zone: ZoneConsumers, service: ServiceKind): AllocationConsumer[] {
+function consumersOf(zone: ZoneConsumers, service: AllocatedService): AllocationConsumer[] {
   const table = DEMAND_TABLE[service];
   const { consumers, zones, stages } = zone;
   for (let k = 0; k < consumers.length; k++) consumers[k]!.demand = table[zones[k]!][stages[k]!];
@@ -142,26 +179,26 @@ function consumersOf(zone: ZoneConsumers, service: ServiceKind): AllocationConsu
  * The consumers of `service` in the city now — every active R/C/I with its geometry, road access and
  * demand of that service, in id order: the list `allocateService` allocates to (a fresh copy).
  */
-export function serviceConsumers(state: GameState, service: ServiceKind): AllocationConsumer[] {
+export function serviceConsumers(state: GameState, service: AllocatedService): AllocationConsumer[] {
   return consumersOf(activeZoneBuildings(state), service);
 }
 
-/** The allocation of one service in the city now. */
-export function allocateService(state: GameState, service: ServiceKind): ServiceAllocation {
+/** The allocation of one allocated service in the city now. */
+export function allocateService(state: GameState, service: AllocatedService): ServiceAllocation {
   return allocate(service, serviceFacilities(state, service), consumersOf(activeZoneBuildings(state), service));
 }
 
-/** The four allocations of one moment. */
-export type CityServices = Record<ServiceKind, ServiceAllocation>;
+/** The allocations of one moment: fire, education and health (police has no places since P3-05). */
+export type CityServices = Record<AllocatedService, ServiceAllocation>;
 
 /**
- * Allocates all four services from the current buildings, layers and funding (step 3 of the month
+ * Allocates the allocated services from the current buildings, layers and funding (step 3 of the month
  * close, ARCHITECTURE §4, after the utilities are recomputed). Changes nothing.
  */
 export function allocateServices(state: GameState): CityServices {
   const zone = activeZoneBuildings(state);
   const out = {} as CityServices;
-  for (const service of SERVICE_KINDS) {
+  for (const service of ALLOCATED_SERVICES) {
     out[service] = allocate(service, serviceFacilities(state, service), consumersOf(zone, service));
   }
   return out;
@@ -170,4 +207,46 @@ export function allocateServices(state: GameState): CityServices {
 /** Share of a service's demand the city covers (weighted by demand, not by buildings); 1 with no demand. */
 export function cityCoverage(a: ServiceAllocation): number {
   return a.demand === 0 ? 1 : a.served / a.demand;
+}
+
+// ---------------------------------------------------------------- police (P3-05)
+
+/** The police field over the homes of the city now: residents by the strength on their homes. */
+export interface PoliceCoverage {
+  /** Residents of the active homes (R). */
+  residents: number;
+  /** Of them, living where the field reaches (strength > 0)… */
+  reached: number;
+  /** …and where it suppresses all it can (strength ≥ `crime.suppression.full`: the most police does, AP-05). */
+  protected: number;
+}
+
+/** `policeCoverage` of the city now, from the police field of the moment (or `field`). */
+export function policeCoverage(state: GameState, field: CoverageField = coverageField(state, 'police')): PoliceCoverage {
+  const full = BALANCE.crime.suppression.full;
+  const out: PoliceCoverage = { residents: 0, reached: 0, protected: 0 };
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || b.kind !== 'R') continue;
+    const residents = capacityOf('R', stageKeyOf(b));
+    const s = footprintStrength(field, b);
+    out.residents += residents;
+    if (s > 0) out.reached += residents;
+    if (s >= full) out.protected += residents;
+  }
+  return out;
+}
+
+/** Police's coverage figure: the share of residents at full suppression (PLAN proto-3 §6), 1 without residents. */
+export function policeShare(c: PoliceCoverage): number {
+  return c.residents === 0 ? 1 : c.protected / c.residents;
+}
+
+/**
+ * Coverage 0..1 of any service in the city now — the one figure the services window, the autoplayer and
+ * the balance tools compare: an allocated service's share of demand served (`cityCoverage`, from
+ * `services` when the caller has them), police's share of residents at full suppression (`policeShare`).
+ */
+export function serviceCoverage(state: GameState, service: ServiceKind, services?: CityServices): number {
+  if (service === 'police') return policeShare(policeCoverage(state));
+  return cityCoverage(services?.[service] ?? allocateService(state, service));
 }

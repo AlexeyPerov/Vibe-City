@@ -40,9 +40,9 @@ const expenseLines: Record<ExpenseLine, string> = {
   loanInterest: 'Loan interest',
 };
 
-/** What a department's capacity counts, after the number. */
+/** What a department's capacity counts, after the number (police: the strength of its stations, P3-05). */
 const capacityUnits: Record<Department, string> = {
-  police: 'residents',
+  police: 'strength',
   fire: 'risk points',
   education: 'pupils',
   health: 'residents',
@@ -51,7 +51,7 @@ const capacityUnits: Record<Department, string> = {
 };
 
 const capacityHints: Record<Department, string> = {
-  police: 'Residents the working stations can protect',
+  police: 'Strength of the working stations at their centres, added up; it fades out at the edge of their radius',
   fire: 'Residents and jobs the working stations cover, weighted by fire risk (shops 1.5, industry 2)',
   education: 'Pupils the working schools can teach',
   health: 'Residents the working clinics can treat',
@@ -73,6 +73,24 @@ const unserved: Record<UnservedReason, string> = {
   over_capacity: 'over capacity',
   not_working: 'only stopped buildings in reach',
   no_road: 'no road',
+};
+
+/** Police has no places (P3-05): who goes without full police and why. */
+const policeUnserved: Partial<Record<UnservedReason, string>> = {
+  out_of_range: 'no police at all',
+  over_capacity: `police too weak (strength under ${BALANCE.crime.suppression.full})`,
+};
+const policeUnservedHints: Partial<Record<UnservedReason, string>> = {
+  out_of_range: 'No police field reaches their homes: build a station closer',
+  over_capacity: `The field reaches them, but under ${BALANCE.crime.suppression.full} it prevents less than half of crime: another station nearby, or more funding`,
+};
+
+/** What the coverage line counts: served units of a service (police: residents with full police). */
+const servedUnits: Record<ServiceKind, string> = {
+  police: 'residents with full police',
+  fire: 'risk points',
+  education: 'pupils',
+  health: 'residents',
 };
 
 const unservedHints: Record<UnservedReason, string> = {
@@ -238,8 +256,12 @@ export const servicesTexts = {
   unservedTitle: 'Not served',
   unserved,
   unservedHints,
+  /** A reason of `service` (police has its own words, P3-05). */
+  unservedOf: (service: ServiceKind, r: UnservedReason): string => (service === 'police' ? policeUnserved[r] : undefined) ?? unserved[r],
+  unservedHintOf: (service: ServiceKind, r: UnservedReason): string => (service === 'police' ? policeUnservedHints[r] : undefined) ?? unservedHints[r],
   allServed: 'Everyone in need is served',
   unitNames: capacityUnits,
+  servedUnits,
 
   wasteTitle: 'Waste',
   generation: 'Made a month',

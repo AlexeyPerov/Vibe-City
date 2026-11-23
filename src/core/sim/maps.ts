@@ -2,8 +2,10 @@
 // services and waste do there. Service maps have two views: `coverage` — what the allocation actually
 // gave each building (served, no places left, out of reach, only stopped facilities in reach, no road),
 // never a radius drawn as if everyone in it were served — and `result` — the indicator the service moves
-// (crime, fire risk, education, health). Built from the same derived data as the inspector and the
-// month close; pure, never saved. The renderer turns cells and values into colours (overlay-modes.ts).
+// (crime, fire risk, education, health). Police has no places since proto-3 P3-05: its coverage view is
+// the strength of the police field on every tile it reaches. Built from the same derived data as the
+// inspector and the month close; pure, never saved. The renderer turns cells and values into colours
+// (overlay-modes.ts).
 
 import { BALANCE } from '../config/balance.ts';
 import { catalogSpec, serviceOfKind } from '../config/civic.ts';
@@ -63,8 +65,9 @@ export interface MapData {
   /** `MapCell` per tile. */
   cells: Uint8Array;
   /**
-   * Per tile, for `value` cells: parks — the park term (desirability points); crime and fire risk 0..100;
-   * education and health 0..100; waste — street units above the harmless backlog. Landfill cells: fill %.
+   * Per tile, for `value` cells: parks — the park term (desirability points); police coverage — the field's
+   * strength; crime and fire risk 0..100; education and health 0..100; waste — street units above the
+   * harmless backlog. Landfill cells: fill %.
    */
   values: Float32Array;
 }
@@ -96,9 +99,23 @@ function stampFacilities(state: GameState, data: MapData, matches: (b: Building)
   }
 }
 
+/** Police coverage (P3-05): the strength of the field on every tile it reaches, roads left untinted. */
+function policeCoverageMap(state: GameState, ctx: DiagnosticsContext, data: MapData): void {
+  const { strength } = ctx.police;
+  const { road } = state.world;
+  for (let i = 0; i < strength.length; i++) {
+    const s = strength[i] ?? 0;
+    if (s <= 0 || road[i] !== RoadType.None) continue;
+    data.cells[i] = MapCell.value;
+    data.values[i] = s;
+  }
+}
+
 function serviceMap(state: GameState, ctx: DiagnosticsContext, service: ServiceKind, data: MapData): void {
-  const a = ctx.services[service];
-  if (data.view === 'coverage') {
+  if (data.view === 'coverage' && service === 'police') {
+    policeCoverageMap(state, ctx, data);
+  } else if (data.view === 'coverage' && service !== 'police') {
+    const a = ctx.services[service];
     for (const c of a.consumers) {
       const b = state.buildingIndex.get(c.id);
       if (b) stamp(state, data, b, GAP_CELL[c.gap]);

@@ -113,10 +113,14 @@ export interface PlaceableSpec {
   waterUse: number;
   /**
    * Output at 100 % in proto-2 units: power or water of a utility (network units), places of a service
-   * in the proto-2 allocation, waste units a month of a waste plant; 0 for parks.
+   * in the proto-2 allocation, waste units a month of a waste plant; 0 for parks and police (a coverage
+   * field of `strength` and `radius` since P3-05).
    */
   capacity: number;
-  /** Proto-2 reach of a service or park: Chebyshev tiles from the nearest footprint tile; 0 — the whole road network. */
+  /**
+   * Proto-2 reach of an allocated service or park: Chebyshev tiles from the nearest footprint tile; 0 — the
+   * whole road network, or no reach of this kind (police: `radius`, Euclidean from the centre, P3-05).
+   */
   reach: number;
   /** Source of the proto-2 pollution field while active (power plants, the burning waste plant); `null` otherwise. */
   pollution: PollutionSource | null;
@@ -157,8 +161,12 @@ interface Common {
   water: number;
 }
 
-/** The fields every kind has, plus neutral values of the role-specific ones. */
-function base(n: Common, needs: PlaceableSpec['needs'], buildDays: number): PlaceableSpec {
+/**
+ * The fields every kind has, plus neutral values of the role-specific ones. `draws`: the power and water
+ * it takes from the networks while it gets them — by default what it needs; police draws both and needs
+ * neither (P3-05: it works without them and shows what it lacks).
+ */
+function base(n: Common, needs: PlaceableSpec['needs'], buildDays: number, draws: { power: boolean; water: boolean } = needs): PlaceableSpec {
   const department: Department | null = n.role === 'power' || n.role === 'water' ? null : n.role;
   return {
     kind: n.kind,
@@ -185,16 +193,19 @@ function base(n: Common, needs: PlaceableSpec['needs'], buildDays: number): Plac
     service: null,
     buildDays,
     needs,
-    powerUse: networkUse(needs.power, n.power, BR.powerUnitsPerMWh),
-    waterUse: networkUse(needs.water, n.water, BR.waterUnitsPerM3),
+    powerUse: networkUse(draws.power, n.power, BR.powerUnitsPerMWh),
+    waterUse: networkUse(draws.water, n.water, BR.waterUnitsPerM3),
     capacity: 0,
     reach: 0,
     pollution: null,
   };
 }
 
-/** Proto-2 services, recycling and the incinerator needed a road, power and water (bridge until P3-05–P3-07, P3-09). */
+/** Proto-2 services, recycling and the incinerator needed a road, power and water (bridge until P3-06, P3-07, P3-09). */
 const NEEDS_ALL = { road: true, power: true, water: true } as const;
+/** Police works without a road, power and water (GAME_DESIGN proto-3 §10, P3-05); it still draws them when it can. */
+const NEEDS_NONE = { road: false, power: false, water: false } as const;
+const DRAWS_ALL = { power: true, water: true } as const;
 /** Parks and power plants needed a road (to the network they feed or that reaches them). */
 const NEEDS_ROAD = { road: true, power: false, water: false } as const;
 /** A water building pumps only while it gets power (D-34). */
@@ -202,23 +213,29 @@ const NEEDS_POWER = { road: true, power: true, water: false } as const;
 
 function serviceSpecs(): PlaceableSpec[] {
   const out: PlaceableSpec[] = [];
-  const coverage: [ServiceKind & ('police' | 'fire'), Readonly<Record<string, CoverageNumbers>>][] = [
-    ['police', CAT.police],
-    ['fire', CAT.fire],
-  ];
-  for (const [service, table] of coverage) {
-    for (const [kind, n] of rows(table)) {
-      out.push({
-        ...base({ ...n, kind, role: service }, NEEDS_ALL, BR.buildDays[service]),
-        buildingFunding: true,
-        strength: n.strength,
-        strengthEdge: n.strengthEdge,
-        radius: n.radius,
-        service,
-        capacity: Math.round(n.strength * BR.serviceCapacity[service]),
-        reach: Math.round(n.radius * BR.serviceReach[service]),
-      });
-    }
+  // Police: a coverage field of strength and radius (P3-05), no places, no proto-2 capacity or reach.
+  for (const [kind, n] of rows<CoverageNumbers>(CAT.police)) {
+    out.push({
+      ...base({ ...n, kind, role: 'police' }, NEEDS_NONE, BR.buildDays.police, DRAWS_ALL),
+      buildingFunding: true,
+      strength: n.strength,
+      strengthEdge: n.strengthEdge,
+      radius: n.radius,
+      service: 'police',
+    });
+  }
+  // Fire: strength and radius in the record, the proto-2 allocation through the bridge until P3-06.
+  for (const [kind, n] of rows<CoverageNumbers>(CAT.fire)) {
+    out.push({
+      ...base({ ...n, kind, role: 'fire' }, NEEDS_ALL, BR.buildDays.fire),
+      buildingFunding: true,
+      strength: n.strength,
+      strengthEdge: n.strengthEdge,
+      radius: n.radius,
+      service: 'fire',
+      capacity: Math.round(n.strength * BR.serviceCapacity.fire),
+      reach: Math.round(n.radius * BR.serviceReach.fire),
+    });
   }
   const places: [ServiceKind & ('education' | 'health'), Readonly<Record<string, PlacesNumbers>>][] = [
     ['education', CAT.education],

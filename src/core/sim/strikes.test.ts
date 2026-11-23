@@ -10,6 +10,7 @@ import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant 
 import type { GameState } from '../state.ts';
 import { SERVICE_KINDS, type ServiceKind } from '../types.ts';
 import { isMonthStart, monthIndexOf } from './clock.ts';
+import { coverageSources } from './coverage-field.ts';
 import { allocateService, serviceCapacity } from './services.ts';
 import {
   fundingShortfall,
@@ -128,7 +129,7 @@ describe('a police strike (K04)', () => {
   it('police at 50 % on seed 2: starts at the close of month 4, works at 20 %, ends after 18 months', () => {
     const state = town(2);
     run(state, { type: 'setFunding', department: 'police', level: 50 });
-    const nominal = placeableSpec('police_station').capacity;
+    const nominal = placeableSpec('police_station').strength;
     let started: Closed | null = null;
     for (let m = 0; m < 6 && !started; m++) {
       const closed = closeMonth(state);
@@ -136,9 +137,10 @@ describe('a police strike (K04)', () => {
     }
     expect(started).toEqual({ month: 4, events: [{ kind: 'strikeStarted', service: 'police', untilTick: 5 * MONTH + S.months * MONTH }] });
     expect(state.economy.strikes.police).toEqual({ untilTick: 23 * MONTH });
-    const facility = allocateService(state, 'police').facilities[0]!;
-    expect(facility.effective).toBe(serviceCapacity('police_station', 50, S.efficiency));
-    expect(facility.effective).toBe(Math.floor(nominal * 0.5 * 0.2));
+    // Its field (P3-05): strength and radius at 50 % funding, of which the strike leaves 20 %.
+    const source = coverageSources(state, 'police')[0]!;
+    expect(source.strength).toBeCloseTo(nominal * 0.5 * 0.2, 10);
+    expect(source.radius).toBeCloseTo(placeableSpec('police_station').radius * 0.5 * 0.2, 10);
     // Still at 50 %: it lasts its full term and ends at the close of month 22 (18 closes later).
     const ended: Closed[] = [];
     for (let m = 5; m <= 22; m++) {
@@ -147,7 +149,7 @@ describe('a police strike (K04)', () => {
     }
     expect(ended).toEqual([{ month: 22, events: [{ kind: 'strikeEnded', service: 'police', reason: 'expired' }] }]);
     expect(state.economy.strikes.police).toBeNull();
-    expect(allocateService(state, 'police').facilities[0]!.effective).toBe(serviceCapacity('police_station', 50));
+    expect(coverageSources(state, 'police')[0]!.strength).toBe(nominal * 0.5);
   });
 
   it('ends at the next close once the mean funding is back to 90 %; 85 % is not enough', () => {

@@ -6,12 +6,23 @@ import { hashState } from '../hash.ts';
 import type { Command } from '../rules/commands.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlant } from '../rules/test-helpers.ts';
 import { createNewGame, type GameState } from '../state.ts';
-import { SERVICE_KINDS, type CivicKind, type ServiceKind } from '../types.ts';
+import { ALLOCATED_SERVICES, SERVICE_KINDS, type CivicKind, type ServiceKind } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { operatingExpenses, upkeepAtFunding } from './finance.ts';
 import { completeConstructions } from './growth.ts';
 import { parkStatus, type ParkBuilding } from './parks.ts';
-import { allocateService, allocateServices, cityCoverage, facilityStatus, serviceDemandOf } from './services.ts';
+import { coverageField } from './coverage-field.ts';
+import {
+  allocateService,
+  allocateServices,
+  cityCoverage,
+  facilityShortages,
+  facilityStatus,
+  policeCoverage,
+  policeShare,
+  serviceCoverage,
+  serviceDemandOf,
+} from './services.ts';
 import { stepTick, type SimSystem } from './tick.ts';
 import { consumptionOf, recomputeUtilities } from './utilities.ts';
 import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
@@ -130,10 +141,11 @@ describe('service demand (GAME_DESIGN §3.2)', () => {
   it('whole units from the capacity of active R/C/I; nothing for sites, abandoned and civic buildings', () => {
     const at = (kind: 'R' | 'C' | 'I', level: 1 | 2 | 3, big = false): Building =>
       ({ kind, level, w: big ? 2 : 1, h: big ? 2 : 1, state: 'active' }) as Building;
-    expect(SERVICE_KINDS.map((s) => serviceDemandOf(at('R', 1), s))).toEqual([8, 8, 1, 8]); // 8 · 0.18 = 1.44
-    expect(SERVICE_KINDS.map((s) => serviceDemandOf(at('R', 3, true), s))).toEqual([220, 220, 40, 220]);
-    expect(SERVICE_KINDS.map((s) => serviceDemandOf(at('C', 2), s))).toEqual([0, 15, 0, 0]);
-    expect(SERVICE_KINDS.map((s) => serviceDemandOf(at('I', 3, true), s))).toEqual([0, 240, 0, 0]);
+    // Fire, education, health (police has no places since P3-05).
+    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('R', 1), s))).toEqual([8, 1, 8]); // 8 · 0.18 = 1.44
+    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('R', 3, true), s))).toEqual([220, 40, 220]);
+    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('C', 2), s))).toEqual([15, 0, 0]);
+    expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('I', 3, true), s))).toEqual([240, 0, 0]);
     expect(serviceDemandOf({ ...at('R', 3), state: 'construction' }, 'health')).toBe(0);
     expect(serviceDemandOf({ ...at('R', 3), state: 'abandoned' }, 'fire')).toBe(0);
     expect(serviceDemandOf({ kind: 'primary_school', level: 1, w: 2, h: 2, state: 'active' }, 'fire')).toBe(0);
@@ -206,10 +218,12 @@ describe('allocation in the city', () => {
   it('an empty city: no demand, no facilities, finite numbers, full coverage by definition', () => {
     const state = createNewGame({ seed: 5, size: 32 });
     const all = allocateServices(state);
-    for (const s of SERVICE_KINDS) {
+    expect(Object.keys(all)).toEqual(['fire', 'education', 'health']);
+    for (const s of ALLOCATED_SERVICES) {
       expect(all[s]).toEqual({ service: s, demand: 0, served: 0, facilities: [], consumers: [], reached: [] });
       expect(cityCoverage(all[s])).toBe(1);
     }
+    for (const s of SERVICE_KINDS) expect(serviceCoverage(state, s)).toBe(1);
   });
 
   it('allocating reads the state only: hash and RNG do not move', () => {
@@ -219,8 +233,53 @@ describe('allocation in the city', () => {
     const rng = [...state.rng];
     const once = allocateServices(state);
     expect(allocateServices(state)).toEqual(once);
-    for (const s of SERVICE_KINDS) expect(allocationIssue(once[s])).toBeNull();
+    for (const s of ALLOCATED_SERVICES) expect(allocationIssue(once[s])).toBeNull();
+    policeCoverage(state);
     expect(hashState(state)).toBe(before);
     expect([...state.rng]).toEqual(rng);
+  });
+});
+
+describe('police without places (P3-05, GAME_DESIGN proto-3 §10)', () => {
+  it('works without a road, power and water; its status shows what it lacks, and it still draws them when it can', () => {
+    const state = blankGame();
+    const remote = service(state, 'police_station', 2, 20); // no road within reach, no network
+    const dark = service(state, 'police_post', 6, ROW); // on the road, nothing to draw
+    expect([remote, dark].map((b) => facilityStatus(state, b))).toEqual(['working', 'working']);
+    expect(facilityShortages(state, remote)).toEqual(['no_road', 'no_power', 'no_water']);
+    expect(facilityShortages(state, dark)).toEqual(['no_power', 'no_water']);
+    stampPlant(state);
+    stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+    recomputeUtilities(state);
+    expect(facilityShortages(state, dark)).toEqual([]);
+    expect(consumptionOf(dark, 'power')).toBe(placeableSpec('police_post').powerUse);
+    expect(consumptionOf(dark, 'power')).toBeGreaterThan(0);
+    // Funding 0 % stops it; a site is being built; a school without power is stopped, not short.
+    run(state, setFunding('police', 0));
+    expect(facilityStatus(state, dark)).toBe('unfunded');
+    const site = service(state, 'police_headquarters', 10, ROW, { state: 'construction', readyAt: 60 });
+    expect(facilityStatus(state, site)).toBe('construction');
+    expect(facilityShortages(state, site)).toEqual([]);
+    const school = service(state, 'primary_school', 14, 20);
+    expect(facilityShortages(state, school)).toEqual([]);
+  });
+
+  it('is not allocated; its coverage is the share of residents at full strength (≥ 100)', () => {
+    const state = poweredTown();
+    // A small station at x 2..4: strength 200 at its centre (3.5, ROW + 1), 0 at 24 tiles.
+    service(state, 'police_station', 2, ROW);
+    const near = stampBuilding(state, { kind: 'R', x: 6, y: ROW, level: 1 }); // 3 tiles: ≈ 175
+    const mid = stampBuilding(state, { kind: 'R', x: 22, y: ROW, level: 1 }); // 19 tiles: ≈ 42
+    const far = stampBuilding(state, { kind: 'R', x: 29, y: ROW, level: 1 }); // 26 tiles: none
+    expect(Object.keys(allocateServices(state))).not.toContain('police');
+    const residents = BALANCE.buildings.capacity.R[1];
+    const c = policeCoverage(state);
+    expect(c).toEqual({ residents: 3 * residents, reached: 2 * residents, protected: residents });
+    expect(policeShare(c)).toBeCloseTo(1 / 3, 10);
+    expect(serviceCoverage(state, 'police')).toBe(policeShare(c));
+    const field = coverageField(state, 'police');
+    expect(field.strength[near.y * state.world.width + near.x]).toBeGreaterThan(100);
+    expect(field.strength[mid.y * state.world.width + mid.x]).toBeGreaterThan(0);
+    expect(field.strength[far.y * state.world.width + far.x]).toBe(0);
   });
 });

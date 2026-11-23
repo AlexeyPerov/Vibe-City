@@ -334,6 +334,45 @@ export const PROTO3_BALANCE = {
     youth_sports: { enact: 20, repeal: 10, constant: 100, rate: 0.005, base: 'parks', income: 0, effects: { crime: 0.95 }, requires: ['park'] },
   },
 
+  // ------------------------------------------------------------------ P3-05: coverage field, police and crime (GAME_DESIGN §10)
+
+  /**
+   * The coverage field of police and fire (`core/sim/coverage-field.ts`): a station gives its catalog
+   * `strength` at the centre of its footprint, falling linearly to `strengthEdge` at its `radius` (Euclidean,
+   * tile centres) and nothing beyond; the fields of stations add up (BALANCE §18 P, §21 P). Funding and a
+   * strike scale strength, edge and radius alike (`fundingCurves.coverage`, `strikes.efficiency`, AP-17).
+   * A station without a road connected to the highway within the access radius works at `noRoad` of its
+   * strength and radius: police 1 — it needs no road (BALANCE §21 P: police works without power; research
+   * 05: the guide names the −20 % for fire only, police "does not dispatch"), fire 0.8 (BALANCE §19 P;
+   * read from P3-06 on).
+   */
+  coverage: { noRoad: { police: 1, fire: 0.8 } },
+
+  /**
+   * Crime (`core/sim/social.ts`, GAME_DESIGN §10). Homes breed it, shops and factories only suffer it
+   * (BALANCE §20 P). A home's index 0–100 is its criminality — the percent of its residents that are
+   * criminals — on the scale `fullScale` % = 100:
+   * - `criminality`: the SC4 middle-class curve (one class until proto-5) over our education 0–100 read as EQ
+   *   0–200: 15 % at 0 (BALANCE §20 F, R§§ at EQ 0), 11 % at 50 (§20 P, R§§ at EQ 100), 0 at 100 (§20 F, no
+   *   criminals at EQ 200); linear between the points — AP-06;
+   * - `unemployment`: up to +`points` percentage points (BALANCE §20 P: +10), linear in the city's jobless
+   *   share up to `full` (20 %) — AP-06;
+   * - `fullScale`: index 100 is 25 % criminality, the most a home reaches without ordinances (15 + 10) — AP-06;
+   * - ordinances multiply it (`ordinanceFactor(state, 'crime')`: 0.95 each against crime, 1.20 gambling —
+   *   BALANCE §20 P + E); the result is not capped before the police;
+   * - `district`: a shop or factory carries the mean index of the homes within `district` tiles of its
+   *   footprint (Chebyshev), weighted by residents; 0 without homes there — AP-06;
+   * - `suppression`: the police strength `s` on a building's footprint (the mean of its tiles) prevents
+   *   `max · min(1, s / full)` of it — at most 50 % (BALANCE §18 P), linear up to full at strength 100 — AP-05.
+   */
+  crime: {
+    criminality: { education: [0, 50, 100], percent: [15, 11, 0] },
+    unemployment: { points: 10, full: 0.2 },
+    fullScale: 25,
+    district: 3,
+    suppression: { max: 0.5, full: 100 },
+  },
+
   // ------------------------------------------------------------------ P3-00: bridge (DECISIONS P3-D09)
 
   /**
@@ -349,18 +388,18 @@ export const PROTO3_BALANCE = {
     powerUnitsPerMWh: 1 / 12,
     waterUnitsPerM3: 1 / 80,
     /**
-     * Proto-2 allocation capacity per unit of the SC4 quantity — bridge until P3-05 (police), P3-06 (fire),
-     * P3-07 (education, health): police and fire have strength, not places; the proto-2 station of
-     * strength 200 held 2 500 residents (police) and 5 000 risk points (fire); proto-2 hospitals served
-     * 4 000 residents where the clinic has 500 patients.
+     * Proto-2 allocation capacity per unit of the SC4 quantity — bridge until P3-06 (fire), P3-07
+     * (education, health); police left it with P3-05 (a coverage field, no places): fire has strength, not
+     * places, the proto-2 station of strength 200 held 5 000 risk points; proto-2 hospitals served 4 000
+     * residents where the clinic has 500 patients.
      */
-    serviceCapacity: { police: 12.5, fire: 25, education: 1, health: 8 },
+    serviceCapacity: { fire: 25, education: 1, health: 8 },
     /**
      * Proto-2 reach (Chebyshev tiles from the footprint) per tile of the SC4 radius (Euclidean from the
-     * centre) — bridge until P3-05, P3-06, P3-07: the proto-2 reach of the predecessor kind (police and
-     * fire 12, school 14, hospital 16) over the SC4 radius of its successor (24).
+     * centre) — bridge until P3-06, P3-07 (police left it with P3-05): the proto-2 reach of the predecessor
+     * kind (fire 12, school 14, hospital 16) over the SC4 radius of its successor (24).
      */
-    serviceReach: { police: 12 / 24, fire: 12 / 24, education: 14 / 24, health: 16 / 24 },
+    serviceReach: { fire: 12 / 24, education: 14 / 24, health: 16 / 24 },
     /**
      * Days of construction (proto-2 GAME_DESIGN §3.1) by role — bridge until a proto-3 rule replaces it
      * (SC4 gives no construction times): police and fire 45, education and health 60, parks 10 for 1×1 and

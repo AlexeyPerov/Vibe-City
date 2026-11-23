@@ -13,7 +13,7 @@ import { dateOf } from '../src/core/sim/clock.ts';
 import { capacityOf, monthNet, totalExpenses, totalIncome } from '../src/core/sim/economy.ts';
 import { totalDebt } from '../src/core/sim/finance.ts';
 import { isParkBuilding } from '../src/core/sim/parks.ts';
-import { allocateServices, cityCoverage, facilityStatus, type CityServices } from '../src/core/sim/services.ts';
+import { allocateServices, facilityStatus, serviceCoverage, type CityServices } from '../src/core/sim/services.ts';
 import { cityRisks } from '../src/core/sim/social.ts';
 import { createNewGame, type FundingLevels, type GameState, type PerZone, type SimMapSize, type StageCounts } from '../src/core/state.ts';
 import { isZoneKey, SERVICE_KINDS, type ServiceKind } from '../src/core/types.ts';
@@ -192,7 +192,7 @@ export function monthRecord(state: GameState, month: number, events: MonthEvents
     principal: flow?.principalPaid ?? 0,
     debt: totalDebt(state.economy.loans),
     funding: { ...state.economy.funding },
-    coverage: perService((s) => Math.round(cityCoverage(services[s]) * 1000) / 1000),
+    coverage: perService((s) => Math.round(serviceCoverage(state, s, services) * 1000) / 1000),
     facilities: facilities(false),
     working: facilities(true),
     parks: state.buildings.filter(isParkBuilding).length,

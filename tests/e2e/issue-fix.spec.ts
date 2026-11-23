@@ -26,12 +26,14 @@ const FOOTPRINT: Record<string, { w: number; h: number }> = { fire_station: { w:
 /**
  * A free, unzoned footprint of a station of `kind` with a road in reach (radius `radius`): the one whose
  * reach takes in the most active buildings of the zones that need the service (`zones`) that no station of
- * that kind reaches now (reading the map only to aim the mouse).
+ * that kind reaches now (reading the map only to aim the mouse). The reach is Chebyshev from the footprint
+ * (the allocated services), or — `fromCentre` — below `radius` between footprint centres (the police field
+ * of P3-05, which fades out at its radius from the centre).
  */
-async function stationSite(page: Page, kind: string, radius: number, zones: string[]): Promise<{ site: Tile; reached: number }> {
+async function stationSite(page: Page, kind: string, radius: number, zones: string[], fromCentre = false): Promise<{ site: Tile; reached: number }> {
   const size = FOOTPRINT[kind]!;
   const found = await page.evaluate(
-    ([k, r, z, s]) => {
+    ([k, r, z, s, centre]) => {
       const c = window.__city!;
       const n = c.getSnapshot().mapSize;
       const tiles = Array.from({ length: n * n }, (_, i) => c.getTile(i % n, Math.floor(i / n))!);
@@ -39,9 +41,11 @@ async function stationSite(page: Page, kind: string, radius: number, zones: stri
       const anchors = (pick: (kind: string) => boolean) =>
         tiles.filter((t) => t.buildingInfo && pick(t.buildingInfo.kind) && t.buildingInfo.x === t.x && t.buildingInfo.y === t.y).map((t) => t.buildingInfo!);
       type Box = { x: number; y: number; w: number; h: number };
-      // Chebyshev distance between two footprints (the reach rule of the services).
-      const dist = (a: Box, b: Box) =>
+      // Chebyshev distance between two footprints (the reach rule of the services), or between their
+      // centres (Euclidean) for a field; within the radius when below it.
+      const chebyshev = (a: Box, b: Box) =>
         Math.max(Math.max(0, b.x - (a.x + a.w - 1), a.x - (b.x + b.w - 1)), Math.max(0, b.y - (a.y + a.h - 1), a.y - (b.y + b.h - 1)));
+      const dist = (a: Box, b: Box) => (centre ? Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2) + 0.5 : chebyshev(a, b));
       const stations = anchors((kind) => kind === k);
       // The consumers of the service: active buildings of its zones (construction sites are not).
       const lots = anchors((kind) => (z as string[]).includes(kind)).filter((b) => b.state === 'active');
@@ -58,7 +62,7 @@ async function stationSite(page: Page, kind: string, radius: number, zones: stri
       }
       return best && { site: { x: best.x, y: best.y }, reached: best.reached };
     },
-    [kind, radius, zones, size] as const,
+    [kind, radius, zones, size, fromCentre] as const,
   );
   expect(found, `a free ${size.w}×${size.h} with a road for a ${kind}`).not.toBeNull();
   return found!;
@@ -176,8 +180,10 @@ test.describe('at 1280×800', () => {
     await expect(bar.getByTestId('issue-fix-title')).toHaveText('Police: no police station yet');
     await expect(bar.getByTestId('issue-fix-show')).toBeVisible();
 
-    // A station within reach of the whole little town: the cause is gone from the ranking.
-    const { site, reached } = await stationSite(page, 'police_station', 12, ['R']); // police serve residents
+    // A station within reach of the whole little town: the cause is gone from the ranking — at once, while
+    // it is being built (its homes are not counted, as for the other services). The police field reaches
+    // homes, shops and factories, 24 tiles from its centre (P3-05).
+    const { site, reached } = await stationSite(page, 'police_station', 24, ['R', 'C', 'I'], true);
     expect(reached).toBeGreaterThan(0);
     await placeAt(page, site, 'police_station');
     await expect(bar).toHaveAttribute('data-state', 'resolved');
