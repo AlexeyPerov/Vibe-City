@@ -45,6 +45,20 @@ export function burntColor(c: Rgb): Rgb {
   return shade(mix(desaturate(c, 0.75), SOOT, 0.55), 0.62);
 }
 
+const STRAW = hex(0xa39a5e);
+const GRIME = hex(0x6d6457);
+
+/**
+ * Run-down park (parks funding below 60 %, P3-12): grass and foliage — colours where green leads — dry to straw
+ * and olive; paving, water and furniture lose some colour under grime. Still the same park at a glance, and the
+ * same vertices: only colours change, so the renderer recolours a drawn park in place.
+ */
+export function neglectColor(c: Rgb): Rgb {
+  const green = c[1] - Math.max(c[0], c[2]);
+  if (green > 0.03) return shade(mix(c, STRAW, Math.min(0.78, 0.4 + green * 2.5)), 0.93);
+  return shade(mix(desaturate(c, 0.35), GRIME, 0.14), 0.9);
+}
+
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }

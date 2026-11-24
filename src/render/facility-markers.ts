@@ -10,6 +10,10 @@
 // it is recomputed at most every `OVERLOAD_INTERVAL_MS`, at once on a month close, a funding change or
 // a load, from the session's allocation of the moment that the HUD shares (P2-13). Nothing here touches
 // chunks: a funding change never rebuilds the city.
+//
+// Proto-3 (P3-12): the strike pin is one more marker kind; buildings left dark by a blackout carry a smaller
+// badge (one more thin-instance host, `darkBuildings`), and the layer knows the stacks of every smoking
+// building — thermal plants and waste-to-energy plants that work (`smokeSources`) — for vfx.ts.
 
 import '@babylonjs/core/Meshes/thinInstanceMesh';
 import { Constants } from '@babylonjs/core/Engines/constants';
@@ -26,15 +30,27 @@ import { fundingKey } from '../core/sim/funding.ts';
 import type { Building } from '../core/world/buildings.ts';
 import { serviceOfKind } from '../core/config/civic.ts';
 import type { GameSession, Unsubscribe } from '../game/session.ts';
-import { wasteToEnergyStackTop } from '../procgen/buildings/index.ts';
+import { smokeStackTops } from '../procgen/buildings/index.ts';
 import { billboardMatrix } from './discs.ts';
-import { facilityVisuals, MARKER_KINDS, overloadedServices, overloadedWastePlants, type FacilityVisual, type MarkerKind } from './facility-status.ts';
-import { MARKER_HEIGHT, markerMesh } from './marker-shapes.ts';
+import {
+  darkBuildings,
+  facilityVisuals,
+  MARKER_KINDS,
+  overloadedServices,
+  overloadedWastePlants,
+  smokeSources,
+  type FacilityVisual,
+  type MarkerKind,
+  type SmokeKind,
+} from './facility-status.ts';
+import { BADGE_HEIGHT, darkBadgeMesh, MARKER_HEIGHT, markerMesh } from './marker-shapes.ts';
 import { toMesh } from './mesh-convert.ts';
 import { buildingFacing, placedPoint } from './chunks/buildings.ts';
 
 /** On-screen height of a marker pin, CSS pixels. */
 export const MARKER_PX = 30;
+/** On-screen height of the dark badge of a building in a blackout: smaller than a pin, there may be hundreds. */
+export const BADGE_PX = 16;
 /** Gap between a building's top and its marker's tip, world units. */
 const MARKER_GAP = 0.12;
 /** Highest a pin's tip sits above the ground before the gap (stacks and towers reach 2–6). */
@@ -43,12 +59,13 @@ const MARKER_MAX_BASE = 1.5;
 export const OVERLOAD_INTERVAL_MS = 500;
 const INITIAL_CAPACITY = 16;
 
-/** Where a waste-to-energy plant's stack lets smoke out, in world coordinates. */
+/** Where a smoking building's stack lets smoke out, in world coordinates; `kind` sets the plume (vfx.ts). */
 export interface SmokeEmitter {
   id: number;
   x: number;
   y: number;
   z: number;
+  kind: SmokeKind;
 }
 
 /** `diagnostics`: the session's allocation of the moment, shared with the HUD (P2-13); computed here without it. */
@@ -77,8 +94,10 @@ export class FacilityMarkers {
   readonly #heightOf: (b: Building) => number;
   readonly #now: () => number;
   readonly #hosts: Record<MarkerKind, Host>;
+  readonly #badges: Host;
   readonly #unsubscribe: Unsubscribe[];
   #visuals: FacilityVisual[] = [];
+  #dark: number[] = [];
   #emitters: SmokeEmitter[] = [];
   #overloaded = new Set<number>();
   #waste: WasteMassReport | null = null;
@@ -105,22 +124,9 @@ export class FacilityMarkers {
     material.disableDepthWrite = true;
     material.depthFunction = Constants.ALWAYS;
     this.#hosts = Object.fromEntries(
-      MARKER_KINDS.map((kind) => {
-        const mesh = toMesh(`marker-${kind}`, markerMesh(kind), scene);
-        mesh.material = material;
-        mesh.isPickable = false;
-        // Over the overlays (alphaIndex 0), under the tool previews and the hover frame.
-        mesh.alphaIndex = 10;
-        mesh.alwaysSelectAsActiveMesh = true;
-        mesh.doNotSyncBoundingInfo = true;
-        const matrices = new Float32Array(INITIAL_CAPACITY * 16);
-        mesh.thinInstanceSetBuffer('matrix', matrices, 16, false);
-        mesh.thinInstanceCount = 0;
-        mesh.freezeWorldMatrix();
-        mesh.setEnabled(false);
-        return [kind, { mesh, matrices, count: 0 }];
-      }),
+      MARKER_KINDS.map((kind) => [kind, this.#host(`marker-${kind}`, markerMesh(kind), material, scene)]),
     ) as Record<MarkerKind, Host>;
+    this.#badges = this.#host('marker-dark', darkBadgeMesh(), material, scene);
     this.#unsubscribe = [session.onChange((c) => this.#onChange(c)), session.onEvents((e) => this.#onEvents(e))];
   }
 
@@ -129,14 +135,21 @@ export class FacilityMarkers {
     return this.#visuals;
   }
 
-  /** Working waste-to-energy plants' stack tops. */
+  /** Stack tops of the buildings that smoke now: working thermal plants and waste-to-energy plants. */
   get emitters(): readonly SmokeEmitter[] {
     return this.#emitters;
   }
 
-  /** Markers shown per kind (debugging, e2e). */
-  counts(): Record<MarkerKind, number> {
-    return Object.fromEntries(MARKER_KINDS.map((k) => [k, this.#hosts[k].count])) as Record<MarkerKind, number>;
+  /** Buildings left dark by a blackout, with a badge, in id order (P3-12). */
+  get dark(): readonly number[] {
+    return this.#dark;
+  }
+
+  /** Markers shown per kind, and the dark badges (debugging, e2e). */
+  counts(): Record<MarkerKind | 'dark', number> {
+    const out = Object.fromEntries(MARKER_KINDS.map((k) => [k, this.#hosts[k].count])) as Record<MarkerKind | 'dark', number>;
+    out.dark = this.#badges.count;
+    return out;
   }
 
   /** Keeps the pins `MARKER_PX` tall on screen; call when the zoom changes. */
@@ -175,6 +188,7 @@ export class FacilityMarkers {
     if (this.#statusDirty) {
       this.#statusDirty = false;
       this.#visuals = facilityVisuals(state, this.#overloaded);
+      this.#dark = darkBuildings(state);
       this.#emitters = this.#smokeEmitters(state);
       changed = true;
     }
@@ -190,6 +204,24 @@ export class FacilityMarkers {
     const first = this.#hosts[MARKER_KINDS[0]];
     first.mesh.material?.dispose();
     for (const kind of MARKER_KINDS) this.#hosts[kind].mesh.dispose(false, false);
+    this.#badges.mesh.dispose(false, false);
+  }
+
+  /** A thin-instance host of one flat shape, drawn over the city like the overlays. */
+  #host(name: string, shape: Parameters<typeof toMesh>[1], material: StandardMaterial, scene: Scene): Host {
+    const mesh = toMesh(name, shape, scene);
+    mesh.material = material;
+    mesh.isPickable = false;
+    // Over the overlays (alphaIndex 0), under the tool previews and the hover frame.
+    mesh.alphaIndex = 10;
+    mesh.alwaysSelectAsActiveMesh = true;
+    mesh.doNotSyncBoundingInfo = true;
+    const matrices = new Float32Array(INITIAL_CAPACITY * 16);
+    mesh.thinInstanceSetBuffer('matrix', matrices, 16, false);
+    mesh.thinInstanceCount = 0;
+    mesh.freezeWorldMatrix();
+    mesh.setEnabled(false);
+    return { mesh, matrices, count: 0 };
   }
 
   #computeOverloaded(state: GameState): Set<number> {
@@ -202,13 +234,14 @@ export class FacilityMarkers {
 
   #smokeEmitters(state: GameState): SmokeEmitter[] {
     const out: SmokeEmitter[] = [];
-    for (const v of this.#visuals) {
-      if (!v.smoking) continue;
-      const b = state.buildingIndex.get(v.id);
+    for (const { id, kind } of smokeSources(state, this.#visuals)) {
+      const b = state.buildingIndex.get(id);
       if (!b) continue;
-      const [lx, ly, lz] = wasteToEnergyStackTop(b.variant);
-      const [x, z] = placedPoint(b.x, b.y, b.w, b.h, buildingFacing(state.world, b), lx, lz);
-      out.push({ id: b.id, x, y: ly, z });
+      const turns = buildingFacing(state.world, b);
+      for (const [lx, ly, lz] of smokeStackTops(kind, b.variant)) {
+        const [x, z] = placedPoint(b.x, b.y, b.w, b.h, turns, lx, lz);
+        out.push({ id: b.id, x, y: ly, z, kind });
+      }
     }
     return out;
   }
@@ -226,8 +259,20 @@ export class FacilityMarkers {
       billboardMatrix(host.matrices, host.count * 16, b.x + b.w / 2, top, b.y + b.h / 2, scale);
       host.count++;
     }
-    for (const kind of MARKER_KINDS) {
-      const host = this.#hosts[kind];
+    // Dark badges sit just over the building's body, smaller than the pins; a building never has both (civic ones
+    // have no badge).
+    const badges = this.#badges;
+    badges.count = 0;
+    const badgeScale = (this.#worldPerPixel * BADGE_PX) / BADGE_HEIGHT;
+    for (const id of this.#dark) {
+      const b = state.buildingIndex.get(id);
+      if (!b) continue;
+      const host = this.#grow(badges);
+      const top = Math.min(this.#heightOf(b), MARKER_MAX_BASE) + MARKER_GAP;
+      billboardMatrix(host.matrices, host.count * 16, b.x + b.w / 2, top, b.y + b.h / 2, badgeScale);
+      host.count++;
+    }
+    for (const host of [...MARKER_KINDS.map((kind) => this.#hosts[kind]), badges]) {
       host.mesh.thinInstanceCount = host.count;
       if (host.count > 0) host.mesh.thinInstanceBufferUpdated('matrix');
       host.mesh.setEnabled(host.count > 0);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { blankGame, HIGHWAY_ROW, run } from '../core/rules/test-helpers.ts';
 import { place, roadColumn, zoneRect } from '../core/sim/growth-fixtures.ts';
 import { BALANCE } from '../core/config/balance.ts';
-import { MAP_KINDS, MapCell, type MapData, type MapKind, type MapView } from '../core/sim/maps.ts';
+import { MAP_KINDS, MAP_VIEWS, MapCell, mapViewsOf, type MapData, type MapKind, type MapView } from '../core/sim/maps.ts';
 import { createWorld, idx } from '../core/world/world.ts';
 import {
   MIN_RAMP_DISTANCE,
@@ -27,6 +27,8 @@ import {
   PARKS_RAMP,
   POLICE_RAMP,
   FIRE_FIELD_RAMP,
+  FLAMMABILITY_FULL,
+  FLAMMABILITY_RAMP,
   LAND_GRADIENT_SHARE,
   patternCode,
   patternCss,
@@ -223,6 +225,15 @@ describe('P2-11 maps', () => {
     expect(fire.map((s) => s.kind)).toEqual(['scale', 'categories']);
     expect(fire[0]).toMatchObject({ key: 'fireStrength', min: 0, max: BALANCE.fire.extinguish.full, open: true });
     expect(overlayLegend('fire', 'result').sections[0]).toMatchObject({ key: 'fire', min: 0, max: 100 });
+    // Fire hazard (P3-12): flammability on the SC4 scale 0–255 with whole ticks, the striped hotspot, the stations.
+    const hazard = overlayLegend('fire', 'hazard').sections;
+    expect(hazard.map((s) => s.kind)).toEqual(['scale', 'categories']);
+    expect(hazard[0]).toMatchObject({ key: 'flammability', min: 0, max: 255, ticks: [0, 128, 255], open: false });
+    expect(FLAMMABILITY_FULL).toBe(BALANCE.fire.max);
+    if (hazard[1]!.kind !== 'categories') throw new Error('categories expected');
+    expect(hazard[1]!.items.map((i) => [i.key, i.pattern])).toEqual([['hotspot', 'stripes'], ['facility', 'none'], ['facility_down', 'stripes']]);
+    // Another map has no hazard view: its legend is the coverage one.
+    expect(overlayLegend('police', 'hazard')).toEqual(overlayLegend('police', 'coverage'));
     const result = overlayLegend('police', 'result').sections;
     expect(result.map((s) => s.kind)).toEqual(['scale', 'categories']);
     expect(result[0]).toMatchObject({ key: 'crime', min: 0, max: 100 });
@@ -270,11 +281,20 @@ describe('P2-11 maps', () => {
     expect(out[3]).toBeCloseTo(POLICE_RAMP.at(-1)!.alpha * LAND_GRADIENT_SHARE, 5);
     overlayTileColor('police', world, 2, 0, out, 0, data('police', 'result', cells, values));
     expect(out[3]).toBeCloseTo(RISK_RAMP.at(-1)!.alpha, 5);
+    // Fire hazard (P3-12): flammability on its ramp; inside a hotspot striped, buildings and empty tiles alike.
+    const hazard = data('fire', 'hazard', [MapCell.value, MapCell.value, MapCell.hotspot, ...Array(13).fill(0)], [255, 40, 15, ...Array(13).fill(0)]);
+    hazard.hot = Uint8Array.from([0, 1, 1, ...Array(13).fill(0)]);
+    expect(overlayTileColor('fire', world, 0, 0, out, 0, hazard)).toBe(patternCode('none'));
+    expect([...out.slice(0, 3)].map((v) => Math.round(v * 255))).toEqual(rgb(FLAMMABILITY_RAMP.at(-1)!.color).map((v) => Math.round(v * 255)));
+    expect(overlayTileColor('fire', world, 1, 0, out, 0, hazard)).toBe(patternCode('stripes'));
+    expect(overlayTileColor('fire', world, 2, 0, out, 0, hazard)).toBe(patternCode('stripes'));
+    expect([...out.slice(0, 3)].map((v) => Math.round(v * 255))).toEqual(rgb(MAP_CELL_COLORS.hotspot).map((v) => Math.round(v * 255)));
+    expect(out[3]).toBeCloseTo(MAP_CELL_ALPHA.hotspot, 5);
   });
 });
 
 describe('colour vision (P2-D59)', () => {
-  const VIEWS: readonly MapView[] = ['coverage', 'result'];
+  const VIEWS: readonly MapView[] = MAP_VIEWS;
   const KEY_OF_CELL: Partial<Record<number, MapLegendKey>> = {
     [MapCell.served]: 'served',
     [MapCell.over_capacity]: 'over_capacity',
@@ -285,6 +305,7 @@ describe('colour vision (P2-D59)', () => {
     [MapCell.facility]: 'facility',
     [MapCell.facility_down]: 'facility_down',
     [MapCell.clean]: 'clean',
+    [MapCell.hotspot]: 'hotspot',
   };
   const isCategory = (key: LegendItem['key']): key is 'good' | 'partial' | 'bad' => key === 'good' || key === 'partial' || key === 'bad';
   const hexColor = (css: string): number => Number.parseInt(css.slice(1), 16);
@@ -296,7 +317,7 @@ describe('colour vision (P2-D59)', () => {
     const maps: { name: string; states: PaletteState[] }[] = [];
     for (const mode of OVERLAY_KINDS) {
       if (mode === 'density') continue;
-      for (const view of hasViews(mode) ? VIEWS : (['coverage'] as const)) {
+      for (const view of hasViews(mode) && (MAP_KINDS as readonly string[]).includes(mode) ? mapViewsOf(mode as MapKind) : (['coverage'] as const)) {
         const states = overlayLegend(mode, view)
           .sections.flatMap((section) => (section.kind === 'categories' ? section.items : []))
           .map((item) => ({ key: item.key, color: rgbOf(hexColor(item.color)), alpha: alphaOf(item.key), pattern: item.pattern }));
@@ -308,14 +329,16 @@ describe('colour vision (P2-D59)', () => {
 
   it('every map: states with the same pattern stay apart in normal vision and under protanopia, deuteranopia, tritanopia', () => {
     const maps = categoricalMaps();
-    expect(maps.map((m) => m.name)).toEqual(expect.arrayContaining(['access/coverage', 'power/coverage', 'water/coverage', 'police/coverage', 'waste/coverage']));
+    expect(maps.map((m) => m.name)).toEqual(
+      expect.arrayContaining(['access/coverage', 'power/coverage', 'water/coverage', 'police/coverage', 'fire/hazard', 'waste/coverage']),
+    );
     for (const { name, states } of maps) expect(paletteFailures(samePatternPairs(states, SCENE_DIM)), name).toEqual([]);
   });
 
   it('the states where nothing serves a tile carry stripes; served, partial and working stations do not', () => {
     expect(CATEGORY_PATTERNS).toEqual({ good: 'none', partial: 'none', bad: 'stripes' });
     const striped = Object.entries(MAP_CELL_PATTERNS).filter(([, p]) => p === 'stripes').map(([k]) => k);
-    expect(striped.sort()).toEqual(['facility_down', 'no_road', 'not_working', 'out_of_range']);
+    expect(striped.sort()).toEqual(['facility_down', 'hotspot', 'no_road', 'not_working', 'out_of_range']);
   });
 
   it('the old red / green palette misses the bar it now clears', () => {
@@ -340,7 +363,7 @@ describe('colour vision (P2-D59)', () => {
       cells[0] = cell;
       const data: MapData = { kind: 'education', view: 'coverage', cells: Uint8Array.from(cells), values: new Float32Array(16) };
       const code = overlayTileColor('education', world, 0, 0, out, 0, data);
-      const item = byKey.get(`education:${key}`) ?? byKey.get(`waste:${key}`);
+      const item = byKey.get(`education:${key}`) ?? byKey.get(`waste:${key}`) ?? byKey.get(`fire:${key}`);
       expect(item, key).toBeDefined();
       expect(cssColor((Math.round(out[0]! * 255) << 16) | (Math.round(out[1]! * 255) << 8) | Math.round(out[2]! * 255)), key).toBe(item!.color);
       expect(code, key).toBe(patternCode(item!.pattern));
@@ -391,6 +414,7 @@ describe('colour vision (P2-D59)', () => {
       parks: PARKS_RAMP,
       police: POLICE_RAMP,
       fireField: FIRE_FIELD_RAMP,
+      flammability: FLAMMABILITY_RAMP,
       waste: WASTE_RAMP,
       landfill: LANDFILL_RAMP,
     };

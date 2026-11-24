@@ -26,14 +26,16 @@ import {
 
 /**
  * `decor` switches to the decor section (decor-layout.ts), `waste` to the waste section
- * (waste-layout.ts, P2-08: landfills, street waste, fire, and the two waste plants); stage and state do
- * not apply there. `utility` shows the power and water buildings, `civic` the police, fire, school
+ * (waste-layout.ts, P2-08: landfills, street waste, fire, and the two waste plants), `states` to the states
+ * section (states-layout.ts, P3-12: markers and the strike, the blackout, smoke, run-down parks); stage and
+ * state do not apply there. `utility` shows the power and water buildings, `civic` the police, fire, school
  * and health buildings, `parks` the eight parks — one row per kind at its catalog footprint (stage
  * does not apply; placed buildings are never abandoned).
  */
-export type ZoneFilter = 'all' | ZoneKind | 'utility' | 'civic' | 'parks' | 'decor' | 'waste';
+export type ZoneFilter = 'all' | ZoneKind | 'utility' | 'civic' | 'parks' | 'decor' | 'waste' | 'states';
 export type TierFilter = 'all' | ZoneTier;
-export type StateFilter = 'all' | BuildingState;
+/** `neglected`: the parks run down (parks funding below 60 %, P3-12); every other section shows them active. */
+export type StateFilter = 'all' | BuildingState | 'neglected';
 
 export interface GalleryOptions {
   zone: ZoneFilter;
@@ -143,7 +145,8 @@ function stateSuffix(states: readonly BuildingState[], state: BuildingState): st
 }
 
 function rowSpecs(o: GalleryOptions): RowSpec[] {
-  const states = o.state === 'all' ? STATES : [o.state];
+  // Only parks run down: the other sections show the state as active.
+  const states = o.state === 'all' ? STATES : [o.state === 'neglected' ? 'active' : o.state];
   const specs: RowSpec[] = [];
   const zones: ZoneKind[] = o.zone === 'R' || o.zone === 'C' || o.zone === 'I' ? [o.zone] : o.zone === 'all' ? ['R', 'C', 'I'] : [];
   const tiers: ZoneTier[] = o.tier === 'all' ? [1, 2, 3, 'large'] : [o.tier];
@@ -178,17 +181,21 @@ function rowSpecs(o: GalleryOptions): RowSpec[] {
     }
   }
   if (o.zone === 'civic' || o.zone === 'parks') {
-    // Placed buildings are never abandoned: "all three" shows them finished and under construction.
-    const civicStates = o.state === 'all' ? (['active', 'construction'] as const) : [o.state];
+    // Placed buildings are never abandoned: "all three" shows them finished and under construction, parks also
+    // run down (P3-12).
+    const all: readonly ('active' | 'construction' | 'neglected')[] = o.zone === 'parks' ? ['active', 'neglected', 'construction'] : ['active', 'construction'];
+    const one = o.state === 'neglected' && o.zone !== 'parks' ? 'active' : o.state === 'abandoned' ? 'active' : o.state;
+    const civicStates = o.state === 'all' ? all : [one as 'active' | 'construction' | 'neglected'];
     const label = o.zone === 'civic' ? 'Civic' : 'Parks';
     for (const kind of civicKindsOf(o.zone)) {
       for (const state of civicStates) {
+        const suffix = civicStates.length > 1 || state !== 'active' ? ` · ${state === 'neglected' ? 'run-down' : state}` : '';
         specs.push({
           group: o.zone,
           groupLabel: label,
           band: `${kind}|${state}`,
-          bandLabel: `${PLACED_NAMES[kind]}${stateSuffix(civicStates, state)}`,
-          make: (v) => placedKey(kind, v, state),
+          bandLabel: `${PLACED_NAMES[kind]}${suffix}`,
+          make: (v) => (state === 'neglected' ? { ...placedKey(kind, v), neglected: true } : placedKey(kind, v, state)),
         });
       }
     }
@@ -301,12 +308,17 @@ export function parseOptions(search: string): GalleryOptions {
   const p = new URLSearchParams(search);
   const o: GalleryOptions = { ...DEFAULT_OPTIONS };
   const zone = p.get('zone');
-  if (zone === 'all' || zone === 'R' || zone === 'C' || zone === 'I' || zone === 'utility' || zone === 'civic' || zone === 'parks' || zone === 'decor' || zone === 'waste') o.zone = zone;
+  if (
+    zone === 'all' || zone === 'R' || zone === 'C' || zone === 'I' || zone === 'utility' || zone === 'civic' || zone === 'parks' ||
+    zone === 'decor' || zone === 'waste' || zone === 'states'
+  ) {
+    o.zone = zone;
+  }
   const tier = p.get('tier');
   if (tier === 'all' || tier === 'large') o.tier = tier;
   else if (tier === '1' || tier === '2' || tier === '3') o.tier = Number(tier) as 1 | 2 | 3;
   const state = p.get('state');
-  if (state === 'all' || state === 'active' || state === 'construction' || state === 'abandoned') o.state = state;
+  if (state === 'all' || state === 'active' || state === 'construction' || state === 'abandoned' || state === 'neglected') o.state = state;
   const offset = Number(p.get('offset'));
   if (Number.isInteger(offset) && offset >= 0) o.offset = offset;
   const perRow = Number(p.get('perRow'));

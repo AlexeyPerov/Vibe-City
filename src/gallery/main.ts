@@ -1,6 +1,7 @@
 // Building gallery (gallery.html): every procedural building key on one page for visual review —
 // zones, utilities, civic buildings and parks at their catalog footprints (proto-3) — plus the decor
-// section (zone filter "Decor", T10) and the waste section ("Waste", P2-08, with the waste plants).
+// section (zone filter "Decor", T10), the waste section ("Waste", P2-08, with the waste plants) and the
+// states section ("States", P3-12: markers and the strike, the blackout, smoke, run-down parks).
 
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { Color4 } from '@babylonjs/core/Maths/math.color';
@@ -19,6 +20,8 @@ import { buildDecorScene } from './decor.ts';
 import { decorViewPoints, layoutDecor } from './decor-layout.ts';
 import { LabelLayer } from './labels.ts';
 import { layoutBounds, layoutGallery, type GalleryLayout, type GalleryOptions } from './layout.ts';
+import { buildStatesScene, type StatesScene } from './states.ts';
+import { layoutStates, statesViewPoints } from './states-layout.ts';
 import { buildWasteScene } from './waste.ts';
 import { layoutWaste, partsHeight, wasteViewPoints } from './waste-layout.ts';
 
@@ -71,6 +74,8 @@ const lighting = createLighting(scene);
 const cam = createCamera(scene, canvas);
 const labels = new LabelLayer(labelRoot, scene);
 let meshes: Mesh[] = [];
+/** The states section's smoke and sign material, while it is shown. */
+let states: StatesScene | null = null;
 /** World points the "Reset view" framing keeps on screen. */
 let view: readonly (readonly number[])[] = [];
 
@@ -103,6 +108,8 @@ function clearScene(): void {
   window.__gallery = { ...NOT_READY };
   for (const m of meshes) m.dispose();
   meshes = [];
+  states?.dispose();
+  states = null;
   labels.clear();
   lighting.shadows.getShadowMap()?.renderList?.splice(0);
 }
@@ -165,7 +172,36 @@ function rebuildWaste(seed: number, refit: boolean): void {
   publish({ buildings: built.buildings, decor: built.clusters, triangles: built.triangles, overBudget: layout.overBudget });
 }
 
+function rebuildStates(seed: number, refit: boolean): void {
+  clearScene();
+  const started = performance.now();
+  const layout = layoutStates(seed);
+  const built = buildStatesScene(layout, scene, material, lighting.shadows);
+  states = built;
+  meshes = built.meshes;
+  for (const l of layout.labels) {
+    const label = labels.add(new Vector3(l.x, 0, l.z), 'item');
+    label.title = `${l.first}: ${l.second}`;
+    twoLines(label, l.first, l.second);
+  }
+  for (const c of layout.captions) {
+    const label = labels.add(new Vector3(c.x, 0, c.z), c.kind);
+    label.textContent = c.detail ? `${c.text} · ${c.detail}` : c.text;
+  }
+  const genMs = performance.now() - started;
+  view = statesViewPoints(layout, Math.min(built.height, 2.5));
+  if (refit) fitView();
+  stats.textContent =
+    `${built.buildings} buildings · ${layout.signs.length} signs · ${layout.stacks.length} smoking stacks · ` +
+    `${built.triangles.toLocaleString('en-US')} triangles · generated in ${genMs.toFixed(0)} ms`;
+  publish({ buildings: built.buildings, decor: layout.signs.length, triangles: built.triangles, overBudget: 0 });
+}
+
 function rebuild(options: GalleryOptions, refit: boolean): void {
+  if (options.zone === 'states') {
+    rebuildStates(options.offset, refit);
+    return;
+  }
   if (options.zone === 'decor') {
     rebuildDecor(options.offset, refit);
     return;
@@ -229,7 +265,10 @@ const initial = bindControls(form, {
 });
 rebuild(initial, true);
 
-engine.runRenderLoop(() => scene.render());
+engine.runRenderLoop(() => {
+  states?.update(performance.now());
+  scene.render();
+});
 window.addEventListener('resize', () => {
   engine.resize();
   cam.resize();

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
 import { hashState } from '../hash.ts';
-import { UTILITY_KINDS, ZoneType } from '../types.ts';
+import { CIVIC_KINDS, UTILITY_KINDS, ZoneType } from '../types.ts';
 import { idx } from '../world/world.ts';
 import type { Command, CommandOf } from './commands.ts';
 import { debugSpawnSpec } from './cmd-debug.ts';
@@ -24,6 +24,19 @@ describe('debugSpawnBuilding', () => {
     // Not square: the wind turbine is 2×1.
     expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'wind_turbine', x: 0, y: 0 })).toMatchObject({ w: 2, h: 1 });
     expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'water_pump', x: 0, y: 0 })).toMatchObject({ w: 1, h: 1, level: 1 });
+  });
+
+  it('spawns civic buildings at their catalog size (P3-12: the showcase of every kind), never abandoned', () => {
+    for (const kind of CIVIC_KINDS) {
+      const { w, h } = placeableSpec(kind);
+      expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind, x: 0, y: 0 }), kind).toMatchObject({ w, h, level: 1, state: 'active' });
+    }
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'clinic', x: 0, y: 0, state: 'abandoned' })).toBe('a civic building is never abandoned');
+    const state = blankGame();
+    const { result } = run(state, spawn({ kind: 'police_station', x: 10, y: HIGHWAY_ROW + 1 }));
+    expect(result.ok).toBe(true);
+    const b = state.buildings.find((x) => x.kind === 'police_station')!;
+    expect(b).toMatchObject({ state: 'active', w: placeableSpec('police_station').w, h: placeableSpec('police_station').h, funding: 100 });
   });
 
   it('rejects bad arguments without touching the state', () => {

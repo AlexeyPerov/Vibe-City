@@ -46,8 +46,13 @@ rules, and also bans `Math.random`, the wall clock and browser APIs in `core` an
 
 The map is drawn in chunks: ground, roads, buildings and waste. A chunk is rebuilt only when its tiles
 change. Buildings and decor are generated from the seed as mesh data in `procgen` and turned into Babylon
-meshes in `render`. Overlays, previews and map colours must stay readable under protanopia, deuteranopia
-and tritanopia simulation (`src/render/color-vision.ts`).
+meshes in `render`. Overlays, previews, map colours and the status markers must stay readable under
+protanopia, deuteranopia and tritanopia simulation (`src/render/color-vision.ts`).
+
+States that change no tile are drawn without rebuilding the city: status pins and the blackout badges
+are thin instances (`render/facility-markers.ts`, rules in `facility-status.ts`), and smoke is a batch of
+camera-facing discs (`render/vfx.ts`). Only the run-down look of parks is geometry: when parks funding
+crosses 60 %, the building layer rebuilds the chunks that hold parks.
 
 ## UI
 

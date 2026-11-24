@@ -3,9 +3,10 @@
 // gave each building (served, no places left, out of reach, only stopped facilities in reach, no road),
 // never a radius drawn as if everyone in it were served — and `result` — the indicator the service moves
 // (crime, fire risk, education, health). Police and fire have no places since proto-3 P3-05, P3-06: their
-// coverage view is the strength of their field on every tile it reaches. Built from the same derived data as the
-// inspector and the month close; pure, never saved. The renderer turns cells and values into colours
-// (overlay-modes.ts).
+// coverage view is the strength of their field on every tile it reaches. The fire map has a third view (proto-3
+// P3-12), `hazard`: the flammability of every finished building on the SC4 scale 0–255 and the discs of the
+// hotspots (`fireHazard`). Built from the same derived data as the inspector and the month close; pure, never
+// saved. The renderer turns cells and values into colours (overlay-modes.ts).
 
 import { BALANCE } from '../config/balance.ts';
 import { catalogSpec, serviceOfKind } from '../config/civic.ts';
@@ -14,6 +15,7 @@ import { isFieldService, isZoneKey, RoadType, ZoneType, zoneKeyOf, type ServiceK
 import type { Building } from '../world/buildings.ts';
 import type { CoverageField } from './coverage-field.ts';
 import { fieldOf, type DiagnosticsContext } from './diagnostics.ts';
+import { inHotspot } from './fires.ts';
 import { isParkBuilding, parkFields, parkTermOf, parkZoneOf } from './parks.ts';
 import { facilityStatus } from './services.ts';
 
@@ -29,9 +31,31 @@ export function isServiceMap(kind: MapKind): kind is ServiceKind {
   return kind === 'police' || kind === 'fire' || kind === 'education' || kind === 'health';
 }
 
-/** What a service map shows: the actual service of each building, or the indicator it moves. */
-export type MapView = 'coverage' | 'result';
-export const MAP_VIEWS: readonly MapView[] = ['coverage', 'result'];
+/**
+ * What a service map shows: the actual service of each building, the indicator it moves, or — the fire map only
+ * (P3-12) — the hazard it fights: flammability and hotspots.
+ */
+export type MapView = 'coverage' | 'hazard' | 'result';
+export const MAP_VIEWS: readonly MapView[] = ['coverage', 'hazard', 'result'];
+
+export function isMapView(value: unknown): value is MapView {
+  return (MAP_VIEWS as readonly unknown[]).includes(value);
+}
+
+/** The views map `kind` offers, in the order of the legend's buttons: fire has three, the other services two, the rest one. */
+export function mapViewsOf(kind: MapKind): readonly MapView[] {
+  if (kind === 'fire') return MAP_VIEWS;
+  return isServiceMap(kind) ? ['coverage', 'result'] : ['result'];
+}
+
+/**
+ * The view map `kind` shows when `view` is chosen: the view is one choice for every service map (the legend and the
+ * `O` key keep it), so a view a map does not have falls back to its coverage (hazard on the police map).
+ */
+export function viewOf(kind: MapKind, view: MapView): MapView {
+  const views = mapViewsOf(kind);
+  return views.includes(view) ? view : views[0]!;
+}
 
 /** Category of a tile on a map (`MapData.cells`). */
 export const MapCell = {
@@ -57,6 +81,8 @@ export const MapCell = {
   clean: 10,
   /** A tile with a value on the map's scale. */
   value: 11,
+  /** Fire hazard: a tile inside a hotspot's disc without a building of its own (`values`: the hotspot's fire chance, %). */
+  hotspot: 12,
 } as const;
 export type MapCell = (typeof MapCell)[keyof typeof MapCell];
 
@@ -68,9 +94,12 @@ export interface MapData {
   /**
    * Per tile, for `value` cells: parks — the park term (desirability points); police and fire coverage —
    * the field's strength; crime and fire risk 0..100; education and health 0..100; waste — street units above the
-   * harmless backlog. Landfill cells: fill %.
+   * harmless backlog; fire hazard — flammability 0..255 (`hotspot` cells: the hotspot's fire chance, %). Landfill
+   * cells: fill %.
    */
   values: Float32Array;
+  /** Fire hazard only: 1 on every tile inside a hotspot's disc (buildings in it included), else 0. */
+  hot?: Uint8Array;
 }
 
 const GAP_CELL = {
@@ -112,8 +141,39 @@ function fieldCoverageMap(state: GameState, field: CoverageField, data: MapData)
   }
 }
 
+/**
+ * Fire hazard (P3-12): every finished building with its flammability on the SC4 scale (street backlog, water and
+ * ordinances included, as the month's fires read it), then the discs of the hotspots — every tile within the hotspot
+ * radius of a centre is marked `hot`; tiles there without a building show the hotspot's fire chance.
+ */
+function hazardMap(state: GameState, ctx: DiagnosticsContext, data: MapData): void {
+  const { width, height } = state.world;
+  for (const b of state.buildings) {
+    const f = ctx.hazard.flammability.get(b.id);
+    if (f !== undefined) stamp(state, data, b, MapCell.value, f);
+  }
+  if (ctx.hazard.hotspots.length === 0) return;
+  const hot = new Uint8Array(width * height);
+  const r = Math.ceil(BALANCE.fire.hotspot.radius);
+  for (const h of ctx.hazard.hotspots) {
+    for (let y = Math.max(0, h.y - r); y <= Math.min(height - 1, h.y + r); y++) {
+      for (let x = Math.max(0, h.x - r); x <= Math.min(width - 1, h.x + r); x++) {
+        if (!inHotspot(h, { x, y, w: 1, h: 1 })) continue;
+        const i = y * width + x;
+        hot[i] = 1;
+        if (data.cells[i] !== MapCell.none) continue;
+        data.cells[i] = MapCell.hotspot;
+        data.values[i] = Math.round(h.chance * 100);
+      }
+    }
+  }
+  data.hot = hot;
+}
+
 function serviceMap(state: GameState, ctx: DiagnosticsContext, service: ServiceKind, data: MapData): void {
-  if (data.view === 'coverage' && isFieldService(service)) {
+  if (data.view === 'hazard' && service === 'fire') {
+    hazardMap(state, ctx, data);
+  } else if (data.view === 'coverage' && isFieldService(service)) {
     fieldCoverageMap(state, fieldOf(ctx, service), data);
   } else if (data.view === 'coverage' && !isFieldService(service)) {
     const a = ctx.services[service];
@@ -178,11 +238,12 @@ function wasteMap(state: GameState, data: MapData): void {
 
 /**
  * The map `kind` of the city now. Service maps need the allocation and the risks (`ctx`); `view` is
- * read only by them (the other maps have one view, reported as `result`).
+ * read only by them (`viewOf`: a view the map lacks falls back to coverage; the other maps have one view,
+ * reported as `result`).
  */
 export function mapData(state: GameState, kind: MapKind, view: MapView, ctx: DiagnosticsContext | null): MapData {
   const size = state.world.width * state.world.height;
-  const data: MapData = { kind, view: isServiceMap(kind) ? view : 'result', cells: new Uint8Array(size), values: new Float32Array(size) };
+  const data: MapData = { kind, view: viewOf(kind, view), cells: new Uint8Array(size), values: new Float32Array(size) };
   if (isServiceMap(kind)) {
     if (!ctx) throw new Error(`mapData: the ${kind} map needs the service allocation`);
     serviceMap(state, ctx, kind, data);

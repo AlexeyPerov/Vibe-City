@@ -223,6 +223,36 @@ describe('BuildingLayer', () => {
     expect(max[1]).toBeGreaterThan(5);
   });
 
+  it('turns finished parks run-down below 60 % parks funding by recolouring the drawn chunk in place (P3-12)', () => {
+    const state = game();
+    const park = stampBuilding(state, { kind: 'park', x: 3, y: 3, w: 1, h: 1, variant: 2 });
+    const site = stampBuilding(state, { kind: 'lawn', x: 20, y: 20, w: 1, h: 1, variant: 2, state: 'construction' });
+    const school = stampBuilding(state, { kind: 'primary_school', x: 8, y: 6, w: 2, h: 2, variant: 5 });
+    expect(buildingKeyOf(park, true)).toMatchObject({ kind: 'park', neglected: true });
+    expect(buildingKeyOf(site, true)).not.toHaveProperty('neglected');
+    expect(buildingKeyOf(school, true)).not.toHaveProperty('neglected');
+    const layer = new BuildingLayer();
+    const fine = layer.build(state, 0, chunkRect(state.world, 0))!;
+    const before = fine.colors.slice();
+    expect(layer.restyleParks(state)).toEqual([]);
+    // Below 60 %: the chunk's own colour array changes in place, the geometry does not; asked once per flip.
+    state.economy.funding.parks = 50;
+    const flipped = layer.restyleParks(state);
+    expect(flipped.map((f) => f.chunk)).toEqual([chunkIdOf(state.world, 3, 3)]);
+    expect(flipped[0]!.colors).toBe(fine.colors);
+    expect(fine.colors).not.toEqual(before);
+    expect(layer.restyleParks(state)).toEqual([]);
+    // A rebuild draws the same look, and reuses every building as drawn.
+    const rebuilt = layer.build(state, 0, chunkRect(state.world, 0))!;
+    expect(Array.from(rebuilt.colors)).toEqual(Array.from(fine.colors));
+    expect(Array.from(rebuilt.positions)).toEqual(Array.from(fine.positions));
+    // Back at 60 %: the original colours.
+    state.economy.funding.parks = 60;
+    const back = layer.restyleParks(state);
+    expect(back).toHaveLength(1);
+    expect(Array.from(back[0]!.colors)).toEqual(Array.from(before));
+  });
+
   it('draws civic buildings (P2-08) in their footprint like any other building', () => {
     const state = game();
     spawn(state, 6, 6, { kind: 'C' });

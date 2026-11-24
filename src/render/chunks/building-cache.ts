@@ -15,7 +15,7 @@ import { packMeshData, type PackedMeshData } from '../mesh-convert.ts';
 export const BUILDING_CACHE_LIMIT = 1152;
 
 export function buildingCacheKey(key: BuildingKey): string {
-  return `${key.kind}:${key.level}:${key.w}x${key.h}:${key.variant >>> 0}:${key.state}${key.burnt ? ':burnt' : ''}`;
+  return `${key.kind}:${key.level}:${key.w}x${key.h}:${key.variant >>> 0}:${key.state}${key.burnt ? ':burnt' : ''}${key.neglected ? ':neglected' : ''}`;
 }
 
 export interface BuildingCacheStats {

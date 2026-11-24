@@ -1,8 +1,10 @@
 // Fire and smoke (P2-08, art/vfx.png): a local fire burns a few seconds over its building — flames
 // on the upper floors, a smoke column — and ends as the simulation decided: put out (the flames die,
 // light smoke thins) or burnt out (the building is already abandoned and charred, dark smoke lingers).
-// A working waste-to-energy plant lets thin smoke out of its stack. Purely visual and bounded: at most
-// `MAX_FIRES` fires and `MAX_SMOKE_EMITTERS` stacks are drawn, as camera-facing discs of one batch.
+// A working waste-to-energy plant lets thin smoke out of its stack, and so do the working thermal power
+// plants (P3-12), each its own plume: coal a dark heavy one, oil a grey one, gas a thin pale one of mostly
+// steam. Purely visual and bounded: at most `MAX_FIRES` fires and `MAX_SMOKE_EMITTERS` stacks are drawn, as
+// camera-facing discs of one batch.
 // The outcome is the simulation's (`localFire` event); nothing here touches the state.
 
 import type { Scene } from '@babylonjs/core/scene';
@@ -13,6 +15,7 @@ import type { TileRect } from '../core/types.ts';
 import type { GameSession, Unsubscribe } from '../game/session.ts';
 import { DiscBatch } from './discs.ts';
 import type { SmokeEmitter } from './facility-markers.ts';
+import type { SmokeKind } from './facility-status.ts';
 
 /** How long a fire is shown, ms (real time: a month passes in seconds at speed 3). */
 export const FIRE_MS = 6000;
@@ -20,13 +23,34 @@ export const FIRE_MS = 6000;
 export const MAX_FIRES = 2;
 export const FLAMES = 10;
 export const FIRE_SMOKE = 8;
-export const STACK_PUFFS = 5;
-/** Incinerator stacks smoking at once (the first ones by id). */
+/** Puffs of the largest plume (coal); the others have fewer (`PLUMES`). */
+export const STACK_PUFFS = 7;
+/** Stacks smoking at once (the first ones by building id). */
 export const MAX_SMOKE_EMITTERS = 24;
 const CAPACITY = MAX_FIRES * (FLAMES + FIRE_SMOKE) + MAX_SMOKE_EMITTERS * STACK_PUFFS;
 const FLAME_PERIOD = 520;
 const SMOKE_PERIOD = 1700;
 const STACK_PERIOD = 2600;
+
+/**
+ * The plume of each smoking kind: puffs, grey at the stack (rising to `grey + 0.18` as it thins), opacity, the
+ * size it grows to and how high it rises in one period. The waste-to-energy plant keeps its proto-2 plume.
+ */
+export interface Plume {
+  puffs: number;
+  grey: number;
+  alpha: number;
+  size: number;
+  rise: number;
+  period: number;
+}
+export const PLUMES: Readonly<Record<SmokeKind, Plume>> = {
+  waste_to_energy: { puffs: 5, grey: 0.72, alpha: 0.55, size: 1, rise: 0.9, period: STACK_PERIOD },
+  coal_plant: { puffs: 7, grey: 0.42, alpha: 0.62, size: 1.7, rise: 1.5, period: 3200 },
+  oil_plant: { puffs: 6, grey: 0.56, alpha: 0.55, size: 1.35, rise: 1.15, period: 2900 },
+  gas_plant: { puffs: 4, grey: 0.9, alpha: 0.42, size: 0.9, rise: 0.8, period: 2300 },
+};
+
 
 export interface Fire {
   rect: TileRect;
@@ -123,21 +147,24 @@ export function fireDiscs(fire: Fire, now: number): Disc[] {
   return out;
 }
 
-/** Thin smoke from a working waste-to-energy plant's stack, drifting with the wind (+X). Pure. */
+/** Smoke from a working stack in the plume of its kind (`PLUMES`), drifting with the wind (+X). Pure. */
 export function stackDiscs(emitter: SmokeEmitter, now: number): Disc[] {
   const out: Disc[] = [];
-  for (let j = 0; j < STACK_PUFFS; j++) {
-    const t = (now / STACK_PERIOD + j / STACK_PUFFS + unit(emitter.id, j, 7) * 0.1) % 1;
-    const grey = 0.72 + 0.18 * t;
+  const p = PLUMES[emitter.kind];
+  // Stacks of one building (gas has two) puff out of step.
+  const seed = emitter.id * 7 + Math.round(emitter.x * 13);
+  for (let j = 0; j < p.puffs; j++) {
+    const t = (now / p.period + j / p.puffs + unit(seed, j, 7) * 0.1) % 1;
+    const grey = Math.min(1, p.grey + 0.18 * t);
     out.push({
-      x: emitter.x + t * 0.55,
-      y: emitter.y + 0.05 + t * 0.9,
-      z: emitter.z - t * 0.12,
-      radius: 0.07 + 0.22 * t,
+      x: emitter.x + t * 0.55 * p.size,
+      y: emitter.y + 0.05 + t * p.rise,
+      z: emitter.z - t * 0.12 * p.size,
+      radius: (0.07 + 0.22 * t) * p.size,
       r: grey,
       g: grey,
       b: grey,
-      a: 0.55 * (1 - t) * Math.min(1, t * 6),
+      a: p.alpha * (1 - t) * Math.min(1, t * 6),
     });
   }
   return out;

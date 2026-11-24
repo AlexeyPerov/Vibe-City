@@ -6,7 +6,8 @@
 // built, roads) are tinted stronger than bare land, so the city reads first. The maps of P2-11 (parks,
 // the four services, waste) colour the cells and values of `core/sim/maps.ts`: a service map shows
 // either the actual coverage of each building or the indicator it moves (`MapView`); police coverage is
-// the strength of its field on every tile (proto-3 P3-05).
+// the strength of its field on every tile (proto-3 P3-05). The fire map's third view (P3-12) is the fire hazard:
+// flammability of every building on the SC4 scale 0–255, the hotspot discs striped over it.
 //
 // Colour vision (P2-D59): the maps read without telling red from green. "Good" is a bluish teal and
 // "bad" a vermilion, apart on the blue–yellow axis and in lightness that protanopia and deuteranopia
@@ -19,7 +20,7 @@
 import { BALANCE } from '../core/config/balance.ts';
 import { HIGHWAY_NET } from '../core/rules/roads.ts';
 import { unconnectedRoadNear } from '../core/sim/blockers.ts';
-import { isMapKind, isServiceMap, MAP_KINDS, MapCell, type MapData, type MapKind, type MapView } from '../core/sim/maps.ts';
+import { isMapKind, isServiceMap, MAP_KINDS, MapCell, viewOf, type MapData, type MapKind, type MapView } from '../core/sim/maps.ts';
 import { DensityCode, RoadType, ZoneType, zoneKeyOf, type ZoneKey } from '../core/types.ts';
 import type { World } from '../core/world/world.ts';
 
@@ -179,7 +180,7 @@ export const LANDFILL_ALPHA = 0.62;
 /** Coverage categories of the service maps and the other categorical keys of the P2-11 maps. */
 export const COVERAGE_KEYS = ['served', 'over_capacity', 'out_of_range', 'not_working', 'no_road', 'reached'] as const;
 export type CoverageKey = (typeof COVERAGE_KEYS)[number];
-export type MapLegendKey = CoverageKey | 'facility' | 'facility_down' | 'clean';
+export type MapLegendKey = CoverageKey | 'facility' | 'facility_down' | 'clean' | 'hotspot';
 
 /**
  * Colours of the map cells (`MapCell`). Served is the teal of "good", in reach without places the amber of
@@ -197,6 +198,7 @@ export const MAP_CELL_COLORS: Readonly<Record<MapLegendKey, number>> = {
   facility: 0xeef6ff,
   facility_down: 0xfaf3ff,
   clean: CATEGORY_COLORS.good,
+  hotspot: 0xd6452c,
 };
 export const MAP_CELL_ALPHA: Readonly<Record<MapLegendKey, number>> = {
   served: CITY_ALPHA,
@@ -208,6 +210,7 @@ export const MAP_CELL_ALPHA: Readonly<Record<MapLegendKey, number>> = {
   facility: 0.8,
   facility_down: 0.85,
   clean: 0.28,
+  hotspot: 0.42,
 };
 export const MAP_CELL_PATTERNS: Readonly<Record<MapLegendKey, TilePattern>> = {
   served: 'none',
@@ -219,6 +222,7 @@ export const MAP_CELL_PATTERNS: Readonly<Record<MapLegendKey, TilePattern>> = {
   facility: 'none',
   facility_down: 'stripes',
   clean: 'none',
+  hotspot: 'stripes',
 };
 const CELL_KEY: readonly (MapLegendKey | null)[] = [
   null,
@@ -233,6 +237,7 @@ const CELL_KEY: readonly (MapLegendKey | null)[] = [
   null,
   'clean',
   null,
+  'hotspot',
 ];
 
 /** Darkest end of the "more is worse" ramps (pollution, risks, waste): a deep plum. */
@@ -307,6 +312,23 @@ export const FIRE_FIELD_RAMP: readonly RampStop[] = [
   { at: FIRE_FULL, color: 0x0b3a52, alpha: 0.8 },
 ];
 
+/** Flammability scale of SC4 (BALANCE §19): 0–255, hot — counted for hotspots — from `fire.hotspot.threshold`. */
+export const FLAMMABILITY_FULL = BALANCE.fire.max;
+const HOT = BALANCE.fire.hotspot.threshold;
+/**
+ * Flammability (P3-12, the hazard view of the fire map): pale straw for buildings that hardly burn, amber where a
+ * building turns hot (54, the stop before it is a tuned 45: the most flammable home), vermilion, plum at the top of the scale — darker with every step (P2-D59), like the
+ * other "more is worse" ramps. Every finished building is tinted: none is unburnable.
+ */
+export const FLAMMABILITY_RAMP: readonly RampStop[] = [
+  { at: 0, color: 0xfff6d8, alpha: 0.3 },
+  // Homes and shops (35–45, BALANCE §19) stay a pale straw; a step to amber marks the hot buildings.
+  { at: HOT - 9, color: 0xfbe3a0, alpha: 0.42 },
+  { at: HOT, color: 0xffb52e, alpha: 0.62 },
+  { at: 128, color: 0xe0532a, alpha: 0.74 },
+  { at: FLAMMABILITY_FULL, color: WORST, alpha: 0.86 },
+];
+
 /** Landfill fill, percent (the steps of the landfill drawing: 25 / 60 / 100%, P2-D23). */
 export const LANDFILL_RAMP: readonly RampStop[] = [
   { at: 0, color: 0xe8d9b0, alpha: 0.55 },
@@ -324,7 +346,19 @@ export interface LegendItem {
 }
 
 /** Scales of the legends; i18n names each with its unit. */
-export type ScaleKey = 'pollution' | 'desirability' | 'parks' | 'police' | 'crime' | 'fireStrength' | 'fire' | 'education' | 'health' | 'waste' | 'landfill';
+export type ScaleKey =
+  | 'pollution'
+  | 'desirability'
+  | 'parks'
+  | 'police'
+  | 'crime'
+  | 'fireStrength'
+  | 'flammability'
+  | 'fire'
+  | 'education'
+  | 'health'
+  | 'waste'
+  | 'landfill';
 
 export interface LegendScale {
   kind: 'scale';
@@ -354,23 +388,23 @@ export function cssColor(color: number): string {
   return `#${color.toString(16).padStart(6, '0')}`;
 }
 
-function scale(key: ScaleKey, ramp: readonly RampStop[], max: number, open = false): LegendScale {
+function scale(key: ScaleKey, ramp: readonly RampStop[], max: number, open = false, middle = max / 2): LegendScale {
   // A ramp that starts untinted (pollution, parks) shows from its first visible stop.
   const stops = (ramp[0]!.alpha === 0 ? ramp.slice(1) : ramp).map((s) => ({ at: (s.at / max) * 100, color: cssColor(s.color) }));
-  return { kind: 'scale', key, stops, min: 0, max, ticks: [0, max / 2, max], open };
+  return { kind: 'scale', key, stops, min: 0, max, ticks: [0, middle, max], open };
 }
 
 function items(keys: readonly MapLegendKey[]): LegendCategories {
   return { kind: 'categories', items: keys.map((key) => ({ key, color: cssColor(MAP_CELL_COLORS[key]), pattern: MAP_CELL_PATTERNS[key] })) };
 }
 
-/** The ramp of a map's values (`result` view of the services, the police and fire fields' coverage view, parks, waste). */
+/** The ramp of a map's values (`result` view of the services, the police and fire fields' coverage view, fire hazard, parks, waste). */
 function mapRamp(kind: MapKind, view: MapView): readonly RampStop[] {
   switch (kind) {
     case 'police':
       return view === 'coverage' ? POLICE_RAMP : RISK_RAMP;
     case 'fire':
-      return view === 'coverage' ? FIRE_FIELD_RAMP : RISK_RAMP;
+      return view === 'coverage' ? FIRE_FIELD_RAMP : view === 'hazard' ? FLAMMABILITY_RAMP : RISK_RAMP;
     case 'education':
       return EDUCATION_RAMP;
     case 'health':
@@ -382,8 +416,12 @@ function mapRamp(kind: MapKind, view: MapView): readonly RampStop[] {
   }
 }
 
-/** What the HUD legend draws for a mode (labels come from i18n); `view` matters for service maps only. */
-export function overlayLegend(mode: OverlayKind, view: MapView = 'coverage'): OverlayLegend {
+/**
+ * What the HUD legend draws for a mode (labels come from i18n); `view` matters for service maps only (a view the
+ * map lacks falls back to coverage, `viewOf`).
+ */
+export function overlayLegend(mode: OverlayKind, chosen: MapView = 'coverage'): OverlayLegend {
+  const view = isMapKind(mode) ? viewOf(mode, chosen) : chosen;
   if (mode === 'pollution' || mode === 'desirability') {
     return { sections: [mode === 'pollution' ? scale(mode, POLLUTION_RAMP, POLLUTION_FULL, true) : scale(mode, DESIRABILITY_RAMP, 100)] };
   }
@@ -398,6 +436,8 @@ export function overlayLegend(mode: OverlayKind, view: MapView = 'coverage'): Ov
       // Police and fire have no places (P3-05, P3-06): their coverage is the strength of their field.
       if (view === 'coverage' && mode === 'police') return { sections: [scale('police', POLICE_RAMP, POLICE_FULL, true), items(['facility', 'facility_down'])] };
       if (view === 'coverage' && mode === 'fire') return { sections: [scale('fireStrength', FIRE_FIELD_RAMP, FIRE_FULL, true), items(['facility', 'facility_down'])] };
+      // Fire hazard (P3-12): flammability of the buildings, the hotspot discs striped, the stations.
+      if (view === 'hazard') return { sections: [scale('flammability', FLAMMABILITY_RAMP, FLAMMABILITY_FULL, false, 128), items(['hotspot', 'facility', 'facility_down'])] };
       if (view === 'coverage') return { sections: [items([...COVERAGE_KEYS, 'facility', 'facility_down'])] };
       const key: ScaleKey = mode === 'police' ? 'crime' : mode;
       return { sections: [scale(key, mapRamp(mode, view), 100), items(['facility', 'facility_down'])] };
@@ -493,6 +533,7 @@ const CATEGORY_PATTERN_CODES: Readonly<Record<OverlayCategory, number>> = {
   bad: patternCode(CATEGORY_PATTERNS.bad),
 };
 const CELL_PATTERN_CODES: readonly number[] = CELL_KEY.map((key) => (key ? patternCode(MAP_CELL_PATTERNS[key]) : NO_PATTERN));
+const HOT_PATTERN = patternCode(MAP_CELL_PATTERNS.hotspot);
 
 /**
  * RGBA of tile i of a P2-11 map into out[o..o+3]: its cell's colour, or its value on the map's ramp
@@ -514,7 +555,8 @@ export function mapTileColor(data: MapData | null, world: World, i: number, out:
     // The park term and the police and fire fields on bare land are what a lot would get there: lighter, like desirability.
     const field = data.kind === 'parks' || ((data.kind === 'police' || data.kind === 'fire') && data.view === 'coverage');
     if (field && !isCityTile(world, i)) out[o + 3] = (out[o + 3] ?? 0) * LAND_GRADIENT_SHARE;
-    return NO_PATTERN;
+    // A building inside a hotspot's disc keeps its flammability colour under the hotspot's stripes.
+    return data.hot?.[i] === 1 ? HOT_PATTERN : NO_PATTERN;
   }
   const key = CELL_KEY[cell];
   if (!key) {

@@ -3,7 +3,12 @@
 // air-cooled condenser and two spherical tanks; the coal plant (the proto-2 power plant grown) by a
 // tall striped stack, hyperbolic cooling towers and a coal heap with a conveyor; the oil plant by a
 // tank farm in a bund and a plain stack. Each thermal plant has a transformer yard at the front.
+//
+// The stacks' heights are pure functions of the variant (`powerPlantStackTops`, P3-12): the renderer lets
+// smoke out of their tops while a plant works. The RNG draw each height once took is still made (and
+// dropped), so every other part of the models stays as it was.
 
+import { hash32 } from '../../core/rng.ts';
 import { boxWalls, type Rgb, type Vec3 } from '../mesh-data.ts';
 import { COMMON, hex, PALETTES, shade } from '../palette.ts';
 import { chance, LOT_TOP, MARGIN, pick, rand, style, type Archetype, type Ctx } from './context.ts';
@@ -38,6 +43,34 @@ export function transformerYard(ctx: Ctx, x0: number, z0: number, x1: number, z1
     const x = x0 + ((x1 - x0) * i) / (n + 1);
     ctx.b.box(x - 0.005, LOT_TOP + ph - 0.07, pz - 0.005, x + 0.005, LOT_TOP + ph - 0.03, pz + 0.005, hex(0x8c6f5a));
   }
+}
+
+/** Thermal plants: kinds with stacks that smoke while they work. */
+export type ThermalPlant = 'gas_plant' | 'coal_plant' | 'oil_plant';
+
+/** Stack feet in the local frame (footprint [0, 4]², front −Z) and the range of their heights above the lot. */
+const STACKS: Readonly<Record<ThermalPlant, readonly { x: number; z: number; low: number; high: number }[]>> = {
+  gas_plant: [
+    { x: 0.76, z: 2.38, low: 2.5, high: 2.7 },
+    { x: 1.68, z: 2.38, low: 2.5, high: 2.7 },
+  ],
+  coal_plant: [{ x: 0.83, z: 2.03, low: 5.1, high: 5.6 }],
+  oil_plant: [{ x: 0.78, z: 2.6, low: 3.3, high: 3.7 }],
+};
+const STACK_SALT = 0x57ac;
+
+/** Height of stack `k` of a plant above the lot: within its range by the variant alone (no RNG). */
+function stackRise(kind: ThermalPlant, variant: number, k: number): number {
+  const s = STACKS[kind][k]!;
+  return s.low + (s.high - s.low) * (hash32(STACK_SALT, variant >>> 0, k) / 0x1_0000_0000);
+}
+
+/**
+ * Top centres of a thermal plant's stacks in the building's local frame (footprint [0, 4]², front −Z): where
+ * smoke leaves them. The renderer turns them with the building.
+ */
+export function powerPlantStackTops(kind: ThermalPlant, variant: number): Vec3[] {
+  return STACKS[kind].map((s, k) => [s.x, LOT_TOP + stackRise(kind, variant, k), s.z] as Vec3);
 }
 
 /** Hyperbolic cooling tower approximated by two frustums, with a dark inside. */
@@ -152,11 +185,14 @@ function gasPlant(ctx: Ctx): void {
   const hall = shed(ctx, { x0: 0.3, z0: 0.52, x1: 2.3, z1: 1.62, h: rand(ctx, 0.66, 0.74), roof: 'gable-x', roofH: 0.18, wall: GAS_GREY, roofColor: hex(0x9aa3ab), ribs: false });
   rollDoor(ctx, hall.walls[0], 1.6, 0.32, 0.36, ctx.scheme.accent);
   facade(ctx, hall.walls[0], { floors: 1, floorH: 0.5, density: 4, fillY: 0.4, door: [1.4, 1.8] });
-  for (const [x0, x1] of [[0.4, 1.12], [1.32, 2.04]] as const) {
+  const tops = powerPlantStackTops('gas_plant', ctx.style);
+  for (const [k, [x0, x1]] of ([[0.4, 1.12], [1.32, 2.04]] as const).entries()) {
     ctx.b.box(x0, LOT_TOP, 1.62, x1, LOT_TOP + 0.95, 2.22, shade(GAS_GREY, 0.9), { top: COMMON.concreteDark });
     for (const w of boxWalls(x0, LOT_TOP, 1.62, x1, LOT_TOP + 0.95, 2.22).slice(1)) ribs(ctx, w, 0.08, shade(GAS_GREY, 0.8));
     const cx = (x0 + x1) / 2;
-    stack(ctx, cx, 2.38, LOT_TOP, LOT_TOP + Math.min(rand(ctx, 2.5, 2.7), ctx.maxHeight - 0.08), 0.1, false);
+    void rand(ctx, 2.5, 2.7); // the height's former draw (see the header)
+    const [sx, sy, sz] = tops[k]!;
+    stack(ctx, sx, sz, LOT_TOP, Math.min(sy, LOT_TOP + ctx.maxHeight - 0.08), 0.1, false);
     pipe(ctx, [cx, 2.22], [cx, 2.32], LOT_TOP + 0.7, 0.05, COMMON.metal);
   }
   // Air-cooled condenser at the back left.
@@ -201,9 +237,10 @@ function coalPlant(ctx: Ctx): void {
   rollDoor(ctx, turbine.walls[0], 0.8, 0.22, 0.34, ctx.scheme.accent);
   plantOffice(ctx, 0.3, 0.16, 0.86, 0.5);
   // The striped stack behind the boiler house.
-  const sh = Math.min(rand(ctx, 5.1, 5.6), ctx.maxHeight - 0.05);
+  void rand(ctx, 5.1, 5.6); // the height's former draw (see the header)
+  const [cx, cy, cz] = powerPlantStackTops('coal_plant', ctx.style)[0]!;
   ctx.b.box(0.62, LOT_TOP, 1.82, 1.04, LOT_TOP + 0.1, 2.24, COMMON.concreteDark);
-  stack(ctx, 0.83, 2.03, LOT_TOP + 0.1, LOT_TOP + sh, 0.16, true);
+  stack(ctx, cx, cz, LOT_TOP + 0.1, Math.min(cy, LOT_TOP + ctx.maxHeight - 0.05), 0.16, true);
   pipe(ctx, [0.83, 1.7], [0.83, 1.86], LOT_TOP + 0.9, 0.06, COMMON.metalDark);
   // Cooling towers at the back right: two, or one larger.
   const h = rand(ctx, 2.2, 2.5);
@@ -245,10 +282,11 @@ function oilPlant(ctx: Ctx): void {
   for (const w of boxWalls(0.36, LOT_TOP, 1.5, 1.24, LOT_TOP + bh, 2.26)) highWindows(ctx, w, bh, 5);
   flatRoof(ctx, 0.36, 1.5, 1.24, 2.26, LOT_TOP + bh, shade(OIL_BEIGE, 0.8));
   railing(ctx, 0.4, 1.54, 1.2, 2.22, LOT_TOP + bh, 0.05, COMMON.hazard);
-  const sh = Math.min(rand(ctx, 3.3, 3.7), ctx.maxHeight - 0.06);
+  void rand(ctx, 3.3, 3.7); // the height's former draw (see the header)
+  const top = Math.min(powerPlantStackTops('oil_plant', ctx.style)[0]![1], LOT_TOP + ctx.maxHeight - 0.06);
   ctx.b.box(0.6, LOT_TOP, 2.42, 0.96, LOT_TOP + 0.08, 2.78, COMMON.concreteDark);
-  ctx.b.cylinder(0.78, 2.6, 0.14, LOT_TOP + 0.08, LOT_TOP + sh, 8, shade(OIL_BEIGE, 0.95), { topRadius: 0.11, top: COMMON.frameDark });
-  ctx.b.cylinder(0.78, 2.6, 0.125, LOT_TOP + sh - 0.12, LOT_TOP + sh - 0.06, 8, COMMON.frameDark, { topRadius: 0.122, top: null });
+  ctx.b.cylinder(0.78, 2.6, 0.14, LOT_TOP + 0.08, top, 8, shade(OIL_BEIGE, 0.95), { topRadius: 0.11, top: COMMON.frameDark });
+  ctx.b.cylinder(0.78, 2.6, 0.125, top - 0.12, top - 0.06, 8, COMMON.frameDark, { topRadius: 0.122, top: null });
   pipe(ctx, [0.78, 2.26], [0.78, 2.46], LOT_TOP + 0.7, 0.05, COMMON.metalDark);
   // Tank farm inside a low bund at the back right.
   const fx0 = 1.6;

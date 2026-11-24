@@ -84,6 +84,7 @@ const coverageLabels: Record<Exclude<MapLegendKey, 'facility' | 'facility_down' 
   not_working: 'Only stopped ones in reach',
   no_road: 'No road to the highway',
   reached: 'Needs none, in reach (helps)',
+  hotspot: `Fire hotspot: ${Math.round(BALANCE.fire.hotspot.chance[0] * 100)}–${Math.round(BALANCE.fire.hotspot.chance.at(-1)! * 100)}% chance of a fire a month`,
 };
 
 /** One scale of a legend: its title with the unit and the words at both ends. */
@@ -99,6 +100,7 @@ const scales: Record<ScaleKey, ScaleText> = {
   crime: { title: 'Crime, 0–100', ends: ['Safe', 'High'] },
   police: { title: `Police strength (full effect from ${BALANCE.crime.suppression.full})`, ends: ['Weak', 'Full'] },
   fireStrength: { title: `Fire strength (cover from ${BALANCE.fire.covered}, full from ${BALANCE.fire.extinguish.full})`, ends: ['Weak', 'Full'] },
+  flammability: { title: `Flammability, of ${BALANCE.fire.max} (hot from ${BALANCE.fire.hotspot.threshold})`, ends: ['Hardly burns', 'Burns easily'] },
   fire: { title: 'Fire risk, 0–100', ends: ['Low', 'High'] },
   education: { title: `Education, 0–100 (new homes ${BALANCE.social.neutral.education})`, ends: ['Low', 'High'] },
   health: { title: `Health, 0–100 (new homes ${BALANCE.social.neutral.health})`, ends: ['Poor', 'Good'] },
@@ -117,10 +119,11 @@ export const mapTexts = {
     facility_down: `${facilityWords[kind]}: stopped or being built`,
     clean: `Collected (${FREE} units or less)`,
   }),
-  views: { coverage: 'Coverage', result: 'Result' } as Record<MapView, string>,
+  views: { coverage: 'Coverage', hazard: 'Hazard', result: 'Result' } as Record<MapView, string>,
   viewGroup: 'What the map shows',
   viewHints: {
     coverage: 'What each building really gets: places run out, so being in range is not being served',
+    hazard: `How easily each building burns; ${BALANCE.fire.hotspot.tiles[0]}+ tiles of hot buildings within ${BALANCE.fire.hotspot.radius} tiles make a hotspot that may catch fire any month`,
     result: 'The value the service moves, per building',
   } as Record<MapView, string>,
   /** The hint of a view of map `kind`: police and fire coverage is a field of strength, not places (P3-05, P3-06). */

@@ -94,6 +94,16 @@ function presetBounds(mesh: Mesh, bounds: MeshBounds): void {
 }
 
 /**
+ * Swaps the colours of a packed mesh in place (one byte buffer; positions, normals and indices stay): a look
+ * that changes no vertex, such as a run-down park (P3-12).
+ */
+export function replacePackedColors(mesh: Mesh, colors: Uint8Array): void {
+  mesh.setVerticesBuffer(
+    new VertexBuffer(mesh.getEngine(), colors, VertexBuffer.ColorKind, { size: 4, stride: 4, type: VertexBuffer.UNSIGNED_BYTE, normalized: true }),
+  );
+}
+
+/**
  * Packed counterpart of `replaceGeometry` (also builds a fresh mesh's geometry): positions first
  * (they set the vertex count and the bounds), then the byte attributes, then the indices. With
  * `bounds` the positions are not scanned for the bounding box.

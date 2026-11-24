@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isMapKind, MAP_VIEWS, type MapView } from '../../core/sim/maps.ts';
+  import { isMapKind, mapViewsOf, viewOf, type MapView } from '../../core/sim/maps.ts';
   import { hasViews, overlayLegend, patternCss, type LegendScale, type OverlayKind } from '../../render/overlay-modes.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
@@ -14,6 +14,9 @@
   const legend = $derived(overlayLegend(mode, view));
   const labels = $derived(t.categoryLabels(mode));
   const views = $derived(hasViews(mode));
+  /** The views of this map (fire has three, P3-12) and the one shown: a view the map lacks falls back to coverage. */
+  const choices = $derived(isMapKind(mode) ? mapViewsOf(mode) : []);
+  const shown = $derived(isMapKind(mode) ? viewOf(mode, view) : view);
 
   /** A ramp as a CSS gradient, stops at their 0..100 positions. */
   function gradient(scale: LegendScale): string {
@@ -30,7 +33,7 @@
   }
 </script>
 
-<div class="legend hud-panel" role="group" aria-label={t.names[mode]} data-testid="overlay-legend" data-mode={mode} data-view={views ? view : null}>
+<div class="legend hud-panel" role="group" aria-label={t.names[mode]} data-testid="overlay-legend" data-mode={mode} data-view={views ? shown : null}>
   <header>
     <strong>{t.names[mode]}</strong>
     <button type="button" class="hud-button" aria-label={t.close} onclick={() => bridge.setOverlay('none')}>
@@ -38,13 +41,13 @@
     </button>
   </header>
   {#if views}
-    <div class="views" role="radiogroup" aria-label={m.viewGroup}>
-      {#each MAP_VIEWS as v (v)}
+    <div class="views" role="radiogroup" aria-label={m.viewGroup} style:grid-template-columns={`repeat(${choices.length}, 1fr)`}>
+      {#each choices as v (v)}
         <button
           type="button"
           role="radio"
-          class={['hud-button', { active: view === v }]}
-          aria-checked={view === v}
+          class={['hud-button', { active: shown === v }]}
+          aria-checked={shown === v}
           data-tip={isMapKind(mode) ? m.viewHint(mode, v) : m.viewHints[v]}
           data-testid={`legend-view-${v}`}
           onclick={() => bridge.setOverlayView(v)}
@@ -75,7 +78,7 @@
       </div>
     {/if}
   {/each}
-  <p class="hint">{views && isMapKind(mode) ? m.viewHint(mode, view) : t.hints[mode]}</p>
+  <p class="hint">{views && isMapKind(mode) ? m.viewHint(mode, shown) : t.hints[mode]}</p>
   <p class="key">{t.cycleHint}</p>
 </div>
 
@@ -112,15 +115,16 @@
   }
 
   .views {
+    /* Columns: one per view of the map (the markup sets them; fire has three, P3-12). */
     display: grid;
-    grid-template-columns: 1fr 1fr;
     gap: 3px;
     margin-bottom: 6px;
   }
 
   .views .hud-button {
     height: 24px;
-    padding: 0 6px;
+    min-width: 0;
+    padding: 0 4px;
     font-size: 12px;
     color: var(--hud-muted);
   }

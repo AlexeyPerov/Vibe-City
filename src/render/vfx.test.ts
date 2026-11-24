@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { fullWorldChange, type SimEvent, type WorldChange } from '../core/events.ts';
 import { blankGame, stampBuilding } from '../core/rules/test-helpers.ts';
 import type { GameState } from '../core/state.ts';
-import { CityVfx, FIRE_MS, fireDiscs, flameStrength, MAX_FIRES, smokeStrength, stackDiscs, STACK_PUFFS, type Fire } from './vfx.ts';
+import { CityVfx, FIRE_MS, fireDiscs, flameStrength, MAX_FIRES, PLUMES, smokeStrength, stackDiscs, STACK_PUFFS, type Fire } from './vfx.ts';
 
 const fire = (outcome: Fire['outcome']): Fire => ({ rect: { x: 10, y: 10, w: 1, h: 1 }, height: 0.8, outcome, start: 0, seed: 1 });
 
@@ -39,12 +39,25 @@ describe('fire discs', () => {
   });
 
   it('a stack lets a few puffs of light smoke drift up', () => {
-    const discs = stackDiscs({ id: 3, x: 5, y: 3.5, z: 5 }, 1234);
-    expect(discs).toHaveLength(STACK_PUFFS);
+    const discs = stackDiscs({ id: 3, x: 5, y: 3.5, z: 5, kind: 'waste_to_energy' }, 1234);
+    expect(discs).toHaveLength(PLUMES.waste_to_energy.puffs);
     for (const d of discs) {
       expect(d.y).toBeGreaterThanOrEqual(3.5);
       expect(d.r).toBeGreaterThan(0.6);
     }
+  });
+
+  it('power plants smoke in their own plumes (P3-12): coal dark and large, gas pale and thin', () => {
+    const plume = (kind: 'coal_plant' | 'oil_plant' | 'gas_plant') => stackDiscs({ id: 9, x: 5, y: 5, z: 5, kind }, 2000);
+    const mean = (ds: readonly { r: number; radius: number }[], f: (d: { r: number; radius: number }) => number): number => ds.reduce((s, d) => s + f(d), 0) / ds.length;
+    const coal = plume('coal_plant');
+    const oil = plume('oil_plant');
+    const gas = plume('gas_plant');
+    expect(coal).toHaveLength(STACK_PUFFS);
+    for (const k of ['coal_plant', 'oil_plant', 'gas_plant', 'waste_to_energy'] as const) expect(PLUMES[k].puffs).toBeLessThanOrEqual(STACK_PUFFS);
+    expect(mean(coal, (d) => d.r)).toBeLessThan(mean(oil, (d) => d.r));
+    expect(mean(oil, (d) => d.r)).toBeLessThan(mean(gas, (d) => d.r));
+    expect(mean(coal, (d) => d.radius)).toBeGreaterThan(mean(gas, (d) => d.radius));
   });
 });
 

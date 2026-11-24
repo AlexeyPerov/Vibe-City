@@ -30,8 +30,8 @@ export function bindControls(form: HTMLFormElement, events: ControlEvents): Gall
     tier.value = String(options.tier);
     state.value = options.state;
     offset.value = String(options.offset);
-    // The decor and waste sections have no stages or states; civic buildings, parks and utilities have no stages.
-    const section = options.zone === 'decor' || options.zone === 'waste';
+    // The decor, waste and states sections have no stages or states; civic buildings, parks and utilities have no stages.
+    const section = options.zone === 'decor' || options.zone === 'waste' || options.zone === 'states';
     tier.disabled = section || options.zone === 'civic' || options.zone === 'parks' || options.zone === 'utility';
     state.disabled = section;
   };

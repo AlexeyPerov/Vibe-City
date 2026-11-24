@@ -15,6 +15,7 @@ import { getBuildingAt } from '../core/world/buildings.ts';
 import { idx, inBounds, LAYER_NAMES, type LayerName } from '../core/world/world.ts';
 import type { TileCoord } from '../core/types.ts';
 import type { SaveMeta } from '../persistence/slots.ts';
+import { isMapView } from '../core/sim/maps.ts';
 import { isOverlayMode, type MapView, type OverlayMode } from '../render/overlay-modes.ts';
 import type { OverlayStats } from '../render/overlays.ts';
 import type { PerfStats } from '../render/perf.ts';
@@ -258,7 +259,7 @@ export function createDebugApi(
     },
     setOverlay(mode, view) {
       if (!isOverlayMode(mode)) throw new RangeError(`Unknown overlay: ${String(mode)}`);
-      if (view !== undefined && view !== 'coverage' && view !== 'result') throw new RangeError(`Unknown map view: ${String(view)}`);
+      if (view !== undefined && !isMapView(view)) throw new RangeError(`Unknown map view: ${String(view)}`);
       if (view) renderer().overlays.setView(view);
       renderer().overlays.setMode(mode);
     },

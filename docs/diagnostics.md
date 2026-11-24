@@ -10,20 +10,39 @@ How to find out why a city is stuck: maps, the inspector, City issues and notifi
 - road access, power, water, air pollution, desirability and zone density;
 - in the second row, the city maps: parks, police, fire, schools, health and waste.
 
-A service map has two views, switched in its legend:
+A service map has two views, switched in its legend (the fire map has three):
 
 - **Coverage** shows what each building really gets: served in full, in reach but with no places
   left, out of reach, only stopped buildings in reach, or no road. For police and fire it shows the
   strength of their field on every tile.
+- **Hazard** (fire map only) shows how easily each building burns, on the 0–255 flammability scale:
+  homes and shops a pale straw, hot buildings (54 and up) amber to plum. The **hotspots** are striped
+  discs, each with its monthly fire chance in the legend. The view stays chosen: the other service maps
+  show their coverage meanwhile.
 - **Result** shows the value the service changes: crime, fire risk, education or health, each on a
   0–100 scale.
+
+Air pollution uses the scale of the plants: a coal plant's own tiles are 200.
 
 The waste map shows street waste above the harmless 4 units per building, and how full each landfill
 tile is. Every legend names its unit.
 
 The maps don't rely on telling red from green. Teal is good, amber is short, and vermilion is missing.
-Wherever nothing serves a building, the map and its legend swatch are also **striped**. On a window
+Wherever nothing serves a building, and over fire hotspots, the map and its legend swatch are also **striped**. On a window
 720 px high or less, the overlays panel becomes one **Maps** button.
+
+## Signs over buildings
+
+- A **pin** stands over a civic building that does not work, or that works without something:
+  - red with a road, a bolt or a drop: no road, power or water;
+  - a grey crossed-out coin: unfunded;
+  - an amber **!**: overloaded;
+  - a violet **picket sign**: its department is **on strike** and works at 20 %.
+- A small **night-blue badge** with a struck-out bolt marks every home, shop or factory left without
+  power, in a rolling blackout or with no plant at all. Civic buildings show their red pin instead.
+- Working coal, oil and gas plants and the waste-to-energy plant **smoke**: coal heavy and dark, oil
+  grey, gas thin and pale.
+- When parks funding drops below 60 %, every park looks **run-down**: dry grass, worn ground and litter.
 
 ## Inspector
 

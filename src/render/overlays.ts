@@ -29,7 +29,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import { BALANCE } from '../core/config/balance.ts';
 import type { SimEvent, WorldChange } from '../core/events.ts';
 import { diagnosticsContext, type DiagnosticsContext } from '../core/sim/diagnostics.ts';
-import { isServiceMap, mapData, type MapData, type MapKind, type MapView } from '../core/sim/maps.ts';
+import { isServiceMap, mapData, viewOf, type MapData, type MapKind, type MapView } from '../core/sim/maps.ts';
 import type { GameState } from '../core/state.ts';
 import { fundingKey } from '../core/sim/funding.ts';
 import { CHUNK_SIZE, chunkColumns, chunksInRect, type ChunkId } from '../core/world/chunks.ts';
@@ -217,7 +217,10 @@ export class OverlayLayer {
     return this.#view;
   }
 
-  /** Switches the service maps' view; shown at once when a service map is on. */
+  /**
+   * Switches the service maps' view; shown at once when a service map is on. One choice for every service map:
+   * a map without the chosen view (hazard is the fire map's only, P3-12) shows its coverage (`viewOf`).
+   */
   setView(view: MapView): void {
     if (view === this.#view) return;
     this.#view = view;
@@ -312,7 +315,7 @@ export class OverlayLayer {
       this.#funding = funding;
       this.#forceData();
     }
-    if (this.#data?.kind !== mode || (isServiceMap(mode) && this.#data.view !== this.#view)) this.#forceData();
+    if (this.#data?.kind !== mode || (isServiceMap(mode) && this.#data.view !== viewOf(mode, this.#view))) this.#forceData();
     this.#dirty.clear();
     if (!this.#dataStale) return;
     const now = this.#now();

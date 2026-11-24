@@ -16,8 +16,8 @@
 import { placeableSpec } from '../../core/config/civic.ts';
 import { fork, hash32 } from '../../core/rng.ts';
 import { CIVIC_KINDS, isCivicKind, isUtilityKind, MAX_FOOTPRINT_SIDE, UTILITY_KINDS, type CivicKind, type PlaceableKind, type UtilityKind } from '../../core/types.ts';
-import { MeshBuilder, type MeshData } from '../mesh-data.ts';
-import { abandonColor, burntColor, pickScheme } from '../palette.ts';
+import { MeshBuilder, type MeshData, type Vec3 } from '../mesh-data.ts';
+import { abandonColor, burntColor, neglectColor, pickScheme } from '../palette.ts';
 import { CIVIC_EDUCATION } from './civic-education.ts';
 import { CIVIC_FIRE } from './civic-fire.ts';
 import { CIVIC_HEALTH } from './civic-care.ts';
@@ -32,11 +32,13 @@ import { INDUSTRIAL_SMALL } from './industrial.ts';
 import { INDUSTRIAL_LARGE } from './industrial-large.ts';
 import { RESIDENTIAL_SMALL } from './residential.ts';
 import { RESIDENTIAL_TALL } from './residential-tall.ts';
-import { POWER_PLANTS } from './utility-power.ts';
+import { POWER_PLANTS, powerPlantStackTops, type ThermalPlant } from './utility-power.ts';
+import { wasteToEnergyStackTop } from './civic-waste.ts';
 import { WATER_WORKS } from './utility.ts';
 
 export type { ZoneTier } from './context.ts';
 export { wasteToEnergyStackTop } from './civic-waste.ts';
+export { powerPlantStackTops, type ThermalPlant } from './utility-power.ts';
 export type { CivicKind, PlaceableKind, UtilityKind } from '../../core/types.ts';
 
 export type ZoneKind = 'R' | 'C' | 'I';
@@ -57,6 +59,11 @@ export interface BuildingKey {
   readonly state: BuildingState;
   /** Abandoned after a local fire (`abandonCause: 'fire'`): charred instead of dusty. Present only when true. */
   readonly burnt?: true;
+  /**
+   * A finished park while parks funding is below 60 % (P3-12): the same mesh, dried out and grimy (colours only).
+   * Present only when true; only parks have it.
+   */
+  readonly neglected?: true;
 }
 
 /**
@@ -198,7 +205,7 @@ export function footprintOf(kind: PlaceableKind): { w: number; h: number } {
 }
 
 /** Parks are drawn with lawn and trees and built as landscaping, not as a frame. */
-function isPark(kind: BuildingKind): boolean {
+export function isPark(kind: BuildingKind): boolean {
   return isCivicKind(kind) && placeableSpec(kind).role === 'parks';
 }
 
@@ -260,6 +267,7 @@ function validate(key: BuildingKey): void {
     if (key.level !== 1) bad('placed buildings have level 1');
   }
   if (key.burnt && key.state !== 'abandoned') bad('only an abandoned building is burnt');
+  if (key.neglected && (key.state !== 'active' || !isPark(key.kind))) bad('only a finished park is neglected');
 }
 
 /** Archetype used for an active or abandoned building with this key. */
@@ -284,12 +292,20 @@ export function archetypeCount(kind: ZoneKind, tier: ZoneTier): number {
 export function describeBuilding(key: BuildingKey): string {
   if (key.state === 'construction') return 'construction site';
   if (key.state === 'abandoned') return `${archetypeOf(key).name} (${key.burnt ? 'burnt out' : 'abandoned'})`;
-  return archetypeOf(key).name;
+  return key.neglected ? `${archetypeOf(key).name} (run-down)` : archetypeOf(key).name;
 }
 
 function schemeOf(kind: BuildingKind): 'R' | 'C' | 'I' | 'utility' | 'civic' {
   if (isZone(kind)) return kind;
   return isCivicKind(kind) ? 'civic' : 'utility';
+}
+
+/**
+ * Where a smoking building lets smoke out (P3-12), in its local frame: the stacks of a thermal plant, the stack of
+ * the waste-to-energy plant. Pure functions of the variant, like the stacks the generator draws.
+ */
+export function smokeStackTops(kind: ThermalPlant | 'waste_to_energy', variant: number): Vec3[] {
+  return kind === 'waste_to_energy' ? [wasteToEnergyStackTop(variant)] : powerPlantStackTops(kind, variant);
 }
 
 /** Pure and deterministic: equal keys give byte-identical arrays. */
@@ -314,6 +330,9 @@ export function generateBuilding(key: BuildingKey): MeshData {
   else constructionSite(ctx);
   const mesh = b.build();
   if (ctx.abandoned) recolor(mesh, key.burnt ? burntColor : abandonColor);
+  // A run-down park keeps every vertex (P3-12): the renderer recolours a drawn chunk in place when parks funding
+  // crosses 60 %, instead of rebuilding it.
+  if (key.neglected) recolor(mesh, neglectColor);
   return mesh;
 }
 

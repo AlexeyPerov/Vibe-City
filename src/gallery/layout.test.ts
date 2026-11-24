@@ -90,7 +90,16 @@ describe('civic, parks and utility sections (P2-08, P3-00)', () => {
     const parks = layoutGallery({ ...DEFAULT_OPTIONS, zone: 'parks', state: 'all', perRow: 3 });
     const utility = layoutGallery({ ...DEFAULT_OPTIONS, zone: 'utility', perRow: 3 });
     expect(civic.rows).toHaveLength(civicKindsOf('civic').length * 2);
-    expect(parks.rows).toHaveLength(civicKindsOf('parks').length * 2);
+    // Parks: finished, run down (P3-12) and under construction.
+    expect(parks.rows).toHaveLength(civicKindsOf('parks').length * 3);
+    expect(parks.rows.filter((r) => r.items[0]!.key.neglected).length).toBe(civicKindsOf('parks').length);
+    const worn = layoutGallery({ ...DEFAULT_OPTIONS, zone: 'parks', state: 'neglected', perRow: 2 });
+    expect(worn.rows.every((r) => r.items.every((it) => it.key.neglected && it.key.state === 'active'))).toBe(true);
+    // Elsewhere "run-down" shows the buildings finished.
+    expect(layoutGallery({ ...DEFAULT_OPTIONS, zone: 'civic', state: 'neglected', perRow: 1 }).rows.every((r) => r.items.every((it) => !it.key.neglected))).toBe(true);
+    expect(layoutGallery({ ...DEFAULT_OPTIONS, zone: 'R', state: 'neglected', perRow: 1 }).rows.every((r) => r.items.every((it) => it.key.state === 'active'))).toBe(true);
+    expect(parseOptions('?state=neglected').state).toBe('neglected');
+    expect(parseOptions('?zone=states').zone).toBe('states');
     const kindsOf = (l: typeof civic): string[] => [...new Set(l.rows.flatMap((r) => r.items.map((it) => it.key.kind)))].sort();
     // Every civic kind is in exactly one section: civic, parks, or waste (the waste section draws those).
     expect([...kindsOf(civic), ...kindsOf(parks), ...civicKindsOf('waste')].sort()).toEqual([...CIVIC_KINDS].sort());

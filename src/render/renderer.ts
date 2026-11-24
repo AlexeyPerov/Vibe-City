@@ -32,6 +32,7 @@ import { HoverHighlight } from './hover.ts';
 import { createLighting, MAX_CASTER_HEIGHT, type Lighting } from './lighting.ts';
 import { vertexColorMaterial } from './materials.ts';
 import { OverlayLayer } from './overlays.ts';
+import { replacePackedColors } from './mesh-convert.ts';
 import { PerfMonitor } from './perf.ts';
 import { GraphicsControl } from './post.ts';
 import type { GraphicsSettings, SettingsStorage } from './quality.ts';
@@ -164,6 +165,11 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     const simStart = performance.now();
     const ticks = session.advance(dt);
     const simMs = performance.now() - simStart;
+    // Parks funding below 60 % changes no tile but the parks' look (P3-12): their chunks get new colours in place.
+    for (const { chunk, colors } of buildings.restyleParks(session.state)) {
+      const mesh = chunks.getMesh(buildings.id, chunk);
+      if (mesh) replacePackedColors(mesh, colors);
+    }
     const rebuilt = chunks.update(CHUNK_BUDGET_MS);
     overlays.update();
     // The zoning view gives way to any overlay the player shows (the density map included).

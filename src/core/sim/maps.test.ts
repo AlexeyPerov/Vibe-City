@@ -7,7 +7,8 @@ import { diagnosticsContext } from './diagnostics.ts';
 import { troubleTown } from './diagnostics-fixtures.ts';
 import { desirabilityTermsAt } from './fields.ts';
 import { lot } from './growth-fixtures.ts';
-import { MAP_KINDS, MapCell, mapData } from './maps.ts';
+import { inHotspot } from './fires.ts';
+import { MAP_KINDS, MAP_VIEWS, MapCell, mapData, mapViewsOf, viewOf } from './maps.ts';
 import { allocateServices } from './services.ts';
 import { cityRisks } from './social.ts';
 
@@ -102,6 +103,55 @@ describe('mapData (P2-11)', () => {
       expect(waste.cells[tile]).toBe(MapCell.landfill);
       expect(waste.values[tile]).toBe(100);
     }
+  });
+
+  it('fire hazard (P3-12): flammability of every finished building on 0..255, hotspot discs marked hot', () => {
+    const state = blankGame();
+    stampBuilding(state, { kind: 'coal_plant', x: 28, y: HIGHWAY_ROW - 4, w: 4, h: 4 });
+    // 50 factories without water (flammability 80 × 1.25 = 100, over the threshold 54): one hotspot.
+    for (let k = 0; k < 50; k++) stampBuilding(state, { kind: 'I', x: 6 + (k % 10), y: HIGHWAY_ROW + 2 + Math.floor(k / 10) });
+    const site = stampBuilding(state, { kind: 'R', x: 20, y: HIGHWAY_ROW + 2, state: 'construction' });
+    const ctx = diagnosticsContext(state);
+    expect(ctx.hazard.hotspots).toHaveLength(1);
+    const data = mapData(state, 'fire', 'hazard', ctx);
+    expect(data.view).toBe('hazard');
+    const { width } = state.world;
+    for (const b of state.buildings) {
+      const i = b.y * width + b.x;
+      if (b.id === site.id) {
+        expect(data.cells[i]).not.toBe(MapCell.value);
+        continue;
+      }
+      expect(data.cells[i], `${b.kind} ${b.id}`).toBe(MapCell.value);
+      expect(data.values[i]).toBe(ctx.hazard.flammability.get(b.id));
+    }
+    const h = ctx.hazard.hotspots[0]!;
+    let inside = 0;
+    for (let i = 0; i < data.cells.length; i++) {
+      const x = i % width;
+      const y = (i - x) / width;
+      const within = inHotspot(h, { x, y, w: 1, h: 1 });
+      expect(data.hot![i], `${x},${y}`).toBe(within ? 1 : 0);
+      if (within) inside++;
+      if (within && state.world.building[i] === 0) {
+        expect(data.cells[i]).toBe(MapCell.hotspot);
+        expect(data.values[i]).toBe(Math.round(h.chance * 100));
+      }
+    }
+    expect(inside).toBeGreaterThan(150); // the disc of radius 8 (197 tiles, fires.ts), clipped by the map edge
+    // Without hotspots there is no `hot` layer.
+    expect(mapData(blankGame(), 'fire', 'hazard', diagnosticsContext(blankGame())).hot).toBeUndefined();
+  });
+
+  it('views: fire has coverage, hazard and result; the other services two; a view a map lacks falls back to coverage', () => {
+    expect(mapViewsOf('fire')).toEqual(MAP_VIEWS);
+    expect(mapViewsOf('police')).toEqual(['coverage', 'result']);
+    expect(mapViewsOf('parks')).toEqual(['result']);
+    expect(viewOf('police', 'hazard')).toBe('coverage');
+    expect(viewOf('fire', 'hazard')).toBe('hazard');
+    expect(viewOf('waste', 'coverage')).toBe('result');
+    const { state } = troubleTown();
+    expect(mapData(state, 'police', 'hazard', diagnosticsContext(state)).view).toBe('coverage');
   });
 
   it('every map is a pure function of the state; service maps need the allocation', () => {

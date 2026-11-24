@@ -1,7 +1,13 @@
 // `npm run shots` (T18): screenshots of the game for visual review, without pixel comparison.
 // Playwright opens the demo city (`?load=fixture:demo-64`) and a showcase of every building kind,
 // stage and state (debug spawn on a fresh map), puts the camera at fixed views through
-// `__city.setCamera` and saves PNGs to test-results/shots/<set>-<view>.png. Every run also writes
+// `__city.setCamera` and saves PNGs to test-results/shots/<set>-<view>.png.
+//
+// Proto-3 (P3-12): the demo city holds 12 of the 25 placed kinds, so a second showcase spawns all 25 at
+// their catalog footprints on a fresh map (`services`); the demo city with its parks underfunded, police
+// and fire striking and its plants cut back into a rolling blackout shows the states (`states`, through
+// commands and `step` only — the balance is not touched); four views show the maps of P3-12 with their
+// legends; the gallery's States section (`gallery.html?zone=states`) shows every marker side by side. Every run also writes
 // <set>.shots.json (views, draw calls, quality) and rebuilds test-results/shots/gallery.html, which
 // shows all sets side by side — e.g. `--set t18-before` and `--set t18-after`.
 //
@@ -17,17 +23,22 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type Page } from '@playwright/test';
 import type { CameraSpec } from '../src/game/debug-api.ts';
+import type { MapView, OverlayMode } from '../src/render/overlay-modes.ts';
 
 const OUT_DIR = 'test-results/shots';
 const DEFAULT_PORT = 5298;
 
-type Scene = 'demo' | 'kinds';
+type Scene = 'demo' | 'kinds' | 'services' | 'states' | 'gallery';
 
 interface ShotSpec {
   name: string;
   title: string;
   scene: Scene;
   camera: CameraSpec;
+  /** A map to show (with the HUD, so its legend is in the picture). */
+  overlay?: { mode: OverlayMode; view?: MapView };
+  /** Centre the camera on the buildings left dark (the `states` scene). */
+  focusDark?: boolean;
 }
 
 /** Fixed views. Demo city (64×64): highway on column 31, downtown east of it around y 30, industry and plants north. */
@@ -37,12 +48,26 @@ const SHOTS: readonly ShotSpec[] = [
   { name: 'industry', title: 'Industry and power plants', scene: 'demo', camera: { x: 34, y: 9, zoom: 20 } },
   { name: 'street', title: 'Residential street (close zoom)', scene: 'demo', camera: { x: 44, y: 34, zoom: 10 } },
   { name: 'edge', title: 'Map edge where the highway leaves', scene: 'demo', camera: { x: 31, y: 2, zoom: 14 } },
+  { name: 'map-hazard', title: 'Fire map: flammability and hotspots (P3-12)', scene: 'demo', camera: { x: 32, y: 32, zoom: 999 }, overlay: { mode: 'fire', view: 'hazard' } },
+  { name: 'map-fire', title: 'Fire map: fire strength', scene: 'demo', camera: { x: 32, y: 32, zoom: 999 }, overlay: { mode: 'fire', view: 'coverage' } },
+  { name: 'map-police', title: 'Police map: police strength', scene: 'demo', camera: { x: 32, y: 32, zoom: 999 }, overlay: { mode: 'police', view: 'coverage' } },
+  { name: 'map-crime', title: 'Police map: crime', scene: 'demo', camera: { x: 32, y: 32, zoom: 999 }, overlay: { mode: 'police', view: 'result' } },
+  { name: 'map-pollution', title: 'Air pollution on the SC4 scale', scene: 'demo', camera: { x: 32, y: 32, zoom: 999 }, overlay: { mode: 'pollution' } },
   { name: 'kinds', title: 'Every kind, stage and state (debug spawn)', scene: 'kinds', camera: { x: 28, y: 29, zoom: 16 } },
+  { name: 'services-civic', title: 'Parks, police, fire, schools, health (all placed kinds, debug spawn)', scene: 'services', camera: { x: 19, y: 47, zoom: 20 } },
+  { name: 'services-plants', title: 'Power, water and waste plants smoking (debug spawn)', scene: 'services', camera: { x: 46, y: 49, zoom: 22 } },
+  { name: 'states-blackout', title: 'Demo: rolling blackout (dark badges)', scene: 'states', camera: { x: 20, y: 55, zoom: 16 }, focusDark: true },
+  { name: 'states-strike', title: 'Demo: police and fire on strike, run-down parks', scene: 'states', camera: { x: 27, y: 35, zoom: 10 } },
+  { name: 'states-industry', title: 'Demo: plants cut back but smoking, strikes', scene: 'states', camera: { x: 30, y: 8, zoom: 20 } },
+  { name: 'gallery-states', title: 'Gallery: markers, blackout, smoke, run-down parks', scene: 'gallery', camera: {} },
 ];
 
 const SCENE_QUERY: Record<Scene, string> = {
   demo: 'load=fixture:demo-64',
   kinds: 'seed=42&size=64',
+  services: 'seed=42&size=64',
+  states: 'load=fixture:demo-64',
+  gallery: '',
 };
 
 interface ShotResult {
@@ -122,13 +147,67 @@ function spawnShowcase(): boolean[] {
   return ok;
 }
 
+/**
+ * Every placed kind of the catalog at its footprint (P3-12), south of the highway of seed 42 (row 39): parks,
+ * a wind turbine and the water works along the first road, police, fire, schools and health under it, then the
+ * thermal plants and the waste plants. Debug spawn needs no money; a step lets the network see them.
+ */
+function spawnServices(): boolean[] {
+  const city = window.__city!;
+  const road = (x0: number, y0: number, x1: number, y1: number): boolean => {
+    const path = [];
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) path.push({ x, y });
+    return city.dispatch({ type: 'buildRoad', path }).ok;
+  };
+  const ok = [road(4, 40, 4, 53), road(5, 44, 61, 44), road(5, 52, 40, 52)];
+  const at: readonly (readonly [string, number, number])[] = [
+    ['lawn', 5, 43], ['park', 6, 43], ['playground', 7, 43], ['square', 8, 43], ['green', 10, 42], ['plaza', 13, 42],
+    ['large_park', 16, 41], ['large_plaza', 20, 41], ['wind_turbine', 24, 43], ['water_tower', 27, 43], ['water_pump', 29, 43],
+    ['police_post', 5, 45], ['police_station', 7, 45], ['police_headquarters', 11, 45], ['fire_station', 15, 45],
+    ['fire_headquarters', 17, 45], ['primary_school', 21, 45], ['secondary_school', 24, 45], ['clinic', 29, 45],
+    ['medical_center', 32, 45], ['gas_plant', 37, 45], ['coal_plant', 42, 45], ['oil_plant', 47, 45],
+    ['waste_to_energy', 52, 45], ['recycling_center', 57, 45],
+  ];
+  for (const [kind, x, y] of at) ok.push(city.debugSpawn({ kind: kind as 'R', x, y }).ok);
+  city.step(1);
+  return ok;
+}
+
+/**
+ * The demo city in the states of P3-12, by ordinary commands: parks at 50 % (run down), police and fire at 30 %
+ * (they strike after the first month close of the demo), the coal plant at 20 % and the waste-to-energy plant at
+ * 60 % — 4 200 MWh for ~4 620 of demand, a rolling blackout that still smokes; then two months.
+ */
+function stateShowcase(): boolean[] {
+  const city = window.__city!;
+  const state = window.__cityDev!.session.state;
+  const id = (kind: string): number => state.buildings.find((b) => b.kind === kind)!.id;
+  const ok = [
+    city.dispatch({ type: 'setFunding', department: 'parks', level: 50 }).ok,
+    city.dispatch({ type: 'setFunding', department: 'police', level: 30 }).ok,
+    city.dispatch({ type: 'setFunding', department: 'fire', level: 30 }).ok,
+    city.dispatch({ type: 'setBuildingFunding', id: id('coal_plant'), funding: 20 }).ok,
+    city.dispatch({ type: 'setBuildingFunding', id: id('waste_to_energy'), funding: 60 }).ok,
+  ];
+  city.step(60);
+  const strikes = window.__cityDev!.session.state.economy.strikes;
+  ok.push(strikes.police !== null, strikes.fire !== null);
+  return ok;
+}
+
 async function openScene(page: Page, base: string, scene: Scene, quality: string | undefined): Promise<void> {
   const q = quality ? `&quality=${quality}` : '';
+  if (scene === 'gallery') {
+    await page.goto(`${base}/gallery.html?zone=states`);
+    await page.waitForFunction(() => window.__gallery?.ready === true, undefined, { timeout: 60_000 });
+    return;
+  }
   await page.goto(`${base}/?${SCENE_QUERY[scene]}&speed=0&autosave=0&debug=1${q}`);
   await page.waitForFunction(() => (window.__city?.perf().drawCalls ?? 0) > 0, undefined, { timeout: 60_000 });
-  if (scene === 'kinds') {
-    const ok = await page.evaluate(spawnShowcase);
-    if (!ok.every(Boolean)) throw new Error(`showcase: some spawns failed (${ok.map(Number).join('')})`);
+  const spawn = scene === 'kinds' ? spawnShowcase : scene === 'services' ? spawnServices : scene === 'states' ? stateShowcase : null;
+  if (spawn) {
+    const ok = await page.evaluate(spawn);
+    if (!ok.every(Boolean)) throw new Error(`${scene}: some steps failed (${ok.map(Number).join('')})`);
   }
   // Clean picture: no HUD, no perf overlay, no cursor highlight (the pointer leaves the canvas).
   await page.mouse.move(0, 0);
@@ -141,8 +220,8 @@ async function openScene(page: Page, base: string, scene: Scene, quality: string
 }
 
 /** Waits until every chunk is built, growth effects are gone and a few more frames were drawn. */
-async function settle(page: Page): Promise<void> {
-  await page.waitForFunction(
+async function settle(page: Page, scene: Scene): Promise<void> {
+  if (scene !== 'gallery') await page.waitForFunction(
     () => {
       const r = window.__cityDev!.renderer!;
       return r.chunks.stats.pending === 0 && r.effects.active === 0;
@@ -161,6 +240,17 @@ async function settle(page: Page): Promise<void> {
         requestAnimationFrame(tick);
       }),
   );
+}
+
+/** The camera over the middle of the buildings left dark (their badges), else `fallback`. Runs in the page. */
+function darkFocus(fallback: CameraSpec): CameraSpec {
+  const r = window.__cityDev!.renderer!;
+  const state = window.__cityDev!.session.state;
+  const dark = r.markers.dark.map((id) => state.buildingIndex.get(id)).filter((b) => b !== undefined);
+  if (dark.length === 0) return fallback;
+  const x = dark.reduce((s, b) => s + b.x + b.w / 2, 0) / dark.length;
+  const y = dark.reduce((s, b) => s + b.y + b.h / 2, 0) / dark.length;
+  return { ...fallback, x: Math.round(x), y: Math.round(y) };
 }
 
 async function main(): Promise<void> {
@@ -191,11 +281,20 @@ async function main(): Promise<void> {
         scene = shot.scene;
       }
       const started = Date.now();
-      await page.evaluate((camera) => window.__city!.setCamera(camera), shot.camera);
-      await settle(page);
+      if (shot.scene !== 'gallery') {
+        const camera = shot.focusDark ? await page.evaluate(darkFocus, shot.camera) : shot.camera;
+        await page.evaluate((c) => window.__city!.setCamera(c), camera);
+        // A map shows with the HUD (its legend); every other view without.
+        await page.evaluate((overlay) => {
+          window.__city!.setOverlay(overlay?.mode ?? 'none', overlay?.view);
+          const ui = document.querySelector<HTMLElement>('#ui');
+          if (ui) ui.style.visibility = overlay ? 'visible' : 'hidden';
+        }, shot.overlay ?? null);
+      }
+      await settle(page, shot.scene);
       const file = `${opts.set}-${shot.name}.png`;
       await page.screenshot({ path: join(OUT_DIR, file) });
-      const perf = await page.evaluate(() => window.__city!.perf());
+      const perf = shot.scene === 'gallery' ? { drawCalls: 0, activeMeshes: 0 } : await page.evaluate(() => window.__city!.perf());
       results.push({ name: shot.name, title: shot.title, file, camera: shot.camera, drawCalls: perf.drawCalls, activeMeshes: perf.activeMeshes });
       console.log(`${file.padEnd(28)} draw calls ${String(perf.drawCalls).padStart(4)}   ${Date.now() - started} ms`);
     }

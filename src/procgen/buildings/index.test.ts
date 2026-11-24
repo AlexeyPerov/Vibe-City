@@ -19,6 +19,7 @@ import {
   triangleBudget,
   UTILITY_KINDS,
   utilityKey,
+  powerPlantStackTops,
   wasteToEnergyStackTop,
   ZONE_TIERS,
   zoneKey,
@@ -30,6 +31,7 @@ import { PLACEABLE_KINDS, placeableSpec } from '../../core/config/civic.ts';
 import { BUILDING_KINDS as CORE_KINDS, MAX_FOOTPRINT_SIDE } from '../../core/types.ts';
 
 const ZONES: readonly ZoneKind[] = ['R', 'C', 'I'];
+const PARK_KINDS = PLACEABLE_KINDS.filter((k) => placeableSpec(k).role === 'parks');
 
 /** A spread of variants: small ones (gallery) and large uint32 ones (simulation RNG). */
 const VARIANTS = [...Array.from({ length: 12 }, (_, i) => i), 0x7fffffff, 0xffffffff, 2654435769, 123456789, 99991];
@@ -44,6 +46,8 @@ function allKeys(): BuildingKey[] {
   }
   // Burnt-out zone buildings (P2-08).
   for (const zone of ZONES) for (const tier of ZONE_TIERS) keys.push({ ...zoneKey(zone, tier, 9, 'abandoned'), burnt: true });
+  // Run-down parks (P3-12).
+  for (const kind of PARK_KINDS) for (const v of [0, 1, 0xffffffff]) keys.push({ ...placedKey(kind, v), neglected: true });
   return keys;
 }
 
@@ -51,7 +55,7 @@ const KEYS = allKeys();
 const MESHES = new Map<BuildingKey, MeshData>(KEYS.map((k) => [k, generateBuilding(k)]));
 
 function name(k: BuildingKey): string {
-  return `${k.kind} L${k.level} ${k.w}x${k.h} v${k.variant} ${k.state}${k.burnt ? ' burnt' : ''}`;
+  return `${k.kind} L${k.level} ${k.w}x${k.h} v${k.variant} ${k.state}${k.burnt ? ' burnt' : ''}${k.neglected ? ' neglected' : ''}`;
 }
 
 function bytes(m: MeshData): Uint8Array[] {
@@ -288,6 +292,44 @@ describe('generateBuilding', () => {
       expect(meanLuma(burnt)).toBeLessThan(meanLuma(abandoned) * 0.8);
     }
     expect(describeBuilding({ ...zoneKey('R', 2, 1, 'abandoned'), burnt: true })).toMatch(/burnt out/);
+  });
+
+  it('puts the power plants\' smoke at the tops of their stacks (P3-12)', () => {
+    for (const kind of ['gas_plant', 'coal_plant', 'oil_plant'] as const) {
+      for (const v of [0, 1, 7, 0xffffffff]) {
+        const tops = powerPlantStackTops(kind, v);
+        expect(tops).toHaveLength(kind === 'gas_plant' ? 2 : 1);
+        const m = generateBuilding(utilityKey(kind, v));
+        for (const top of tops) {
+          let near = false;
+          for (let i = 0; i < m.positions.length; i += 3) {
+            if (Math.abs(m.positions[i + 1]! - top[1]) < 1e-3 && Math.hypot(m.positions[i]! - top[0], m.positions[i + 2]! - top[2]) < 0.2) near = true;
+          }
+          expect(near, `${kind} v${v} stack at ${top.map((c) => c.toFixed(2)).join(', ')}`).toBe(true);
+        }
+      }
+    }
+    // The coal stack is the tallest, then oil, then gas (their silhouettes, P3-00).
+    expect(powerPlantStackTops('coal_plant', 3)[0]![1]).toBeGreaterThan(powerPlantStackTops('oil_plant', 3)[0]![1]);
+    expect(powerPlantStackTops('oil_plant', 3)[0]![1]).toBeGreaterThan(powerPlantStackTops('gas_plant', 3)[0]![1]);
+  });
+
+  it('a run-down park (P3-12): the same park, every vertex in place, dried out; only finished parks', () => {
+    const greenness = (m: MeshData): number => {
+      let sum = 0;
+      for (let i = 0; i < m.colors.length; i += 4) sum += m.colors[i + 1]! - Math.max(m.colors[i]!, m.colors[i + 2]!);
+      return sum / (m.colors.length / 4);
+    };
+    for (const kind of PARK_KINDS) {
+      const fine = generateBuilding(placedKey(kind, 4));
+      const worn = generateBuilding({ ...placedKey(kind, 4), neglected: true });
+      // Colours only: the renderer swaps them in a drawn chunk without rebuilding it.
+      expect(sameGeometry(fine, worn), kind).toBe(true);
+      expect(greenness(worn), kind).toBeLessThan(greenness(fine));
+      expect(describeBuilding({ ...placedKey(kind, 4), neglected: true })).toMatch(/run-down/);
+    }
+    expect(() => generateBuilding({ ...civicKey('clinic', 1), neglected: true })).toThrow(RangeError);
+    expect(() => generateBuilding({ ...civicKey('park', 1, 'construction'), neglected: true })).toThrow(RangeError);
   });
 
   it('rejects impossible keys', () => {

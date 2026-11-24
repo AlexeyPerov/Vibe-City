@@ -1,7 +1,9 @@
 // Shapes of the facility status markers (P2-08): a pin with a dark rim, a coloured body and a glyph —
-// a road, a lightning bolt, a drop, a crossed-out coin, an exclamation mark. Flat MeshData in the XY
-// plane (the pin's tip at the origin, up is +Y), turned to face the camera by a billboard matrix.
-// Babylon-free, so the shapes are unit-tested.
+// a road, a lightning bolt, a drop, a crossed-out coin, a picket sign (a strike, P3-12), an exclamation
+// mark. Flat MeshData in the XY plane (the pin's tip at the origin, up is +Y), turned to face the camera
+// by a billboard matrix. The "dark" badge of a building in a blackout (P3-12) is a smaller round badge
+// without a tip — a struck-out bolt on night blue — so a city full of them reads as one state, not as
+// many facility problems. Babylon-free, so the shapes are unit-tested.
 
 import type { MeshData } from '../procgen/mesh-data.ts';
 import type { MarkerKind } from './facility-status.ts';
@@ -22,6 +24,13 @@ const YELLOW = rgb(0xffd23f);
 const WATER = rgb(0x8fd3ff);
 const ASPHALT = rgb(0x3a3f45);
 const INK = rgb(0x2b2f33);
+/** Strike: a violet body, apart from the red needs, the grey coin and the amber overload for every colour vision. */
+const VIOLET = rgb(0x7a4cc9);
+const SIGN = rgb(0xfdf6e3);
+const STICK = rgb(0xc9a86a);
+/** The dark badge: night blue with a dim bolt struck out in red. */
+const NIGHT = rgb(0x1f2f57);
+const DIM_BOLT = rgb(0xf2c94c);
 
 /** Body centre and radius; the tip is at the origin. */
 export const MARKER_CENTER = 1.75;
@@ -30,13 +39,24 @@ const RIM_WIDTH = 0.16;
 /** Height of the whole pin, rim included (the renderer scales it to a pixel size). */
 export const MARKER_HEIGHT = MARKER_CENTER + BODY + RIM_WIDTH;
 
-/** Body colour by marker: the three missing needs red, no funding grey, overload amber. */
+/** Body colour by marker: the three missing needs red, no funding grey, a strike violet, overload amber. */
 export const MARKER_COLORS: Readonly<Record<MarkerKind, Rgb>> = {
   no_road: RED,
   no_power: RED,
   no_water: RED,
   unfunded: GREY,
+  strike: VIOLET,
   overloaded: AMBER,
+};
+
+/** Main glyph colour by marker (the colour-vision tests keep it apart from the body). */
+export const GLYPH_COLORS: Readonly<Record<MarkerKind, Rgb>> = {
+  no_road: ASPHALT,
+  no_power: YELLOW,
+  no_water: WATER,
+  unfunded: YELLOW,
+  strike: SIGN,
+  overloaded: INK,
 };
 
 class Flat {
@@ -101,11 +121,37 @@ function glyph(f: Flat, kind: MarkerKind): void {
       f.circle(0, 0, 0.42, 10, rgb(0xe8b62c));
       f.polygon([[-0.66, 0.5], [-0.5, 0.66], [0.66, -0.5], [0.5, -0.66]], RED);
       break;
+    case 'strike':
+      // A picket sign: a board with two lines of slogan on a stick.
+      f.rect(-0.08, -0.74, 0.08, 0.02, STICK);
+      f.rect(-0.62, -0.02, 0.62, 0.64, SIGN);
+      f.rect(-0.46, 0.38, 0.46, 0.5, INK);
+      f.rect(-0.34, 0.12, 0.34, 0.24, INK);
+      break;
     case 'overloaded':
       f.polygon([[-0.14, -0.12], [0.14, -0.12], [0.18, 0.74], [-0.18, 0.74]], INK);
       f.rect(-0.15, -0.66, 0.15, -0.36, INK);
       break;
   }
+}
+
+/** Radius of the dark badge's body; with its rim the badge is `BADGE_HEIGHT` tall, its bottom at the origin. */
+const BADGE_BODY = 0.7;
+export const BADGE_HEIGHT = 2 * (BADGE_BODY + RIM_WIDTH);
+/** Body and glyph colours of the dark badge (colour-vision tests). */
+export const BADGE_COLORS = { body: NIGHT, glyph: DIM_BOLT, slash: RED } as const;
+
+/** The badge of a building left dark by a blackout: a round night-blue badge with a struck-out bolt, ≤ 30 triangles. */
+export function darkBadgeMesh(): MeshData {
+  const f = new Flat();
+  const c = BADGE_BODY + RIM_WIDTH;
+  f.circle(0, 0, c, 8, RIM, c);
+  f.circle(0, 0, BADGE_BODY, 8, NIGHT, c);
+  const s = 0.62;
+  f.polygon([[-0.34 * s, 0.04 * s], [0.08 * s, 0.04 * s], [0.42 * s, 0.78 * s], [0.02 * s, 0.78 * s]], DIM_BOLT, c);
+  f.polygon([[-0.22 * s, -0.82 * s], [0.38 * s, 0.14 * s], [-0.1 * s, 0.14 * s]], DIM_BOLT, c);
+  f.polygon([[-0.5, 0.4], [-0.4, 0.5], [0.5, -0.4], [0.4, -0.5]], RED, c);
+  return f.build();
 }
 
 /** The marker of `kind`: rim, body, tip and glyph, ≤ 40 triangles. */

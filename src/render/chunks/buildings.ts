@@ -17,7 +17,8 @@ import { MAX_FOOTPRINT_SIDE, RoadType, type TileIndex, type TileRect } from '../
 import type { Building } from '../../core/world/buildings.ts';
 import { chunkIdOf, type ChunkId, type DirtyChannel } from '../../core/world/chunks.ts';
 import type { World } from '../../core/world/world.ts';
-import { isRenderableKind, MAX_BUILDING_HEIGHT, type BuildingKey } from '../../procgen/buildings/index.ts';
+import { isPark, isRenderableKind, MAX_BUILDING_HEIGHT, type BuildingKey } from '../../procgen/buildings/index.ts';
+import { parksNeglected } from '../../core/sim/parks.ts';
 import type { MeshBounds, PackedMeshData } from '../mesh-convert.ts';
 import { buildingCacheKey, BuildingMeshCache } from './building-cache.ts';
 import type { ChunkLayer } from './chunk-manager.ts';
@@ -25,15 +26,18 @@ import type { QuarterTurns } from './road-pieces.ts';
 
 /**
  * Visual key of a building (D-25): the state is part of it (construction and abandoned look different),
- * and so is a fire (P2-08: abandoned with cause `fire` is burnt out). `null` for a kind the generator
- * does not know (none since P2-08): not drawn.
+ * and so is a fire (P2-08: abandoned with cause `fire` is burnt out) and, for a finished park, the city's
+ * parks funding below 60 % (P3-12: `neglected`, `parksNeglected`). `null` for a kind the generator does not
+ * know (none since P2-08): not drawn.
  */
 export function buildingKeyOf(
   b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'variant' | 'state'> & Partial<Pick<Building, 'abandonCause'>>,
+  neglectedParks = false,
 ): BuildingKey | null {
   if (!isRenderableKind(b.kind)) return null;
   const key: BuildingKey = { kind: b.kind, level: b.level, w: b.w, h: b.h, variant: b.variant, state: b.state };
-  return b.state === 'abandoned' && b.abandonCause === 'fire' ? { ...key, burnt: true } : key;
+  if (b.state === 'abandoned' && b.abandonCause === 'fire') return { ...key, burnt: true };
+  return neglectedParks && b.state === 'active' && isPark(b.kind) ? { ...key, neglected: true } : key;
 }
 
 /**
@@ -205,6 +209,7 @@ interface DrawnBuilding {
 /** Where a building sits in its chunk's last mesh, and what it looked like. */
 interface DrawnPart {
   id: number;
+  /** Cache key of the look drawn (a park's changes in place with parks funding, `restyleParks`). */
   key: string;
   turns: number;
   /** First vertex and first index in the chunk mesh. */
@@ -237,9 +242,45 @@ export class BuildingLayer implements ChunkLayer {
   readonly #heights = new Map<string, number>();
   #reused = 0;
   #placed = 0;
+  /** Parks drawn run-down (parks funding below 60 %) as of the last `restyleParks`. */
+  #neglected = false;
 
   constructor(cache: BuildingMeshCache = new BuildingMeshCache()) {
     this.cache = cache;
+  }
+
+  /**
+   * Parks look run-down below 60 % of parks funding (P3-12), which changes no tile: call once a frame. When the
+   * look flips, the parks of every drawn chunk get the other colours in place — a run-down park has the same
+   * vertices (procgen `neglected`) — and the chunks whose colours changed are returned with their new colour
+   * array, for the renderer to swap on their meshes: no chunk is rebuilt (funding never rebuilds the city, P2-08).
+   * A chunk still queued for a rebuild draws the current look when it is built. O(drawn buildings) only on a flip.
+   */
+  restyleParks(state: GameState): { chunk: ChunkId; colors: Uint8Array }[] {
+    const neglected = parksNeglected(state);
+    if (neglected === this.#neglected) return [];
+    this.#neglected = neglected;
+    if (state !== this.#state) return [];
+    const out: { chunk: ChunkId; colors: Uint8Array }[] = [];
+    for (const [chunk, drawn] of this.#byChunk) {
+      let changed = false;
+      for (const part of drawn.parts) {
+        const b = state.buildingIndex.get(part.id);
+        if (!b || b.state !== 'active' || !isPark(b.kind)) continue;
+        const visual = buildingKeyOf(b, neglected);
+        if (!visual) continue;
+        const key = buildingCacheKey(visual);
+        if (key === part.key) continue;
+        const colors = this.cache.get(visual).colors;
+        // A park drawn from another record (it changed since) waits for its own rebuild.
+        if (part.v * 4 + colors.length > drawn.data.colors.length) continue;
+        drawn.data.colors.set(colors, part.v * 4);
+        part.key = key;
+        changed = true;
+      }
+      if (changed) out.push({ chunk, colors: drawn.data.colors });
+    }
+    return out;
   }
 
   /** Height of a building's mesh (its tallest vertex), for markers and fires above it (P2-08). */
@@ -336,6 +377,7 @@ export class BuildingLayer implements ChunkLayer {
       if (this.#drawn.get(part.id)?.chunk === chunk) this.#drawn.delete(part.id);
     }
     const { world } = state;
+    const neglected = parksNeglected(state);
     const parts: PlacedBuilding[] = [];
     const drawn: DrawnPart[] = [];
     let v = 0;
@@ -346,7 +388,7 @@ export class BuildingLayer implements ChunkLayer {
         if (id === 0) continue;
         const b = state.buildingIndex.get(id);
         if (!b || b.x !== x || b.y !== y) continue;
-        const visual = buildingKeyOf(b);
+        const visual = buildingKeyOf(b, neglected);
         if (!visual) continue;
         const key = buildingCacheKey(visual);
         const turns = buildingFacing(world, b);

@@ -1,5 +1,5 @@
-// debugSpawnBuilding (T12): puts any building — zone stage 1–3 or 2×2, utility, construction site or
-// abandoned — on free tiles, so the renderer can be checked without waiting for growth. A debug-only
+// debugSpawnBuilding (T12): puts any building — zone stage 1–3 or 2×2, utility, civic building (proto-3 P3-12:
+// the showcase of every kind for screenshots), construction site or abandoned — on free tiles, so the renderer can be checked without waiting for growth. A debug-only
 // command (`devOnly`): the session accepts it only with `devCommands: true` (dev builds, `?debug=1`).
 // It is an ordinary command otherwise — validate → apply at a tick boundary, logged, deterministic
 // (the variant is drawn from the simulation RNG unless given) — so replays and hashes stay honest.
@@ -38,7 +38,7 @@ export interface DebugSpawnSpec {
   kind: BuildingKind;
   x: number;
   y: number;
-  /** Footprint: 1×1 or 2×2 for a zone building, the catalog size for a utility. */
+  /** Footprint: 1×1 or 2×2 for a zone building, the catalog size for a utility or a civic building. */
   w: number;
   h: number;
   level: BuildingLevel;
@@ -53,10 +53,8 @@ export interface DebugSpawnSpec {
  */
 export function debugSpawnSpec(cmd: CommandOf<'debugSpawnBuilding'>): DebugSpawnSpec | string {
   const { kind, x, y } = cmd;
-  // Civic buildings get their records and meshes with P2-02/P2-04/P2-05 and P2-08.
-  if (isCivicKind(kind)) return `${kind} cannot be spawned yet`;
   const zone = isZoneKey(kind);
-  if (!zone && !isUtilityKind(kind)) return 'kind must be R, C, I or a utility';
+  if (!zone && !isUtilityKind(kind) && !isCivicKind(kind)) return 'kind must be R, C, I, a utility or a civic building';
   if (!Number.isInteger(x) || !Number.isInteger(y)) return 'x and y must be integers';
   const size = zone ? (cmd.w ?? 1) : placeableSpec(kind).w;
   const depth = zone ? size : placeableSpec(kind).h;
@@ -68,6 +66,8 @@ export function debugSpawnSpec(cmd: CommandOf<'debugSpawnBuilding'>): DebugSpawn
   if (!zone && level !== 1) return 'utilities have level 1';
   const state = cmd.state ?? 'active';
   if (!STATES.includes(state)) return 'state must be construction, active or abandoned';
+  // Placed kinds are never abandoned by the simulation (P3-00): no record of that state exists for them.
+  if (isCivicKind(kind) && state === 'abandoned') return 'a civic building is never abandoned';
   const variant = cmd.variant ?? null;
   if (variant !== null) {
     const max = zone ? BALANCE.buildings.variants : 2 ** 32;
