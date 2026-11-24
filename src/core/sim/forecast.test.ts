@@ -3,6 +3,7 @@ import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
 import { openLedger, type LoanState } from '../contracts.ts';
 import { hashState } from '../hash.ts';
+import type { Command } from '../rules/commands.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
 import { financeIssue } from '../state-check.ts';
 import type { GameState } from '../state.ts';
@@ -12,8 +13,9 @@ import { fieldsSystem } from './fields.ts';
 import { loanAfterPayment, loansSchedule } from './finance.ts';
 import { forecast, FORECAST_ASSUMPTIONS } from './forecast.ts';
 import { notificationsSystem } from './notifications.ts';
-import { stepTick, type SimSystem } from './tick.ts';
+import { stepTick, SYSTEMS, type SimSystem } from './tick.ts';
 import { utilitiesSystem } from './utilities.ts';
+import { plannedCollection } from './waste.ts';
 
 /** The month close without growth: the city stays as it is, the money moves for real. */
 const FROZEN: readonly SimSystem[] = [utilitiesSystem, fieldsSystem, economySystem, notificationsSystem];
@@ -104,5 +106,58 @@ describe('12-month forecast (P2-03, P3-03)', () => {
     expect(f.firstNegative).toBe(first);
     expect(f.months[first]!.closingFunds).toBeLessThan(0);
     expect(f.months[first - 1]!.closingFunds).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('12-month forecast of a proto-3 city (P3-11)', () => {
+  /** Every step of the real close but growth: the forecast's city does not grow (`no_growth`). */
+  const STILL: readonly SimSystem[] = SYSTEMS.filter((s) => s.name !== 'growth');
+
+  it('with loans, ordinances, department and building funding and the collection fee it equals the next 12 real closes', () => {
+    const state = town();
+    state.options.localFires = false; // a fire is a change of the city the forecast cannot know
+    stampPlaceable(state, 'clinic', 24, HIGHWAY_ROW + 1);
+    stampPlaceable(state, 'police_station', 26, HIGHWAY_ROW + 1);
+    stampPlaceable(state, 'recycling_center', 2, HIGHWAY_ROW + 2);
+    stampPlaceable(state, 'park', 9, HIGHWAY_ROW + 2); // finished: youth sports needs one (the town's own is a site)
+    expect(run(state, { type: 'zoneLandfill', rect: { x: 6, y: HIGHWAY_ROW + 2, w: 2, h: 2 } }).result.ok).toBe(true);
+    for (let d = 0; d < 35; d++) stepTick(state, [], STILL); // into month 2: ordinances are open, waste on the streets
+    const school = state.buildings.find((b) => b.kind === 'primary_school')!;
+    const clinic = state.buildings.find((b) => b.kind === 'clinic')!;
+    const commands: Command[] = [
+      { type: 'takeLoan', amount: 25_000 },
+      { type: 'takeLoan', amount: 5_000 },
+      { type: 'setFunding', department: 'parks', level: 80 },
+      { type: 'setFunding', department: 'police', level: 115 },
+      { type: 'setBuildingFunding', id: school.id, funding: 120, fleetFunding: 60 },
+      { type: 'setBuildingFunding', id: clinic.id, funding: 110 },
+      ...(['curfew', 'free_clinics', 'gambling', 'neighborhood_watch', 'trash_presort', 'youth_sports', 'paper_reduction'] as const).map(
+        (id): Command => ({ type: 'enactOrdinance', id }),
+      ),
+    ];
+    for (const cmd of commands) expect(run(state, cmd).result, JSON.stringify(cmd)).toMatchObject({ ok: true });
+    // The 5 000 loan pays off inside the window.
+    const short = state.economy.loans[1]!;
+    state.economy.loans[1] = { ...short, monthsPaid: short.termMonths - 5, outstanding: 4 * short.payment };
+    const f = forecast(state);
+    for (const [k, month] of f.months.entries()) {
+      do stepTick(state, [], STILL);
+      while (!isMonthStart(state.tick));
+      const report = state.economy.lastMonth!;
+      expect(report.monthStartTick, `month ${k}`).toBe(month.monthStartTick);
+      expect(report.cashflow.taxes, `taxes ${k}`).toBe(month.taxes);
+      expect(report.gambling, `gambling ${k}`).toBe(month.gambling);
+      expect(report.cashflow.operatingExpenses, `operating ${k}`).toBe(month.operatingExpenses);
+      expect(report.expenses.loanInterest, `interest ${k}`).toBe(month.interest);
+      expect(report.cashflow.principalPaid, `principal ${k}`).toBe(month.principal);
+      expect(report.funds, `closing ${k}`).toBe(month.closingFunds);
+    }
+    const last = state.economy.lastMonth!;
+    expect(state.economy.loans).toHaveLength(1);
+    expect(last.gambling).toBe(100);
+    expect(last.expenses.ordinances).toBeGreaterThan(0);
+    expect(last.expenses.waste).toBeGreaterThan(0); // landfill, recycling and the collection fee
+    expect(plannedCollection(state)).toBeGreaterThan(0); // the fee of every month: what the close collects
+    expect(Object.values(state.economy.strikes).every((s) => s === null)).toBe(true);
   });
 });

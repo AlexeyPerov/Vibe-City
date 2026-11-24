@@ -80,7 +80,8 @@ Notifications appear at the top right; the bell opens the log. Click one to fly 
 notifications have a fix button that picks the tool and its map.
 
 Changes in the city are announced once per cause, not once per house. Examples: a service running out
-of places, buildings stopping, waste piling up, a fire, a deficit ahead. They are not repeated while they
+of places, buildings stopping, waste piling up, a fire, a deficit ahead. The month's end also reports a
+department going on strike and back to work, a fire hotspot, a rolling blackout and a loan paid off. They are not repeated while they
 last unless the number doubles, and their end is summed up in one "Back to normal".
 
 Notifications remember what they have announced only for the open session. After a load, what was

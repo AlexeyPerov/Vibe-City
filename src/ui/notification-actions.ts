@@ -87,6 +87,11 @@ export function notificationFix(n: Pick<UiNotification, 'key' | 'params'>): Noti
       return build(p.risk === 'fire' ? 'fire_station' : 'police_station');
     case 'fire_damaged':
       return { kind: 'tool', tool: 'bulldoze', map: null, label: t.bulldoze };
+    case 'strike_started':
+      // Police and fire strike over funding; schools and clinics over a shortage of places (P3-02).
+      return p.service === 'education' || p.service === 'health' ? build(defaultKindOf(p.service)) : budget('funding');
+    case 'fire_hotspot':
+      return build('fire_station');
     default:
       return null;
   }

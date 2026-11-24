@@ -151,12 +151,15 @@ export function strikeInputs(state: GameState, allocations?: Partial<Record<Serv
 
 /**
  * Step 3b of the month close: after the services are allocated, strikes start and end (`updateStrikes`)
- * and each change is reported (`strikeStarted`, `strikeEnded`).
+ * and each change is reported (`strikeStarted`, `strikeEnded`) and kept for the notifications of step 9
+ * (`MonthClose.strikes`, P3-11).
  */
 export const strikesSystem: SimSystem = {
   name: 'strikes',
   monthly: (state, ctx, month) => {
-    for (const c of updateStrikes(state, strikeInputs(state, month?.services))) {
+    const changes = updateStrikes(state, strikeInputs(state, month?.services));
+    if (month) month.strikes = changes;
+    for (const c of changes) {
       ctx.events.push(
         c.change === 'started'
           ? { kind: 'strikeStarted', service: c.service, untilTick: c.untilTick }

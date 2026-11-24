@@ -54,6 +54,8 @@ Builders come when there is demand, shown as bars in the bottom-left corner:
 **Click a bar** to open the demand panel. It lists every part of that zone's target with its figures:
 - jobs against workers, shoppers against shops, buyers against industry;
 - the tax rate in effect;
+- ordinances that slow a zone: Clean Air and Power and Water Conservation hold industry back a little,
+  Paper Reduction commerce (each takes under 1 % of the zone's balance);
 - how attractive homes are;
 - a power or water shortage.
 

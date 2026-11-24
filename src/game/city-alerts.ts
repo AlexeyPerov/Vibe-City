@@ -1,7 +1,7 @@
 // City alerts (GAME_DESIGN proto-2 §7, P2-11): notifications about changes of the city's state at a
 // month close — a service out of places, facilities stopped, street waste, landfills filling, high risk,
-// a coming deficit — and their recovery, plus the month's local fires, cash back above zero and a loan
-// repaid. One alert per cause (never one per building), raised when a
+// a coming deficit — and their recovery, plus the month's local fires and cash back above zero (a loan
+// repaid is the core's notification since P3-11). One alert per cause (never one per building), raised when a
 // condition starts and summed up when it ends; a cause that comes back within the cooldown stays quiet,
 // one that is on is announced again only when it doubles (a second facility without power, twice the
 // unserved residents).
@@ -33,7 +33,6 @@ export const ALERTS = {
   fire_damaged: { severity: 'warning' },
   fire_extinguished: { severity: 'info' },
   funds_recovered: { severity: 'info' },
-  loan_repaid: { severity: 'info' },
 } as const satisfies Record<string, { severity: NotificationSeverity }>;
 
 export type AlertKey = keyof typeof ALERTS;
@@ -166,8 +165,6 @@ export class CityAlerts {
   readonly #lastFired = new Map<string, number>();
   readonly #lastOn = new Map<string, number>();
   #funds = 0;
-  /** Loans outstanding at the last close: one fewer means one was repaid. */
-  #loans = 0;
 
   /** The silent baseline: what is on now is not announced, only what changes from here. */
   reset(state: GameState, ctx: DiagnosticsContext): void {
@@ -216,9 +213,8 @@ export class CityAlerts {
     // Recoveries of one month go in one summary: `items` lists their slots (`overload:police`, `street_waste`, …).
     if (recovered.length > 0) out.push(alert('recovered', { items: recovered.join(',') }, null));
 
-    const { funds, loans } = state.economy;
+    const { funds } = state.economy;
     if (this.#funds < 0 && funds >= 0) out.push(alert('funds_recovered', { funds }, null));
-    if (loans.length < this.#loans) out.push(alert('loan_repaid', {}, null));
     this.#remember(state);
     return out;
   }
@@ -236,7 +232,6 @@ export class CityAlerts {
 
   #remember(state: GameState): void {
     this.#funds = state.economy.funds;
-    this.#loans = state.economy.loans.length;
   }
 }
 

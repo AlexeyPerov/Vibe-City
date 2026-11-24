@@ -56,9 +56,8 @@ function commitLayer(world: World, layer: Uint8Array, next: Uint8Array, dirty: D
  * Recomputes the `pollution` layer from the city's air now (`airField`: rebuilt only when a source, an ordinance
  * or a tree changed): the signed sum rounded and clamped to 0..`air.layerMax`.
  */
-export function recomputePollution(state: GameState, dirty?: DirtySet): void {
+export function recomputePollution(state: GameState, dirty?: DirtySet, air: Float64Array = airField(state)): void {
   const { world } = state;
-  const air = airField(state);
   const next = new Uint8Array(air.length);
   for (let i = 0; i < air.length; i++) next[i] = layerValue(air[i] ?? 0);
   commitLayer(world, world.pollution, next, dirty);
@@ -96,7 +95,7 @@ interface FieldInputs {
   social: SocialInputs;
 }
 
-function fieldInputs(state: GameState): FieldInputs {
+function fieldInputs(state: GameState, air: Float64Array = airField(state)): FieldInputs {
   const { world } = state;
   const { width, height, road } = world;
   const size = width * height;
@@ -117,7 +116,7 @@ function fieldInputs(state: GameState): FieldInputs {
   };
   return {
     world,
-    air: airField(state),
+    air,
     highway: summedArea(width, height, highwayCells),
     residents: { small: table(0), big: table(1) },
     parks: parkFields(state),
@@ -180,9 +179,9 @@ function emptyTerms(): DesirabilityTerms {
 }
 
 /** Recomputes the `desirability` layer from the current world. */
-export function recomputeDesirability(state: GameState, dirty?: DirtySet): void {
+export function recomputeDesirability(state: GameState, dirty?: DirtySet, air: Float64Array = airField(state)): void {
   const { world } = state;
-  const inp = fieldInputs(state);
+  const inp = fieldInputs(state, air);
   const next = new Uint8Array(world.desirability.length);
   const terms = emptyTerms();
   for (let y = 0; y < world.height; y++) {
@@ -213,10 +212,14 @@ export function refreshParkEffect(state: GameState, ctx: ApplyContext): void {
   recomputeFields(state, ctx.changes.dirty);
 }
 
-/** Both layers: pollution first (the layer the map shows), then desirability. Changed tiles go to `overlays` of `dirty`. */
+/**
+ * Both layers: pollution first (the layer the map shows), then desirability. Changed tiles go to `overlays` of `dirty`.
+ * One `airField` for both: even a cache hit lists and compares every source (~0.4 ms on a built-up 64×64, P3-11).
+ */
 export function recomputeFields(state: GameState, dirty?: DirtySet): void {
-  recomputePollution(state, dirty);
-  recomputeDesirability(state, dirty);
+  const air = airField(state);
+  recomputePollution(state, dirty, air);
+  recomputeDesirability(state, dirty, air);
 }
 
 /**
@@ -246,6 +249,7 @@ export function fieldsMonthly(state: GameState, ctx: ApplyContext, month?: Month
   const dirty = ctx.changes.dirty;
   if (month?.fires.some((f) => f.outcome === 'damaged')) recomputeUtilities(state, dirty);
   state.stats = computeStats(state);
+  if (month) month.stats = state.stats;
   recomputeFields(state, dirty);
 }
 

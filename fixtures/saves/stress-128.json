@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
   "version": 3,
-  "savedAt": "2026-11-24T06:27:30.293Z",
+  "savedAt": "2026-11-24T18:38:49.614Z",
   "name": "Stress City",
   "summary": {
     "tick": 4320,
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Stress City",
       "seed": 3,
-      "createdAt": "2026-11-24T06:27:25.025Z"
+      "createdAt": "2026-11-24T18:38:44.107Z"
     },
     "tick": 4320,
     "rng": [
@@ -322,7 +322,8 @@
     },
     "cooldowns": {
       "deficit_streak": 2,
-      "worker_shortage": 2
+      "worker_shortage": 2,
+      "fire_hotspot": 141
     },
     "options": {
       "localFires": true

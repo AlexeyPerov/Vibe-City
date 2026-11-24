@@ -43,6 +43,8 @@ function termLabel(key: DemandTermKey, why: DemandWhy, zone: ZoneKey): string {
       return BALANCE_LABELS[zone];
     case 'tax':
       return taxLabel(why, zone);
+    case 'ordinances':
+      return 'Ordinances';
     case 'desirability':
       return 'Desirability';
     case 'shortage':
@@ -78,6 +80,8 @@ function termDetail(key: DemandTermKey, why: DemandWhy, zone: ZoneKey): string {
       if (z.taxRate === neutralRate) return `${neutralRate}% is neutral; above ${highTaxRate}% demand drops fast`;
       return `Above ${neutralRate}% holds ${NOUNS[zone]} back: ${share}`;
     }
+    case 'ordinances':
+      return `Ordinances in force hold ${NOUNS[zone]} back: -${((1 - z.ordinanceFactor) * 100).toFixed(1)}% of the balance above`;
     case 'desirability':
       return `Homes average ${whole(why.desirabilityR)} (${BALANCE.desirability.base} is neutral)`;
     case 'shortage':

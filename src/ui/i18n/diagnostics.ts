@@ -651,5 +651,4 @@ export const alertTexts: Record<AlertKey, (p: NotificationParams) => Notificatio
     body: `A fire in ${kindNames[str(p, 'kind') as BuildingKind] ?? 'a building'} was put out by the fire station in reach; the building stands.`,
   }),
   funds_recovered: (p) => ({ title: 'Funds back above zero', body: `Funds: ${formatMoney(num(p, 'funds'))}. Building is possible again.` }),
-  loan_repaid: () => ({ title: 'Loan repaid', body: 'The loan is paid off; a new one can be taken.' }),
 };

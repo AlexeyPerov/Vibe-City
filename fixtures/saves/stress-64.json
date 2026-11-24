@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
   "version": 3,
-  "savedAt": "2026-11-24T06:27:26.792Z",
+  "savedAt": "2026-11-24T18:38:45.948Z",
   "name": "Stress Town",
   "summary": {
     "tick": 4320,
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Stress Town",
       "seed": 4,
-      "createdAt": "2026-11-24T06:27:25.025Z"
+      "createdAt": "2026-11-24T18:38:44.128Z"
     },
     "tick": 4320,
     "rng": [
@@ -321,7 +321,8 @@
       "milestone_population:25000": true
     },
     "cooldowns": {
-      "worker_shortage": 1
+      "worker_shortage": 1,
+      "fire_hotspot": 141
     },
     "options": {
       "localFires": true

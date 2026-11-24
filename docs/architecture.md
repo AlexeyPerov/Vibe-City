@@ -32,7 +32,8 @@ rules, and also bans `Math.random`, the wall clock and browser APIs in `core` an
   command is validated, then applied, with a record for undo. The renderer and the HUD never write state.
 - **Ticks and months.** `stepTick` (`src/core/sim/tick.ts`) advances one game day and is the only thing
   that moves time. Growth and utilities run as the days pass. On the last day of a month, the month close
-  runs its steps in a fixed order: taxes and the statement, services, waste, fires, and so on.
+  runs its steps in a fixed order: growth, utilities, services and strikes, waste, health, fires, maps and
+  desirability, demand and the budget, then notifications (`SYSTEMS` in `tick.ts`).
 - **Determinism.** Randomness comes from seeded RNG streams kept in the state (`src/core/rng.ts`). The same
   seed and the same commands always give the same city. Tests check this with state hashes
   (`src/core/hash.ts`, `src/core/determinism.test.ts`).

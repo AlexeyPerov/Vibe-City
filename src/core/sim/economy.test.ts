@@ -224,6 +224,26 @@ describe('demand', () => {
     expect(none.tax.I).toBe(0);
   });
 
+  it('the demand ordinances (AP-09, P3-11): C and I lose (1 − factor) of |balance| at every close; R and other zones untouched', () => {
+    const state = blankGame();
+    connectedRoad(state);
+    stampRow(state, 10, 8, 15, { kind: 'R' });
+    state.tick = BALANCE.time.daysPerMonth; // month 2: ordinances open
+    const stats = computeStats(state);
+    const plain = computeDemand(state, stats);
+    for (const z of ZONE_KEYS) expect(plain.ordinances[z], z).toBe(0);
+    for (const id of ['clean_air', 'power_saving', 'water_saving', 'paper_reduction'] as const) run(state, { type: 'enactOrdinance', id });
+    const ruled = computeDemand(state, stats);
+    expect(ruled.ordinances.R).toBe(0);
+    expect(ruled.ordinances.I).toBeCloseTo((0.9967 * 0.995 * 0.995 - 1) * Math.abs(plain.balance.I), 12);
+    expect(ruled.ordinances.C).toBeCloseTo((0.9967 - 1) * Math.abs(plain.balance.C), 12);
+    expect(ruled.sum.I).toBeCloseTo(plain.sum.I + ruled.ordinances.I, 12);
+    const why = explainDemand(state, stats);
+    expect(why.zones.I.terms.find((t) => t.key === 'ordinances')?.value).toBeCloseTo(ruled.ordinances.I, 12);
+    expect(why.zones.R.terms.some((t) => t.key === 'ordinances')).toBe(false);
+    expect(why.zones.I.ordinanceFactor).toBeCloseTo(0.9967 * 0.995 * 0.995, 12);
+  });
+
   it('R desirability above the base raises R demand only; the default is neutral', () => {
     const state = blankGame();
     connectedRoad(state);

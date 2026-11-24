@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
   "version": 3,
-  "savedAt": "2026-11-24T06:27:26.032Z",
+  "savedAt": "2026-11-24T18:38:45.195Z",
   "name": "Demo City",
   "summary": {
     "tick": 3960,
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Demo City",
       "seed": 4,
-      "createdAt": "2026-11-24T06:27:25.020Z"
+      "createdAt": "2026-11-24T18:38:44.141Z"
     },
     "tick": 3960,
     "rng": [
@@ -321,6 +321,7 @@
     },
     "cooldowns": {
       "deficit_streak": 2,
+      "fire_hotspot": 129,
       "worker_shortage": 15,
       "water_needed": 6
     },

@@ -134,20 +134,15 @@ describe('CityAlerts (P2-11)', () => {
     expect(close(watch, town.state)).toEqual([]);
   });
 
-  it('cash back above zero and a loan repaid', () => {
+  it('cash back above zero; a loan repaid is the core notification, not an alert (P3-11)', () => {
     const state = calmTown();
     state.economy.funds = -100;
     state.economy.loans = [newLoan(0, 10_000)];
     const alerts = started(state);
     state.economy.funds = 20_000;
     state.economy.loans = [];
-    expect(keys(close(alerts, state))).toEqual(['funds_recovered', 'loan_repaid']);
+    expect(keys(close(alerts, state))).toEqual(['funds_recovered']);
     expect(close(alerts, state)).toEqual([]);
-    // Of several loans (P3-03 allows up to `loans.maxCount`), each one that leaves the list is news.
-    state.economy.loans = [newLoan(0, 10_000), newLoan(DAYS, 10_000)];
-    expect(close(alerts, state)).toEqual([]); // a new loan is not
-    state.economy.loans = [newLoan(DAYS, 10_000)];
-    expect(keys(close(alerts, state))).toEqual(['loan_repaid']);
   });
 
   it('a local fire is one alert with the building and its tile', () => {

@@ -20,6 +20,7 @@ function zone(over: Partial<ZoneDemandWhy> = {}): ZoneDemandWhy {
     demandRate: 9,
     memoryUntil: null,
     taxFactor: 0,
+    ordinanceFactor: 1,
     driver: null,
     ...over,
   };
@@ -64,6 +65,8 @@ describe('demand texts', () => {
   });
 
   it('the tax term: neutral, low, high, and a higher rate demand still remembers', () => {
+    expect(t.termLabel('ordinances', city(), 'I')).toBe('Ordinances');
+    expect(t.termDetail('ordinances', city({ I: { ordinanceFactor: 0.9967 * 0.995 } }), 'I')).toBe('Ordinances in force hold industry back: -0.8% of the balance above');
     expect(t.termLabel('tax', city(), 'R')).toBe('Tax 9%');
     expect(t.termDetail('tax', city(), 'R')).toBe('9% is neutral; above 12% demand drops fast');
     expect(t.termDetail('tax', city({ C: { taxRate: 0, demandRate: 0, taxFactor: 0.35 } }), 'C')).toBe('Below 9% draws shops: +35% of the balance above');

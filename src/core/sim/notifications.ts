@@ -1,21 +1,30 @@
-// Notifications (GAME_DESIGN §11): keys, severities, cooldowns and the monthly economy checks.
+// Notifications (GAME_DESIGN §11, proto-3 §16): keys, severities, cooldowns, the monthly economy checks and
+// the news of the month close (step 9, ARCHITECTURE proto-3 §5, P3-11): strikes, hotspots, loans repaid.
 // Every system emits through `emitNotification`, which enforces once-only milestones (`state.flags`)
 // and cooldowns (`state.cooldowns`); UI texts live in src/ui/i18n/en.ts, keyed by `key`.
 
 import { BALANCE } from '../config/balance.ts';
+import type { LoanState } from '../contracts.ts';
 import type { NotificationSeverity } from '../events.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
 import { isRciZone, ZONE_KEYS, type TileIndex } from '../types.ts';
 import type { World } from '../world/world.ts';
 import { monthIndexOf } from './clock.ts';
+import type { Hotspot } from './fires.ts';
+import type { StrikeChange } from './strikes.ts';
 import { demandTaxRates } from './taxes.ts';
-import type { SimSystem } from './tick.ts';
+import type { MonthClose, SimSystem } from './tick.ts';
 
 export interface NotificationDef {
   severity: NotificationSeverity;
   /** Fires once per game (per scope), e.g. milestones; otherwise at most once per cooldown. */
   once?: true;
+  /**
+   * News of a one-off change (a strike started or ended, a loan repaid): fires every time it happens, with no
+   * cooldown and no slot in `state.cooldowns` — the change itself cannot repeat month after month.
+   */
+  event?: true;
 }
 
 /**
@@ -32,7 +41,12 @@ export interface NotificationDef {
  * - `no_access` { count } + tile;
  * - `high_unemployment` { percent }; `worker_shortage` { percent };
  * - `high_taxes` { zones: 'R, I', rate };
- * - `buildings_abandoned` { count } (T08).
+ * - `buildings_abandoned` { count } (T08);
+ * - `strike_started` { service, months } — event: a department went on strike at this close (P3-02, P3-11);
+ * - `strike_ended` { service, reason: recovered | expired | no_buildings } — event;
+ * - `fire_hotspot` { hotspots, tiles, chance } + tile — the city has hotspots (P3-06, P3-11): how many, the hot
+ *   tiles and the monthly fire chance (percent) of the largest, its centre as the tile; on the cooldown;
+ * - `loan_repaid` { count, amount } — event: this close paid off `count` loans of `amount` together (P3-03, P3-11).
  */
 export const NOTIFICATIONS = {
   milestone_population: { severity: 'info', once: true },
@@ -50,6 +64,10 @@ export const NOTIFICATIONS = {
   worker_shortage: { severity: 'warning' },
   high_taxes: { severity: 'warning' },
   buildings_abandoned: { severity: 'warning' },
+  strike_started: { severity: 'warning', event: true },
+  strike_ended: { severity: 'info', event: true },
+  fire_hotspot: { severity: 'warning' },
+  loan_repaid: { severity: 'info', event: true },
 } as const satisfies Record<string, NotificationDef>;
 
 export type NotificationKey = keyof typeof NOTIFICATIONS;
@@ -72,8 +90,8 @@ export function notificationSlot(key: NotificationKey, scope?: string | number):
 
 /**
  * Emits a notification into `ctx.events` unless its slot is muted: once-only keys fire a single time
- * per game (flag in `state.flags`), the rest at most once per cooldown in months (`state.cooldowns`
- * remembers the month it last fired). Returns whether the notification was emitted.
+ * per game (flag in `state.flags`), events every time, the rest at most once per cooldown in months
+ * (`state.cooldowns` remembers the month it last fired). Returns whether the notification was emitted.
  */
 export function emitNotification(
   state: GameState,
@@ -87,7 +105,7 @@ export function emitNotification(
   if (def.once) {
     if (state.flags[slot]) return false;
     state.flags[slot] = true;
-  } else {
+  } else if (!def.event) {
     const month = monthIndexOf(state.tick);
     const last = state.cooldowns[slot];
     const cooldown = options.cooldownMonths ?? BALANCE.notifications.cooldownMonths;
@@ -133,11 +151,50 @@ function checkMilestones(state: GameState, ctx: ApplyContext): void {
   emitNotification(state, ctx, 'milestone_population', { population: highest }, { scope: highest });
 }
 
+/** Strikes that started or ended at this close (`MonthClose.strikes`), one event each, in service order. */
+export function notifyStrikes(state: GameState, ctx: ApplyContext, changes: readonly StrikeChange[]): void {
+  for (const c of changes) {
+    if (c.change === 'started') {
+      const months = Math.round((c.untilTick - (state.tick + 1)) / BALANCE.time.daysPerMonth);
+      emitNotification(state, ctx, 'strike_started', { service: c.service, months }, { scope: c.service });
+    } else {
+      emitNotification(state, ctx, 'strike_ended', { service: c.service, reason: c.reason }, { scope: c.service });
+    }
+  }
+}
+
 /**
- * The monthly checks of the economy (ARCHITECTURE §5, 3.4), right after the budget closed. Resource
- * and growth notifications are emitted by their systems (T06, T08) through `emitNotification`.
+ * The hotspots of the month's fires (`MonthClose.hotspots`, largest first): while the city has any, on the
+ * cooldown — like a power shortage, the hazard stays until the player thins or covers the hot district.
  */
-export function notificationsMonthly(state: GameState, ctx: ApplyContext): void {
+export function notifyHotspots(state: GameState, ctx: ApplyContext, hotspots: readonly Hotspot[]): void {
+  const largest = hotspots[0];
+  if (!largest) return;
+  const params = { hotspots: hotspots.length, tiles: largest.tiles, chance: Math.round(largest.chance * 100) };
+  emitNotification(state, ctx, 'fire_hotspot', params, { tile: largest.tile });
+}
+
+/** Loans this close paid off (`MonthClose.repaidLoans`): one event for all of them. */
+export function notifyRepaidLoans(state: GameState, ctx: ApplyContext, repaid: readonly LoanState[]): void {
+  if (repaid.length === 0) return;
+  let amount = 0;
+  for (const loan of repaid) amount += loan.principal;
+  emitNotification(state, ctx, 'loan_repaid', { count: repaid.length, amount });
+}
+
+/**
+ * Step 9 of the month close (ARCHITECTURE proto-3 §5), right after the budget closed: what the close changed —
+ * strikes (step 3b), hotspots (step 6), loans repaid (step 8), from `month` (nothing without it: a direct call) —
+ * then the monthly checks of the economy. Resource and growth notifications are emitted by their systems (T06,
+ * T08, the rolling blackout of step 2) through `emitNotification`.
+ */
+export function notificationsMonthly(state: GameState, ctx: ApplyContext, month?: MonthClose): void {
+  if (month) {
+    notifyStrikes(state, ctx, month.strikes);
+    notifyHotspots(state, ctx, month.hotspots);
+    notifyRepaidLoans(state, ctx, month.repaidLoans);
+  }
+
   const N = BALANCE.notifications;
   const { stats, economy } = state;
 

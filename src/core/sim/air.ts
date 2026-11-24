@@ -129,17 +129,49 @@ interface AirCache {
 
 const cache = new WeakMap<GameState, AirCache>();
 
-function packSources(sources: readonly AirSource[]): Float64Array {
-  const out = new Float64Array(sources.length * 6);
-  sources.forEach((s, k) => {
-    out[6 * k] = s.x;
-    out[6 * k + 1] = s.y;
-    out[6 * k + 2] = s.w;
-    out[6 * k + 3] = s.h;
-    out[6 * k + 4] = s.strength;
-    out[6 * k + 5] = s.radius;
-  });
-  return out;
+/**
+ * `airSources` packed as numbers (x, y, w, h, strength, radius each), the same sources in the same order, written
+ * without an object per building: even a cache hit of `airField` lists every source, once or twice a month close
+ * on thousands of buildings (P3-11).
+ */
+function packedSources(state: GameState): Float64Array {
+  const factors = airFactors(state);
+  let out = new Float64Array(6 * 64);
+  let n = 0;
+  const push = (x: number, y: number, w: number, h: number, strength: number, radius: number): void => {
+    if (n + 6 > out.length) {
+      const grown = new Float64Array(out.length * 2);
+      grown.set(out);
+      out = grown;
+    }
+    out[n] = x;
+    out[n + 1] = y;
+    out[n + 2] = w;
+    out[n + 3] = h;
+    out[n + 4] = strength;
+    out[n + 5] = radius;
+    n += 6;
+  };
+  for (const b of state.buildings) {
+    if (b.state !== 'active') continue;
+    let strength: number;
+    let radius: number;
+    if (isZoneKey(b.kind)) {
+      const table = A.zones[b.kind];
+      const stage = stageKeyOf(b);
+      strength = table.strength[stage];
+      radius = table.radius[stage];
+    } else {
+      const spec = catalogSpec(b.kind);
+      if (!spec || !spec.air || spec.role === 'waste') continue;
+      strength = spec.air.strength;
+      radius = spec.air.radius;
+    }
+    if (strength === 0) continue;
+    push(b.x, b.y, b.w, b.h, scaled(strength, factors.all), radius);
+  }
+  for (const w of wastePollutionSources(state)) push(w.x, w.y, w.w, w.h, scaled(w.strength, factors.all * factors.waste), w.radius);
+  return out.subarray(0, n);
 }
 
 function sameNumbers(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
@@ -155,7 +187,7 @@ function sameNumbers(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
  */
 export function airField(state: GameState): Float64Array {
   const { width, height, tree } = state.world;
-  const sources = packSources(airSources(state));
+  const sources = packedSources(state);
   const known = cache.get(state);
   if (known && known.width === width && known.height === height && sameNumbers(known.sources, sources) && sameNumbers(known.trees, tree)) {
     return known.field;

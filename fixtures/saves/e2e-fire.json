@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
   "version": 3,
-  "savedAt": "2026-11-24T06:27:25.086Z",
+  "savedAt": "2026-11-24T18:38:44.217Z",
   "name": "Fire Town",
   "summary": {
     "tick": 390,
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Fire Town",
       "seed": 2033,
-      "createdAt": "2026-11-24T06:27:25.021Z"
+      "createdAt": "2026-11-24T18:38:44.144Z"
     },
     "tick": 390,
     "rng": [
@@ -317,7 +317,8 @@
     },
     "cooldowns": {
       "deficit_streak": 8,
-      "worker_shortage": 9
+      "worker_shortage": 9,
+      "fire_hotspot": 12
     },
     "options": {
       "localFires": true

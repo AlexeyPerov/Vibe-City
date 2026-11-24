@@ -42,6 +42,12 @@ describe('notificationFix', () => {
     expect(notificationFix(n('high_risk', { risk: 'fire' }))).toMatchObject({ tool: 'place-fire', map: 'fire' });
     expect(notificationFix(n('high_risk', { risk: 'crime' }))).toMatchObject({ tool: 'place-police', map: 'police' });
     expect(notificationFix(n('fire_damaged', { kind: 'R' }))).toMatchObject({ tool: 'bulldoze', map: null });
+    // P3-11: a hotspot wants fire cover; a strike over funding the funding tab, one over places more of them.
+    expect(notificationFix(n('fire_hotspot', { hotspots: 1 }))).toMatchObject({ tool: 'place-fire', map: 'fire' });
+    expect(notificationFix(n('strike_started', { service: 'police' }))).toMatchObject({ kind: 'budget', tab: 'funding' });
+    expect(notificationFix(n('strike_started', { service: 'health' }))).toMatchObject({ tool: 'place-hospital' });
+    expect(notificationFix(n('strike_ended', { service: 'police' }))).toBeNull();
+    expect(notificationFix(n('loan_repaid', { count: 1 }))).toBeNull();
   });
 
   it('news asks for nothing, and every key has an answer (a fix or none) without throwing', () => {

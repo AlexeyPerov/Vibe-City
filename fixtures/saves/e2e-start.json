@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
   "version": 3,
-  "savedAt": "2026-11-24T06:27:25.092Z",
+  "savedAt": "2026-11-24T18:38:44.194Z",
   "name": "Starter Town",
   "summary": {
     "tick": 240,
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Starter Town",
       "seed": 2026,
-      "createdAt": "2026-11-24T06:27:25.042Z"
+      "createdAt": "2026-11-24T18:38:44.139Z"
     },
     "tick": 240,
     "rng": [
@@ -316,7 +316,8 @@
     },
     "cooldowns": {
       "deficit_streak": 2,
-      "worker_shortage": 4
+      "worker_shortage": 4,
+      "fire_hotspot": 6
     },
     "options": {
       "localFires": true

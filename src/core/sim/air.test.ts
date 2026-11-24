@@ -50,6 +50,19 @@ describe('air sources (GAME_DESIGN proto-3 §8, AP-12)', () => {
 });
 
 describe('airField and previews', () => {
+  it('sums exactly the sources `airSources` lists, in its order (the field packs them without objects, P3-11)', () => {
+    const state = blankGame();
+    stampPlaceable(state, 'coal_plant', 2, 5);
+    stampPlaceable(state, 'waste_to_energy', 10, 5);
+    stampPlaceable(state, 'large_park', 20, 8);
+    for (let x = 0; x < 12; x++) stampBuilding(state, { x, y: 12, kind: x % 3 === 0 ? 'I' : 'R', level: ([1, 2, 3] as const)[x % 3] });
+    stampBuilding(state, { x: 14, y: 14, kind: 'C', level: 3, w: 2, h: 2 });
+    stampBuilding(state, { x: 18, y: 14, kind: 'R', level: 2, state: 'abandoned' });
+    state.economy.ordinances = ['clean_air', 'landfill_gas'];
+    const expected = withAirSources(blankGame(), airSources(state)); // a map with the same highway and no sources
+    expect(Array.from(airField(state))).toEqual(Array.from(expected));
+  });
+
   it('a preview adds its sources to a copy; the kept field stays as it is', () => {
     const state = blankGame({ highwayRow: null });
     stampPlaceable(state, 'coal_plant', 2, 2);

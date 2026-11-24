@@ -2,6 +2,7 @@
 // (src/core/sim/notifications.ts); a missing param degrades the text instead of breaking it. The alerts
 // of the session about changes of the city (P2-11, game/city-alerts.ts) are in diagnostics.ts.
 
+import { BALANCE } from '../../core/config/balance.ts';
 import type { NotificationKey, NotificationParams } from '../../core/sim/notifications.ts';
 import { formatCount, formatMoney } from '../format.ts';
 
@@ -15,6 +16,21 @@ const num = (p: NotificationParams, key: string): number => {
   return Number.isFinite(v) ? v : 0;
 };
 const str = (p: NotificationParams, key: string): string => String(p[key] ?? '');
+
+/** Departments that strike (P3-02), as the budget names them. */
+const DEPARTMENTS: Record<string, string> = { police: 'Police', fire: 'Firefighters', education: 'Teachers', health: 'Health workers' };
+const department = (p: NotificationParams): string => DEPARTMENTS[str(p, 'service')] ?? 'A department';
+const STRIKE_CAUSE: Record<string, string> = {
+  police: `Police funding under 100%`,
+  fire: `Fire funding under 100%`,
+  education: 'Schools short of places',
+  health: 'Clinics short of places',
+};
+const STRIKE_END: Record<string, string> = {
+  recovered: 'the cause is gone',
+  expired: 'the strike ran its course',
+  no_buildings: 'no building of the department is left',
+};
 
 const firstBuilding: Record<string, NotificationText> = {
   R: { title: 'First homes', body: 'Families are moving in: the first houses are going up.' },
@@ -83,4 +99,24 @@ export const notificationTexts: Record<NotificationKey, (p: NotificationParams) 
     title: 'Buildings abandoned',
     body: `${formatCount(num(p, 'count'))} buildings were abandoned this month. Check demand and services.`,
   }),
+  strike_started: (p) => ({
+    title: `${department(p)} on strike`,
+    body:
+      `${STRIKE_CAUSE[str(p, 'service')] ?? 'Underfunding'}: they work at ${Math.round(BALANCE.strikes.efficiency * 100)}% ` +
+      `for up to ${formatCount(num(p, 'months'))} months, or until the cause is fixed.`,
+  }),
+  strike_ended: (p) => ({
+    title: `${department(p)} back at work`,
+    body: `The strike is over: ${STRIKE_END[str(p, 'reason')] ?? 'it ended'}.`,
+  }),
+  fire_hotspot: (p) => ({
+    title: 'Fire hotspot',
+    body:
+      `${formatCount(num(p, 'tiles'))} tiles of flammable buildings stand close together: a fire may break out there ` +
+      `(${formatCount(num(p, 'chance'))}% a month)${num(p, 'hotspots') > 1 ? `, and in ${formatCount(num(p, 'hotspots') - 1)} more hotspots` : ''}. Keep it in a fire station's reach.`,
+  }),
+  loan_repaid: (p) =>
+    num(p, 'count') > 1
+      ? { title: 'Loans repaid', body: `${formatCount(num(p, 'count'))} loans (${formatMoney(num(p, 'amount'))}) are paid off.` }
+      : { title: 'Loan repaid', body: `The loan of ${formatMoney(num(p, 'amount'))} is paid off; a new one can be taken.` },
 };

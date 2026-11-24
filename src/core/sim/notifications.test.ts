@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import type { SimEvent } from '../events.ts';
-import { blankGame, HIGHWAY_ROW, newContext, run } from '../rules/test-helpers.ts';
+import type { LoanState } from '../contracts.ts';
+import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { ZoneType } from '../types.ts';
 import { forEachInRect, idx } from '../world/world.ts';
 import { isMonthStart, monthIndexOf } from './clock.ts';
+import { fireHazard } from './fires.ts';
 import {
   emitNotification,
   NOTIFICATIONS,
@@ -14,6 +16,7 @@ import {
   type NotificationKey,
 } from './notifications.ts';
 import { stepTick } from './tick.ts';
+import { recomputeUtilities } from './utilities.ts';
 
 const N = BALANCE.notifications;
 const DAYS = BALANCE.time.daysPerMonth;
@@ -196,5 +199,97 @@ describe('notifications in the running simulation', () => {
     for (const months of byKey.values()) {
       for (let k = 1; k < months.length; k++) expect(months[k]! - months[k - 1]!).toBeGreaterThanOrEqual(N.cooldownMonths);
     }
+  });
+});
+
+describe('the news of the month close (step 9, ARCHITECTURE proto-3 §5, P3-11)', () => {
+  const ROW = HIGHWAY_ROW + 1;
+
+  /** Runs the real systems through the next month close; its notifications. */
+  function close(state: GameState): Notice[] {
+    const events: SimEvent[] = [];
+    do events.push(...stepTick(state).events);
+    while (!isMonthStart(state.tick));
+    return notices(events);
+  }
+
+  function town(seed = 2): GameState {
+    const state = blankGame();
+    state.meta.seed = seed;
+    stampPlant(state);
+    stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
+    stampPlaceable(state, 'police_station', 0, ROW);
+    for (let x = 4; x < 20; x++) stampBuilding(state, { kind: 'R', x, y: ROW, level: 2 });
+    recomputeUtilities(state);
+    return state;
+  }
+
+  it('a strike that starts and one that ends are news every time, without a cooldown slot', () => {
+    const state = town();
+    run(state, { type: 'setFunding', department: 'police', level: 50 });
+    const strikes = (ns: Notice[]) => ns.filter((n) => n.key === 'strike_started' || n.key === 'strike_ended');
+    let started: Notice[] = [];
+    for (let m = 0; m < 60 && started.length === 0; m++) started = strikes(close(state));
+    expect(started).toEqual([
+      { kind: 'notification', key: 'strike_started', severity: 'warning', params: { service: 'police', months: BALANCE.strikes.months } },
+    ]);
+    // Funding back to 100 %: it ends at the next close.
+    run(state, { type: 'setFunding', department: 'police', level: 100 });
+    expect(strikes(close(state))).toEqual([
+      { kind: 'notification', key: 'strike_ended', severity: 'info', params: { service: 'police', reason: 'recovered' } },
+    ]);
+    expect(Object.keys(state.cooldowns).some((k) => k.startsWith('strike'))).toBe(false);
+    // A second strike within the cooldown months is news again.
+    run(state, { type: 'setFunding', department: 'police', level: 50 });
+    let again: Notice[] = [];
+    for (let m = 0; m < 60 && again.length === 0; m++) again = strikes(close(state));
+    expect(again.map((n) => n.key)).toEqual(['strike_started']);
+  });
+
+  it('a hotspot: the largest one, its chance and its centre; again only after the cooldown', () => {
+    const state = blankGame();
+    stampPlant(state);
+    stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
+    // 60 factories (flammability 80 ≥ 54) in a 12 × 5 block: one hotspot.
+    for (let y = ROW; y < ROW + 5; y++) for (let x = 2; x < 14; x++) stampBuilding(state, { kind: 'I', x, y });
+    recomputeUtilities(state);
+    const hazard = fireHazard(state);
+    expect(hazard.hotspots).toHaveLength(1);
+    const h = hazard.hotspots[0]!;
+    const first = close(state).filter((n) => n.key === 'fire_hotspot');
+    expect(first).toEqual([
+      { kind: 'notification', key: 'fire_hotspot', severity: 'warning', params: { hotspots: 1, tiles: h.tiles, chance: Math.round(h.chance * 100) }, tile: h.tile },
+    ]);
+    for (let m = 1; m < N.cooldownMonths; m++) expect(close(state).some((n) => n.key === 'fire_hotspot'), `month ${m}`).toBe(false);
+    // After the cooldown it is news again while the block still makes a hotspot (fires may have burnt part of it).
+    const still = fireHazard(state).hotspots.length > 0;
+    expect(close(state).some((n) => n.key === 'fire_hotspot')).toBe(still);
+  });
+
+  it('with fires off no hotspot is news: nothing would burn', () => {
+    const state = blankGame();
+    state.options.localFires = false;
+    stampPlant(state);
+    for (let y = ROW; y < ROW + 5; y++) for (let x = 2; x < 14; x++) stampBuilding(state, { kind: 'I', x, y });
+    recomputeUtilities(state);
+    expect(close(state).some((n) => n.key === 'fire_hotspot')).toBe(false);
+  });
+
+  it('a loan repaid: the close that makes its last payment says so once, with the amount; two at once are one notice', () => {
+    const state = town();
+    for (const amount of [10_000, 25_000, 50_000]) expect(run(state, { type: 'takeLoan', amount }).result.ok).toBe(true);
+    const last = (l: LoanState): LoanState => ({ ...l, monthsPaid: l.termMonths - 1, outstanding: Math.min(l.outstanding, 500) });
+    const [a, b, c] = state.economy.loans;
+    state.economy.loans = [last(a!), last(b!), c!];
+    const repaid = close(state).filter((n) => n.key === 'loan_repaid');
+    expect(repaid).toEqual([{ kind: 'notification', key: 'loan_repaid', severity: 'info', params: { count: 2, amount: 35_000 } }]);
+    expect(state.economy.loans).toHaveLength(1);
+    expect(close(state).some((n) => n.key === 'loan_repaid')).toBe(false);
+  });
+
+  it('a direct call without the close reports none of it', () => {
+    const state = town();
+    state.economy.strikes.police = { untilTick: 10 * DAYS };
+    expect(monthlyKeys(state).filter((k) => k.startsWith('strike') || k === 'loan_repaid' || k === 'fire_hotspot')).toEqual([]);
   });
 });

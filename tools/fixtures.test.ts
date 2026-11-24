@@ -26,14 +26,15 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * from homes, P3-D17; P3-06: fire as a field, fires by flammability and hotspots, every building drawing
  * from the incident stream each month, P3-D18; P3-07: schools and clinics with SC4 places within a radius
  * of their centre, working without a road, power and water, P3-D19; P3-08: SC4 growth, P3-D20; P3-09: SC4 waste —
- * landfills of 300 a tile in 2×2 blocks with a NIMBY of 32 tiles, P3-D21); P3-15 regrows them for the proto-3 systems.
+ * landfills of 300 a tile in 2×2 blocks with a NIMBY of 32 tiles, P3-D21); P3-11 re-saved them with the same cities
+ * (the hotspot notification's cooldown slot is new state); P3-15 regrows them for the proto-3 systems.
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: '0ddca19c94cef334' },
-  'stress-64': { hash: '049b1d65c1727ac1' },
-  'stress-128': { hash: '8aebcab45e09567e' },
-  'e2e-start': { hash: 'fb622b148ebe3d15' },
-  'e2e-fire': { hash: 'f2223894f7cd15c6' },
+  'demo-64': { hash: '7ace1452abaf1b69' },
+  'stress-64': { hash: '7380e65570d71b96' },
+  'stress-128': { hash: 'aaef5be7e0cbfd79' },
+  'e2e-start': { hash: 'bf40a0918cfb2a60' },
+  'e2e-fire': { hash: '7ae70d993a17a6ce' },
   'e2e-town-32': { hash: '98b1df77307d17ee' },
 };
 

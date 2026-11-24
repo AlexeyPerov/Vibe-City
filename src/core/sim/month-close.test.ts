@@ -1,5 +1,7 @@
-// The month close of proto-2 (ARCHITECTURE §4, P2-06): the order of the steps and what they hand to
-// each other, the boundary days, carrying indicators and waste through growth, and derived recomputes (preview, inspector, forecast) that never age the city or move its RNG.
+// The month close (ARCHITECTURE proto-2 §4, proto-3 §5; P2-06, P3-11): the order of the steps and what they hand
+// to each other — strikes before the police and fire act, the waste-to-energy plant's power one month after it
+// burns, fires after crime and health, the economy last —, the boundary days, carrying indicators and waste
+// through growth, and derived recomputes (preview, inspector, forecast) that never age the city or move its RNG.
 
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
@@ -13,6 +15,7 @@ import type { GameState } from '../state.ts';
 import { isCivicKind, ZoneType } from '../types.ts';
 import { setZone } from '../world/density.ts';
 import { totalStoredMass } from '../world/waste-store.ts';
+import { coverageField } from './coverage-field.ts';
 import { capacityOf } from './economy.ts';
 import { recomputeFields } from './fields.ts';
 import { forecast } from './forecast.ts';
@@ -21,7 +24,8 @@ import type { ZoneBuilding } from './growth-rules.ts';
 import { allocateServices } from './services.ts';
 import { cityRisks } from './social.ts';
 import { stepTick, SYSTEMS, type MonthClose, type SimSystem } from './tick.ts';
-import { recomputeUtilities } from './utilities.ts';
+import { producerSupply, recomputeUtilities } from './utilities.ts';
+import { burnerOutput } from './waste.ts';
 
 const DAYS = BALANCE.time.daysPerMonth;
 const ROW = HIGHWAY_ROW + 1;
@@ -108,6 +112,129 @@ describe('the order of the close (ARCHITECTURE §4)', () => {
       const r = state.economy.lastMonth!;
       expect(r.cashflow.closingFunds).toBe(state.economy.funds);
     }
+  });
+});
+
+/** `SYSTEMS` with `before` and `after` hooks around each monthly step (by name), the close they run in. */
+function spied(hooks: { before?: (name: string, state: GameState, month: MonthClose) => void; after?: (name: string, state: GameState, month: MonthClose) => void }): SimSystem[] {
+  return SYSTEMS.map((s) => ({
+    ...s,
+    monthly: (st: GameState, ctx: Parameters<NonNullable<SimSystem['monthly']>>[1], month?: MonthClose) => {
+      if (month) hooks.before?.(s.name, st, month);
+      s.monthly?.(st, ctx, month);
+      if (month) hooks.after?.(s.name, st, month);
+    },
+  }));
+}
+
+describe('the order of the proto-3 close (ARCHITECTURE proto-3 §5, P3-11)', () => {
+  it('runs growth, utilities, services, strikes, waste, social, incidents, fields, economy, notifications', () => {
+    expect(SYSTEMS.map((s) => s.name)).toEqual([
+      'growth',
+      'utilities',
+      'services',
+      'strikes',
+      'waste',
+      'social',
+      'incidents',
+      'fields',
+      'economy',
+      'notifications',
+    ]);
+  });
+
+  it('a strike decided at a close weakens the fire field its fires read; schools and clinics lose places from the next allocation (P3-D14)', () => {
+    const state = blankGame({ funds: 1_000_000 });
+    state.meta.seed = 3;
+    stampPlant(state);
+    stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+    const clinic = stampPlaceable(state, 'clinic', 0, ROW);
+    for (let x = 2; x < 26; x++) for (let y = ROW; y < ROW + 3; y++) stampBuilding(state, { kind: 'R', x, y, level: 3 });
+    stampPlaceable(state, 'fire_station', 0, ROW + 3);
+    recomputeUtilities(state);
+    run(state, { type: 'setFunding', department: 'fire', level: 50 }); // a 10 % chance a month (AP-04)
+    run(state, { type: 'setBuildingFunding', id: clinic.id, funding: 20 }); // ~70 homes on 100 places
+    const closes: { fireStrength: number; clinicPlaces: number; struck: string[] }[] = [];
+    const systems = spied({
+      after: (name, st, month) => {
+        if (name === 'incidents') closes.push({ fireStrength: coverageField(st, 'fire').sources[0]!.strength, clinicPlaces: month.services!.health.facilities[0]!.effective, struck: month.strikes.filter((c) => c.change === 'started').map((c) => c.service) });
+      },
+    });
+    const started = (service: string): number => closes.findIndex((c) => c.struck.includes(service));
+    for (let m = 0; m < 120 && (started('fire') < 1 || started('health') < 1); m++) closeMonth(state, [], systems);
+    const fire = started('fire');
+    const health = started('health');
+    expect(fire).toBeGreaterThan(0);
+    expect(health).toBeGreaterThan(0);
+    const S = BALANCE.strikes;
+    // The fires of the strike's own close already read the struck field (step 3b before step 6).
+    expect(closes[fire]!.fireStrength).toBeCloseTo(closes[fire - 1]!.fireStrength * S.efficiency, 9);
+    // The clinic's places of that close were allocated before the decision (step 3 before 3b); the next close has the strike.
+    expect(closes[health]!.clinicPlaces).toBe(closes[health - 1]!.clinicPlaces);
+    if (closes.length <= health + 1) closeMonth(state, [], systems);
+    expect(closes[health + 1]!.clinicPlaces).toBeCloseTo(closes[health]!.clinicPlaces * S.efficiency, 9);
+  });
+
+  it('the waste-to-energy plant gives the power of what it burnt one close later: step 2 reads last month\'s output', () => {
+    const state = town();
+    run(state, { type: 'placeBuilding', kind: 'waste_to_energy', x: 18, y: ROW });
+    const wte = state.buildings.find((b) => b.kind === 'waste_to_energy')!;
+    wte.state = 'active';
+    wte.readyAt = 0;
+    recomputeUtilities(state);
+    const seen: { readAtStep2: number; setAtStep4: number; burned: number }[] = [];
+    let read = 0;
+    const systems = spied({
+      after: (name, st, month) => {
+        if (name === 'utilities') read = producerSupply(st, wte, 'power');
+        if (name === 'waste') seen.push({ readAtStep2: read, setAtStep4: wte.output, burned: month.waste!.burned });
+      },
+    });
+    for (let m = 0; m < 4; m++) closeMonth(state, [], systems);
+    expect(seen[0]!.readAtStep2).toBe(0); // nothing burnt before the first close
+    for (const [k, c] of seen.entries()) {
+      expect(c.setAtStep4, `close ${k}`).toBe(burnerOutput('waste_to_energy', c.burned));
+      if (k > 0) expect(c.readAtStep2, `close ${k}`).toBe(seen[k - 1]!.setAtStep4);
+    }
+    expect(seen.some((c) => c.burned > 0)).toBe(true);
+  });
+
+  it('fires come after crime and health: the fires of step 6 find this close\'s health already moved', () => {
+    const state = town();
+    state.options.localFires = true;
+    const house = state.buildings.find((b) => b.kind === 'R')!;
+    house.health = 20;
+    let healthAtFires = -1;
+    const systems = spied({
+      before: (name) => {
+        if (name === 'incidents') healthAtFires = house.health;
+      },
+    });
+    closeMonth(state, [], systems);
+    expect(healthAtFires).toBeGreaterThan(20); // step 5 ran before step 6 drew the fires
+    const order = SYSTEMS.map((s) => s.name);
+    expect(order.indexOf('social')).toBeLessThan(order.indexOf('incidents'));
+    expect(order.indexOf('services')).toBeLessThan(order.indexOf('incidents'));
+  });
+
+  it('the economy is the last step that changes the city: after it only the notifications emit', () => {
+    const state = town();
+    run(state, { type: 'zoneLandfill', rect: { x: 18, y: ROW, w: 2, h: 2 } });
+    let atEconomy = '';
+    let collected = -1;
+    const systems = spied({
+      before: (name, _st, month) => {
+        if (name === 'economy') collected = month.waste!.collected;
+      },
+      after: (name, st) => {
+        if (name === 'economy') atEconomy = JSON.stringify([st.buildings, st.economy, st.rng, st.incidents, st.waste, st.stats]);
+      },
+    });
+    closeMonth(state); // the first close leaves the month's waste on the street; the second collects it
+    closeMonth(state, [], systems);
+    expect(JSON.stringify([state.buildings, state.economy, state.rng, state.incidents, state.waste, state.stats])).toBe(atEconomy);
+    expect(collected).toBeGreaterThan(0); // the fee of the economy step is what step 4 collected
+    expect(state.economy.lastMonth!.expenses.waste).toBeGreaterThan(0);
   });
 });
 
