@@ -286,10 +286,16 @@ export const servicesTexts = {
 
   wasteTitle: 'Waste',
   generation: 'Made a month',
+  /** P3-09: what recycling keeps from being made now. */
+  recycledNow: (n: string): string => `${n} fewer thanks to recycling`,
   handling: 'Can take a month',
   recycling: 'Recycling',
-  recyclingCap: (share: number): string => `at most ${Math.round(share * 100)}% of new waste`,
-  incineration: 'Incineration',
+  /** P3-09: the share of the city's waste the working centres take off (SC4: 20 % for up to 25 000 residents a centre). */
+  recyclingShare: (share: number): string => `−${Math.round(share * 1000) / 10}% of the waste`,
+  recyclingServes: (served: string, population: string): string => `serves ${served} of ${population} residents`,
+  incineration: 'Burning',
+  /** P3-09: power the waste-to-energy plants give this month from last month's burning. */
+  powerNow: (mwh: string): string => `${mwh} MWh this month`,
   intake: 'Landfill intake',
   plants: (n: number, one: string, many: string): string => plural(n, one, many),
   recyclingCenters: ['recycling center', 'recycling centers'] as [string, string],
@@ -305,7 +311,7 @@ export const servicesTexts = {
   lastMonth: 'Last month',
   lastMonthNone: 'Monthly figures appear after the next month ends.',
   flowGenerated: 'made',
-  flowRecycled: 'recycled',
+  flowRecycled: 'not made (recycling)',
   flowBurned: 'burned',
   flowLandfilled: 'to landfills',
   flowDecomposed: 'decomposed',

@@ -5,9 +5,10 @@
 // - pollution: the SC4 air of every tile (air.ts: sources from the footprint's edge, parks and trees clean, the
 //   ordinances), kept in the layer rounded and clamped to 0..255 (`layerValue`, AP-12);
 // - desirability: base 50 and one term per SC4 factor of the tile's zone (no zone: R) — air, crime, garbage,
-//   health, education, parks, highway noise, customers, logistics, the landfill nuisance — each along its curve
+//   health, education, parks, highway noise, customers, logistics, the landfill NIMBY — each along its curve
 //   between the zone's most and least (desirability-curves.ts, BALANCE §13, AP-11); the sum clamped to 0..100
-//   and rounded. The social terms are social-field.ts's, the parks term parks.ts's.
+//   and rounded. The social terms are social-field.ts's, the parks term parks.ts's; the landfill NIMBY (P3-09,
+//   `landfillNimby`, waste-effects.ts) shares the parks' capped Res / Com sum (`landfillTerm`).
 // "Things within radius r" are counted with summed-area tables, so the cost does not depend on radii.
 
 import { BALANCE } from '../config/balance.ts';
@@ -20,11 +21,12 @@ import { areaSum, squareSum, summedArea, type SummedArea } from '../world/summed
 import type { World } from '../world/world.ts';
 import { airField, layerValue } from './air.ts';
 import { factorTerm } from './desirability-curves.ts';
-import { parkFields, parkTermOf, type ParkFields } from './parks.ts';
+import { landfillTerm, parkFields, parkTermOf, type ParkFields } from './parks.ts';
 import { emptySocialTerms, socialInputs, socialTermsAt, type SocialInputs, type SocialTerms } from './social-field.ts';
 import type { MonthClose, SimSystem } from './tick.ts';
 import { recomputeUtilities } from './utilities.ts';
 import { computeStats } from './economy.ts';
+import { landfillNimby } from './waste-effects.ts';
 
 const D = BALANCE.desirability;
 
@@ -88,7 +90,9 @@ interface FieldInputs {
   residents: BuildingSums;
   /** The park term of every tile for R and C (`parkFields`); `null` while no park works. */
   parks: ParkFields | null;
-  /** Crime, health, education, street waste and landfills. */
+  /** The raw NIMBY of the landfills on every tile (≤ 0, `landfillNimby`); `null` without a landfill. */
+  nimby: Float64Array | null;
+  /** Crime, health, education and street waste. */
   social: SocialInputs;
 }
 
@@ -117,6 +121,7 @@ function fieldInputs(state: GameState): FieldInputs {
     highway: summedArea(width, height, highwayCells),
     residents: { small: table(0), big: table(1) },
     parks: parkFields(state),
+    nimby: landfillNimby(state),
     social: socialInputs(state),
   };
 }
@@ -130,6 +135,8 @@ export interface DesirabilityTerms extends SocialTerms {
   air: number;
   /** Working parks nearby: the Res sum on R, the Com sum on C, capped, × parks funding (I: none). */
   parks: number;
+  /** Landfills nearby (≤ 0): their NIMBY in the parks' sum, the sum floored at −cap (`landfillTerm`, P3-09; I: none). */
+  landfill: number;
   /** R next to the highway. */
   noise: number;
   /** C: residents of homes nearby. */
@@ -150,6 +157,7 @@ function termsAt(inp: FieldInputs, x: number, y: number, out: DesirabilityTerms)
   out.base = D.base;
   out.air = factorTerm('air', key, inp.air[i] ?? 0);
   out.parks = parkTermOf(inp.parks, key, i);
+  out.landfill = inp.nimby ? landfillTerm(out.parks, inp.nimby[i] ?? 0, key) : 0;
   out.noise = 0;
   if (range.noise !== 0) {
     // A highway on one of the four neighbours.
@@ -161,14 +169,14 @@ function termsAt(inp: FieldInputs, x: number, y: number, out: DesirabilityTerms)
   out.customers =
     range.customers === 0 ? 0 : range.customers * Math.min(1, sumWithin(inp.residents, x, y, D.customers.radius) / D.customers.full);
   out.logistics = range.logistics !== 0 && squareSum(inp.highway, x, y, D.logistics.radius) > 0 ? range.logistics : 0;
-  let sum = out.base + out.air + out.parks + out.noise + out.customers + out.logistics;
+  let sum = out.base + out.air + out.parks + out.landfill + out.noise + out.customers + out.logistics;
   sum += socialTermsAt(inp.social, x, y, key, out);
   out.total = Math.round(Math.min(D.max, Math.max(0, sum)));
   return out.total;
 }
 
 function emptyTerms(): DesirabilityTerms {
-  return { weights: 'R', base: 0, air: 0, parks: 0, noise: 0, customers: 0, logistics: 0, ...emptySocialTerms(), total: 0 };
+  return { weights: 'R', base: 0, air: 0, parks: 0, landfill: 0, noise: 0, customers: 0, logistics: 0, ...emptySocialTerms(), total: 0 };
 }
 
 /** Recomputes the `desirability` layer from the current world. */

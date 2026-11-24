@@ -92,7 +92,7 @@ describe('density brush (P2-09)', () => {
 
   it('roads and landfill are red, unzoned land is skipped', () => {
     const state = district();
-    run(state, { type: 'zoneLandfill', rect: { x: 12, y: Y, w: 1, h: 1 } });
+    run(state, { type: 'zoneLandfill', rect: { x: 12, y: Y, w: 2, h: 2 } });
     const p = brush(state, gesture(9, HIGHWAY_ROW, 12, Y), 'low');
     const codes = new Set(p.result.issues.map((i) => i.code));
     expect(codes).toEqual(new Set(['on_road', 'special_zone']));

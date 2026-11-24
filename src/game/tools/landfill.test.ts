@@ -13,7 +13,7 @@ import { TOOL_IDS, type ToolGesture, type ToolId } from './types.ts';
 const W = 32;
 const at = (x: number, y: number): number => y * W + x;
 const Y = HIGHWAY_ROW + 2;
-const L = { ...BALANCE.waste.landfill, ...BALANCE.money.landfill };
+const L = { ...BALANCE.sanitation.landfill, ...BALANCE.money.landfill };
 
 const drag = (sx: number, sy: number, ex: number, ey: number): ToolGesture => ({
   start: { x: sx, y: sy },
@@ -50,16 +50,26 @@ describe('landfill tool (P2-09)', () => {
 
   it('roads are red; tiles out of road reach are counted for the warning and drawn amber', () => {
     const state = blankGame({ funds: 10_000 });
-    const p = preview(state, 'landfill', drag(4, HIGHWAY_ROW, 4, HIGHWAY_ROW + 8))!;
+    const p = preview(state, 'landfill', drag(4, HIGHWAY_ROW, 5, HIGHWAY_ROW + 8))!;
     expect(p.issue).toBe('on_road');
-    expect(p.badTiles).toEqual([at(4, HIGHWAY_ROW)]);
+    expect(p.badTiles).toEqual([at(4, HIGHWAY_ROW), at(5, HIGHWAY_ROW)]);
     const radius = BALANCE.roads.accessRadius;
-    const far = Array.from({ length: 8 - radius }, (_, k) => at(4, HIGHWAY_ROW + radius + 1 + k));
-    expect(p.info).toMatchObject({ type: 'landfill', outlook: { tiles: 8, offNetwork: far } });
+    const rows = (from: number, n: number): number[] => Array.from({ length: n }, (_, k) => [at(4, from + k), at(5, from + k)]).flat();
+    const far = rows(HIGHWAY_ROW + radius + 1, 8 - radius);
+    expect(p.info).toMatchObject({ type: 'landfill', outlook: { tiles: 16, offNetwork: far } });
     // Zoned and charged like the rest, but they take no waste until a road comes: amber, not green.
     expect(p.warnTiles).toEqual(far);
-    expect(p.okTiles).toEqual(Array.from({ length: radius }, (_, k) => at(4, HIGHWAY_ROW + 1 + k)));
-    expect(p.result.cost).toBe(8 * L.zoneCost);
+    expect(p.okTiles).toEqual(rows(HIGHWAY_ROW + 1, radius));
+    expect(p.result.cost).toBe(16 * L.zoneCost);
+  });
+
+  it('a strip one tile wide is red with the reason: a landfill goes in blocks of 2×2 or more (P3-09)', () => {
+    const state = blankGame({ funds: 10_000 });
+    const p = preview(state, 'landfill', drag(10, Y, 14, Y))!;
+    expect(p.issue).toBe('landfill_block');
+    expect(p.badTiles).toHaveLength(5);
+    expect(p.okTiles).toEqual([]);
+    expect(p.result.ok).toBe(false);
   });
 });
 
@@ -107,15 +117,16 @@ describe('a landfill holding waste: no tool gets around it (A15)', () => {
   });
 });
 
-describe('landfill nuisance in the preview (UX review, Medium 2, P2-D55)', () => {
+describe('landfill NIMBY in the preview (UX review, Medium 2, P2-D55; P3-09)', () => {
   it('homes within its radius are counted and drawn; the new tiles themselves are not', () => {
     const state = blankGame({ funds: 10_000 });
     run(state, { type: 'zone', zone: 'R', rect: { x: 8, y: HIGHWAY_ROW + 1, w: 6, h: 1 }, density: 'low' });
     for (const x of [8, 10, 12]) stampBuilding(state, { x, y: HIGHWAY_ROW + 1 });
-    const p = preview(state, 'landfill', drag(10, Y + 1, 11, Y + 1))!;
+    const p = preview(state, 'landfill', drag(10, Y + 1, 11, Y + 2))!;
     const harm = p.info?.type === 'landfill' ? p.info.harm : null;
     expect(harm).toEqual(landfillHarm(state, p.result.affected));
-    expect(harm).toMatchObject({ homes: 3, most: -L.desirability.penalty / 2 }); // two tiles away: −4
+    // −100 two tiles away is far below the floor of the homes' Res sum: they lose all 24 of it (BALANCE §13 P).
+    expect(harm).toMatchObject({ homes: 3, most: BALANCE.parks.cap.R });
     for (const i of p.result.affected) expect(harm!.tiles).not.toContain(i);
     expect(previewTiles(state.world, p).harm!.flat()).toHaveLength(harm!.tiles.length);
   });

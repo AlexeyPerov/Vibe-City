@@ -7,7 +7,7 @@
 // Pure and read-only: derived data, never saved, no RNG.
 
 import { BALANCE } from '../config/balance.ts';
-import { catalogSpec, placeableSpec } from '../config/civic.ts';
+import { burnsWaste, catalogSpec, placeableSpec } from '../config/civic.ts';
 import type { CoverageGap, FacilityStatus, ServiceAllocation, WasteMassReport } from '../contracts.ts';
 import type { GameState } from '../state.ts';
 import {
@@ -41,10 +41,10 @@ import { cityCrime, cityRisks, educationTarget, healthTarget, suppression, waste
 import { strikeFactor } from './funding.ts';
 import { penaltyRamp } from './social-field.ts';
 import { streetWastePressure } from './waste-effects.ts';
-import { landfillDecay } from './waste.ts';
+import { landfillDecay, landfillIntakePerTile, recyclingEffect } from './waste.ts';
 
-const W = BALANCE.waste;
-/** `monthsToEmpty` gives up past this (a full tile empties in ~8 years: `landfillDecay`). */
+const L = BALANCE.sanitation.landfill;
+/** `monthsToEmpty` gives up past this (a full tile empties in ~10 years: `landfillDecay`). */
 export const EMPTY_HORIZON_MONTHS = 1200;
 
 /**
@@ -223,7 +223,7 @@ export function backlogOf(state: GameState, b: Building): BacklogView {
   const p = streetWastePressure(b.waste);
   return {
     units: b.waste,
-    free: W.street.freePerBuilding,
+    free: BALANCE.waste.street.freePerBuilding,
     desirability: p.desirability,
     health: p.health,
     fireRisk: p.fireRisk,
@@ -283,10 +283,11 @@ export interface FacilityDiagnostics {
   upkeep: number;
   upkeepFull: number;
   /**
-   * Capacity at 100% funding and now (0 unless working), in the service's units or waste units a month.
+   * Capacity at 100% funding and now (0 unless working), in the service's units or the waste plant's.
    * Police and fire: strength at the centre of its field (P3-05, P3-06), at 100 % and now (funding curve,
    * strike and, for fire, the road factor). Schools and health: places at 100 % and this month (staff
-   * funding curve and strike, P3-07).
+   * funding curve and strike, P3-07). Waste (P3-09): residents a recycling centre serves, units a month the
+   * waste-to-energy plant burns, both × funding (linear).
    */
   nominal: number;
   effective: number;
@@ -312,6 +313,11 @@ export interface FacilityDiagnostics {
   grade: number | null;
   /** Works at its limit while people it reaches go short (the overload marker, P2-08). */
   overloaded: boolean;
+  /**
+   * The waste-to-energy plant (P3-09, AP-16): power it gives this month from last month's burning, MWh (`output`),
+   * and the most it can give; `null` for other kinds.
+   */
+  power: { output: number; most: number } | null;
 }
 
 /**
@@ -331,13 +337,15 @@ export function overloadedServices(_state: GameState, services: CityServices): S
 }
 
 /**
- * Waste plants that ran at their capacity in the last closed month while waste stayed on the streets
- * with road access (`unprocessed` of the mass report): more of that kind would have helped.
+ * Waste plants at their limit while waste stayed on the streets with road access in the last closed month
+ * (`unprocessed` of the mass report): more of that kind would have helped. Waste-to-energy plants: they burnt all
+ * they could; recycling centres (P3-09): the city has more residents than the working centres serve now.
  */
 export function overloadedWastePlants(state: GameState, report: WasteMassReport | null): Set<number> {
   const out = new Set<number>();
   if (!report || report.unprocessed <= 0) return out;
-  const recyclingFull = report.recyclingCapacity > 0 && report.recycled >= report.recyclingCapacity;
+  const recycling = recyclingEffect(state);
+  const recyclingFull = recycling.centres > 0 && recycling.served < recycling.population;
   const burningFull = report.incinerationCapacity > 0 && report.burned >= report.incinerationCapacity;
   for (const b of state.buildings) {
     const spec = catalogSpec(b.kind);
@@ -390,6 +398,7 @@ export function facilityDiagnostics(
       users: null,
       grade: null,
       overloaded: false,
+      power: null,
     };
   }
   if (service) {
@@ -425,6 +434,7 @@ export function facilityDiagnostics(
       users: working ? (load?.users ?? 0) : null,
       grade: load ? facilityGrade(load) : null,
       overloaded: overloadedServices(state, ctx.services).has(b.id),
+      power: null,
     };
   }
   const overloaded = spec.role === 'waste' && overloadedWastePlants(state, wasteReport).has(b.id);
@@ -447,6 +457,7 @@ export function facilityDiagnostics(
     users: null,
     grade: null,
     overloaded,
+    power: burnsWaste(b.kind) ? { output: b.output, most: spec.output?.amount ?? 0 } : null,
   };
 }
 
@@ -534,13 +545,12 @@ export interface LandfillDiagnostics {
   intakeLimit: number;
   intakeStop: IntakeStop | null;
   /**
-   * Units the next month's decomposition takes (`landfillDecay`, P2-D41): `decayTaking` in a month the tile
-   * takes waste (`decayPermille` of the contents), `decayIdle` in a month it takes none (at least `decayMin`).
+   * Units the next month's decomposition takes (`landfillDecay`, P3-09): `decayPermille` of the contents, at most
+   * `decayMax`, whether or not the tile takes waste.
    */
-  decayTaking: number;
-  decayIdle: number;
+  decay: number;
   decayPermille: number;
-  decayMin: number;
+  decayMax: number;
   /** Months until it is empty if it takes nothing more; `null` beyond `EMPTY_HORIZON_MONTHS`; 0 when empty. */
   monthsToEmpty: number | null;
   /** Empty: the zone can be removed, or a road or a utility may take the tile. */
@@ -550,8 +560,8 @@ export interface LandfillDiagnostics {
 }
 
 /**
- * Months of decomposition alone until `stored` reaches 0: the idle rule of `landfillDecay` (a tile that
- * takes no waste, with the floor), as `wasteMonthly` and `decomposeLandfills` apply it.
+ * Months of decomposition alone until `stored` reaches 0 (a tile that takes nothing more): `landfillDecay` month by
+ * month, as `wasteMonthly` and `decomposeLandfills` apply it.
  */
 export function monthsToEmpty(stored: number, remainder: number, limit = EMPTY_HORIZON_MONTHS): number | null {
   let s = stored;
@@ -569,13 +579,13 @@ export function monthsToEmpty(stored: number, remainder: number, limit = EMPTY_H
 export function landfillDiagnostics(state: GameState, tile: TileIndex): LandfillDiagnostics | null {
   const { world, waste } = state;
   if (world.zone[tile] !== ZoneType.Landfill) return null;
-  const { capacityPerTile, intakePerTile, decayPermille, decayMinPerTile } = W.landfill;
+  const { capacityPerTile, decayPermille, decayMaxPerTile } = L;
   const cell = landfillCellAt(waste, tile);
   const stored = cell?.stored ?? 0;
   const free = Math.max(0, capacityPerTile - stored);
   const funding = state.economy.funding.waste;
   const access = world.access[tile] === 1;
-  const perTile = effectiveCapacity(intakePerTile, funding);
+  const perTile = landfillIntakePerTile(funding);
   const intakeLimit = access ? Math.min(free, perTile) : 0;
   const intakeStop: IntakeStop | null = !access ? 'no_road' : perTile === 0 ? 'unfunded' : free === 0 ? 'full' : null;
   let tiles = 0;
@@ -590,10 +600,9 @@ export function landfillDiagnostics(state: GameState, tile: TileIndex): Landfill
     funding,
     intakeLimit,
     intakeStop,
-    decayTaking: landfillDecay(stored, cell?.remainder ?? 0, true).units,
-    decayIdle: landfillDecay(stored, cell?.remainder ?? 0).units,
+    decay: landfillDecay(stored, cell?.remainder ?? 0).units,
     decayPermille,
-    decayMin: decayMinPerTile,
+    decayMax: decayMaxPerTile,
     monthsToEmpty: monthsToEmpty(stored, cell?.remainder ?? 0),
     canDezone: stored === 0,
     tiles,

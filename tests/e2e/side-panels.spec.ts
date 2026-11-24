@@ -70,7 +70,9 @@ test.describe('at 1280×800', () => {
     await page.getByTestId('speed-0').click();
 
     // The camera: the wheel over the map zooms; over the panel it scrolls the panel, not the map; RMB pans.
-    const grip = await page.evaluate(() => window.__city!.tileToScreen(24, 30));
+    // A point of the map in the lower left, clear of the toasts the month close may bring (top centre: the
+    // regrown demo city of P3-09 has fires and alerts in this month), the legend and the panel.
+    const grip = { x: 440, y: 600 };
     expect(await onMap(page, grip)).toBe(true);
     const start = await view(page);
     await page.mouse.move(grip.x, grip.y);

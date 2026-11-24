@@ -181,21 +181,22 @@ describe('pollution footprint of a placement (P2-D55, P3-08)', () => {
   });
 });
 
-describe('landfill nuisance of new landfill tiles (P2-D55)', () => {
+describe('landfill NIMBY of new landfill tiles (P2-D55, P3-09)', () => {
   it('the landfill term of each tile with the new tiles against without them, an older landfill nearby included', () => {
     const state = blankGame({ funds: 100_000 });
     zone(state, 2, NEAR, 14, 2, 'R');
     zone(state, 2, NEAR + 2, 4, 1, 'C');
     for (const x of [2, 4, 6, 8, 10, 12, 14]) stampBuilding(state, { x, y: NEAR });
-    expect(run(state, { type: 'zoneLandfill', rect: { x: 3, y: NEAR + 4, w: 1, h: 1 } }).result.ok).toBe(true);
+    // An old landfill in the far corner: its NIMBY (−100 within 32) barely reaches the homes.
+    expect(run(state, { type: 'zoneLandfill', rect: { x: 28, y: 28, w: 2, h: 2 } }).result.ok).toBe(true);
     recomputeFields(state);
-    const tiles = [at(9, NEAR + 3), at(10, NEAR + 3)];
+    const tiles = [at(20, NEAR + 8), at(21, NEAR + 8), at(20, NEAR + 9), at(21, NEAR + 9)];
     const harm = landfillHarm(state, tiles);
     const predicted = lossMap(harm);
     const box: TileIndex[] = [];
-    for (let y = NEAR - 2; y <= NEAR + 7; y++) for (let x = 0; x < W; x++) box.push(at(x, y));
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) box.push(at(x, y));
     const termBefore = new Map(box.map((i) => [i, desirabilityTermsAt(state, i % W, Math.floor(i / W)).landfill]));
-    expect(run(state, { type: 'zoneLandfill', rect: { x: 9, y: NEAR + 3, w: 2, h: 1 } }).result.ok).toBe(true);
+    expect(run(state, { type: 'zoneLandfill', rect: { x: 20, y: NEAR + 8, w: 2, h: 2 } }).result.ok).toBe(true);
     for (const i of box) {
       if (tiles.includes(i)) continue;
       const actual = termBefore.get(i)! - desirabilityTermsAt(state, i % W, Math.floor(i / W)).landfill;
@@ -207,8 +208,11 @@ describe('landfill nuisance of new landfill tiles (P2-D55)', () => {
     expect(harm.most).toBe(Math.round(Math.max(...onLots.map(([, l]) => l))));
     expect(harm.homes).toBe(state.buildings.filter((b) => b.kind === 'R' && predicted.has(at(b.x, b.y))).length);
     expect(harm.homes).toBeGreaterThan(0);
-    // Next to the old landfill nothing changes where it is nearer than the new tiles.
-    expect(predicted.has(at(3, NEAR + 3))).toBe(false);
+    // Next to the old landfill the term is at its floor (−24 as on homes) already: nothing changes there.
+    expect(desirabilityTermsAt(state, 27, 28).landfill).toBe(-BALANCE.parks.cap.R);
+    expect(predicted.has(at(27, 28))).toBe(false);
+    // The far homes lose the most: the new landfill takes them to the floor.
+    expect(harm.most).toBe(BALANCE.parks.cap.R);
   });
 });
 

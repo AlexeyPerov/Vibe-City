@@ -49,8 +49,10 @@ describe('civic placement tools (P2-09)', () => {
 
   it('warns before buying what will not work, without blocking: no road, power or water, no funding', () => {
     const state = blankGame({ funds: 100_000 });
-    expect(previewOf(state, 'place-recycling', 10, NEAR)).toMatchObject({ severity: 'ok', warnings: ['no_power', 'no_water'] });
-    expect(previewOf(state, 'place-recycling', 10, 20)).toMatchObject({ severity: 'ok', warnings: ['no_road', 'no_power', 'no_water'] });
+    // Recycling needs a road and power (P3-09), the waste-to-energy plant only a road.
+    expect(previewOf(state, 'place-recycling', 10, NEAR)).toMatchObject({ severity: 'ok', warnings: ['no_power'] });
+    expect(previewOf(state, 'place-recycling', 10, 20)).toMatchObject({ severity: 'ok', warnings: ['no_road', 'no_power'] });
+    expect(previewOf(state, 'place-incinerator', 10, 20)).toMatchObject({ severity: 'ok', warnings: ['no_road'] });
     // Schools and health work without a road, power and water (P3-07): nothing to warn about.
     expect(previewOf(state, 'place-hospital', 10, NEAR)).toMatchObject({ severity: 'ok', warnings: [] });
     expect(previewOf(state, 'place-school', 10, 20)).toMatchObject({ severity: 'ok', warnings: [] });
@@ -71,7 +73,7 @@ describe('civic placement tools (P2-09)', () => {
     expect(zoned.okTiles).toHaveLength(police.w * police.h);
     expect(zoned.info?.type === 'placement' && zoned.info.outlook.clearance).toMatchObject({ lots: 1, landfill: 0, buildings: [] });
     expect(previewOf(state, 'place-police', 10, HIGHWAY_ROW)).toMatchObject({ severity: 'blocked', issue: 'occupied', warnings: [] });
-    run(state, { type: 'zoneLandfill', rect: { x: 20, y: NEAR, w: 1, h: 1 } });
+    run(state, { type: 'zoneLandfill', rect: { x: 20, y: NEAR, w: 2, h: 2 } });
     expect(state.world.zone[NEAR * 32 + 20]).toBe(ZoneType.Landfill);
     const park = previewOf(state, 'place-park', 20, NEAR);
     expect(park).toMatchObject({ severity: 'ok', issue: null });
@@ -128,7 +130,7 @@ describe('civic placement tools (P2-09)', () => {
     const plant = placeableSpec('recycling_center');
     const state = blankGame({ funds: plant.cost - 1 });
     const p = previewOf(state, 'place-recycling', 10, NEAR);
-    expect(p).toMatchObject({ severity: 'blocked', issue: 'insufficient_funds', warnings: ['no_power', 'no_water'] });
+    expect(p).toMatchObject({ severity: 'blocked', issue: 'insufficient_funds', warnings: ['no_power'] });
     expect(p.okTiles).toEqual([]);
     expect(p.badTiles).toHaveLength(plant.w * plant.h);
     expect(run(state, p.cmd).spent).toBe(0);

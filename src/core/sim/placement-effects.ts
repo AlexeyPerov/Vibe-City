@@ -7,7 +7,8 @@
 //   from its footprint's edge (`stampEdgeSource`) onto today's air (`airField`), and the air term of each tile
 //   before and after (`airTerm`, the tile's own zone): the source's own contribution from the next month close
 //   on, not a re-simulation of the month (growth and other sources are left as they are);
-// - landfill nuisance: `landfillNuisanceAt` of the nearest landfill tile, with and without the new ones;
+// - landfill NIMBY (P3-09): the landfill term of every tile (`landfillTerm` with today's parks) from the NIMBY of the
+//   landfill blocks with the new tiles (`landfillNimbySums`) against without them (`landfillNimby`);
 // - schools and health (P3-07): the allocation (`allocate`) of the service with the building added —
 //   finished, working at the funding a new one starts with and today's strike, its radius from its centre at
 //   its bus or ambulance funding — against the allocation without it: exact for the city of the moment,
@@ -29,7 +30,6 @@ import type { PlacementClearance } from '../rules/cmd-place.ts';
 import type { GameState } from '../state.ts';
 import { isAllocatedService, isZoneKey, ZoneType, zoneKeyOf, type AllocatedService, type PlaceableKind, type TileIndex, type ZoneDensity } from '../types.ts';
 import { footprintTiles, stageKeyOf } from '../world/buildings.ts';
-import { summedArea } from '../world/summed-area.ts';
 import { coverageField, footprintStrength, plannedSource, sourceBox, sourceStrengthAt, type CoverageSource } from './coverage-field.ts';
 import { peopleOf } from './diagnostics.ts';
 import { capacityOf } from './economy.ts';
@@ -37,14 +37,13 @@ import { airFactors, airField, buildingAirOf, zoneAirOf } from './air.ts';
 import { edgeDistance, edgeSourceBox, stampEdgeSource } from './edge-field.ts';
 import { extinguishChance } from './fires.ts';
 import { airTerm, weightsKeyOf } from './fields.ts';
-import { isParkKind, parkEffectAt, parkSums, parkTerm, workingParks, type ParkFields, type ParkKind } from './parks.ts';
+import { isParkKind, landfillTerm, parkEffectAt, parkFields, parkSums, parkTerm, parkTermOf, workingParks, type ParkFields, type ParkKind } from './parks.ts';
 import { allocate, withinRadius, type AllocationConsumer, type AllocationFacility } from './service-allocation.ts';
 import { serviceConsumers, serviceFacilities, servicePlaces, serviceRadius } from './services.ts';
 import { homeCrime, suppressedCrime } from './social.ts';
-import { landfillDistance, landfillNuisanceAt } from './social-field.ts';
 import { initialFunding, strikeFactor } from './funding.ts';
 import { ordinanceFactor } from './ordinances.ts';
-import { BURNER_POLLUTION } from './waste-effects.ts';
+import { BURNER_POLLUTION, landfillNimby, landfillNimbySums } from './waste-effects.ts';
 
 /**
  * Desirability losses that count, in points of the tile's own weights: a tile is drawn and its lot
@@ -221,18 +220,17 @@ export function industryHarm(state: GameState, lots: readonly TileIndex[], densi
 }
 
 /**
- * The nuisance new landfill `tiles` would add to the desirability around them: the landfill term of the
- * nearest landfill tile with them against without them (R and C, and bare land as R).
+ * The NIMBY new landfill `tiles` would add to the desirability around them (P3-09; BALANCE §13 P: −100 within 32): the
+ * landfill term of every tile (`landfillTerm`, with today's park term; R and C, bare land as R, industry none) from
+ * the landfill blocks with the new tiles against without them. Tiles already landfill add nothing.
  */
 export function landfillHarm(state: GameState, tiles: readonly TileIndex[]): DesirabilityHarm {
-  if (tiles.length === 0) return emptyHarm();
   const { world } = state;
   const { width, height, zone } = world;
-  const size = width * height;
-  const fresh = new Uint8Array(size);
+  const fresh = new Set(tiles.filter((i) => zone[i] !== ZoneType.Landfill));
+  if (fresh.size === 0) return emptyHarm();
   const box: Box = { x0: width, y0: height, x1: -1, y1: -1 };
-  for (const i of tiles) {
-    fresh[i] = 1;
+  for (const i of fresh) {
     const x = i % width;
     const y = (i - x) / width;
     box.x0 = Math.min(box.x0, x);
@@ -240,23 +238,20 @@ export function landfillHarm(state: GameState, tiles: readonly TileIndex[]): Des
     box.x1 = Math.max(box.x1, x);
     box.y1 = Math.max(box.y1, y);
   }
-  let old: Uint8Array | null = null;
-  for (let i = 0; i < size; i++) if (zone[i] === ZoneType.Landfill) (old ??= new Uint8Array(size))[i] = 1;
-  const freshTable = summedArea(width, height, fresh);
-  const oldTable = old ? summedArea(width, height, old) : null;
-  const r = BALANCE.waste.landfill.desirability.radius;
+  const before = landfillNimby(state);
+  const after = landfillNimbySums(state, fresh);
+  const parks = parkFields(state);
+  const r = Math.max(0, Math.ceil(BALANCE.sanitation.landfill.nimby.radius) - 1);
   const clipped = { x0: Math.max(0, box.x0 - r), y0: Math.max(0, box.y0 - r), x1: Math.min(width - 1, box.x1 + r), y1: Math.min(height - 1, box.y1 + r) };
   return collectHarm(
     state,
     clipped,
-    (i, x, y) => {
+    (i) => {
       const key = weightsKeyOf(zone[i] ?? 0);
-      const before = oldTable ? landfillDistance(oldTable, x, y) : -1;
-      const near = landfillDistance(freshTable, x, y);
-      const after = before < 0 ? near : near < 0 ? before : Math.min(before, near);
-      return landfillNuisanceAt(key, before) - landfillNuisanceAt(key, after);
+      const park = parkTermOf(parks, key, i);
+      return landfillTerm(park, before?.[i] ?? 0, key) - landfillTerm(park, after?.[i] ?? 0, key);
     },
-    fresh,
+    maskOf(width * height, [...fresh]),
   );
 }
 

@@ -70,7 +70,7 @@ export function troubleTown(): TroubleTown {
   state.waste.landfill = landfillTiles
     .slice()
     .sort((a, b) => a - b)
-    .map((tile) => ({ tile, stored: BALANCE.waste.landfill.capacityPerTile, remainder: 0 }));
+    .map((tile) => ({ tile, stored: BALANCE.sanitation.landfill.capacityPerTile, remainder: 0 }));
   applyDepartmentFunding(state, 'health', 10);
   hospital.fleetFunding = 60;
   applyDepartmentFunding(state, 'police', 0);

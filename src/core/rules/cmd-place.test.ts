@@ -334,7 +334,7 @@ describe('placeBuilding over zoned lots and buildings (P2-D53)', () => {
     house(state, 11, 10);
     stampBuilding(state, { kind: 'park', x: 20, y: 10 });
     house(state, 21, 10);
-    run(state, { type: 'zoneLandfill', rect: { x: 26, y: 10, w: 1, h: 1 } });
+    run(state, { type: 'zoneLandfill', rect: { x: 25, y: 9, w: 2, h: 2 } });
     state.waste.landfill = [{ tile: idx(world, 26, 10), stored: 5, remainder: 0 }];
     house(state, 27, 11);
     const before = snapshotBase(state);

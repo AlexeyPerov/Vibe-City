@@ -116,6 +116,18 @@ export function parkTerm(sum: number, funding: number, zone: ZoneKey): number {
   return sum > 0 ? Math.min(parkCap(zone), sum) * (funding / 100) : 0;
 }
 
+/**
+ * The landfill NIMBY's part of the Res / Com term (≤ 0, P3-09; BALANCE §13 P, AP-11): SC4 sums NIMBY and YIMBY effects
+ * into one term capped at ±the zone's cap (R 24, C 20, I 0) — so the parks' part `park` (≥ 0: capped, × funding,
+ * `parkTerm`) plus the landfills' raw `nimby` (≤ 0, `landfillNimby`) is floored at −cap, and this is what the landfills
+ * take off it. A park next to a landfill makes up for it only far from it; I gets none.
+ */
+export function landfillTerm(park: number, nimby: number, zone: ZoneKey): number {
+  const cap = parkCap(zone);
+  if (nimby >= 0 || cap === 0) return 0;
+  return Math.max(-cap, park + nimby) - park;
+}
+
 /** The park term of every tile for R and C lots: the capped sum of the working parks' effects × funding. */
 export interface ParkFields {
   R: Float64Array;

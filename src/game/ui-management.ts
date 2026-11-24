@@ -32,7 +32,7 @@ import { coverageSources } from '../core/sim/coverage-field.ts';
 import { allocationGrade } from '../core/sim/service-allocation.ts';
 import { allocateServices, cityCoverage, facilityStatus, fireCoverage, fireShare, policeCoverage, policeShare, type CityServices } from '../core/sim/services.ts';
 import { catalogSpec } from '../core/config/civic.ts';
-import { cityGenerationMilli, streetWaste, wasteCapacities, wastePlants, type WasteCapacities } from '../core/sim/waste.ts';
+import { cityGenerationMilli, generationFactors, streetWaste, wasteCapacities, wastePlants, type WasteCapacities } from '../core/sim/waste.ts';
 import type { GameState, PerZone } from '../core/state.ts';
 import { DEPARTMENTS, isFieldService, SERVICE_KINDS, ZoneType, type FieldService, type ServiceKind } from '../core/types.ts';
 import type { Building } from '../core/world/buildings.ts';
@@ -264,18 +264,21 @@ export interface FacilityCount {
   statuses: Record<FacilityStatus, number>;
 }
 
-/** Waste now (GAME_DESIGN §5): what the city makes, what it can take a month, what is stored where. */
+/** Waste now (GAME_DESIGN proto-3 §13): what the city makes, what it can take a month, what is stored where. */
 export interface WasteView {
   funding: number;
   recycling: FacilityCount;
   wasteToEnergy: FacilityCount;
-  /** Monthly limits and landfill room (`wasteCapacities`); recycling takes at most `recyclingShare` of new waste. */
+  /** Recycling now, monthly limits and landfill room (`wasteCapacities`). */
   capacities: WasteCapacities;
   /** landfillStored / landfillCapacity, 0 without landfill tiles. */
   landfillFill: number;
-  recyclingShare: number;
-  /** Units a month the active buildings make now (fractional: remainders carry over). */
+  /** Units a month the active buildings make now, after the ordinances and recycling (fractional: remainders carry over). */
   generation: number;
+  /** Units a month recycling keeps from being made now (P3-09: it lowers generation, it takes nothing). */
+  recycledNow: number;
+  /** Power the waste-to-energy plants give this month, MWh (from last month's burning, AP-16). */
+  power: number;
   /** On the street now (backlogs and piles) and the part without road access. */
   street: number;
   unreachable: number;
@@ -379,14 +382,17 @@ export function wasteView(state: GameState, lastMonth: WasteMassReport | null = 
   const plants = wastePlants(state).map((p) => p.b);
   const street = streetWaste(state);
   const capacities = wasteCapacities(state);
+  const factors = generationFactors(state);
+  const generation = cityGenerationMilli(state, factors.factor) / BALANCE.waste.fixedPoint;
   return {
     funding: state.economy.funding.waste,
     recycling: countOf(state, plants.filter((b) => b.kind === 'recycling_center')),
     wasteToEnergy: countOf(state, plants.filter((b) => b.kind === 'waste_to_energy')),
     capacities,
     landfillFill: capacities.landfillCapacity > 0 ? capacities.landfillStored / capacities.landfillCapacity : 0,
-    recyclingShare: BALANCE.waste.recycling.maxShare,
-    generation: cityGenerationMilli(state) / BALANCE.waste.fixedPoint,
+    generation,
+    recycledNow: Math.max(0, cityGenerationMilli(state, factors.ordinances) / BALANCE.waste.fixedPoint - generation),
+    power: plants.reduce((sum, b) => sum + b.output, 0),
     street: street.total,
     unreachable: street.unreachable,
     lastMonth: lastMonth ? { ...lastMonth } : null,

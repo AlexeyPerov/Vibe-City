@@ -65,7 +65,7 @@ const mapHints: Record<MapKind, string> = {
   fire: `Coverage: the strength of the fire field (${BALANCE.fire.covered} at a station's edge; from ${BALANCE.fire.extinguish.full} it puts out ${Math.round(BALANCE.fire.extinguish.max * 100)}% of fires). Result: fire risk 0–100 — flammability left unprotected (no water and street waste raise it)`,
   education: `Coverage: who has a school place. Result: education 0–100 of homes (new homes start at ${BALANCE.social.neutral.education})`,
   health: `Coverage: who a clinic or medical center treats. Result: health 0–100 of homes (new homes start at ${BALANCE.social.neutral.health})`,
-  waste: `Street waste above ${FREE} units a building lowers the block's desirability and health; landfills by fill`,
+  waste: `Street waste above ${FREE} units a building lowers the desirability of its own lot and the health of its people; landfills by fill`,
 };
 
 const facilityWords: Record<MapKind, string> = {
@@ -139,14 +139,14 @@ const termNames: Record<Exclude<keyof DesirabilityTerms, 'weights' | 'total'>, s
   base: 'Base',
   air: 'Air pollution',
   crime: 'Crime',
-  garbage: 'Street waste',
+  garbage: 'Street waste here',
   health: 'Health of the district',
   education: 'Education of the district',
   parks: 'Parks',
   noise: 'Highway noise',
   customers: 'Customers nearby',
   logistics: 'Near the highway',
-  landfill: 'Landfill nearby',
+  landfill: `Landfill within ${BALANCE.sanitation.landfill.nimby.radius} tiles`,
 };
 /** Terms shown in the breakdown, in this order. */
 export const BREAKDOWN_TERMS = Object.keys(termNames) as (keyof typeof termNames)[];
@@ -291,7 +291,17 @@ export const inspectorTexts = {
       service === 'fire' && shortages.includes('no_road') ? `: without a road at ${Math.round(BALANCE.coverage.noRoad.fire * 100)}% strength and radius` : ''
     }`,
   wasteUnits: 'units a month',
-  recyclingNote: `Recycles at most ${Math.round(BALANCE.waste.recycling.maxShare * 100)}% of the new waste`,
+  /** A recycling centre's capacity (P3-09): the residents it serves at waste funding. */
+  recyclingUnits: 'residents',
+  recyclingNote: `Takes ${Math.round(BALANCE.sanitation.recycling.share * 100)}% off the waste of the whole city while there are at most ${formatCount(
+    BALANCE.sanitation.recycling.residents,
+  )} residents a centre; with more, less in proportion`,
+  /** The waste-to-energy plant (P3-09, AP-16): power this month from last month's burning. */
+  power: 'Power',
+  powerValue: (p: { output: number; most: number }): string =>
+    p.output === 0
+      ? `None this month: it gives ${formatCount(BALANCE.sanitation.burning.mwhPerUnit)} MWh for every unit it burnt last month`
+      : `${formatCount(p.output)} of ${formatCount(p.most)} MWh this month, from the waste it burnt last month`,
   upkeep: (now: number, full: number): string => (now === full ? `${formatMoney(now)}/month` : `${formatMoney(now)}/month (${formatMoney(full)} at 100%)`),
 
   // Parks.
@@ -325,13 +335,9 @@ export const inspectorTexts = {
     : l.intakeStop === 'full' ? 'Full: takes nothing more'
     : `Up to ${formatCount(l.intakeLimit)} units this month`,
   decay: 'Decomposes',
-  decayValue: (l: LandfillDiagnostics): string => {
-    const share = `${(l.decayPermille / 10).toLocaleString('en-US')}% of its contents`;
-    // A tile without a road or funding takes nothing: the floor applies every month (P2-D41).
-    return l.intakeStop === 'no_road' || l.intakeStop === 'unfunded'
-      ? `${formatCount(l.decayIdle)} units next month: ${share}, at least ${formatCount(l.decayMin)} while it takes no waste`
-      : `${share} a month (${formatCount(l.decayTaking)} next month); at least ${formatCount(l.decayMin)} in a month it takes no waste`;
-  },
+  /** P3-09: SC4's share with a ceiling, whether the tile takes waste or not. */
+  decayValue: (l: LandfillDiagnostics): string =>
+    `${formatCount(l.decay)} units next month: ${(l.decayPermille / 10).toLocaleString('en-US')}% of its contents, at most ${formatCount(l.decayMax)} a month`,
   dezone: 'Remove the zone',
   dezoneValue: (l: LandfillDiagnostics): string => {
     if (l.canDezone) return 'Empty: the zone can be removed with Dezone';
@@ -487,7 +493,7 @@ function problemBody(p: CityProblem): string {
     case 'waste_unfunded':
       return 'Waste funding is 0%: landfills take nothing and plants stand still. Waste piles up by homes and shops.';
     case 'waste_no_handling':
-      return 'There is no landfill and no working recycling center or waste-to-energy plant. Zone a landfill next to a road.';
+      return 'There is no landfill and no working waste-to-energy plant: recycling only makes less waste. Zone a landfill of 2×2 tiles or more next to a road.';
     case 'waste_landfill_full':
       return `All ${plural(d.tiles ?? 0, 'landfill tile is', 'landfill tiles are')} full. Zone more landfill or burn waste.`;
     case 'waste_capacity': {
@@ -496,7 +502,7 @@ function problemBody(p: CityProblem): string {
         ? `The city can take ${formatCount(d.capacity ?? 0)} units a month of the ${formatCount(d.generation ?? 0)} it makes`
         : `The city can take ${formatCount(d.capacity ?? 0)} units a month but makes ${formatCount(d.generation ?? 0)}`;
       const noRoad = d.noRoad ?? 0;
-      if (noRoad === 0) return enough ? `${flow}: the backlog shrinks slowly.` : `${flow}: more landfill intake or plants needed.`;
+      if (noRoad === 0) return enough ? `${flow}: the backlog shrinks slowly.` : `${flow}: more landfill intake, burning or recycling needed.`;
       // The tool tooltip and the tile inspector name this cause; so does the summary (P2-D43).
       const intake = d.noRoadIntake ?? 0;
       const gain = intake > 0 ? `: a road next to ${noRoad === 1 ? 'it' : 'them'} adds up to ${formatCount(intake)} a month` : '';
@@ -593,7 +599,7 @@ function recoveredItem(slot: string): string {
 
 const wasteCauses: Record<string, string> = {
   waste_unfunded: 'waste funding is 0%',
-  waste_no_handling: 'there is no landfill and no working plant',
+  waste_no_handling: 'there is no landfill and no working waste-to-energy plant',
   waste_landfill_full: 'the landfills are full',
   waste_capacity: 'collection is short of capacity',
 };

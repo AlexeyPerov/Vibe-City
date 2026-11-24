@@ -97,21 +97,31 @@ Education rises slowly, over years; health rises faster, over months.
 
 Homes, shops and factories make waste every month, factories the most. A building with a road to the
 highway has its waste collected. What the city can't take piles up in the street next to the building.
-More than 4 units per building lowers desirability and health and raises fire risk.
+More than 4 units at a building lowers the desirability of its own lot (not its neighbours') and its
+people's health, and raises fire risk.
 
-Collection goes to these, in this order:
+**Making less waste:**
+- A **recycling center** takes 20 % off the waste of the whole city while there are at most 25,000
+  residents per center; with more residents the cut shrinks in proportion. Several centers together never
+  take more than 20 %. A center needs a road and power; waste funding scales the residents it serves.
+- The Paper Reduction, Tire Recycling and Trash Presort ordinances cut waste by 10 %, 3 % and 3 %.
 
-1. **Recycling centers**: only new waste, at most 40 % of the month's waste, up to 250 units each.
-2. **Waste-to-energy plants**: 500 units each. They pollute while they burn.
-3. **Landfills**.
+**Taking it away**, in this order (old backlog first, then the month's new waste):
 
-Waste-to-energy plants and landfills also take the old backlog, which is how a city recovers after an
-overload.
+1. **Waste-to-energy plants**: up to 500 units a month each, times their funding. The next month a plant
+   gives 10 MWh of power for every unit it burnt, up to 5,000 — no waste, no power. It needs a road, not
+   power, and pollutes the air while it works.
+2. **Landfills**.
+
+Collection costs $0.005 a unit taken, on the waste line of the budget.
 
 **Landfills**:
-- Drag landfills as rectangles. Every tile needs a connected road within 3 tiles.
-- A tile holds 2,500 units, takes up to 50 a month and decomposes 1.5 % of its contents a month.
-- A landfill is a nuisance to homes and shops within 3 tiles, and the fuller it is, the more it
-  pollutes.
+- Drag landfills as rectangles of at least 2×2 tiles; a strip one tile wide is refused. Every tile needs a
+  connected road within 3 tiles.
+- A tile holds 300 units and takes up to 50 a month (times waste funding). It decomposes 7 % of its
+  contents a month, but never more than 15 units.
+- Homes and shops dislike a landfill: −100 at it, fading to nothing 32 tiles away. Together with parks
+  this counts at most −24 for homes and −20 for shops; industry doesn't mind. Landfills don't pollute the
+  air.
 - A landfill that still holds waste cannot be bulldozed, dezoned or built over. A full tile takes about
-  eight game years to decompose after it stops taking waste.
+  seven game years to decompose after it stops taking waste.

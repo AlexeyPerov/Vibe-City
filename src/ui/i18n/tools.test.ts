@@ -123,7 +123,7 @@ describe('placement effects (UX review, Medium 2, P2-D55)', () => {
     expect(en.tools.industryPollutes({ ...harm, most: 8, stage: 3 })).toBe(
       'Its industry will pollute 9 homes, 5 shops and 12 empty lots: up to -8 desirability at stage 3',
     );
-    expect(en.tools.landfillNuisance({ ...harm, most: 6 })).toBe('Nuisance to 9 homes, 5 shops and 12 empty lots within 3 tiles: up to -6 desirability');
+    expect(en.tools.landfillNuisance({ ...harm, most: 6 })).toBe('Nuisance to 9 homes, 5 shops and 12 empty lots within 32 tiles: up to -6 desirability');
   });
 
   it('services: how many more it would serve, against those in reach who go without; nobody new — a muted line', () => {

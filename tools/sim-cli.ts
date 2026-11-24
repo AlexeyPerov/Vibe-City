@@ -122,10 +122,10 @@ function tableRow(cells: (string | number)[], columns = COLUMNS): string {
   return cells.map((c, i) => pad(c, columns[i]![1])).join(' ');
 }
 
-/** Waste mass report fields in the CSV (P2-12), prefixed `waste_`. */
+/** Waste mass report fields in the CSV (P2-12; P3-09: `collected`, no recycling capacity), prefixed `waste_`. */
 const WASTE_FIELDS = [
-  'generated', 'recycled', 'burned', 'decomposed', 'landfilled', 'street', 'unprocessed', 'unreachable', 'landfill',
-  'landfillFree', 'intakeCapacity', 'recyclingCapacity', 'incinerationCapacity',
+  'generated', 'recycled', 'burned', 'decomposed', 'landfilled', 'collected', 'street', 'unprocessed', 'unreachable', 'landfill',
+  'landfillFree', 'intakeCapacity', 'incinerationCapacity',
 ] as const;
 
 /**

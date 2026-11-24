@@ -43,7 +43,7 @@ import { assembleBuildings, buildingFacing, type PlacedBuilding } from './buildi
 import type { ChunkLayer } from './chunk-manager.ts';
 
 const FREE = BALANCE.waste.street.freePerBuilding;
-const CAPACITY = BALANCE.waste.landfill.capacityPerTile;
+const CAPACITY = BALANCE.sanitation.landfill.capacityPerTile;
 /** Excess backlog (units over the free threshold) where a building's litter grows to levels 2 and 3. */
 export const BACKLOG_LEVELS: readonly [number, number] = [6, 16];
 /** Street pile units where it grows to levels 2 and 3. */

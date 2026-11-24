@@ -12,7 +12,7 @@
   const status = $derived(building.status ?? 'working');
   const department = $derived(f?.department ?? (park ? 'parks' : null));
   const fix = $derived(t.fix(status));
-  const unit = $derived(f?.service ? units[f.service] : t.wasteUnits);
+  const unit = $derived(f?.service ? units[f.service] : building.kind === 'recycling_center' ? t.recyclingUnits : t.wasteUnits);
   /** Need in its reach that other buildings of the service serve: served here + there + unserved = in reach. */
   const others = $derived(
     f && f.served !== null && f.demandInReach !== null ? Math.max(0, f.demandInReach - f.served - (f.unservedInReach ?? 0)) : 0,
@@ -32,6 +32,10 @@
     {#if f && f.nominal > 0}
       <dt>{t.capacity}</dt>
       <dd class="num" data-testid="info-facility-capacity">{t.capacityValue(f.effective, f.nominal, unit)}</dd>
+    {/if}
+    {#if f?.power}
+      <dt>{t.power}</dt>
+      <dd class="num" data-testid="info-facility-power">{t.powerValue(f.power)}</dd>
     {/if}
     {#if f && f.served !== null && f.demandInReach !== null}
       <dt>{t.serves}</dt>

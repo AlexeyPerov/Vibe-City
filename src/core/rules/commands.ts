@@ -195,6 +195,8 @@ export type IssueCode =
   | 'buildings_in_way'
   /** P2-05: a landfill tile still holds waste: it cannot be dezoned, bulldozed or built over. */
   | 'landfill_not_empty'
+  /** P3-09: a landfill tile would not be in a block of at least 2×2 landfill tiles (BALANCE §16 P). */
+  | 'landfill_block'
   /** P3-02: no building with that id (bulldozed, or never there). */
   | 'unknown_building'
   /** P3-02: the building has no funding of its own (`funding`) or no buses or ambulances (`fleetFunding`). */

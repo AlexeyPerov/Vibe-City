@@ -14,7 +14,7 @@
 //
 // Sections by owner task: P3-00 — the catalog of placeable kinds, the bounds of the v3 state and the
 // bridge. Later tasks add their own sections here (P3-01 money, P3-02 funding and strikes, P3-03 loans and
-// taxes, P3-04 ordinances, P3-05–P3-10 their systems) and delete the bridge entries they replace.
+// taxes, P3-04 ordinances, P3-05–P3-10 their systems: P3-09 `sanitation`) and delete the bridge entries they replace.
 
 /** SC4 air pollution of a building: strength on its footprint and radius in tiles (BALANCE §17). */
 export interface AirSource {
@@ -162,10 +162,11 @@ export const PROTO3_BALANCE = {
     },
     waste: {
       // SC4 Recycling Center: 3×2, §5 000 / §350, demolition §450, air 4 / 3, 9 MWh / 150 m³ — BALANCE §16 P,
-      // research 04; its effect (−20 % of the city's waste, X32) is P3-09's. Flammability AP-10.
+      // research 04; its effect (−20 % of the city's waste on up to 25 000 residents, X32) is `sanitation.recycling`.
+      // Flammability AP-10.
       recycling_center: { w: 3, h: 2, cost: 5000, upkeep: 350, demolish: 450, output: 0, air: { strength: 4, radius: 3 }, flammability: 40, power: 9, water: 150 },
       // SC4 Waste to Energy Plant: 4×4, §25 000 / §1 000, demolition §2 250, up to 5 000 MWh a month from
-      // burnt waste (AP-16, P3-09/P3-10), air 250 / 20, 1 000 m³ — BALANCE §14, §16 P, research 04.
+      // burnt waste (AP-16, `sanitation.burning`), air 250 / 20, 1 000 m³ — BALANCE §14, §16 P, research 04.
       // Flammability AP-10.
       waste_to_energy: { w: 4, h: 4, cost: 25000, upkeep: 1000, demolish: 2250, output: 5000, air: { strength: 250, radius: 20 }, flammability: 100, power: 0, water: 1000 },
     },
@@ -516,9 +517,10 @@ export const PROTO3_BALANCE = {
    * - `crime`: the mean crime 0–100 of the active R/C/I with a footprint tile within `district` tiles (Chebyshev,
    *   proto-2 P2-D21): 0 at 20, −minus at 80 (20 % criminals); homes without a school (52) −27 on R, with a school
    *   (13) +6, with a school and full police (6.5) +11; no such building near: 0;
-   * - `garbage`: the mean street backlog above the harmless one (`waste.street.freePerBuilding`) of the R/C/I
-   *   tiles and street piles in the district, units — 0 when clean (nothing is better than clean), −minus from
-   *   20 units; the source is proto-2's backlog until P3-09 (GAME_DESIGN §13: by the amount at the building);
+   * - `garbage`: the street backlog above the harmless one (`waste.street.freePerBuilding`) at the tile itself — of
+   *   the R/C/I building standing on it (every tile of its footprint) or of a street pile there, units; not a
+   *   district mean (P3-09: BALANCE §16 P «по количеству мусора на клетке, а не по радиусу», GAME_DESIGN §13) —
+   *   0 when clean (nothing is better than clean), −minus from 20 units;
    * - `health`, `education`: the mean of the active homes in the district, 0–100 — 0 at the neutral value of new
    *   homes (`social.neutral`: 50 and 40), −minus at 0: a school's 85 gives R +20 (the whole SC4 range), no school
    *   (25) −7.5, a clinic's 85 +5.6; none near: 0;
@@ -529,8 +531,9 @@ export const PROTO3_BALANCE = {
    * - `logistics` (I): +plus with the highway within `logistics.radius` (Chebyshev); the negative half (a long
    *   freight trip) comes with trips (proto-6).
    * Negative crime, health and education terms are scaled by `shortageRamp` — 0 up to 1 000 residents, full from
-   * 5 000 (proto-2 P2-06): a town has no police or schools before it has people. The landfill nuisance stays
-   * proto-2's (`waste.landfill.desirability`, −8 within 3) until P3-09 brings SC4's (−100 within 32, BALANCE §13 P).
+   * 5 000 (proto-2 P2-06): a town has no police or schools before it has people. The landfill nuisance (P3-09) is
+   * SC4's NIMBY (`sanitation.landfill.nimby`: −100 within 32, BALANCE §13 P) added to the parks' Res / Com sum and
+   * capped with it (`parks.cap`), not ramped.
    * Not in proto-3: land value (+10, proto-5), commute and freight trips (±10, ±15, proto-6), radiation (proto-4).
    */
   desirability: {
@@ -591,6 +594,40 @@ export const PROTO3_BALANCE = {
    */
   parks: { cap: { R: 24, C: 20, I: 0 }, neglectedBelow: 60 },
 
+  // ------------------------------------------------------------------ P3-09: waste, recycling and WTE (GAME_DESIGN §13)
+
+  /**
+   * Waste of proto-3 (`core/sim/waste.ts`, GAME_DESIGN §13; BALANCE §16). Units are our own — one ≈ a tonne of the
+   * guide — with SC4's ratios: a landfill tile holds 300, a waste-to-energy plant burns 500 a month (X33, AP-07).
+   * - `generationMilli`: what an active R/C/I makes a month, milli-units per resident or job by zone — AP-07 (the
+   *   proto-2 rate: SC4 exemplars give «4 per building» whatever its size, BALANCE §16 E, and our stages hold 8–220
+   *   people); × the `garbage` ordinances (Paper Reduction 0.90, Tire Recycling and Trash Presort 0.97 — BALANCE
+   *   §7 E) × (1 − the recycling share);
+   * - `landfill`: a zone of tiles in blocks of at least `minBlock` × `minBlock` (2×2, BALANCE §16 P) that takes waste
+   *   with a road (no power); a tile holds `capacityPerTile` (300, §16 P, X33) and decomposes `decayPermille` of its
+   *   contents a month (7 %, §16 P «~7 %»), at most `decayMaxPerTile` (15, §16 P) — SC4's «share with a ceiling»
+   *   instead of proto-2's floor (P2-D30, P2-D41: gone); it takes at most `intakePerTile` a month × waste funding
+   *   (linear) — AP-23 (SC4's «Garbage Transport Versus Landfill Tiles» has no values; proto-2's 50). No air or
+   *   water pollution (X39). The zone is a NIMBY of R and C (`nimby`: −100 on its tiles, falling linearly to 0 at
+   *   32 tiles from its edge — BALANCE §13 P), added to the parks' Res / Com sum and capped like it (`parks.cap`,
+   *   AP-11);
+   * - `collectionFee`: § per unit collected — taken by a landfill or burnt (BALANCE §16 P «Pickup and Delivery»);
+   *   it joins the waste line exactly, the line is rounded once at the month close (P3-D04, P3-D13);
+   * - `recycling`: every working centre takes `share` (20 %) off the city's generation while there are at most
+   *   `residents` (25 000) residents per centre; above that the share falls in proportion; all centres together
+   *   take at most `share` (BALANCE §16 P, X32). Waste funding scales the residents a centre covers, linear (AP-17);
+   * - `burning`: a waste-to-energy plant burns up to `perMonth` (500, BALANCE §16 P, X33) × its funding / 100
+   *   (linear, AP-17), old backlog first; the next month it gives `mwhPerUnit` MWh for every unit it burnt, at most its
+   *   catalog output of 5 000 MWh — AP-16 (BALANCE §14 P: «пропорционально сожжённому», 5 000 at 500).
+   */
+  sanitation: {
+    generationMilli: { R: 40, C: 60, I: 120 },
+    landfill: { minBlock: 2, capacityPerTile: 300, decayPermille: 70, decayMaxPerTile: 15, intakePerTile: 50, nimby: { strength: -100, radius: 32 } },
+    collectionFee: 0.005,
+    recycling: { share: 0.2, residents: 25000 },
+    burning: { perMonth: 500, mwhPerUnit: 10 },
+  },
+
   // ------------------------------------------------------------------ P3-00: bridge (DECISIONS P3-D09)
 
   /**
@@ -614,10 +651,7 @@ export const PROTO3_BALANCE = {
      */
     buildDays: { police: 45, fire: 45, education: 60, health: 60, parksSmall: 10, parksLarge: 20, waste: 45, power: 0, water: 0 },
     // Park bonus and reach of proto-2 and the proto-2 pollution field: gone with P3-08 (SC4 Res / Com effects and
-    // air from the footprint's edge: `parks`, `air` above).
-    /** Proto-2 recycling: waste units a month at 100 % funding (≤ 40 % of new waste) — bridge until P3-09. */
-    recyclingCapacity: 250,
-    /** Proto-2 incinerator: units burnt a month at 100 % — bridge until P3-09; equals SC4's 500 t (X33). */
-    burnCapacity: 500,
+    // air from the footprint's edge: `parks`, `air` above). Recycling and burning capacities of proto-2: gone with
+    // P3-09 (`sanitation` above).
   },
 } as const;

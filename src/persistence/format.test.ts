@@ -159,7 +159,7 @@ describe('save format: round trip', () => {
     const M = 4 * 30; // across four month closes
     const script: [number, Command][] = [
       ...TOWN_SCRIPT,
-      [30, { type: 'zoneLandfill', rect: { x: 11, y: 25, w: 3, h: 1 } }],
+      [30, { type: 'zoneLandfill', rect: { x: 11, y: 25, w: 3, h: 2 } }],
       [720, { type: 'placeBuilding', kind: 'fire_station', x: 6, y: 24 }],
       [N - 5, { type: 'setFunding', department: 'waste', level: 0 }], // intake stops: backlogs grow
       [N + 20, { type: 'setFunding', department: 'waste', level: 100 }],
@@ -184,7 +184,7 @@ describe('save format: round trip', () => {
     it(`a reload at tick ${at} (${at % 30 === 0 ? 'right after a month close' : 'the last day of a month'}) gives the same future as a straight run`, () => {
       const script: [number, Command][] = [
         ...TOWN_SCRIPT,
-        [30, { type: 'zoneLandfill', rect: { x: 11, y: 25, w: 3, h: 1 } }],
+        [30, { type: 'zoneLandfill', rect: { x: 11, y: 25, w: 3, h: 2 } }],
         [720, { type: 'placeBuilding', kind: 'fire_station', x: 6, y: 24 }],
         [725, { type: 'placeBuilding', kind: 'primary_school', x: 6, y: 27 }],
         [at - 2, { type: 'takeLoan', amount: 10_000 }],

@@ -134,44 +134,64 @@ describe('services and indicators on desirability', () => {
   });
 });
 
-describe('waste on desirability (GAME_DESIGN §5.1, §5.3)', () => {
-  it('street backlog over the threshold lowers the district; collecting it restores the value', () => {
+describe('waste on desirability (GAME_DESIGN proto-3 §8, §13)', () => {
+  it('street backlog over the threshold lowers the tiles of its building, not the district; collecting it restores them', () => {
     const { state, houses } = street();
     const clean = at(state, 10).total;
     for (const h of houses) h.waste = BALANCE.waste.street.freePerBuilding;
     expect(at(state, 10).garbage).toBe(0); // at the threshold: harmless
     for (const h of houses) h.waste = BALANCE.waste.street.freePerBuilding + 6;
     const dirty = at(state, 10);
-    // The district of (10, ROW): 7 × 7 tiles, 7 houses with 6 units too many each, the rest clean land without a building.
-    expect(dirty.garbage).toBeCloseTo(garbageTerm('R', 6));
+    // P3-09: by the amount at the building (BALANCE §16 P «не по радиусу»): 6 units too many on its own tile.
+    expect(dirty.garbage).toBe(garbageTerm('R', 6));
     expect(dirty.total).toBeLessThan(clean);
-    // A landfill by the highway takes the backlog: the district recovers.
-    expect(run(state, { type: 'zoneLandfill', rect: { x: 4, y: ROW + 2, w: 8, h: 1 } }).result.ok).toBe(true);
+    expect(at(state, 10, ROW + 1).garbage).toBe(0); // the lot below: clean
+    houses[6]!.waste = 30; // x 10: 26 too many — the whole minus, its neighbours keep theirs
+    expect(at(state, 10).garbage).toBe(-D.range.R.garbage.minus);
+    expect(at(state, 11).garbage).toBe(garbageTerm('R', 6));
+    // A landfill by the highway takes the backlog: the tiles recover (its NIMBY is a term of its own).
+    expect(run(state, { type: 'zoneLandfill', rect: { x: 4, y: ROW + 2, w: 8, h: 2 } }).result.ok).toBe(true);
     wasteMonthly(state);
     expect(houses.every((h) => h.waste === 0)).toBe(true);
-    expect(at(state, 10).garbage).toBe(0);
-    expect(at(state, 10).total).toBeGreaterThan(dirty.total); // even with the landfill's nuisance two rows away
+    const after = at(state, 10);
+    expect(after.garbage).toBe(0);
+    expect(after.landfill).toBeLessThan(0);
+    expect(after.total).toBe(Math.round(clean + after.landfill));
   });
 
   it('a street pile counts where it lies', () => {
     const { state } = street();
     state.waste.street.push({ tile: (ROW + 2) * state.world.width + 25, amount: 30 });
     expect(at(state, 25, ROW + 2).garbage).toBeLessThan(0);
+    expect(at(state, 25, ROW + 3).garbage).toBe(0);
     expect(at(state, 10).garbage).toBe(0);
   });
 
-  it('landfill zoning is a local nuisance of R and C, falling with distance, gone when dezoned', () => {
+  it('a landfill is a NIMBY of R and C (−100 within 32, BALANCE §13 P), summed with the parks and capped like them', () => {
     const state = blankGame();
-    const y = ROW + 8;
-    expect(run(state, { type: 'zoneLandfill', rect: { x: 10, y, w: 1, h: 1 } }).result.ok).toBe(true);
-    const L = BALANCE.waste.landfill.desirability;
-    const values = [1, 2, 3, 4].map((d) => at(state, 10 + d, y).landfill);
-    expect(values[0]).toBeCloseTo((L.penalty * L.radius) / (L.radius + 1));
-    expect(values[3]).toBe(0);
-    expect(values[0]!).toBeLessThan(values[1]!);
-    setZone(state.world, y * state.world.width + 12, ZoneType.I, 'low');
-    expect(at(state, 12, y).landfill).toBe(0);
-    expect(run(state, { type: 'dezone', rect: { x: 10, y, w: 1, h: 1 } }).result.ok).toBe(true);
-    expect(at(state, 11, y).landfill).toBe(0);
+    expect(run(state, { type: 'zoneLandfill', rect: { x: 0, y: 0, w: 2, h: 2 } }).result.ok).toBe(true);
+    const { strength, radius } = BALANCE.sanitation.landfill.nimby;
+    const cap = BALANCE.parks.cap;
+    // Along row 1, x tiles from its edge at x 1: at the floor −24 up to ~24 tiles, then −100 · (1 − d / 32).
+    expect(at(state, 20, 1).landfill).toBe(-cap.R);
+    expect(at(state, 27, 1).landfill).toBeCloseTo(strength * (1 - 26 / radius), 9);
+    expect(at(state, 29, 1).landfill).toBeCloseTo(strength * (1 - 28 / radius), 9);
+    expect(at(state, 31, 1).landfill).toBeCloseTo(strength * (1 - 30 / radius), 9);
+    expect(at(state, 31, 31).landfill).toBe(0); // 42 tiles away
+    // Shops floor at −20, industry feels none.
+    setZone(state.world, 1 * state.world.width + 20, ZoneType.C, 'low');
+    setZone(state.world, 1 * state.world.width + 21, ZoneType.I, 'low');
+    expect(at(state, 20, 1).landfill).toBe(-cap.C);
+    expect(at(state, 21, 1).landfill).toBe(0);
+    // A park lifts what the landfill takes, in one capped sum: where both reach, the park makes up for part.
+    stampBuilding(state, { kind: 'park', x: 29, y: ROW });
+    recomputeUtilities(state);
+    const nearPark = at(state, 29, ROW);
+    expect(nearPark.parks).toBe(cap.R);
+    expect(nearPark.landfill).toBeCloseTo(strength * (1 - Math.hypot(28, ROW - 1) / radius), 9);
+    expect(nearPark.parks + nearPark.landfill).toBeGreaterThan(0);
+    // Gone with the zone.
+    expect(run(state, { type: 'dezone', rect: { x: 0, y: 0, w: 2, h: 2 } }).result.ok).toBe(true);
+    expect(at(state, 27, 1).landfill).toBe(0);
   });
 });

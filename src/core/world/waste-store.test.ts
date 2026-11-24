@@ -20,7 +20,7 @@ describe('waste mass bounds (P2-00)', () => {
     expect(b.cityMonth * MONTHS_IN_1000_YEARS).toBeLessThan(MAX_STORED_MASS);
     expect(b.cityMonth * MONTHS_IN_1000_YEARS * 1000).toBeLessThan(Number.MAX_SAFE_INTEGER);
     // Landfill numbers fit one place, the milli-unit remainder fits Uint16.
-    expect(BALANCE.waste.landfill.capacityPerTile).toBeLessThan(MAX_STORED_MASS);
+    expect(BALANCE.sanitation.landfill.capacityPerTile).toBeLessThan(MAX_STORED_MASS);
     expect(BALANCE.waste.fixedPoint - 1).toBeLessThan(0xffff);
   });
 

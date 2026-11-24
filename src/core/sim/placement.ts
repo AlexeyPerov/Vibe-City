@@ -176,7 +176,7 @@ export interface LandfillTerms {
 }
 
 export function landfillTerms(funding: Readonly<FundingLevels>): LandfillTerms {
-  const { capacityPerTile, intakePerTile } = BALANCE.waste.landfill;
+  const { capacityPerTile, intakePerTile } = BALANCE.sanitation.landfill;
   const { zoneCost, upkeepPerTile } = BALANCE.money.landfill;
   return {
     cost: zoneCost,
@@ -207,7 +207,7 @@ export interface LandfillOutlook {
 
 /** What zoning `tiles` (that are not landfill yet) as landfill would add. */
 export function landfillOutlook(state: GameState, tiles: readonly TileIndex[]): LandfillOutlook {
-  const { capacityPerTile, intakePerTile } = BALANCE.waste.landfill;
+  const { capacityPerTile, intakePerTile } = BALANCE.sanitation.landfill;
   const { upkeepPerTile } = BALANCE.money.landfill;
   const funding = state.economy.funding.waste;
   const n = tiles.length;

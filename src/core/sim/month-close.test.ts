@@ -77,7 +77,7 @@ describe('the order of the close (ARCHITECTURE §4)', () => {
     expect([house.education, house.wasteRemainder, house.waste]).toEqual([N.education, 0, 0]);
     const kinds = stepTick(state).events.map((e) => e.kind);
     expect(house.education).toBeGreaterThan(N.education); // the school
-    expect(house.wasteRemainder).toBe(capacityOf('R', 2) * BALANCE.waste.generationMilli.R);
+    expect(house.wasteRemainder).toBe(capacityOf('R', 2) * BALANCE.sanitation.generationMilli.R);
     const order = ['wasteReport', 'monthlyBudget', 'monthStarted'].map((k) => kinds.indexOf(k as SimEvent['kind']));
     expect(order.every((k, i) => k >= 0 && (i === 0 || k > order[i - 1]!))).toBe(true);
     expect(kinds.filter((k) => k === 'wasteReport')).toHaveLength(1);

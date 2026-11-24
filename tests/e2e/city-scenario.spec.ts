@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   advance,
+  aimAt,
   collectConsoleErrors,
   funds,
   gotoGame,
@@ -17,6 +18,7 @@ import {
   snapshot,
   startDrag,
   tileInfo,
+  view,
   waitForGame,
   type Tile,
 } from './helpers.ts';
@@ -176,16 +178,20 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services and a lo
 
   await test.step('a landfill from the waste palette: price, upkeep and room before the release', async () => {
     await selectFamilyTool(page, 'waste', 'landfill');
-    const tiles = tilesOf(at(21, 9), at(23, 10));
+    // By the highway, far from the homes: a landfill is a NIMBY of homes and shops within 32 tiles (P3-09).
+    const camera = await view(page);
+    const tiles = tilesOf(at(46, 1), at(48, 2));
+    await aimAt(page, tiles[1]!, camera.zoom);
     const before = await funds(page);
     await startDrag(page, tiles[0]!, tiles.at(-1)!);
     await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(tiles.length);
     expect((await preview(page))!.cmd).toMatchObject({ type: 'zoneLandfill' });
-    await expect(page.getByTestId('tool-tooltip')).toContainText('Holds 15,000 units');
+    await expect(page.getByTestId('tool-tooltip')).toContainText('Holds 1,800 units'); // 300 a tile (SC4, P3-09)
     const cost = await tooltipCost(page);
     await page.mouse.up();
     expect(before - (await funds(page))).toBe(cost);
     for (const t of tiles) expect((await tileInfo(page, t)).zone).toBe(4);
+    await page.evaluate((c) => window.__city!.setCamera(c), { zoom: camera.zoom, x: camera.target.x, y: camera.target.y });
   });
 
   await test.step('police, fire, school and a clinic from the services palette, each for the price in the tooltip', async () => {

@@ -19,7 +19,7 @@ import {
 } from './waste.ts';
 
 const FREE = BALANCE.waste.street.freePerBuilding;
-const CAP = BALANCE.waste.landfill.capacityPerTile;
+const CAP = BALANCE.sanitation.landfill.capacityPerTile;
 
 /** 32×32, highway on row 4; a 2×2 landfill at (10, 10) with a road along its north side. */
 function landfillGame(): GameState {

@@ -1,3 +1,4 @@
+import { BALANCE } from '../config/balance.ts';
 import { describe, expect, it } from 'vitest';
 import { placeableSpec } from '../config/civic.ts';
 import { hashState } from '../hash.ts';
@@ -40,7 +41,7 @@ function city(): GameState {
   civic(state, 'waste_to_energy', 3, HIGHWAY_ROW - 4); // 4×4: tiles 3..6, 0..3
   for (let x = 13; x < 20; x++) stampBuilding(state, { kind: 'R', x, y: ROW, level: 2 });
   recomputeUtilities(state);
-  expect(run(state, { type: 'zoneLandfill', rect: { x: 20, y: ROW, w: 4, h: 1 } }).result.ok).toBe(true);
+  expect(run(state, { type: 'zoneLandfill', rect: { x: 20, y: ROW, w: 4, h: 2 } }).result.ok).toBe(true);
   return state;
 }
 
@@ -59,7 +60,8 @@ function actual(state: GameState, d: Department): { upkeep: number; working: num
   }
   if (d === 'waste') {
     const c = wasteCapacities(state);
-    return { upkeep, working: wastePlants(state).filter((p) => p.working).length, capacity: c.recycling + c.incineration + c.intake };
+    // Units a month it can collect: burning and landfill intake (P3-09: recycling lowers generation instead).
+    return { upkeep, working: wastePlants(state).filter((p) => p.working).length, capacity: c.incineration + c.intake };
   }
   return { upkeep, working: workingParks(state).length, capacity: null };
 }
@@ -88,7 +90,7 @@ describe('departmentEffect (P2-10 funding preview)', () => {
     expect(departmentEffect(state, 'parks')).toMatchObject({ buildings: 2, working: 2, capacity: null });
     const waste = departmentEffect(state, 'waste');
     expect(waste.buildings).toBe(2);
-    expect(waste.capacity).toBeGreaterThan(placeableSpec('recycling_center').capacity + placeableSpec('waste_to_energy').capacity);
+    expect(waste.capacity).toBe(placeableSpec('waste_to_energy').capacity + 8 * BALANCE.sanitation.landfill.intakePerTile);
   });
 
   it('a department unfunded now works again in the preview of a level above 0', () => {

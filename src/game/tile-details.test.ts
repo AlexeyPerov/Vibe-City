@@ -259,7 +259,7 @@ describe('describeTile: proto-2 diagnostics (P2-11)', () => {
     const { state, landfillTiles } = troubleTown();
     const i = landfillTiles[0]!;
     const tile = describeTile(state, i % state.world.width, Math.floor(i / state.world.width))!;
-    expect(tile.landfill).toMatchObject({ stored: BALANCE.waste.landfill.capacityPerTile, intakeStop: 'full', canDezone: false });
+    expect(tile.landfill).toMatchObject({ stored: BALANCE.sanitation.landfill.capacityPerTile, intakeStop: 'full', canDezone: false });
     expect(tile.growth).toBeNull();
     expect(tile.density).toBeNull();
     expect(tile.breakdown).toBeNull();

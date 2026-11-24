@@ -333,15 +333,18 @@ export function allocationIssue(a: ServiceAllocation): string | null {
   return given === served ? null : `facilities served ${given}, consumers got ${served}`;
 }
 
-// ---------------------------------------------------------------- waste (P2-05)
+// ---------------------------------------------------------------- waste (P2-05, proto-3 P3-09)
 
 /**
- * Mass report of one month close (GAME_DESIGN §5.2), whole units. `stored*` is every backlog, street
- * pile and landfill tile (`totalStoredMass`); moving waste between them is not in the balance.
+ * Mass report of one month close (GAME_DESIGN proto-3 §13), whole units. `stored*` is every backlog, street
+ * pile and landfill tile (`totalStoredMass`); moving waste between them is not in the balance, and neither is
+ * recycling: it lowers what is generated (`recycled`, a line of its own).
  */
 export interface WasteMassReport {
   storedStart: number;
+  /** Made this month after the ordinances and recycling. */
   generated: number;
+  /** Not mass: the units recycling kept from being made this month (GAME_DESIGN §13). */
   recycled: number;
   burned: number;
   decomposed: number;
@@ -351,14 +354,16 @@ export interface WasteMassReport {
   landfill: number;
   /** Moved from the street into landfills this month (transport: not in the balance). */
   landfilled: number;
+  /** Collected this month — burnt or taken by landfills: what the collection fee is paid for (P3-09). */
+  collected: number;
   /** Free landfill room after the month (every landfill tile) and the month's limits that were available. */
   landfillFree: number;
   intakeCapacity: number;
-  recyclingCapacity: number;
+  /** Units the working waste-to-energy plants could burn this month. */
   incinerationCapacity: number;
   /**
    * Of `street`: waste of sources with road access that no capacity took this month (P2-05, P2-D20) —
-   * the city lacks recycling, burning or landfill room.
+   * the city lacks burning or landfill room.
    */
   unprocessed: number;
   /** Of `street`: waste of sources without road access to the highway network — nobody can collect it. */
@@ -366,19 +371,19 @@ export interface WasteMassReport {
 }
 
 /**
- * `storedEnd = storedStart + generated − recycled − burned − decomposed`, the parts add up
- * (`street + landfill = storedEnd`, `unprocessed + unreachable = street`), recycling at most the month's
- * capacity, burning at most the incinerators' capacity, landfills taking at most their intake limit.
+ * `storedEnd = storedStart + generated − burned − decomposed` (recycling is not in it), the parts add up
+ * (`street + landfill = storedEnd`, `unprocessed + unreachable = street`, `collected = burned + landfilled`),
+ * burning at most the plants' capacity, landfills taking at most their intake limit.
  */
 export function massReportIssue(r: WasteMassReport): string | null {
   const fields = Object.entries(r) as [keyof WasteMassReport, number][];
   const bad = fields.find(([, v]) => !isWhole(v));
   if (bad) return `${bad[0]}: expected a whole number ≥ 0`;
-  const expected = r.storedStart + r.generated - r.recycled - r.burned - r.decomposed;
+  const expected = r.storedStart + r.generated - r.burned - r.decomposed;
   if (r.storedEnd !== expected) return `storedEnd ${r.storedEnd}, the balance says ${expected}`;
   if (r.street + r.landfill !== r.storedEnd) return 'street + landfill differs from storedEnd';
   if (r.unprocessed + r.unreachable !== r.street) return 'unprocessed + unreachable differs from street';
-  if (r.recycled > r.recyclingCapacity) return `recycled ${r.recycled} over the capacity ${r.recyclingCapacity}`;
+  if (r.collected !== r.burned + r.landfilled) return 'collected differs from burned + landfilled';
   if (r.burned > r.incinerationCapacity) return `burned ${r.burned} over the capacity ${r.incinerationCapacity}`;
   return r.landfilled <= r.intakeCapacity ? null : `landfilled ${r.landfilled} over the intake ${r.intakeCapacity}`;
 }

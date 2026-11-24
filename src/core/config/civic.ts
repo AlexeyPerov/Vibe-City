@@ -8,8 +8,9 @@
 //
 // Until their proto-3 owners rewrite the systems, the proto-2 rules read the record's bridge fields
 // (`buildDays`, `needs`, `powerUse`, `waterUse`, `capacity`, DECISIONS P3-D09; the four services left `capacity`
-// and `reach` with P3-05–P3-07, parks `reach` and the plants `pollution` with P3-08: SC4 `parkEffect` and `air`),
-// derived here from the SC4 numbers through `BALANCE.bridge`. Pure data: no procgen or render imports.
+// and `reach` with P3-05–P3-07, parks `reach` and the plants `pollution` with P3-08: SC4 `parkEffect` and `air`;
+// the waste plants their proto-2 capacity and needs with P3-09: `sanitation`), derived here from the SC4 numbers
+// through `BALANCE.bridge`. Pure data: no procgen or render imports.
 // R/C/I are not here: they grow, and their numbers are the stage tables of `BALANCE.buildings`.
 
 import type { AirSource, CoverageNumbers, ParkEffect, ParkNumbers, PlacesNumbers, StationNumbers } from './balance-proto3.ts';
@@ -113,8 +114,9 @@ export interface PlaceableSpec {
   powerUse: number;
   waterUse: number;
   /**
-   * Output at 100 % in proto-2 units: power or water of a utility (network units), waste units a month of
-   * a waste plant; 0 for parks and the four services (police and fire: a coverage field of `strength` and
+   * Capacity at 100 %: power or water of a utility in proto-2 network units (bridge until P3-10); of a waste plant
+   * (P3-09, `sanitation`) the residents a recycling centre serves (25 000) or the units a month the waste-to-energy
+   * plant burns (500); 0 for parks and the four services (police and fire: a coverage field of `strength` and
    * `radius` since P3-05, P3-06; schools and health: `places` within `radius` since P3-07).
    */
   capacity: number;
@@ -188,8 +190,6 @@ function base(n: Common, needs: PlaceableSpec['needs'], buildDays: number, draws
   };
 }
 
-/** Recycling and the waste-to-energy plant need a road, power and water (bridge until P3-09). */
-const NEEDS_ALL = { road: true, power: true, water: true } as const;
 /**
  * Police, fire, schools and health work without a road, power and water (GAME_DESIGN proto-3 §10–§12,
  * P3-05–P3-07); they still draw them when they can.
@@ -276,18 +276,22 @@ function stationSpecs(): PlaceableSpec[] {
     });
   }
   const { recycling_center: recycling, waste_to_energy: wte } = CAT.waste;
+  const S = BALANCE.sanitation;
+  // P3-09: waste buildings other than the landfill stop without power (BALANCE §14 P, research 04 «Водные и мусорные
+  // здания, кроме свалки, без питания не работают») and need a road (the waste comes by it); water they draw
+  // when they get it, like the services. The waste-to-energy plant is a power plant: a road, no power.
   out.push({
-    ...base({ ...recycling, kind: 'recycling_center', role: 'waste' }, NEEDS_ALL, BR.buildDays.waste),
+    ...base({ ...recycling, kind: 'recycling_center', role: 'waste' }, NEEDS_POWER, BR.buildDays.waste, DRAWS_ALL),
     air: nonzeroAir(recycling.air),
-    capacity: BR.recyclingCapacity,
+    capacity: S.recycling.residents,
   });
   out.push({
-    ...base({ ...wte, kind: 'waste_to_energy', role: 'waste' }, NEEDS_ALL, BR.buildDays.waste),
-    // A power plant (GAME_DESIGN §3): its funding scales the waste it burns and the power it gives (P3-09, P3-10).
+    ...base({ ...wte, kind: 'waste_to_energy', role: 'waste' }, NEEDS_ROAD, BR.buildDays.waste, { power: false, water: true }),
+    // A power plant (GAME_DESIGN §3): its funding scales the waste it burns, and so the power it gives (P3-09).
     buildingFunding: true,
     output: { resource: 'power', amount: wte.output },
     air: nonzeroAir(wte.air),
-    capacity: BR.burnCapacity,
+    capacity: S.burning.perMonth,
   });
   return out;
 }

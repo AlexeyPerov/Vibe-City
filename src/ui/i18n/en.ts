@@ -103,6 +103,7 @@ const issues: Record<IssueCode, string> = {
   special_zone: 'Landfill: free it and remove the zone first',
   buildings_in_way: 'Buildings in the way: hold Shift to replace them',
   landfill_not_empty: 'The landfill still holds waste: it can be cleared only once the waste has decomposed',
+  landfill_block: 'A landfill goes in blocks of at least 2×2 tiles',
   unknown_building: 'That building is no longer there',
   no_own_funding: 'This building has no funding of its own: its department sets it',
   loan_amount: `A loan is ${formatMoney(BALANCE.loans.min)}–${formatMoney(BALANCE.loans.max)} in steps of ${formatMoney(BALANCE.loans.step)}`,

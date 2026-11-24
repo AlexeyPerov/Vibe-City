@@ -15,7 +15,8 @@ import { formatCount, formatMoney, formatSigned } from '../format.ts';
 import { kindTitle } from './kinds.ts';
 
 const RADIUS = BALANCE.roads.accessRadius;
-const landfill = { ...BALANCE.waste.landfill, ...BALANCE.money.landfill };
+const landfill = { ...BALANCE.sanitation.landfill, ...BALANCE.money.landfill };
+const S = BALANCE.sanitation;
 const { zoneCost } = BALANCE.money;
 const { maxStage } = BALANCE.density;
 const plural = (n: number, one: string, many: string): string => `${formatCount(n)} ${n === 1 ? one : many}`;
@@ -63,7 +64,7 @@ export const newToolCosts = {
 } as const satisfies Partial<Record<ToolId, string>>;
 
 const spec = placeableSpec;
-const NEEDS_ALL = 'needs a road, power and water';
+const NEEDS_ROAD_POWER = 'needs a road and power';
 /** Police, fire, schools and health (P3-05–P3-07). */
 const WORKS_WITHOUT = 'works without a road, power or water';
 /** Residents per patient (AP-22). */
@@ -95,9 +96,9 @@ export const newToolHints = {
   'place-fire': `Puts out fires: strength ${formatCount(spec(placed('place-fire')).strength)} at its centre, ${formatCount(spec(placed('place-fire')).strengthEdge)} at ${spec(placed('place-fire')).radius} tiles; works without power or water, without a road at 80%`,
   'place-school': `Teaches ${formatCount(spec(placed('place-school')).places)} pupils from homes within ${spec(placed('place-school')).radius} tiles of its centre; ${WORKS_WITHOUT}`,
   'place-hospital': `Treats ${formatCount(spec(placed('place-hospital')).places)} patients (one in ${PER_PATIENT} residents) within ${spec(placed('place-hospital')).radius} tiles of its centre; ${WORKS_WITHOUT}`,
-  landfill: `Drag a rectangle. A tile holds ${formatCount(landfill.capacityPerTile)} units of waste and takes ${formatCount(landfill.intakePerTile)} a month; needs a road. It cannot be cleared while it holds waste`,
-  'place-recycling': `Recycles up to ${formatCount(spec(placed('place-recycling')).capacity)} units of new waste a month for the whole road network; ${NEEDS_ALL}`,
-  'place-incinerator': `Burns up to ${formatCount(spec(placed('place-incinerator')).capacity)} units of waste a month for the whole road network and pollutes; ${NEEDS_ALL}`,
+  landfill: `Drag a block of ${landfill.minBlock}×${landfill.minBlock} tiles or more. A tile holds ${formatCount(landfill.capacityPerTile)} units of waste and takes ${formatCount(landfill.intakePerTile)} a month; needs a road. Homes and shops within ${landfill.nimby.radius} tiles dislike it. It cannot be cleared while it holds waste`,
+  'place-recycling': `Takes ${Math.round(S.recycling.share * 100)}% off the whole city's waste while there are at most ${formatCount(spec(placed('place-recycling')).capacity)} residents a centre; ${NEEDS_ROAD_POWER}`,
+  'place-incinerator': `Burns up to ${formatCount(spec(placed('place-incinerator')).capacity)} units of waste a month for the whole road network and pollutes; the next month gives ${formatCount(S.burning.mwhPerUnit)} MWh for every unit burnt, up to ${formatCount(spec(placed('place-incinerator')).output?.amount ?? 0)}; needs a road`,
 } as const satisfies Partial<Record<ToolId, string>>;
 
 const familyNames: Record<ToolFamily, string> = { parks: 'Parks', services: 'Services', waste: 'Waste' };
@@ -128,8 +129,8 @@ const capacityLines: Partial<Record<KindRole, (capacity: string, radius: number,
   health: (c, r) => `Treats ${c} patients within ${formatCount(r)} tiles of its centre`,
   waste: (c, _r, kind) =>
     spec(kind).output === null
-      ? `Recycles up to ${c} units of new waste a month, whole road network`
-      : `Burns up to ${c} units a month, whole road network; pollutes nearby`,
+      ? `Takes ${Math.round(S.recycling.share * 100)}% off the whole city's waste while there are at most ${c} residents a centre`
+      : `Burns up to ${c} units a month, whole road network, for ${formatCount(S.burning.mwhPerUnit)} MWh a unit the next month; pollutes nearby`,
 };
 
 const departmentNames: Record<Department, string> = {
@@ -298,11 +299,11 @@ export const toolTexts = {
     const who = harmed(h);
     return who ? `Its industry will pollute ${who}: up to ${formatSigned(-h.most)} desirability at stage ${h.stage}` : null;
   },
-  /** New landfill: its nuisance to homes, shops and lots within its radius. */
+  /** New landfill: its NIMBY on homes, shops and lots within its radius (P3-09: SC4 −100 within 32, capped with the parks). */
   landfillNuisance: (h: DesirabilityHarm): string | null => {
     const who = harmed(h);
     return who
-      ? `Nuisance to ${who} within ${landfill.desirability.radius} tiles: up to ${formatSigned(-h.most)} desirability`
+      ? `Nuisance to ${who} within ${landfill.nimby.radius} tiles: up to ${formatSigned(-h.most)} desirability`
       : null;
   },
   /** A service building: how many more it would serve now, against how many in its reach go without. */

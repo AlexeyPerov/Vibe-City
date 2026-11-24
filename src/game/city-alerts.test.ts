@@ -129,7 +129,7 @@ describe('CityAlerts (P2-11)', () => {
     town.state.waste.landfill = town.landfillTiles
       .slice()
       .sort((a, b) => a - b)
-      .map((tile) => ({ tile, stored: BALANCE.waste.landfill.capacityPerTile - 2, remainder: 0 }));
+      .map((tile) => ({ tile, stored: BALANCE.sanitation.landfill.capacityPerTile - 2, remainder: 0 }));
     expect(keys(close(watch, town.state))).toEqual(['landfill_filling']);
     expect(close(watch, town.state)).toEqual([]);
   });

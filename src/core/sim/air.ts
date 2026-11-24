@@ -5,10 +5,11 @@
 // edge. Sources, in this order:
 // - buildings in id order: active R/C/I by zone and stage (`air.zones`), active catalog kinds with SC4 `air` —
 //   power plants, the pump, and finished parks, which clean (negative strength) whatever their road or funding;
-// - waste handling (`wastePollutionSources`, waste-effects.ts — the input P3-09 owns): recycling and the
-//   waste-to-energy plant while they work, landfill tiles by fill (proto-2 until P3-09, X39);
+// - waste handling (`wastePollutionSources`, waste-effects.ts): recycling and the waste-to-energy plant while
+//   they work; landfills emit nothing (X39, P3-09);
 // - trees: −2 a tree tile within `air.trees.radius` of a tile, at most −7 (BALANCE §17 P).
-// The ordinances multiply the positive sources: `airPollution` all of them, `landfillAir` the landfill tiles.
+// The ordinances multiply the positive sources: `airPollution` all of them. `landfillAir` (Landfill Gas Recovery)
+// has nothing to scale since landfills have no air (P3-09, DECISIONS P3-D21).
 //
 // Derived, never saved: the `pollution` layer (map, health, inspector) keeps the month close's sum rounded and
 // clamped to 0..`air.layerMax`; desirability reads the signed value (clean air from trees and parks is a plus).
@@ -58,14 +59,13 @@ export function buildingAirOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | '
   return { strength: spec.air.strength, radius: spec.air.radius };
 }
 
-/** What `ordinanceFactor` gives the positive sources now: every source, and landfill tiles on top. */
+/** What `ordinanceFactor` gives the positive sources now: every source (landfills have none, X39). */
 export interface AirFactors {
   all: number;
-  landfill: number;
 }
 
 export function airFactors(state: GameState): AirFactors {
-  return { all: ordinanceFactor(state, 'airPollution'), landfill: ordinanceFactor(state, 'landfillAir') };
+  return { all: ordinanceFactor(state, 'airPollution') };
 }
 
 /** A source scaled by the ordinances: a positive one × `factor`, a cleaning one as it is. */
@@ -75,7 +75,7 @@ function scaled(strength: number, factor: number): number {
 
 /**
  * Every source of the city now with the ordinances applied, in the order the field sums them: buildings in id
- * order, then waste handling (plants, then landfill tiles). Trees are not sources: `airField` adds them per tile.
+ * order, then the working waste plants. Trees are not sources: `airField` adds them per tile.
  */
 export function airSources(state: GameState, factors: AirFactors = airFactors(state)): AirSource[] {
   const out: AirSource[] = [];
@@ -85,8 +85,7 @@ export function airSources(state: GameState, factors: AirFactors = airFactors(st
     out.push({ x: b.x, y: b.y, w: b.w, h: b.h, strength: scaled(own.strength, factors.all), radius: own.radius });
   }
   for (const s of wastePollutionSources(state)) {
-    const factor = s.landfill ? factors.all * factors.landfill : factors.all;
-    out.push({ x: s.x, y: s.y, w: s.w, h: s.h, strength: scaled(s.strength, factor), radius: s.radius });
+    out.push({ x: s.x, y: s.y, w: s.w, h: s.h, strength: scaled(s.strength, factors.all), radius: s.radius });
   }
   return out;
 }

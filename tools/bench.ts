@@ -6,7 +6,7 @@
 //   stress-128 are the dense worst cases with services, waste plants and loaded landfills), optionally
 //   under pressure (P2-13): `overload` — the four service departments at 25 % funding, every facility
 //   at its limit; `backlog` — waste collection unfunded, street backlogs grow everywhere;
-//   `landfill-full` — every landfill tile full, nothing is accepted and full landfills pollute.
+//   `landfill-full` — every landfill tile full, nothing is accepted beyond what decomposes (P3-09: no landfill air).
 // Then `--warmup` untimed days (JIT, caches), then `--ticks` days with every system timed: the whole
 // tick, ordinary ticks apart from month ends (PLAN §7 budgets p95 of both), each daily system and each
 // monthly step. Then the service allocation of the city (facilities, admissible pairs against
@@ -158,7 +158,7 @@ function applyPressure(state: GameState, pressure: Pressure): void {
     // No command fills a landfill: the store is set directly (a bench-only city). Every landfill tile
     // holds its capacity, so nothing is accepted and every tile pollutes at full strength.
     const { zone, width } = state.world;
-    const full = BALANCE.waste.landfill.capacityPerTile;
+    const full = BALANCE.sanitation.landfill.capacityPerTile;
     state.waste.landfill = [];
     for (let i = 0; i < zone.length; i++) if (zone[i] === ZoneType.Landfill) state.waste.landfill.push({ tile: i, stored: full, remainder: 0 });
     if (state.waste.landfill.length === 0) throw new Error(`landfill-full: the city (${width}×${width}) has no landfill`);

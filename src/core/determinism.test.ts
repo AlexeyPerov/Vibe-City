@@ -34,7 +34,9 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   [15, { type: 'setTaxRate', zone: 'C', rate: 5 }],
   [20, { type: 'setFunding', department: 'parks', level: 50 }], // P2-03: the park effect halves at once
   [25, { type: 'takeLoan', amount: 10_000 }], // P2-03: repaid at every close from this month on
-  [35, { type: 'zoneLandfill', rect: { x: 11, y: 25, w: 3, h: 2 } }], // P2-05/P2-06: collection from the first close
+  // P2-05/P2-06: collection from the first close; at the far end of the road, away from the homes: P3-09 a landfill is
+  // a NIMBY within 32 tiles.
+  [35, { type: 'zoneLandfill', rect: { x: 48, y: 21, w: 3, h: 2 } }],
   [40, { type: 'zone', rect: { x: 6, y: 30, w: 4, h: 6 }, zone: 'I', density: 'medium' }],
   [100, { type: 'dezone', rect: { x: 11, y: 10, w: 2, h: 2 } }],
   [200, { type: 'setTaxRate', zone: 'I', rate: 14 }],

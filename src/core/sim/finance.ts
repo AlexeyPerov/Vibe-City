@@ -12,6 +12,7 @@ import { RoadType, STAGE_KEYS, ZONE_KEYS, ZoneType, type BuildingKind, type Stag
 import type { Building } from '../world/buildings.ts';
 import { fundingOf } from './funding.ts';
 import { ordinanceUpkeep } from './ordinances.ts';
+import { collectionFeeUpkeep } from './waste.ts';
 
 // ---------------------------------------------------------------- funding
 
@@ -52,7 +53,7 @@ export function buildingUpkeepOf(state: GameState, b: Pick<Building, 'kind' | 'f
 
 /**
  * Working capacity of something with `nominal` capacity at `funding` percent, linear: whole units, rounded
- * down. Waste plants and landfills (until P3-09); schools and health follow their curves (`servicePlaces`).
+ * down. Waste plants and landfill intake (AP-17, P3-09); schools and health follow their curves (`servicePlaces`).
  */
 export function effectiveCapacity(nominal: number, funding: number): number {
   return Math.floor((nominal * funding) / 100);
@@ -81,8 +82,16 @@ export interface UpkeepItem {
   amount: number;
 }
 
+/**
+ * What the month close knows that a source cannot read from the state: the units the waste step of the same
+ * close collected (P3-09, the collection fee). Absent outside a close: a source then estimates the coming month.
+ */
+export interface CloseFacts {
+  collected: number;
+}
+
 /** Lists what one part of the city costs, item by item. */
-export type UpkeepSource = (state: GameState, add: (item: UpkeepItem) => void) => void;
+export type UpkeepSource = (state: GameState, add: (item: UpkeepItem) => void, close?: CloseFacts) => void;
 
 /** Ordinary road tiles (the highway is free). */
 export function countRoadTiles(state: GameState): number {
@@ -119,8 +128,9 @@ export function countLandfillTiles(state: GameState): number {
 }
 
 /**
- * Landfills (GAME_DESIGN §5.3, proto-3 §2): `money.landfill.upkeepPerTile` for every landfill tile whatever
- * it holds, scaled by waste funding like a department object; one item for the whole zone.
+ * Landfills (GAME_DESIGN proto-3 §2, §13): `money.landfill.upkeepPerTile` for every landfill tile whatever
+ * it holds, scaled by waste funding like a department object; one item for the whole zone. The collection
+ * fee is another item of the waste line (`collectionFeeUpkeep`, P3-09).
  */
 export const landfillUpkeep: UpkeepSource = (state, add) => {
   const tiles = countLandfillTiles(state);
@@ -129,21 +139,23 @@ export const landfillUpkeep: UpkeepSource = (state, add) => {
 
 /**
  * Everything the monthly expenses consist of. A system with standing costs of its own adds one source
- * here (P3-04 the ordinances in force, `ordinanceUpkeep`; P3-09 the collection fee); the close, the
- * inspector and the forecast all read this list.
+ * here (P3-04 the ordinances in force, `ordinanceUpkeep`; P3-09 the collection fee, `collectionFeeUpkeep` —
+ * waste.ts, a hoisted function: the import cycle is safe); the close, the inspector and the forecast all read
+ * this list.
  */
-export const UPKEEP_SOURCES: readonly UpkeepSource[] = [roadUpkeep, buildingUpkeep, landfillUpkeep, ordinanceUpkeep];
+export const UPKEEP_SOURCES: readonly UpkeepSource[] = [roadUpkeep, buildingUpkeep, landfillUpkeep, collectionFeeUpkeep, ordinanceUpkeep];
 
 /**
  * The month's upkeep by line before rounding: every item of every source at the current funding, summed
- * exactly. `operatingExpenses` rounds each line once; a preview takes the change of a rounded line.
+ * exactly. `operatingExpenses` rounds each line once; a preview takes the change of a rounded line. `close`:
+ * what the month close knows (the units collected); without it the collection fee is the coming month's estimate.
  */
-export function exactExpenses(state: GameState): Record<ExpenseLine, number> {
+export function exactExpenses(state: GameState, close?: CloseFacts): Record<ExpenseLine, number> {
   const out = emptyExpenses();
   const add = (item: UpkeepItem): void => {
     out[item.line] += item.amount;
   };
-  for (const source of UPKEEP_SOURCES) source(state, add);
+  for (const source of UPKEEP_SOURCES) source(state, add, close);
   return out;
 }
 
@@ -151,10 +163,10 @@ export function exactExpenses(state: GameState): Record<ExpenseLine, number> {
  * Operating expenses of a month by line: the exact upkeep of every source at the current funding summed
  * per line and rounded once (`roundMoney`, P3-D04: 7 road tiles cost 1, 4 cost 0, 1 000 cost 100; no
  * remainder carries over), plus `interest` on the loan line. Whole dollars. Pure: the forecast calls it
- * for future months too.
+ * for future months too. `close`: what the month close knows (`exactExpenses`).
  */
-export function operatingExpenses(state: GameState, interest = 0): Record<ExpenseLine, number> {
-  const out = exactExpenses(state);
+export function operatingExpenses(state: GameState, interest = 0, close?: CloseFacts): Record<ExpenseLine, number> {
+  const out = exactExpenses(state, close);
   for (const line of EXPENSE_LINES) out[line] = roundMoney(out[line]);
   out.loanInterest += interest;
   return out;

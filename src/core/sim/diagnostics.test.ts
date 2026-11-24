@@ -26,6 +26,7 @@ import { recomputeUtilities } from './utilities.ts';
 import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 
 const W = BALANCE.waste;
+const L = BALANCE.sanitation.landfill;
 
 describe('zoneDiagnostics (P2-11)', () => {
   it('services, indicators and backlog come from the allocation, the risks and the indicator targets', () => {
@@ -235,20 +236,19 @@ describe('landfillDiagnostics (P2-11)', () => {
     const far = 20 * state.world.width + 20;
     setZone(state.world, i, ZoneType.Landfill);
     setZone(state.world, far, ZoneType.Landfill);
-    state.waste.landfill = [{ tile: i, stored: 1000, remainder: 0 }];
+    state.waste.landfill = [{ tile: i, stored: 200, remainder: 0 }];
     const d = landfillDiagnostics(state, i)!;
     expect(d).toMatchObject({
-      stored: 1000,
-      capacity: W.landfill.capacityPerTile,
-      free: W.landfill.capacityPerTile - 1000,
+      stored: 200,
+      capacity: L.capacityPerTile,
+      free: L.capacityPerTile - 200,
       access: true,
-      intakeLimit: W.landfill.intakePerTile,
+      intakeLimit: L.intakePerTile,
       intakeStop: null,
-      // 1.5% of 1000 is 15 in a month it takes waste; in a month it takes none, the floor of 25 (P2-D30, P2-D41).
-      decayTaking: 15,
-      decayIdle: W.landfill.decayMinPerTile,
-      decayPermille: W.landfill.decayPermille,
-      decayMin: W.landfill.decayMinPerTile,
+      // 7 % of 200 is 14 whether it takes waste or not (P3-09: the floor of P2-D41 is gone), at most 15.
+      decay: 14,
+      decayPermille: L.decayPermille,
+      decayMax: L.decayMaxPerTile,
       canDezone: false,
       tiles: 2,
     });
@@ -259,7 +259,7 @@ describe('landfillDiagnostics (P2-11)', () => {
 
     // Months to empty: the decomposition of the month step, run until nothing is left.
     const months = d.monthsToEmpty!;
-    expect(months).toBe(monthsToEmpty(1000, 0));
+    expect(months).toBe(monthsToEmpty(200, 0));
     let m = 0;
     while (state.waste.landfill.length > 0) {
       decomposeLandfills(state);
@@ -272,10 +272,10 @@ describe('landfillDiagnostics (P2-11)', () => {
     const state = blankGame();
     const i = (HIGHWAY_ROW + 1) * state.world.width + 3;
     setZone(state.world, i, ZoneType.Landfill);
-    state.waste.landfill = [{ tile: i, stored: W.landfill.capacityPerTile, remainder: 0 }];
-    expect(landfillDiagnostics(state, i)).toMatchObject({ intakeStop: 'full', intakeLimit: 0, fill: 1 });
-    expect(monthsToEmpty(W.landfill.capacityPerTile, 0, 10)).toBeNull();
-    // A full tile empties in about eight years once it stops taking waste (P2-D30), not decades.
-    expect(monthsToEmpty(W.landfill.capacityPerTile, 0)).toBe(94);
+    state.waste.landfill = [{ tile: i, stored: L.capacityPerTile, remainder: 0 }];
+    expect(landfillDiagnostics(state, i)).toMatchObject({ intakeStop: 'full', intakeLimit: 0, fill: 1, decay: 15 });
+    expect(monthsToEmpty(L.capacityPerTile, 0, 10)).toBeNull();
+    // A full tile empties in about seven years once it stops taking waste (SC4: ~6–7, BALANCE §16 D).
+    expect(monthsToEmpty(L.capacityPerTile, 0)).toBe(89);
   });
 });

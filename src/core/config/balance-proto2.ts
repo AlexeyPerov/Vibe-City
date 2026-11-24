@@ -54,34 +54,18 @@ export const PROTO2_BALANCE = {
 
   // Local fires: `fire` in balance-proto3.ts (P3-06: flammability, hotspots, putting out by the fire field).
 
-  /** Waste (GAME_DESIGN §5). Owner: P2-05. One unit ≈ one tonne; mass is whole units plus a fixed-point remainder. */
+  /**
+   * Waste (GAME_DESIGN §5). Owner: P2-05. One unit ≈ one tonne; mass is whole units plus a fixed-point remainder.
+   * Proto-3 P3-09 moved generation, landfills, recycling and burning to `sanitation` (balance-proto3.ts: SC4
+   * numbers); the street backlog of proto-2 stays (GAME_DESIGN proto-3 §13: overflow stays at its source).
+   */
   waste: {
     /** Milli-units in one unit: generation and decomposition keep `< fixedPoint` remainders. */
     fixedPoint: 1000,
-    /** Generation a month, milli-units per unit of capacity (resident or job) of an active building. */
-    generationMilli: { R: 40, C: 60, I: 120 },
     /**
      * Street backlog of a building up to `freePerBuilding` units is harmless; every unit above costs health and
-     * adds fire risk. Its desirability term is `desirability.curves.garbage` in balance-proto3.ts (P3-08).
+     * adds fire risk. Its desirability term is `desirability.curves.garbage` in balance-proto3.ts (P3-08, P3-09).
      */
     street: { freePerBuilding: 4, healthPer: -1, healthMax: -20, fireRiskPer: 1, fireRiskMax: 20 },
-    landfill: {
-      // Zoning price and upkeep per tile: `money.landfill` (balance-proto3.ts, P3-01).
-      /** Units one tile holds and accepts a month (× waste funding). */
-      capacityPerTile: 2500,
-      intakePerTile: 50,
-      /** Share of the stored mass that decomposes a month, per mille (15 = 1.5%)... */
-      decayPermille: 15,
-      /**
-       * ...but at least this many units of a tile a month (P2-12, P2-D30): the share alone leaves a long
-       * tail (a full tile would take ~46 years to empty); with the floor it empties in ~8 years.
-       */
-      decayMinPerTile: 25,
-      /** Pollution source of a tile at full load, scaling with its fill; nuisance to nearby R/C. */
-      pollution: { strengthFull: 30, radius: 4 },
-      desirability: { radius: 3, penalty: -8 },
-    },
-    /** Recycling takes at most this share of the month's new waste (and its capacity × funding). */
-    recycling: { maxShare: 0.4 },
   },
 } as const;

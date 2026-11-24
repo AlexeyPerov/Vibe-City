@@ -62,15 +62,17 @@ export function facilityStatus(state: GameState, b: Building): FacilityStatus {
 export type FacilityShortage = 'no_road' | 'no_power' | 'no_water';
 
 /**
- * What a finished civic building that works without them lacks now (GAME_DESIGN proto-3 §10–§12: police,
- * fire, schools and health work without a road, power and water, "the status shows the shortage"): no road
- * connected to the highway within reach, no power or no water it would draw (`consumptionOf`). A need of its
- * catalog record is not listed here — missing, it stops the building (`facilityStatus`). Empty while it is
- * being built.
+ * What a finished civic building that works without them lacks now (GAME_DESIGN proto-3 §10–§13: police,
+ * fire, schools and health work without a road, power and water, waste plants without water, "the status shows
+ * the shortage"): no road connected to the highway within reach, no power or no water it would draw
+ * (`consumptionOf`). A need of its catalog record is not listed here — missing, it stops the building
+ * (`facilityStatus`), and a stopped building lists nothing. Empty while it is being built.
  */
 export function facilityShortages(state: GameState, b: Building): FacilityShortage[] {
   if (!isCivicKind(b.kind) || b.state !== 'active') return [];
   const { needs } = placeableSpec(b.kind);
+  // A building a need of its record stops (a recycling centre without power, P3-09) says so by its status alone.
+  if ((needs.road || needs.power || needs.water) && facilityStatus(state, b) !== 'working' && facilityStatus(state, b) !== 'unfunded') return [];
   const out: FacilityShortage[] = [];
   if (!needs.road && !hasRoadAccess(state, b)) out.push('no_road');
   if (!needs.power && consumptionOf(b, 'power') > 0 && !hasResource(state.world, b, 'power')) out.push('no_power');

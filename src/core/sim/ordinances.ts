@@ -32,7 +32,10 @@ export type OrdinanceEffect =
   | 'flammability'
   /** Air pollution of every source (P3-08). */
   | 'airPollution'
-  /** Air pollution of landfills and waste objects (P3-08, P3-09). */
+  /**
+   * Air pollution of landfills (Landfill Gas Recovery): kept as the files give it, but landfills have no air (X39,
+   * P3-09), so nothing reads it until a system gives it a target (P3-10 may: «газовая станция работает эффективнее»).
+   */
   | 'landfillAir'
   /** Waste generation (P3-09). */
   | 'garbage'

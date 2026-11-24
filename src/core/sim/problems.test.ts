@@ -162,14 +162,14 @@ describe('cityProblems (P2-11)', () => {
     expect(waste.actions[0]).toEqual({ kind: 'build', target: 'landfill' });
     expect(waste.detail.tiles).toBe(4);
 
-    // Without water and power the fixes are a pump and a plant (a recycling centre needs both until P3-09;
-    // a clinic works without them, P3-07).
+    // Without power the fix is a plant (a recycling centre needs a road and power, P3-09; without water it works,
+    // as a clinic does without either, P3-07).
     const dry = blankGame();
     stampPlant(dry);
     civic(dry, 'recycling_center', 2, HIGHWAY_ROW + 1);
     civic(dry, 'clinic', 6, HIGHWAY_ROW + 1);
     recomputeUtilities(dry);
-    expect(find(problems(dry), 'facility_not_working', { reason: 'no_water' })).toMatchObject({ count: 1, actions: [{ kind: 'build', target: DEFAULT_WATER_KIND }] });
+    expect(problems(dry).some((p) => p.code === 'facility_not_working')).toBe(false);
     const dark = blankGame();
     civic(dark, 'recycling_center', 2, HIGHWAY_ROW + 1);
     recomputeUtilities(dark);
@@ -204,7 +204,7 @@ describe('cityProblems (P2-11)', () => {
     for (let i = 0; i < state.world.zone.length; i++) if (state.world.zone[i] === ZoneType.Landfill && state.world.access[i] !== 1) noRoad += 1;
     expect(noRoad).toBe(3);
     const p = find(problems(state), 'waste_capacity');
-    expect(p.detail).toMatchObject({ noRoad, noRoadIntake: noRoad * BALANCE.waste.landfill.intakePerTile, tiles: 7 });
+    expect(p.detail).toMatchObject({ noRoad, noRoadIntake: noRoad * BALANCE.sanitation.landfill.intakePerTile, tiles: 7 });
     expect(p.actions[0]).toEqual({ kind: 'build', target: 'road' });
     // What the tiles would take follows the waste funding, as their month limit does.
     applyDepartmentFunding(state, 'waste', 50);
@@ -226,7 +226,7 @@ describe('cityProblems (P2-11)', () => {
     // No street waste, landfills almost full: a note before the streets fill up.
     const town = troubleTown();
     for (const b of town.far) b.waste = 0;
-    town.state.waste.landfill = town.state.waste.landfill.map((c) => ({ ...c, stored: BALANCE.waste.landfill.capacityPerTile - 5 }));
+    town.state.waste.landfill = town.state.waste.landfill.map((c) => ({ ...c, stored: BALANCE.sanitation.landfill.capacityPerTile - 5 }));
     const filling = find(problems(town.state), 'landfill_filling');
     expect(filling).toMatchObject({ count: 4, amount: 20, severity: 'info' });
     expect(filling.detail.months).toBeLessThan(12);

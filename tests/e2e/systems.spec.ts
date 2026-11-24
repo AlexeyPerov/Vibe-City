@@ -167,33 +167,28 @@ test('service overload: clinics at 50% funding run out of places; full funding g
   const errors = await boot(page, 'demo-64');
   const health = async () => (await snapshot(page)).services!.services.find((s) => s.service === 'health')!;
 
-  // demo-64 (regrown by P3-08, ~18 600 residents) is ~7 % short of clinic places at 100 %; at 120 % (+10 %
-  // places, AP-17) it has places for nearly every patient within reach of a clinic: nothing to announce.
+  // demo-64 (regrown by P3-09, ~19 000 residents) is short of clinic places at 100 %; at 120 % (+10 % places,
+  // AP-17) ~3–4 % of the patients within reach of a clinic wait — under the alert's raise share (5 %,
+  // `ALERT_RULES.overload`): nothing to announce.
   await setFundingInBudget(page, 'health', 120);
   const base = await health();
   expect(base.capacity).toBeGreaterThan(base.nominal);
-  expect(base.unserved.over_capacity).toBeLessThan(0.02 * base.demand); // no overload alert now
+  expect(base.unserved.over_capacity).toBeLessThan(0.05 * base.demand); // no overload alert now
 
-  // A clinic that has places to spare now (the inspector's overload marker is the core's rule) — the one with
-  // the most need in its reach, so that half its places will not do (P3-03: the regrown demo city has calm
-  // clinics whose need half the places still cover).
-  let calm: Placed | null = null;
-  let most = 0;
-  let halfPlaces = 0;
+  // Clinics that have places to spare now (the inspector's overload marker is the core's rule), with more need
+  // in reach than half their places. At 50 % their ambulances reach half as far too (P3-07), so the one that
+  // runs out is found after the cut (P3-09: in the regrown demo city the calm clinic with the most need in
+  // reach keeps only a third of it within the halved radius).
+  const calmOnes: Placed[] = [];
   for (const h of await buildingsOfKind(page, 'clinic')) {
     await inspect(page, h);
     const f = (await snapshot(page)).selected!.building!.facility!;
-    if (!f.overloaded && (f.demandInReach ?? 0) > most) {
-      calm = h;
-      most = f.demandInReach ?? 0;
-      halfPlaces = f.nominal / 2;
-    }
+    if (f.overloaded || (f.demandInReach ?? 0) <= f.nominal / 2) continue;
+    calmOnes.push(h);
+    await expect(page.getByTestId('info-overloaded')).toHaveCount(0);
+    await expect(page.getByTestId('info-grade')).toContainText('5.0 of 5');
   }
-  expect(calm, 'a clinic with places to spare').not.toBeNull();
-  expect(most, 'need in reach of the calm clinic').toBeGreaterThan(halfPlaces);
-  await inspect(page, calm!);
-  await expect(page.getByTestId('info-overloaded')).toHaveCount(0);
-  await expect(page.getByTestId('info-grade')).toContainText('5.0 of 5');
+  expect(calmOnes.length, 'clinics with places to spare').toBeGreaterThan(0);
 
   // Funding to 50% in the budget window: half the places (and the ambulances reach half as far, P3-07);
   // the rest of the need goes unserved and the places grade falls below 5 (a strike may follow).
@@ -207,6 +202,15 @@ test('service overload: clinics at 50% funding run out of places; full funding g
   await expect(page.getByTestId('service-health-capacity')).toContainText(`${count(half.capacity)} of ${count(half.nominal)}`);
   await expect(page.getByTestId('service-health-unserved').locator('[data-reason="over_capacity"]')).toContainText(count(half.unserved.over_capacity));
   await closeServices(page);
+  let calm: Placed | null = null;
+  for (const h of calmOnes) {
+    await inspect(page, h);
+    if ((await snapshot(page)).selected!.building!.facility!.overloaded) {
+      calm = h;
+      break;
+    }
+  }
+  expect(calm, 'a calm clinic short of places at 50 %').not.toBeNull();
   await inspect(page, calm!);
   await expect(page.getByTestId('info-overloaded')).toBeVisible();
   await expect(page.getByTestId('info-funding')).toHaveText('50%');
@@ -227,7 +231,8 @@ test('service overload: clinics at 50% funding run out of places; full funding g
   const full = await health();
   expect(full.capacity).toBe(base.capacity);
   expect(full.unserved.over_capacity).toBeLessThan(0.05 * full.demand);
-  expect(full.unserved.over_capacity).toBeLessThan(half.unserved.over_capacity / 5);
+  // At 120 % ~3–4 % wait already (P3-09's demo city), a little more each month: a quarter of the 50 % shortfall.
+  expect(full.unserved.over_capacity).toBeLessThan(half.unserved.over_capacity / 4);
   await inspect(page, calm!);
   await expect(page.getByTestId('info-overloaded')).toHaveCount(0);
   // The next close does not announce it again.
@@ -293,10 +298,11 @@ test('street waste: waste funding at 0% leaves waste by the buildings; the summa
 
 test('a landfill tile holding waste refuses the dezone tool; once intake stops it decomposes as the inspector said, then the tool takes it', async ({ page }) => {
   const errors = await boot(page, 'e2e-start');
+  // The fullest tile: it loses the most a month (P3-09: 7 % of its contents, at most 15).
   const cell = await page.evaluate(() => {
     const c = window.__city!;
     const n = c.getSnapshot().mapSize;
-    const l = c.getSim().waste.landfill.find((x) => x.stored > 0)!;
+    const l = [...c.getSim().waste.landfill].sort((a, b) => b.stored - a.stored || a.tile - b.tile)[0]!;
     return { x: l.tile % n, y: Math.floor(l.tile / n), tile: l.tile, stored: l.stored };
   });
   expect(cell.stored).toBeGreaterThan(0);
@@ -306,8 +312,8 @@ test('a landfill tile holding waste refuses the dezone tool; once intake stops i
   await inspect(page, tile);
   await expect(page.getByTestId('info-landfill-stored')).toContainText(`${count(cell.stored)} of`);
   await expect(page.getByTestId('info-landfill-dezone')).toContainText('Only once empty');
-  // While it can take waste it loses only its share; the floor is for months it takes none (P2-D41).
-  await expect(page.getByTestId('info-landfill-decay')).toContainText('in a month it takes no waste');
+  // SC4's share with a ceiling, whether it takes waste or not (P3-09; the floor of P2-D41 is gone).
+  await expect(page.getByTestId('info-landfill-decay')).toContainText('7% of its contents, at most 15 a month');
 
   // Dezone over it: refused with the reason, nothing paid, the waste stays.
   await selectTool(page, 'dezone');
@@ -323,20 +329,18 @@ test('a landfill tile holding waste refuses the dezone tool; once intake stops i
   await inspect(page, tile);
   await expect(page.getByTestId('info-landfill-intake')).toHaveText('Takes nothing: waste funding is 0%');
   const landfill = (await snapshot(page)).selected!.landfill!;
-  await expect(page.getByTestId('info-landfill-decay')).toHaveText(
-    `${count(landfill.decayIdle)} units next month: 1.5% of its contents, at least 25 while it takes no waste`,
-  );
+  await expect(page.getByTestId('info-landfill-decay')).toHaveText(`${count(landfill.decay)} units next month: 7% of its contents, at most 15 a month`);
   const promised = landfill.monthsToEmpty!;
   expect(promised).toBeGreaterThan(0);
-  await expect(page.getByTestId('info-landfill-dezone')).toContainText(`empties in ~${promised} month`);
+  const when = promised < 24 ? `~${promised} month` : `~${Math.round(promised / 12)} years`;
+  await expect(page.getByTestId('info-landfill-dezone')).toContainText(`empties in ${when}`);
 
-  let months = 0;
-  while ((await stored()) > 0 && months < promised + 2) {
-    await advance(page, 30);
-    months += 1;
-  }
+  // A month before the promise it still holds a little; at the promise it is empty (the tail of 7 % is long:
+  // the months go in one step each side of it).
+  await advance(page, (promised - 1) * 30);
+  expect(await stored()).toBeGreaterThan(0);
+  await advance(page, 30);
   expect(await stored()).toBe(0);
-  expect(months).toBe(promised);
   await inspect(page, tile);
   await expect(page.getByTestId('info-landfill-dezone')).toContainText('Empty: the zone can be removed with Dezone');
 
@@ -393,11 +397,11 @@ test('a 2×2 under a lowered density: the brush takes its footprint, the buildin
 test('a local fire (e2e-fire): fires on, one month on the log reports the loss, its button finds the burnt house', async ({ page }) => {
   const errors = await boot(page, 'e2e-fire');
   // The fixture is a city of these rules with fires on (the New City default, P2-09) and no fire station;
-  // fires break out at any size since P3-06 (~970 residents, below the penalty ramp).
+  // fires break out at any size since P3-06 (~600 residents).
   const sim = await page.evaluate(() => window.__city!.getSim());
   expect(sim).toMatchObject({ options: { localFires: true }, firesAllowed: true });
-  const house: Tile = { x: 11, y: 23 }; // pinned by tools/fixtures.test.ts
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 109, kind: 'R', state: 'active' });
+  const house: Tile = { x: 22, y: 20 }; // pinned by tools/fixtures.test.ts
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 8, kind: 'R', state: 'active' });
   await inspect(page, house);
   await expect(page.getByTestId('info-building')).toContainText('Active');
   await page.keyboard.press('Escape');
@@ -408,7 +412,7 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   const fire = await notificationsOf(page, 'fire_damaged');
   expect(fire).toHaveLength(1);
   expect(fire[0]!.tile).toEqual(house);
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 109, state: 'abandoned', abandonCause: 'fire' });
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 8, state: 'abandoned', abandonCause: 'fire' });
 
   // The log keeps it (a toast would be gone after 6 s): its button takes the camera to the house.
   await aimAt(page, { x: 4, y: 4 }, 30);

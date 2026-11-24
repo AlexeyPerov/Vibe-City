@@ -114,17 +114,20 @@ describe('the four service buildings (GAME_DESIGN §3.1)', () => {
 
   it('status: the first reason wins — construction, no road, no power, no water, unfunded (what the catalog needs)', () => {
     const state = blankGame();
-    // The recycling centre still needs a road, power and water (until P3-09); the services need none.
+    // The recycling centre needs a road and power (P3-09: water it draws when it can); the services need none.
     const site = service(state, 'recycling_center', 2, ROW, { state: 'construction', readyAt: 60 });
     const remote = service(state, 'recycling_center', 2, 20); // no road within reach
     const dark = service(state, 'recycling_center', 6, ROW);
     expect([site, remote, dark].map((b) => facilityStatus(state, b))).toEqual(['construction', 'no_road', 'no_power']);
+    expect(facilityShortages(state, dark)).toEqual([]); // stopped: its status says why
     stampPlant(state);
     recomputeUtilities(state);
-    expect(facilityStatus(state, dark)).toBe('no_water');
+    expect(facilityStatus(state, dark)).toBe('working');
+    expect(facilityShortages(state, dark)).toEqual(['no_water']);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     recomputeUtilities(state);
     expect(facilityStatus(state, dark)).toBe('working');
+    expect(facilityShortages(state, dark)).toEqual([]);
     run(state, { type: 'setFunding', department: 'waste', level: 0 });
     expect(facilityStatus(state, dark)).toBe('unfunded');
     expect(facilityStatus(state, remote)).toBe('no_road'); // the earlier reason still wins

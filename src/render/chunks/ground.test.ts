@@ -175,15 +175,16 @@ describe('ground', () => {
 
   it('draws landfill as a dirt pit with a berm, narrow towards the next landfill tile', () => {
     const s = fresh();
-    run(s, { type: 'zoneLandfill', rect: { x: 2, y: 8, w: 2, h: 1 } });
+    run(s, { type: 'zoneLandfill', rect: { x: 2, y: 8, w: 2, h: 2 } });
     const mesh = buildGroundChunk(s, { x: 0, y: 0, w: 16, h: 16 });
     const pit = colorAt(mesh, 2.5, 8.5);
     const berm = colorAt(mesh, 2.03, 8.5);
     expect(pit).not.toBe(berm);
     expect(pit).not.toBe(hexOf(grassColor(42, 2, 8)));
-    // Inside the site the berm is narrower: 0.07 from the shared edge is pit already.
+    // Inside the site the berm is narrower: 0.07 from a shared edge is pit already, at the outer edge berm.
     expect(colorAt(mesh, 2.93, 8.5)).toBe(pit);
-    expect(colorAt(mesh, 2.5, 8.93)).not.toBe(pit);
+    expect(colorAt(mesh, 2.5, 8.93)).toBe(pit);
+    expect(colorAt(mesh, 2.5, 8.03)).not.toBe(pit);
     const brown = (c: string | null): boolean => {
       const [r, g, b] = (c ?? '').split(',').map(Number) as [number, number, number];
       return r > g && g > b;
@@ -235,8 +236,8 @@ describe('groundChunksFor', () => {
 
   it('rebuilds the next chunk when landfill on a chunk edge changes its neighbour’s berm', () => {
     const s = fresh();
-    run(s, { type: 'zoneLandfill', rect: { x: 16, y: 5, w: 1, h: 1 } });
-    expect(sorted(groundChunksFor(run(s, { type: 'zoneLandfill', rect: { x: 15, y: 5, w: 1, h: 1 } }), s.world))).toEqual([0, 1]);
+    run(s, { type: 'zoneLandfill', rect: { x: 16, y: 5, w: 2, h: 2 } });
+    expect(sorted(groundChunksFor(run(s, { type: 'zoneLandfill', rect: { x: 14, y: 5, w: 2, h: 2 } }), s.world))).toEqual([0, 1]);
     // An ordinary zone on the edge does not reach over.
     expect(sorted(groundChunksFor(run(s, { type: 'zone', rect: { x: 15, y: 9, w: 1, h: 1 }, zone: 'R' }), s.world))).toEqual([0]);
   });

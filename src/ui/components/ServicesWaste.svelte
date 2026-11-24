@@ -37,17 +37,19 @@
       <dt>{t.generation}</dt>
       <dd class="num" data-testid="waste-generation">
         {t.units(formatCount(Math.round(waste.generation)))}
+        {#if waste.recycledNow >= 0.5}<small>{t.recycledNow(formatCount(Math.round(waste.recycledNow)))}</small>{/if}
+      </dd>
+      <dt>{t.recycling}</dt>
+      <dd data-testid="waste-recycling">
+        <span class="num">{t.recyclingShare(caps.recycling.share)}</span>
+        <small>{t.recyclingServes(formatCount(caps.recycling.served), formatCount(caps.recycling.population))} · {t.plants(waste.recycling.buildings, ...t.recyclingCenters)}{#if waste.recycling.buildings > 0}: {statusText(waste.recycling.statuses)}{/if}</small>
       </dd>
       <dt>{t.handling}</dt>
       <dd>
         <ul class="parts">
           <li>
-            {t.recycling} <span class="num">{formatCount(caps.recycling)}</span>
-            <small>{t.recyclingCap(waste.recyclingShare)} · {t.plants(waste.recycling.buildings, ...t.recyclingCenters)}{#if waste.recycling.buildings > 0}: {statusText(waste.recycling.statuses)}{/if}</small>
-          </li>
-          <li>
             {t.incineration} <span class="num">{formatCount(caps.incineration)}</span>
-            <small>{t.plants(waste.wasteToEnergy.buildings, ...t.wasteToEnergy)}{#if waste.wasteToEnergy.buildings > 0}: {statusText(waste.wasteToEnergy.statuses)}{/if}</small>
+            <small>{t.plants(waste.wasteToEnergy.buildings, ...t.wasteToEnergy)}{#if waste.wasteToEnergy.buildings > 0}: {statusText(waste.wasteToEnergy.statuses)} · {t.powerNow(formatCount(waste.power))}{/if}</small>
           </li>
           <li>{t.intake} <span class="num" data-testid="waste-intake">{formatCount(caps.intake)}</span></li>
         </ul>

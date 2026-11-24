@@ -1,10 +1,10 @@
-// Where waste mass lives (GAME_DESIGN proto-2 §5, ARCHITECTURE §2) and the numeric bounds of it.
+// Where waste mass lives (GAME_DESIGN proto-2 §5, proto-3 §13, ARCHITECTURE §2) and the numeric bounds of it.
 // Mass is whole units (≈ tonnes) plus fixed-point remainders in milli-units (`BALANCE.waste.fixedPoint`):
 // - a building's street backlog and generation remainder are fields of its record (`Building.waste`,
 //   `Building.wasteRemainder`);
 // - waste left on a tile with no building (after demolition or fire) and the contents of landfill
 //   tiles are the sparse lists of `WasteStore` below (empty in a city without waste: nothing to save).
-// P2-05 moves mass between these places; moving never creates or destroys it (§5.2 invariant).
+// P2-05 (proto-3 P3-09) moves mass between these places; moving never creates or destroys it (§5.2 invariant).
 
 import { BALANCE } from '../config/balance.ts';
 import { ZoneType, type TileIndex } from '../types.ts';
@@ -119,7 +119,9 @@ export interface WasteBounds {
  */
 export function wasteBounds(side: number): WasteBounds {
   const { capacity } = BALANCE.buildings;
-  const { generationMilli, fixedPoint } = BALANCE.waste;
+  const { fixedPoint } = BALANCE.waste;
+  // The most a building makes: no ordinance or recycling lowers it (`sanitation.generationMilli`, P3-09).
+  const { generationMilli } = BALANCE.sanitation;
   let perTile = 0;
   let perBuilding = 0;
   let capacityPerTile = 0;

@@ -4,7 +4,8 @@
 // from a given month and adds more when the network runs low. It only issues ordinary commands.
 //
 // Proto-2 (P2-12): it zones cheap `medium` blocks until there is water and `high` ones after, raising
-// built-up blocks to `high` with `setZoneDensity` when their zone is wanted; it zones landfill rows
+// built-up blocks to `high` with `setZoneDensity` when their zone is wanted; it zones landfill 2×2 by 2×2
+// (proto-3 P3-09: blocks of at least 2×2) in blocks far from homes and shops (the landfill NIMBY reaches 32 tiles)
 // when collection falls short and may add a recycling center and a waste-to-energy plant; it builds the
 // default kind of each service (police and fire stations, primary schools, clinics — the proto-3
 // catalog, P3-00; P3-15 teaches it the rest) where the service's unserved demand is largest while a
@@ -57,9 +58,10 @@ export interface UtilityPlan {
 }
 
 /**
- * When the planner zones landfill (proto-2 §5): from `fromMonth`, whenever the landfills' monthly
- * intake is below `intakeShare` × the month's generation, or their free room below `roomMonths` months
- * of it, one more row of a landfill block. Blocks are placed like utility blocks, away from homes.
+ * When the planner zones landfill (proto-2 §5, proto-3 §13): from `fromMonth`, whenever the landfills' monthly
+ * intake is below `intakeShare` × the month's generation (after recycling) less what the plants burn, or their
+ * free room below `roomMonths` months of it, one more 2×2 of a landfill block. Landfill blocks go far from homes
+ * and shops (P3-09: the NIMBY of a landfill reaches 32 tiles), next to the landfill there is.
  * From `recyclingFrom` / `wasteToEnergyFrom` residents (null: never) one recycling center / waste-to-energy plant
  * in a utility block, once the budget's operating result can carry its upkeep.
  */
@@ -174,7 +176,8 @@ export const REASONABLE: PlannerOptions = {
   // Proto-3 (P3-08): nothing is built without power (BALANCE §10), and stage 2 needs water.
   power: { fromMonth: 0, spareShare: 0.2 },
   water: { fromMonth: 12, spareShare: 0.2 },
-  waste: { fromMonth: 6, intakeShare: 1.5, roomMonths: 24, recyclingFrom: null, wasteToEnergyFrom: null },
+  // Proto-3 (P3-09): a landfill tile holds 300 and costs 10 a month, so room for a few months ahead, not years.
+  waste: { fromMonth: 6, intakeShare: 1.2, roomMonths: 6, recyclingFrom: null, wasteToEnergyFrom: null },
   services: { fromPopulation: 1000, buildBelow: 0.9, minUse: 0.2, saveFrom: 4000, saveBelow: 0.8 },
   parks: { fromPopulation: 3000, perCivicBlock: 1, spare: 4000 },
   finance: { loan: true, loanCover: 2, trimFunding: true },
@@ -190,6 +193,27 @@ export const REASONABLE: PlannerOptions = {
   reserve: 500,
 };
 
+/** Distance between the centres of two blocks' lots, tiles. */
+function blockDistance(a: Block, b: Block): number {
+  const dx = a.rect.x + a.rect.w / 2 - (b.rect.x + b.rect.w / 2);
+  const dy = a.rect.y + a.rect.h / 2 - (b.rect.y + b.rect.h / 2);
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+/** The reach of a landfill's NIMBY (proto-3 P3-09: 32 tiles, BALANCE §13 P) and what it weighs in a block's score. */
+const NIMBY_REACH = BALANCE.sanitation.landfill.nimby.radius;
+const NIMBY_WEIGHT = 3;
+
+/** How close `block` is to the blocks of `kinds`: Σ (NIMBY reach − distance) over those within it, in tiles. */
+function closeness(layout: Layout, block: Block, uses: Map<number, BlockUse>, kinds: readonly BlockUse[]): number {
+  let sum = 0;
+  for (const [id, use] of uses) {
+    if (!kinds.includes(use)) continue;
+    sum += Math.max(0, NIMBY_REACH - blockDistance(block, layout.blocks[id]!));
+  }
+  return sum;
+}
+
 /** Lower is better. */
 function blockScore(layout: Layout, placement: Placement, use: BlockUse, block: Block, uses: Map<number, BlockUse>): number {
   const near = neighbours(layout, block).map((b) => uses.get(b.id));
@@ -197,13 +221,15 @@ function blockScore(layout: Layout, placement: Placement, use: BlockUse, block: 
   const count = (u: BlockUse): number => near.filter((x) => x === u).length;
   const countAround = (u: BlockUse): number => around.filter((x) => x === u).length;
   const { ring, along } = block;
+  // Homes and shops keep away from landfills, landfills from homes and shops (P3-09: NIMBY within 32 tiles).
+  const nimby = (kinds: readonly BlockUse[]): number => NIMBY_WEIGHT * closeness(layout, block, uses, kinds);
   switch (use) {
     case 'I':
       // Along the highway (logistics), a little away from the centre and from homes.
       return ring * 10 + Math.abs(along - 2) + 4 * countAround('R');
     case 'C':
       // Downtown at the highway entrance and shops among the homes (desirability of R), away from plants.
-      return along * 2 + (ring - 1) * 2 - 6 * count('R') + 4 * count('I') + 15 * countAround('utility') + 15 * countAround('landfill');
+      return along * 2 + (ring - 1) * 2 - 6 * count('R') + 4 * count('I') + 15 * countAround('utility') + nimby(['landfill']);
     case 'civic':
     case 'R':
       if (placement === 'industry-next-to-homes' && use === 'R') {
@@ -212,12 +238,14 @@ function blockScore(layout: Layout, placement: Placement, use: BlockUse, block: 
       // Quiet streets: not next to the highway, away from industry, plants and landfills.
       return (
         Math.abs(ring - 2) * 4 + along * 3 + (ring === 1 ? 8 : 0) + 25 * Math.min(1, count('I')) +
-        8 * countAround('I') + 40 * countAround('utility') + 40 * countAround('landfill') - 2 * count('C')
+        8 * countAround('I') + 40 * countAround('utility') + nimby(['landfill']) - 2 * count('C')
       );
     case 'utility':
-    case 'landfill':
       // Behind the industry, away from homes and shops.
       return ring * 10 + along + 30 * countAround('R') + 15 * countAround('C') + 30 * countAround('civic') - 6 * count('I');
+    case 'landfill':
+      // Far out, away from homes, shops and civic blocks (the NIMBY), next to the landfill there is.
+      return -2 * (ring * 7 + along * 7) + nimby(['R', 'C', 'civic']) - 60 * count('landfill');
   }
 }
 
@@ -525,15 +553,18 @@ export class PlannerStrategy implements Strategy {
   #landfill(ctx: StrategyContext): void {
     const plan = this.options.waste;
     if (!plan || ctx.month < plan.fromMonth) return;
+    // Generation after the ordinances and recycling (P3-09); the plants burn part of it.
     const generation = cityGenerationMilli(ctx.state) / BALANCE.waste.fixedPoint;
     if (generation === 0) return;
     const caps = wasteCapacities(ctx.state);
-    const taken = caps.recycling + caps.incineration;
-    const need = Math.max(0, generation - taken);
+    const need = Math.max(0, generation - caps.incineration);
+    // A landfill tile holds only 300 (P3-09): keep a block's worth of unzoned landfill land claimed ahead, before
+    // the zones take every block.
+    if (this.#landfillLandLeft(ctx) < LANDFILL_RESERVE_TILES) this.#claimBlock(ctx, 'landfill', false);
     if (caps.intake >= plan.intakeShare * need && caps.landfillFree >= plan.roomMonths * need) return;
-    const row = this.#landfillRow(ctx) ?? (this.#claimBlock(ctx, 'landfill', false) ? this.#landfillRow(ctx) : null);
-    if (!row) return;
-    const cmd: Command = { type: 'zoneLandfill', rect: row };
+    const chunk = this.#landfillChunk(ctx) ?? (this.#claimBlock(ctx, 'landfill', false) ? this.#landfillChunk(ctx) : null);
+    if (!chunk) return;
+    const cmd: Command = { type: 'zoneLandfill', rect: chunk };
     const r = ctx.preview(cmd);
     if (r.ok && this.#canPayEssential(ctx, r.cost)) ctx.dispatch(cmd);
   }
@@ -724,14 +755,35 @@ export class PlannerStrategy implements Strategy {
     if (best) ctx.dispatch({ type: 'setFunding', department: best.s, level: best.level });
   }
 
-  /** The first row of a landfill block that is not landfill yet. */
-  #landfillRow(ctx: StrategyContext): TileRect | null {
+  /** Tiles of the claimed landfill blocks not zoned landfill yet. */
+  #landfillLandLeft(ctx: StrategyContext): number {
     const { world } = ctx.state;
+    let left = 0;
+    for (const [id, use] of this.#uses) {
+      if (use !== 'landfill') continue;
+      for (const t of rectTiles(this.layout.blocks[id]!.rect)) if (world.zone[t.y * world.width + t.x] !== ZoneType.Landfill) left += 1;
+    }
+    return left;
+  }
+
+  /**
+   * The first 2×2 of a landfill block that is not all landfill yet (P3-09: blocks of at least 2×2), row pair by row
+   * pair; on an odd side the last 2×2 overlaps the one before it.
+   */
+  #landfillChunk(ctx: StrategyContext): TileRect | null {
+    const { world } = ctx.state;
+    const n = BALANCE.sanitation.landfill.minBlock;
     for (const [id, use] of this.#uses) {
       if (use !== 'landfill') continue;
       const r = this.layout.blocks[id]!.rect;
-      for (let y = r.y; y < r.y + r.h; y++) {
-        if (world.zone[y * world.width + r.x] !== ZoneType.Landfill) return { x: r.x, y, w: r.w, h: 1 };
+      for (let y0 = r.y; y0 < r.y + r.h; y0 += n) {
+        const y = Math.min(y0, r.y + r.h - n);
+        for (let x0 = r.x; x0 < r.x + r.w; x0 += n) {
+          const x = Math.min(x0, r.x + r.w - n);
+          for (let dy = 0; dy < n; dy++) {
+            for (let dx = 0; dx < n; dx++) if (world.zone[(y + dy) * world.width + x + dx] !== ZoneType.Landfill) return { x, y, w: n, h: n };
+          }
+        }
       }
     }
     return null;
@@ -771,6 +823,8 @@ export class PlannerStrategy implements Strategy {
   }
 }
 
+/** Unzoned landfill land the planner keeps claimed ahead (P3-09: a 6×6 block holds 10 800 units, months of a city's waste). */
+const LANDFILL_RESERVE_TILES = 16;
 /** Share of a block's lots whose buildings stand at the density's stage limit before the planner raises it. */
 const UPZONE_CAPPED = 0.4;
 /** A new civic block is claimed only if its slot reaches this many times the best existing slot. */

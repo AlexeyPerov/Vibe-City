@@ -41,8 +41,8 @@ export interface DepartmentEffect {
    * What the working buildings can do at `level`. Police: the sum of their strength at the centre
    * (coverage field, P3-05: funding curve and strike), rounded. Schools and health: the sum of their places
    * this month (P3-07: staff funding curve and strike) in pupils or patients. Waste: units a
-   * month — recycling + incineration + landfill intake (`wasteCapacities`). Parks: `null`, the park effect
-   * itself scales with `level`.
+   * month it can collect — burning + landfill intake (`wasteCapacities`; recycling lowers generation instead,
+   * P3-09). Parks: `null`, the park effect itself scales with `level`.
    */
   capacity: number | null;
   /** The department's strike now (police, fire, schools, health), `null` without one; the preview keeps it. */
@@ -110,7 +110,7 @@ export function departmentEffect(state: GameState, department: Department, level
     const plants = wastePlants(view);
     const caps = wasteCapacities(view);
     const working = plants.filter((p) => p.working).length;
-    return { department, level: shown, upkeep, buildings: plants.length, working, capacity: caps.recycling + caps.incineration + caps.intake, strike };
+    return { department, level: shown, upkeep, buildings: plants.length, working, capacity: caps.incineration + caps.intake, strike };
   }
   const parks = view.buildings.filter(isParkBuilding).length;
   return { department, level: shown, upkeep, buildings: parks, working: workingParks(view).length, capacity: null, strike };

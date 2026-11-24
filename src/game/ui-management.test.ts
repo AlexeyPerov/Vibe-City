@@ -155,7 +155,7 @@ describe('budget window: the numbers are the core numbers', () => {
         if (service) expect(service.capacity).toBe(p.capacity);
       }
       const waste = s.services!.waste.capacities;
-      expect(waste.recycling + waste.incineration + waste.intake).toBe(previews[5]!.capacity);
+      expect(waste.incineration + waste.intake).toBe(previews[5]!.capacity);
       expect(s.services!.services.find((x) => x.service === 'education')!.capacity).toBe(level === 0 ? 0 : (placeableSpec('primary_school').places * level) / 100);
       session.step(DAYS);
       const report = session.state.economy.lastMonth!;

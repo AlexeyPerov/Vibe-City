@@ -14,7 +14,7 @@ import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import { monthIndexOf } from './clock.ts';
 import { avgDesirability } from './fields.ts';
-import { cashflowOf, loansAfterPayment, loansPaymentDue, operatingExpenses, sumExpenses, taxIncome } from './finance.ts';
+import { cashflowOf, loansAfterPayment, loansPaymentDue, operatingExpenses, sumExpenses, taxIncome, type CloseFacts } from './finance.ts';
 import { ordinanceIncome } from './ordinances.ts';
 import { demandTaxRates, taxDemandFactor, taxMemoryUntil } from './taxes.ts';
 import type { MonthClose, SimSystem } from './tick.ts';
@@ -360,10 +360,12 @@ export interface MonthBudget {
  * upkeep of roads, utilities and civic buildings at the current funding and the interest the loan
  * charges at this close (finance.ts). Every line is whole dollars, so funds stay integer. `taxStats`
  * is the city the month taxes: the snapshot of the close's first step (ARCHITECTURE §4), before a fire.
+ * `close`: what the close's earlier steps know — the units the waste step collected (the collection fee,
+ * P3-09); without it (the budget window's open month) the fee is the coming close's estimate.
  */
-export function computeBudget(state: GameState, taxStats: CityStats): MonthBudget {
+export function computeBudget(state: GameState, taxStats: CityStats, close?: CloseFacts): MonthBudget {
   const income = taxIncome(taxStats, state.economy.taxRates);
-  const expenses = operatingExpenses(state, loansPaymentDue(state.economy.loans).interest);
+  const expenses = operatingExpenses(state, loansPaymentDue(state.economy.loans).interest, close);
   return { income, gambling: ordinanceIncome(state), expenses };
 }
 
@@ -402,11 +404,11 @@ function copyReport(report: MonthReport): MonthReport {
  * are negative — then the report takes the month's cash flow from the ledger, joins the history and a
  * new ledger opens with the closing funds.
  */
-function closeBudget(state: GameState, stats: CityStats, taxStats: CityStats, ctx: ApplyContext): void {
+function closeBudget(state: GameState, stats: CityStats, taxStats: CityStats, ctx: ApplyContext, close?: CloseFacts): void {
   const { economy } = state;
   const { ledger } = economy;
   const payment = loansPaymentDue(economy.loans);
-  const { income, gambling, expenses } = computeBudget(state, taxStats);
+  const { income, gambling, expenses } = computeBudget(state, taxStats, close);
   for (const z of ZONE_KEYS) ledger.taxes[z] += income[z];
   ledger.gambling += gambling;
   for (const line of Object.keys(expenses) as ExpenseItem[]) ledger.operating[line] += expenses[line];
@@ -449,7 +451,8 @@ export function economyMonthly(state: GameState, ctx: ApplyContext, month?: Mont
   const stats = computeStats(state);
   state.stats = stats;
   economy.demand = computeDemand(state, stats, avgDesirability(state, 'R')).demand;
-  closeBudget(state, stats, month?.snapshot ?? stats, ctx);
+  // The collection fee of what the waste step of this close collected (P3-09); a direct call estimates it.
+  closeBudget(state, stats, month?.snapshot ?? stats, ctx, month?.waste ? { collected: month.waste.collected } : undefined);
 }
 
 export const economySystem: SimSystem = { name: 'economy', monthly: economyMonthly };

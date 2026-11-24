@@ -25,14 +25,15 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * prices, P3-D13) and by every later task that changed what they grow (P3-05: police as a field, crime
  * from homes, P3-D17; P3-06: fire as a field, fires by flammability and hotspots, every building drawing
  * from the incident stream each month, P3-D18; P3-07: schools and clinics with SC4 places within a radius
- * of their centre, working without a road, power and water, P3-D19); P3-15 regrows them for the proto-3 systems.
+ * of their centre, working without a road, power and water, P3-D19; P3-08: SC4 growth, P3-D20; P3-09: SC4 waste —
+ * landfills of 300 a tile in 2×2 blocks with a NIMBY of 32 tiles, P3-D21); P3-15 regrows them for the proto-3 systems.
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: '651b9e51b83b3cc4' },
-  'stress-64': { hash: '5b45ed7bba572f15' },
-  'stress-128': { hash: '6d483e7a132c3394' },
-  'e2e-start': { hash: '28f9ee79f3f6502e' },
-  'e2e-fire': { hash: 'd41bc625217905ec' },
+  'demo-64': { hash: 'f8d179cda5cda8d3' },
+  'stress-64': { hash: '0d0dfe9291ed72cc' },
+  'stress-128': { hash: '8f2756cc0e6a6f97' },
+  'e2e-start': { hash: '64e83c3e7099a2c4' },
+  'e2e-fire': { hash: '144502d2dd45eb2c' },
   'e2e-town-32': { hash: 'a8ddc5d1ba935fec' },
 };
 
@@ -41,7 +42,7 @@ const RECIPES: { fixture: string; strategy: StrategyName; seed: number; size: 32
   { fixture: 'demo-64', strategy: 'demo', seed: 4, size: 64, months: 11 * 12, name: 'Demo City' },
   { fixture: 'stress-64', strategy: 'stress', seed: 4, size: 64, months: 12 * 12, name: 'Stress Town' },
   { fixture: 'e2e-start', strategy: 'starter', seed: 2026, size: 32, months: 8, name: 'Starter Town' },
-  { fixture: 'e2e-fire', strategy: 'starter', seed: 2033, size: 32, months: 12, name: 'Fire Town' },
+  { fixture: 'e2e-fire', strategy: 'starter', seed: 2033, size: 32, months: 13, name: 'Fire Town' },
 ];
 
 const read = (path: string) => readFileSync(new URL(`../fixtures/saves/${path}`, import.meta.url), 'utf8');
@@ -83,7 +84,7 @@ describe('what the fixtures show (P2-12, P2-14, P3-00)', () => {
     expect(state.waste.landfill.reduce((a, c) => a + c.stored, 0)).toBeGreaterThan(5000);
   });
 
-  it('e2e-fire: fires on, no fire station, and the month after it loads a local fire burns out house 109 at (11, 23) (P2-14, P3-06, P3-08)', () => {
+  it('e2e-fire: fires on, no fire station, and the month after it loads a local fire burns out house 8 at (22, 20) (P2-14, P3-06, P3-09)', () => {
     // The fire e2e (tests/e2e/systems.spec.ts) steps one month and looks for this fire in the log and the
     // inspector: a regrown fixture that burns another building, or none, fails here first.
     const state = load('e2e-fire');
@@ -91,8 +92,8 @@ describe('what the fixtures show (P2-12, P2-14, P3-00)', () => {
     expect(state.tick % 30).toBe(0); // on a month boundary: one `step(30)` closes the next month
     // Fires break out at any size since P3-06 (no population ramp); the town has no fire station.
     expect(state.buildings.some((b) => kindsOf('fire').includes(b.kind as never))).toBe(false);
-    const house = state.buildingIndex.get(109)!;
-    expect(house).toMatchObject({ kind: 'R', x: 11, y: 23, w: 1, state: 'active' });
+    const house = state.buildingIndex.get(8)!;
+    expect(house).toMatchObject({ kind: 'R', x: 22, y: 20, w: 1, state: 'active' });
     const session = new GameSession(state, { speed: 0 });
     const fires: LocalFireReport[] = [];
     session.onEvents((events) => {
@@ -100,8 +101,8 @@ describe('what the fixtures show (P2-12, P2-14, P3-00)', () => {
     });
     session.step(30);
     // Beyond every station's radius: strength 0, nothing to put it out.
-    expect(fires).toEqual([expect.objectContaining({ buildingId: 109, tile: 23 * 32 + 11, outcome: 'damaged', strength: 0, extinguishChance: 0 })]);
-    expect(session.state.buildingIndex.get(109)).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
+    expect(fires).toEqual([expect.objectContaining({ buildingId: 8, tile: 20 * 32 + 22, outcome: 'damaged', strength: 0, extinguishChance: 0 })]);
+    expect(session.state.buildingIndex.get(8)).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
   });
 
   it('the stress cities carry many services, landfills and a recycling center', () => {

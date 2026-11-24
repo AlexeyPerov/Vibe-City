@@ -38,9 +38,9 @@ function report(extra: Partial<WasteMassReport>): WasteMassReport {
     street: 0,
     landfill: 0,
     landfilled: 0,
+    collected: 0,
     landfillFree: 0,
     intakeCapacity: 0,
-    recyclingCapacity: 0,
     incinerationCapacity: 0,
     unprocessed: 0,
     unreachable: 0,
@@ -94,12 +94,17 @@ describe('overload', () => {
     expect(facilityVisuals(state, overloadedServices(state, allocateServices(state)))[0]?.marker).toBe('overloaded');
   });
 
-  it('flags waste plants that ran at capacity while waste stayed on the streets', () => {
+  it('flags waste plants at their limit while waste stayed on the streets: burners that burnt all, centres short of residents', () => {
     const state = poweredTown();
     const recycling = civic(state, 'recycling_center', 2, ROW);
     const burner = civic(state, 'waste_to_energy', 6, ROW);
+    // 2 640 residents out of road reach (they draw nothing): one centre serves 25 000 of them at 100 %.
+    for (let k = 0; k < 12; k++) stampBuilding(state, { kind: 'R', x: 2 * k, y: 20, w: 2, h: 2, level: 3 });
     expect(overloadedWastePlants(state, null).size).toBe(0);
-    const full = report({ recycled: 100, recyclingCapacity: 100, burned: 300, incinerationCapacity: 300, unprocessed: 40 });
+    const full = report({ burned: 300, incinerationCapacity: 300, unprocessed: 40 });
+    expect([...overloadedWastePlants(state, full)]).toEqual([burner.id]);
+    // At 10 % the centre serves 2 500 (P3-09, AP-17): fewer than the city has.
+    run(state, { type: 'setFunding', department: 'waste', level: 10 });
     expect([...overloadedWastePlants(state, full)].sort()).toEqual([recycling.id, burner.id].sort());
     expect(overloadedWastePlants(state, { ...full, unprocessed: 0 }).size).toBe(0);
     expect([...overloadedWastePlants(state, { ...full, burned: 120 })]).toEqual([recycling.id]);

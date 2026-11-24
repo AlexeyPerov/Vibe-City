@@ -108,7 +108,7 @@ describe('diagnostics texts (P2-11)', () => {
     );
     const roads = { ...waste, detail: { capacity: 295, generation: 363, noRoad: 0, noRoadIntake: 0 } };
     expect(t.problemTitle(roads)).toBe('Waste collection falls short');
-    expect(t.problemBody(roads)).toBe('The city can take 295 units a month but makes 363: more landfill intake or plants needed.');
+    expect(t.problemBody(roads)).toBe('The city can take 295 units a month but makes 363: more landfill intake, burning or recycling needed.');
   });
 
   it('recoveries name what came back', () => {

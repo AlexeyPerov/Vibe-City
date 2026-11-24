@@ -1,7 +1,8 @@
 // The conditional 12-month forecast (GAME_DESIGN proto-2 §4.2, P2-03; proto-3 §4): the city as it is now,
 // run forward through the same money functions as the month close (taxIncome, ordinanceIncome, operatingExpenses) and the
 // schedule of every loan (`loansSchedule`, which the budget window shows too). It assumes no growth, no demolition and no new loan, the current taxes and funding;
-// buildings under construction already cost upkeep, unfinished housing pays no tax. Read-only: the
+// buildings under construction already cost upkeep, unfinished housing pays no tax; the collection fee of every
+// month is what the coming close would collect now (`plannedCollection`, P3-09). Read-only: the
 // state and the RNG are left exactly as they were.
 
 import { BALANCE } from '../config/balance.ts';

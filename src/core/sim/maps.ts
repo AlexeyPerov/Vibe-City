@@ -158,7 +158,7 @@ function parksMap(state: GameState, data: MapData): void {
 function wasteMap(state: GameState, data: MapData): void {
   const free = BALANCE.waste.street.freePerBuilding;
   const { width, zone } = state.world;
-  const cap = BALANCE.waste.landfill.capacityPerTile;
+  const cap = BALANCE.sanitation.landfill.capacityPerTile;
   for (let i = 0; i < zone.length; i++) {
     if (zone[i] !== ZoneType.Landfill) continue;
     data.cells[i] = MapCell.landfill;

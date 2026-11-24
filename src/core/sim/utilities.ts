@@ -3,14 +3,15 @@
 // (ties: building id) while capacity lasts, and everyone after the first one that does not fit goes
 // without. Power is distributed first: a water tower or pump is a power consumer and pumps only when
 // powered. Producers are the proto-3 power plants and water buildings (`producesFor`, catalog), each
-// giving its catalog `capacity` in network units (the proto-3 bridge until P3-10).
+// giving its catalog `capacity` in network units (the proto-3 bridge until P3-10), and the waste-to-energy plant,
+// which gives the power its last month's burning earned (`Building.output` MWh, P3-09) in the same units.
 // Recomputed in full once a month and right after commands that change roads or buildings.
 
 import { BALANCE } from '../config/balance.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { GameState } from '../state.ts';
-import { catalogSpec, placeableSpec, producesFor } from '../config/civic.ts';
+import { burnsWaste, catalogSpec, placeableSpec, producesFor } from '../config/civic.ts';
 import { isZoneKey, type TileIndex } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
@@ -40,6 +41,22 @@ export interface ResourceFlow {
 export interface UtilityReport {
   power: ResourceFlow;
   water: ResourceFlow;
+}
+
+/** What a building produces for the networks: a utility its resource, the waste-to-energy plant power (P3-09). */
+export function producedBy(b: Pick<Building, 'kind'>): Resource | null {
+  return producesFor(b.kind) ?? (burnsWaste(b.kind) ? 'power' : null);
+}
+
+/**
+ * What a working producer gives the network of `resource`, in network units: a utility its catalog capacity
+ * (bridge until P3-10); the waste-to-energy plant its `output` MWh of this month (what it burnt last month,
+ * AP-16) through the same MWh bridge.
+ */
+export function producerSupply(b: Pick<Building, 'kind' | 'output'>, resource: Resource): number {
+  if (producedBy(b) !== resource) return 0;
+  if (burnsWaste(b.kind)) return Math.round(b.output * BALANCE.bridge.powerUnitsPerMWh);
+  return catalogSpec(b.kind)?.capacity ?? 0;
 }
 
 /** Road distance of tiles no producer reaches. */
@@ -231,7 +248,7 @@ function networkFlags(state: GameState): Uint8Array {
 function distribute(state: GameState, resource: Resource, producers: readonly Building[], inNet: Uint8Array): Distribution {
   const { world, buildings } = state;
   let supply = 0;
-  for (const p of producers) supply += producesFor(p.kind) === resource ? (catalogSpec(p.kind)?.capacity ?? 0) : 0;
+  for (const p of producers) supply += producerSupply(p, resource);
   // Consumers as positions in `buildings` (id order) with their use.
   let consumers: number[] = [];
   const use = new Float64Array(buildings.length);
@@ -302,7 +319,7 @@ function buildLayer(state: GameState, d: Distribution, resource: Resource, worki
     const b = buildings[k]!;
     const served = d.served[k]!;
     let value: number;
-    if (producesFor(b.kind) === resource) value = working[k]!;
+    if (producedBy(b) === resource) value = working[k]!;
     else if (served !== -1) value = served;
     else if (isZoneKey(b.kind)) value = fed && inNet[k] ? 1 : 0;
     else if (b.w === 1 && b.h === 1) continue; // the tile already shows the network
@@ -331,10 +348,11 @@ export function recomputeUtilities(state: GameState, dirty?: DirtySet): UtilityR
   const plants: Building[] = [];
   for (let k = 0; k < buildings.length; k++) {
     const b = buildings[k]!;
-    if (producesFor(b.kind) === 'power' && b.state === 'active' && inNet[k]) {
-      plants.push(b);
-      plantWorks[k] = 1;
-    }
+    if (producedBy(b) !== 'power' || b.state !== 'active' || !inNet[k]) continue;
+    // A waste-to-energy plant feeds the network only while it has power from last month's burning.
+    if (burnsWaste(b.kind) && producerSupply(b, 'power') === 0) continue;
+    plants.push(b);
+    plantWorks[k] = 1;
   }
   const power = distribute(state, 'power', plants, inNet);
   // A water building is a power consumer: it is in the network and served exactly when it has power.

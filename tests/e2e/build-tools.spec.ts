@@ -93,7 +93,7 @@ test('services, parks and waste plants: palettes and keys, the preview at the cu
   expect((await snapshot(page)).tool).toBe('place-recycling');
   await hoverTile(page, at(26, 2));
   await expect.poll(async () => (await preview(page))?.cmd).toMatchObject({ kind: 'recycling_center' });
-  await expect(tooltip).toContainText('Recycles up to 250 units of new waste a month');
+  await expect(tooltip).toContainText("Takes 20% off the whole city's waste while there are at most 25,000 residents a centre");
   await page.keyboard.press('e');
   expect((await snapshot(page)).tool).toBe('place-school');
 
@@ -175,7 +175,7 @@ test('landfill zoning: price, upkeep and room before the release; too big for th
   expect(p.result.cost).toBe(6 * 50); // $50 a tile (SC4, P3-01)
   const tooltip = page.getByTestId('tool-tooltip');
   await expect(tooltip).toContainText('+$60/month upkeep at 100% waste funding');
-  await expect(tooltip).toContainText('Holds 15,000 units, takes 300 a month');
+  await expect(tooltip).toContainText('Holds 1,800 units, takes 300 a month'); // 300 a tile (SC4, P3-09)
   const before = await funds(page);
   await page.mouse.up();
   expect(before - (await funds(page))).toBe(300);

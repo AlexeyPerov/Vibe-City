@@ -134,9 +134,9 @@ The city starts with $100,000. Upkeep is per month at 100 % funding.
 | Fire station (1×2) | $250 | $125 | Strength 200 at its centre, 50 at 24 tiles |
 | Primary school (2×2) | $300 | $400 + $100 buses | 500 pupils within 24 tiles |
 | Clinic (2×2) | $400 | $400 + $100 ambulances | 500 patients within 24 tiles |
-| Landfill | $50 a tile | $10 a tile | Holds 2,500 units, takes 50 a month |
-| Recycling center (3×2) | $5,000 | $350 | Up to 250 units of new waste a month |
-| Waste-to-energy plant (4×4) | $25,000 | $1,000 | Burns 500 units a month; pollutes |
+| Landfill (2×2 or more) | $50 a tile | $10 a tile | Holds 300 units a tile, takes 50 a month; homes and shops within 32 tiles dislike it |
+| Recycling center (3×2) | $5,000 | $350 | −20 % of the city's waste for up to 25,000 residents |
+| Waste-to-energy plant (4×4) | $25,000 | $1,000 | Burns 500 units a month, gives 10 MWh a unit the next month (up to 5,000); pollutes |
 
 Bulldozing a home, shop or factory costs $10 a tile per stage ($5 a tile once it is abandoned). The same
 price applies when a building placed with `Shift` replaces it.

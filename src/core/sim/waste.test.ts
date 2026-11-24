@@ -11,28 +11,38 @@ import type { CivicKind } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { MAX_STORED_MASS, streetWasteAt, totalStoredMass } from '../world/waste-store.ts';
 import { idx } from '../world/world.ts';
+import { operatingExpenses } from './finance.ts';
 import { clearBuilding, mergeBuildings } from './growth-actions.ts';
 import { completeConstructions } from './growth.ts';
 import type { ZoneBuilding } from './growth-rules.ts';
-import { stepTick, type SimSystem } from './tick.ts';
+import { stepTick, SYSTEMS, type SimSystem } from './tick.ts';
 import { recomputeUtilities, utilitiesSystem } from './utilities.ts';
 import {
+  burnerOutput,
   cityGenerationMilli,
+  cityResidents,
+  collectionFee,
   decomposeLandfills,
-  generateWaste,
+  generationFactors,
   generationMilliOf,
+  landfillDecay,
   landfillIntakes,
   mergedWaste,
+  plannedCollection,
+  planWasteMonth,
+  recyclingEffect,
+  recyclingShare,
   streetWaste,
   wasteCapacities,
   wasteMonthly,
   wasteSystem,
 } from './waste.ts';
 
-const W = BALANCE.waste;
+const S = BALANCE.sanitation;
+const L = S.landfill;
 const ROW = HIGHWAY_ROW + 1;
-/** Row of the landfill strip: three tiles from the highway, still within the access radius. */
-const LANDFILL_ROW = HIGHWAY_ROW + 3;
+/** Top row of the 2-high landfill strips: rows 6 and 7, both within the highway's access radius. */
+const LANDFILL_ROW = HIGHWAY_ROW + 2;
 /** A big I (120 jobs · 120 milli) makes 14.4 units a month. */
 const BIG_I_MILLI = 14_400;
 
@@ -49,7 +59,7 @@ function poweredTown(): GameState {
 const RECYCLING_X = 22;
 const BURNER_X = 18;
 
-/** A working (active) waste plant on the highway's north side, right above it, next to the producers. */
+/** A finished waste plant on the highway's north side, right above it, next to the producers. */
 function plant(state: GameState, kind: CivicKind, x: number, extra: Partial<Building> = {}): Building {
   const { w, h } = placeableSpec(kind);
   const b = stampBuilding(state, { kind, x, y: HIGHWAY_ROW - h, w, h, ...extra });
@@ -61,15 +71,18 @@ function bigI(state: GameState, x: number, y = ROW): Building {
   return stampBuilding(state, { kind: 'I', x, y, w: 2, h: 2, level: 3 });
 }
 
-function zoneLandfill(state: GameState, x: number, y: number, w: number, h = 1): void {
+/** Zones a landfill `w` tiles wide and `h` high (blocks of at least 2×2). */
+function zoneLandfill(state: GameState, x: number, y: number, w: number, h = 2): void {
   const { result } = run(state, { type: 'zoneLandfill', rect: { x, y, w, h } });
   expect(result.ok).toBe(true);
+  expect(result.issues.map((i) => i.code)).not.toContain('landfill_block');
 }
 
-/** One month close of the waste step; the report always passes its invariant. */
-function month(state: GameState): WasteMassReport {
-  const report = wasteMonthly(state, newContext());
+/** One month close of the waste step; the report always passes its invariant (the mass balance). */
+function month(state: GameState, population?: number): WasteMassReport {
+  const report = wasteMonthly(state, newContext(), population);
   expect(massReportIssue(report)).toBeNull();
+  expect(report.storedEnd).toBe(report.storedStart + report.generated - report.burned - report.decomposed);
   expect(report.storedEnd).toBe(totalStoredMass(state.buildings, state.waste));
   return report;
 }
@@ -78,13 +91,22 @@ function stored(state: GameState): number {
   return totalStoredMass(state.buildings, state.waste);
 }
 
-describe('generation (GAME_DESIGN §5.1)', () => {
-  it('milli-units per unit of capacity of active R/C/I only', () => {
+/** Exactly 10 000 residents out of road reach (they draw no power): 45 big homes (220) and 5 of stage 2 (20). */
+function tenThousand(state: GameState): void {
+  for (let k = 0; k < 45; k++) stampBuilding(state, { kind: 'R', x: (k % 15) * 2, y: 10 + Math.floor(k / 15) * 2, w: 2, h: 2, level: 3 });
+  for (let k = 0; k < 5; k++) stampBuilding(state, { kind: 'R', x: k, y: 20, level: 2 });
+  expect(cityResidents(state)).toBe(10_000);
+}
+
+describe('generation (GAME_DESIGN §13, AP-07)', () => {
+  it('milli-units per resident or job of active R/C/I only, times the factor', () => {
     const at = (kind: 'R' | 'C' | 'I', level: 1 | 2 | 3, big = false, state: Building['state'] = 'active') =>
       ({ kind, level, w: big ? 2 : 1, h: big ? 2 : 1, state }) as Building;
     expect(generationMilliOf(at('R', 1))).toBe(8 * 40);
     expect(generationMilliOf(at('C', 2))).toBe(10 * 60);
     expect(generationMilliOf(at('I', 3, true))).toBe(BIG_I_MILLI);
+    expect(generationMilliOf(at('I', 3, true), 0.8)).toBe(11_520);
+    expect(generationMilliOf(at('R', 1), 0.9)).toBe(288);
     expect(generationMilliOf(at('R', 3, false, 'construction'))).toBe(0);
     expect(generationMilliOf(at('R', 3, false, 'abandoned'))).toBe(0);
     expect(generationMilliOf({ kind: 'primary_school', level: 1, w: 2, h: 2, state: 'active' })).toBe(0);
@@ -94,265 +116,323 @@ describe('generation (GAME_DESIGN §5.1)', () => {
     const state = blankGame();
     const house = stampBuilding(state, { x: 10, y: ROW });
     const units: number[] = [];
-    for (let m = 0; m < 25; m++) units.push(generateWaste(house));
+    for (let m = 0; m < 25; m++) units.push(month(state).generated);
     // 320 milli a month: 0, 0, 0 (960), 1 (1280 → 280), ... — 25 · 320 = 8 000 = 8 whole units exactly.
     expect(units.slice(0, 4)).toEqual([0, 0, 0, 1]);
     expect(house.waste).toBe(8);
     expect(house.wasteRemainder).toBe(0);
-    for (let m = 0; m < 1200; m++) generateWaste(house);
+    for (let m = 0; m < 1200; m++) month(state);
     expect(house.waste).toBe(8 + 384); // 100 years: nothing lost to rounding
   });
 
   it('masses never wrap', () => {
     const state = blankGame();
     const b = bigI(state, 4);
-    expect(generateWaste(b)).toBe(14); // 14 400 milli
+    expect(month(state).generated).toBe(14); // 14 400 milli
     b.waste = MAX_STORED_MASS;
-    expect(() => generateWaste(b)).toThrow(RangeError);
+    expect(() => wasteMonthly(state)).toThrow(RangeError);
+  });
+
+  it('the garbage ordinances lower what every building makes (Paper Reduction ×0.90, Tire Recycling ×0.97)', () => {
+    const state = blankGame();
+    bigI(state, 4);
+    expect(generationFactors(state)).toMatchObject({ ordinances: 1, factor: 1 });
+    state.economy.ordinances = ['paper_reduction', 'tire_recycling'];
+    const f = generationFactors(state);
+    expect(f.ordinances).toBeCloseTo(0.9 * 0.97, 12);
+    expect(cityGenerationMilli(state)).toBe(Math.round(BIG_I_MILLI * 0.9 * 0.97));
+    // Ordinances are not recycling: nothing is reported as recycled.
+    expect(month(state)).toMatchObject({ generated: 12, recycled: 0 });
   });
 });
 
-describe('the month: mass balance and queues (GAME_DESIGN §5.2)', () => {
-  it('without any handling the waste stays on the street, generated and stored agree', () => {
-    const state = blankGame();
-    const near = bigI(state, 4);
-    const far = bigI(state, 4, 20); // no road within reach
-    const r1 = month(state);
-    expect(r1).toMatchObject({ storedStart: 0, generated: 28, recycled: 0, burned: 0, decomposed: 0, storedEnd: 28 });
-    expect(r1).toMatchObject({ street: 28, landfill: 0, unprocessed: 14, unreachable: 14, intakeCapacity: 0 });
-    expect([near.waste, far.waste]).toEqual([14, 14]);
-    const r2 = month(state);
-    expect(r2.storedStart).toBe(r1.storedEnd);
+describe('recycling (GAME_DESIGN §13, BALANCE §16 P, X32)', () => {
+  it('20 % of the city while every centre has at most 25 000 residents, less in proportion above, never more than 20 %', () => {
+    expect(recyclingShare(0, 10_000)).toBe(0);
+    expect(recyclingShare(25_000, 0)).toBe(0.2);
+    expect(recyclingShare(25_000, 10_000)).toBe(0.2);
+    expect(recyclingShare(25_000, 25_000)).toBe(0.2);
+    expect(recyclingShare(25_000, 50_000)).toBeCloseTo(0.1, 12);
+    expect(recyclingShare(25_000, 100_000)).toBeCloseTo(0.05, 12);
+    expect(recyclingShare(50_000, 50_000)).toBe(0.2);
+    expect(recyclingShare(75_000, 10_000)).toBe(0.2);
   });
 
-  it('recycling takes only new waste, at most 40% of it and its capacity × funding', () => {
+  it('at 10 000 residents one centre takes 20 % off generation; at 50 000 only 10 %; two centres 20 % again', () => {
+    const state = poweredTown();
+    tenThousand(state);
+    const before = cityGenerationMilli(state);
+    expect(before).toBe(45 * 220 * 40 + 5 * 20 * 40);
+    const centre = plant(state, 'recycling_center', RECYCLING_X);
+    expect(recyclingEffect(state)).toEqual({ centres: 1, served: 25_000, population: 10_000, share: 0.2 });
+    expect(cityGenerationMilli(state)).toBe(before * 0.8);
+    // The same city counted as 50 000 residents: one centre serves half of them.
+    expect(generationFactors(state, 50_000).recycling.share).toBeCloseTo(0.1, 12);
+    expect(cityGenerationMilli(state, generationFactors(state, 50_000).factor)).toBe(Math.round(before * 0.9));
+    plant(state, 'recycling_center', RECYCLING_X - 3);
+    expect(generationFactors(state, 50_000).recycling.share).toBe(0.2);
+    expect(centre.state).toBe('active');
+  });
+
+  it('it lowers generation, it moves no mass: old backlog stays, the prevented units are a line of their own', () => {
     const state = poweredTown();
     plant(state, 'recycling_center', RECYCLING_X);
     const sources = [0, 2, 4, 6, 8].map((x) => bigI(state, x));
-    sources[0]!.waste = 1000; // old backlog: recycling never touches it
+    sources[0]!.waste = 1000;
     const r = month(state);
-    expect(r.generated).toBe(70);
-    expect(r.recycled).toBe(28); // floor(70 · 0.4) < 250
-    expect(r.recyclingCapacity).toBe(250);
-    // Queue in id order: the first two sources give their whole new 14; the old 1 000 stays.
-    expect(sources.map((b) => b.waste)).toEqual([1000, 0, 14, 14, 14]);
-
-    run(state, { type: 'setFunding', department: 'waste', level: 10 });
-    const low = month(state);
-    expect(low.recyclingCapacity).toBe(25);
-    expect(low.recycled).toBe(25);
-    run(state, { type: 'setFunding', department: 'waste', level: 0 });
-    expect(month(state)).toMatchObject({ recycled: 0, recyclingCapacity: 0 });
+    // 5 × 14 400 × 0.8 = 57 600 milli: 11 units each, 520 milli carried; 5 × 2 880 milli = 14 units not made.
+    expect(r).toMatchObject({ generated: 55, recycled: 14, burned: 0, storedStart: 1000, storedEnd: 1055 });
+    expect(sources.map((b) => b.waste)).toEqual([1011, 11, 11, 11, 11]);
+    expect(sources[1]!.wasteRemainder).toBe(520);
   });
 
-  it('recycling of old backlog alone is zero: a city that stopped producing gets no help from it', () => {
+  it('waste funding scales the residents a centre serves; without power or funding it does nothing', () => {
     const state = poweredTown();
     plant(state, 'recycling_center', RECYCLING_X);
-    const b = bigI(state, 4);
-    b.state = 'abandoned';
-    b.abandonCause = 'decline';
-    b.waste = 500;
-    expect(month(state)).toMatchObject({ generated: 0, recycled: 0, storedEnd: 500 });
+    expect(recyclingEffect(state, 50_000)).toMatchObject({ served: 25_000, share: 0.1 });
+    run(state, { type: 'setFunding', department: 'waste', level: 50 });
+    expect(recyclingEffect(state, 50_000)).toMatchObject({ served: 12_500 });
+    expect(recyclingEffect(state, 50_000).share).toBeCloseTo(0.05, 12);
+    expect(recyclingEffect(state, 10_000).share).toBe(0.2);
+    run(state, { type: 'setFunding', department: 'waste', level: 0 });
+    expect(recyclingEffect(state, 10_000)).toMatchObject({ centres: 0, served: 0, share: 0 });
+    run(state, { type: 'setFunding', department: 'waste', level: 100 });
+    // It stops without power (BALANCE §14 P: waste buildings other than the landfill need it).
+    run(state, { type: 'bulldoze', rect: { x: 26, y: 0, w: 4, h: 4 } });
+    recomputeUtilities(state);
+    expect(recyclingEffect(state, 10_000).share).toBe(0);
   });
+});
 
-  it('the waste-to-energy plant burns old backlog first, up to its capacity × funding; it makes no power yet', () => {
+describe('the waste-to-energy plant (GAME_DESIGN §13, AP-16)', () => {
+  it('burns old backlog first, up to 500 × funding; next month it gives 10 MWh a unit, without waste nothing', () => {
     const state = poweredTown();
     const supply = state.stats.powerSupply;
-    const inc = plant(state, 'waste_to_energy', BURNER_X);
-    expect(state.stats.powerSupply).toBe(supply); // a consumer, not a producer
+    const wte = plant(state, 'waste_to_energy', BURNER_X);
+    expect(wte.output).toBe(0);
+    expect(state.stats.powerSupply).toBe(supply); // nothing burnt yet: no power
     const a = bigI(state, 0);
     const b = bigI(state, 2);
     a.waste = 300;
     b.waste = 400;
     const r = month(state);
     // Old first in id order: a 300, b 200 of its 400 old; the new 28 stay.
-    expect(r).toMatchObject({ burned: 500, incinerationCapacity: 500, generated: 28 });
+    expect(r).toMatchObject({ burned: 500, incinerationCapacity: 500, generated: 28, collected: 500 });
     expect([a.waste, b.waste]).toEqual([14, 214]);
+    expect(wte.output).toBe(5000);
+    expect(state.stats.powerSupply).toBe(supply + Math.round(5000 * BALANCE.bridge.powerUnitsPerMWh));
 
+    // Funding 50 %: it burns up to 250 and gives half the power.
     run(state, { type: 'setFunding', department: 'waste', level: 50 });
     expect(month(state)).toMatchObject({ burned: 250, incinerationCapacity: 250 });
-    run(state, { type: 'setFunding', department: 'waste', level: 100 });
+    expect(wte.output).toBe(2500);
+    // 120 %: it burns more, but gives no more than its output.
+    run(state, { type: 'setFunding', department: 'waste', level: 120 });
+    a.waste = 1000;
+    expect(month(state)).toMatchObject({ burned: 600, incinerationCapacity: 600 });
+    expect(wte.output).toBe(5000);
 
-    // Without power it does not work at all.
-    run(state, { type: 'bulldoze', rect: { x: 28, y: HIGHWAY_ROW - 2, w: 1, h: 1 } });
-    expect(month(state)).toMatchObject({ burned: 0, incinerationCapacity: 0 });
-    expect(inc.state).toBe('active');
+    // No waste left: no power the next month.
+    run(state, { type: 'setFunding', department: 'waste', level: 100 });
+    for (const x of state.buildings) if (x.kind === 'I') x.state = 'abandoned';
+    while (month(state).burned > 0) {
+      /* burn the rest */
+    }
+    expect(wte.output).toBe(0);
+    expect(state.stats.powerSupply).toBe(supply);
   });
 
-  it('landfills decompose first, then take the rest tile by tile up to free room and intake × funding', () => {
+  it('burnerOutput: 5 000 MWh at 500 burnt, 0 at 0, never above its output', () => {
+    expect(burnerOutput('waste_to_energy', 0)).toBe(0);
+    expect(burnerOutput('waste_to_energy', 250)).toBe(2500);
+    expect(burnerOutput('waste_to_energy', 500)).toBe(5000);
+    expect(burnerOutput('waste_to_energy', 600)).toBe(5000);
+  });
+
+  it('a power plant itself: it needs a road, not power; without a road it burns nothing', () => {
+    const state = poweredTown();
+    const wte = plant(state, 'waste_to_energy', BURNER_X);
+    bigI(state, 0).waste = 100;
+    // The coal plant gone, the burner still works and feeds the network with what it burnt.
+    run(state, { type: 'bulldoze', rect: { x: 26, y: 0, w: 4, h: 4 } });
+    expect(month(state)).toMatchObject({ burned: 114 });
+    expect(wte.output).toBe(1140);
+    expect(state.stats.powerSupply).toBe(Math.round(1140 * BALANCE.bridge.powerUnitsPerMWh));
+    // A burner far from any road burns nothing.
+    const far = blankGame({ funds: 1_000_000 });
+    const lonely = stampBuilding(far, { kind: 'waste_to_energy', x: 10, y: 20, w: 4, h: 4 });
+    bigI(far, 0).waste = 100;
+    expect(month(far)).toMatchObject({ burned: 0, incinerationCapacity: 0 });
+    expect(lonely.output).toBe(0);
+  });
+});
+
+describe('landfills (GAME_DESIGN §13, BALANCE §16 P)', () => {
+  it('a tile decomposes 7 % of its contents, at most 15 a month: a full 300 loses 15, 100 loses 7', () => {
+    expect(landfillDecay(300, 0)).toEqual({ units: 15, remainder: 0 });
+    expect(landfillDecay(100, 0)).toEqual({ units: 7, remainder: 0 });
+    expect(landfillDecay(215, 0)).toEqual({ units: 15, remainder: 50 }); // 15 050 milli: just at the ceiling
+    expect(landfillDecay(50, 0)).toEqual({ units: 3, remainder: 500 });
+    expect(landfillDecay(50, 500)).toEqual({ units: 4, remainder: 0 });
+    expect(landfillDecay(1, 930)).toEqual({ units: 1, remainder: 0 });
+    expect(landfillDecay(0, 0)).toEqual({ units: 0, remainder: 0 });
+  });
+
+  it('decompose first, then take the rest tile by tile up to free room and intake × funding', () => {
     const state = blankGame({ funds: 1_000_000 });
-    zoneLandfill(state, 10, LANDFILL_ROW, 3);
+    zoneLandfill(state, 10, LANDFILL_ROW, 2);
     const first = idx(state.world, 10, LANDFILL_ROW);
-    state.waste.landfill = [{ tile: first, stored: 2000, remainder: 0 }];
+    state.waste.landfill = [{ tile: first, stored: 280, remainder: 0 }];
     const b = bigI(state, 0);
     b.waste = 200;
     const r = month(state);
-    // 2000 · 1.5% = 30 decompose before the intake; the month's intake does not decompose.
-    expect(r.decomposed).toBe(30);
-    expect(r.intakeCapacity).toBe(3 * W.landfill.intakePerTile);
-    expect(r.landfilled).toBe(150);
-    expect(state.waste.landfill.map((c) => [c.tile - first, c.stored])).toEqual([
-      [0, 2020],
-      [1, 50],
-      [2, 50],
+    // 7 % of 280 = 19.6 → 15 before the intake; then 35 into the first tile (its room), 50 into each other.
+    expect(r.decomposed).toBe(15);
+    expect(r.intakeCapacity).toBe(35 + 3 * L.intakePerTile);
+    expect(r.landfilled).toBe(185);
+    expect(r.collected).toBe(185);
+    const second = idx(state.world, 10, LANDFILL_ROW + 1);
+    expect(state.waste.landfill.map((c) => [c.tile, c.stored])).toEqual([
+      [first, 300],
+      [first + 1, 50],
+      [second, 50],
+      [second + 1, 50],
     ]);
-    expect(b.waste).toBe(200 + 14 - 150);
-    expect(r.landfillFree).toBe(3 * W.landfill.capacityPerTile - 2120);
+    expect(b.waste).toBe(200 + 14 - 185);
+    expect(r.landfillFree).toBe(4 * L.capacityPerTile - 450);
 
     run(state, { type: 'setFunding', department: 'waste', level: 50 });
-    // Half the intake: 75 of the 64 old and 14 new units.
-    expect(month(state)).toMatchObject({ intakeCapacity: 3 * 25, landfilled: 75, street: 3 });
+    // Half the intake: 25 a tile; the full tile gets back the 15 it lost, 25 into the next, 29 old + 14 new left.
+    expect(month(state)).toMatchObject({ landfilled: 43, street: 0 });
   });
 
-  it('a full landfill takes nothing more and keeps its contents', () => {
+  it('a full landfill takes back what decomposed; with no room left the waste stays on the street', () => {
     const state = blankGame({ funds: 1_000_000 });
-    zoneLandfill(state, 10, LANDFILL_ROW, 1);
-    const tile = idx(state.world, 10, LANDFILL_ROW);
-    state.waste.landfill = [{ tile, stored: W.landfill.capacityPerTile, remainder: 0 }];
-    // Fill it back to the brim each month: decomposition makes room for exactly what decayed.
+    zoneLandfill(state, 10, LANDFILL_ROW, 2);
+    const tiles = [0, 1].flatMap((dy) => [0, 1].map((dx) => idx(state.world, 10 + dx, LANDFILL_ROW + dy))).sort((a, b) => a - b);
+    state.waste.landfill = tiles.map((tile) => ({ tile, stored: L.capacityPerTile, remainder: 0 }));
     const b = bigI(state, 0);
     b.waste = 1000;
     const r = month(state);
-    expect(r.decomposed).toBe(37); // 2500 · 15 = 37 500 milli
-    expect(r.landfilled).toBe(37);
-    expect(state.waste.landfill[0]!.stored).toBe(W.landfill.capacityPerTile);
-    expect(state.waste.landfill[0]!.remainder).toBe(500);
+    expect(r).toMatchObject({ decomposed: 60, landfilled: 60, landfillFree: 0 });
+    expect(state.waste.landfill.every((c) => c.stored === L.capacityPerTile)).toBe(true);
+    expect(r.unprocessed).toBe(1000 + 14 - 60);
   });
 
-  it('a landfill without funding or road access stops taking waste but keeps decomposing', () => {
+  it('without funding or road access it takes nothing and decomposes by the same rule (no floor, P2-D41 gone)', () => {
     const state = blankGame({ funds: 1_000_000 });
-    zoneLandfill(state, 10, LANDFILL_ROW, 1);
-    zoneLandfill(state, 10, 20, 1); // far from any road
+    zoneLandfill(state, 10, LANDFILL_ROW, 2);
+    zoneLandfill(state, 10, 20, 2); // far from any road
     const near = idx(state.world, 10, LANDFILL_ROW);
     const far = idx(state.world, 10, 20);
     state.waste.landfill = [
-      { tile: near, stored: 600, remainder: 0 },
-      { tile: far, stored: 400, remainder: 0 },
+      { tile: near, stored: 200, remainder: 0 },
+      { tile: far, stored: 100, remainder: 0 },
     ];
-    expect(landfillIntakes(state).map((t) => t.limit)).toEqual([50, 0]);
+    expect(landfillIntakes(state).map((t) => t.limit)).toEqual([50, 50, 50, 50, 0, 0, 0, 0]);
     run(state, { type: 'setFunding', department: 'waste', level: 0 });
     bigI(state, 0).waste = 100;
     const r = month(state);
-    // 1.5% of 600 and of 400 is under the floor: each tile loses the floor of 25 (P2-D30).
-    expect(r).toMatchObject({ intakeCapacity: 0, landfilled: 0, decomposed: 2 * W.landfill.decayMinPerTile });
+    expect(r).toMatchObject({ intakeCapacity: 0, landfilled: 0, decomposed: 14 + 7 });
   });
 
-  it('decomposition keeps its remainder and eventually empties a tile, which leaves the list', () => {
-    const state = blankGame({ funds: 1_000_000 });
-    zoneLandfill(state, 10, LANDFILL_ROW, 1);
-    const tile = idx(state.world, 10, LANDFILL_ROW);
-    const full = W.landfill.capacityPerTile;
-    state.waste.landfill = [{ tile, stored: full, remainder: 0 }];
-    // 2500 · 15 = 37 500 milli: 37 units leave, 500 milli are carried; then 2463 · 15 + 500 = 37 445.
-    expect(decomposeLandfills(state)).toBe(37);
-    expect(state.waste.landfill[0]).toMatchObject({ stored: full - 37, remainder: 500 });
-    expect(decomposeLandfills(state)).toBe(37);
-    expect(state.waste.landfill[0]).toMatchObject({ stored: full - 74, remainder: 445 });
-    let decomposed = 74;
-    let months = 2;
-    const tail: number[] = [];
-    while (state.waste.landfill.length > 0) {
-      const units = decomposeLandfills(state);
-      decomposed += units;
-      months += 1;
-      if (state.waste.landfill.length > 0 && state.waste.landfill[0]!.stored < 1000) tail.push(units);
-      expect(months).toBeLessThan(200);
-    }
-    // Below 1 667 units the share is under the floor: 25 a month, nothing carried (P2-D30), so a full
-    // tile empties in about eight years instead of decades.
-    expect(new Set(tail)).toEqual(new Set([W.landfill.decayMinPerTile]));
-    expect(decomposed).toBe(full);
-    expect(months).toBe(94);
-  });
-
-  it('a tile that takes waste loses only its share; the floor is for the tiles that take none (P2-D41)', () => {
+  it('decomposition keeps its remainder and empties a full tile in about ten years, at most 15 a month', () => {
     const state = blankGame({ funds: 1_000_000 });
     zoneLandfill(state, 10, LANDFILL_ROW, 2);
-    const first = idx(state.world, 10, LANDFILL_ROW);
-    const second = first + 1;
-    state.waste.landfill = [
-      { tile: first, stored: 600, remainder: 300 },
-      { tile: second, stored: 400, remainder: 700 },
-    ];
-    // 14 units reach the first tile in tile order; the second takes nothing this month.
-    const b = bigI(state, 0);
-    b.waste = 0;
-    b.wasteRemainder = 0;
-    const r = month(state);
-    expect(r.landfilled).toBe(14);
-    // First: 600 · 15 + 300 = 9 300 milli → 9 units, 300 carried. Second: 400 · 15 + 700 = 6 700 milli
-    // → 6, under the floor: 25 units and nothing carried.
-    expect(r.decomposed).toBe(9 + W.landfill.decayMinPerTile);
-    expect(state.waste.landfill).toEqual([
-      { tile: first, stored: 600 - 9 + 14, remainder: 300 },
-      { tile: second, stored: 400 - W.landfill.decayMinPerTile, remainder: 0 },
-    ]);
-    // The report's free room is that of the tiles after the month, the idle tile's floor included.
-    expect(r.landfillFree).toBe(2 * W.landfill.capacityPerTile - (605 + 375));
+    const tile = idx(state.world, 10, LANDFILL_ROW);
+    state.waste.landfill = [{ tile, stored: L.capacityPerTile, remainder: 0 }];
+    const lost: number[] = [];
+    while (state.waste.landfill.length > 0) lost.push(decomposeLandfills(state));
+    expect(lost.slice(0, 6)).toEqual([15, 15, 15, 15, 15, 15]);
+    expect(lost.reduce((a, b) => a + b, 0)).toBe(L.capacityPerTile);
+    expect(Math.max(...lost)).toBe(L.decayMaxPerTile);
+    expect(lost.length).toBeGreaterThan(72);
+    expect(lost.length).toBeLessThan(150);
   });
 
-  it('a working landfill fills by its intake less the share: 50 a month into an empty tile', () => {
+  it('a working landfill fills by its intake less what it loses: 50 a month into an empty tile', () => {
     const state = blankGame({ funds: 1_000_000 });
-    zoneLandfill(state, 10, LANDFILL_ROW, 1);
+    zoneLandfill(state, 10, LANDFILL_ROW, 2);
     const tile = idx(state.world, 10, LANDFILL_ROW);
-    const sources = [0, 2, 4, 6].map((x) => bigI(state, x)); // 57.6 a month, more than the tile takes
+    const b = bigI(state, 0);
     const fill: number[] = [];
-    for (let m = 0; m < 24; m++) {
-      for (const s of sources) s.waste = 0; // the street stays empty: only the landfill matters here
+    for (let m = 0; m < 8; m++) {
+      b.waste = 1000;
       month(state);
       fill.push(state.waste.landfill.find((c) => c.tile === tile)?.stored ?? 0);
     }
-    // Every month the tile takes its 50 and loses 1.5% of what it held: no floor eats the intake.
-    for (let m = 1; m < fill.length; m++) {
-      const share = Math.floor((fill[m - 1]! * W.landfill.decayPermille) / 1000);
-      expect(fill[m]! - fill[m - 1]!).toBeGreaterThanOrEqual(W.landfill.intakePerTile - share - 1);
-    }
-    // Two years of the old floor (25 a month while under 1 667) would have left it at 600 at most.
-    expect(fill.at(-1)).toBeGreaterThan(1000);
+    // 50, then +50 less 7 % of the contents (3, 7, 10, 12 with the remainders, then the ceiling 15) until full.
+    expect(fill).toEqual([50, 97, 140, 180, 218, 253, 288, 300]);
+  });
+});
+
+describe('the collection fee (BALANCE §16 P)', () => {
+  it('0.005 a collected unit joins the waste line exactly; the line is rounded once a month', () => {
+    expect(collectionFee(0)).toBe(0);
+    expect(collectionFee(500)).toBe(2.5);
+    const state = blankGame({ funds: 1_000_000 });
+    zoneLandfill(state, 10, LANDFILL_ROW, 2); // 4 tiles: 40 a month
+    expect(operatingExpenses(state, 0, { collected: 0 }).waste).toBe(40);
+    expect(operatingExpenses(state, 0, { collected: 99 }).waste).toBe(40); // 40.495
+    expect(operatingExpenses(state, 0, { collected: 100 }).waste).toBe(41); // 40.5: half up
+    expect(operatingExpenses(state, 0, { collected: 300 }).waste).toBe(42); // 41.5
+    // Outside a close the fee is what the coming close would collect now.
+    bigI(state, 0).waste = 186;
+    expect(plannedCollection(state)).toBe(200);
+    expect(operatingExpenses(state).waste).toBe(41);
+    expect(planWasteMonth(state).landfilled).toBe(200);
   });
 
-  it('decomposeLandfills: the tiles given as taking waste lose the share, the others the idle rule', () => {
-    const state = blankGame({ funds: 1_000_000 });
+  it('the month close charges what its waste step collected', () => {
+    const state = poweredTown();
     zoneLandfill(state, 10, LANDFILL_ROW, 2);
-    const a = idx(state.world, 10, LANDFILL_ROW);
-    state.waste.landfill = [
-      { tile: a, stored: 1000, remainder: 0 },
-      { tile: a + 1, stored: 1000, remainder: 0 },
-    ];
-    expect(decomposeLandfills(state, undefined, new Set([a]))).toBe(15 + W.landfill.decayMinPerTile);
-    expect(state.waste.landfill.map((c) => c.stored)).toEqual([985, 1000 - W.landfill.decayMinPerTile]);
+    const b = bigI(state, 0);
+    const days = BALANCE.time.daysPerMonth;
+    b.waste = 186;
+    let report: WasteMassReport | null = null;
+    let expense = -1;
+    for (let d = 0; d < days; d++) {
+      for (const e of stepTick(state, [], SYSTEMS).events) {
+        if (e.kind === 'wasteReport') report = e.report;
+        if (e.kind === 'monthlyBudget') expense = e.report.expenses.waste;
+      }
+    }
+    expect(report).not.toBeNull();
+    expect(report!.collected).toBe(200);
+    expect(expense).toBe(Math.round(40 + 200 * S.collectionFee));
   });
 });
 
 describe('overload and recovery (GAME_DESIGN §5.2, A13–A14)', () => {
   /**
    * A street off the highway: a road from (16, 5) down to (16, 16), four big I along it (x 17..18,
-   * rows 9..16, out of the highway's reach) making 57.6 units a month, and landfill tiles under the
-   * highway.
+   * rows 9..16, out of the highway's reach) making 57.6 units a month, and a 2-high landfill strip `w` wide
+   * under the highway.
    */
-  function district(landfillTiles: number): { state: GameState; sources: Building[] } {
+  function district(w: number): { state: GameState; sources: Building[] } {
     const state = blankGame({ funds: 1_000_000 });
     const path = [];
     for (let y = HIGHWAY_ROW + 1; y <= 16; y++) path.push({ x: 16, y });
     expect(run(state, { type: 'buildRoad', path }).result.ok).toBe(true);
     const sources = [9, 11, 13, 15].map((y) => bigI(state, 17, y));
-    zoneLandfill(state, 0, LANDFILL_ROW, landfillTiles);
+    zoneLandfill(state, 0, LANDFILL_ROW, w);
     return { state, sources };
   }
 
-  it('over capacity the backlog grows; spare room after expansion brings it down, old waste first', () => {
-    const { state } = district(1);
+  it('over capacity the backlog grows; more intake brings it down, old waste first', () => {
+    const { state } = district(2);
+    run(state, { type: 'setFunding', department: 'waste', level: 20 }); // 4 tiles × 10 = 40 < 57.6
     const backlog: number[] = [];
     for (let m = 0; m < 6; m++) {
       const r = month(state);
-      expect(r.landfilled).toBe(50);
+      expect(r.landfilled).toBe(40);
       expect(r.unprocessed).toBeGreaterThan(0);
       backlog.push(r.street);
     }
     expect(backlog).toEqual([...backlog].sort((a, b) => a - b));
     expect(backlog.at(-1)).toBeGreaterThan(backlog[0]!);
 
-    zoneLandfill(state, 1, LANDFILL_ROW, 3); // 4 tiles: 200 a month against 57.6
+    run(state, { type: 'setFunding', department: 'waste', level: 100 }); // 200 a month against 57.6
     const after: number[] = [];
     for (let m = 0; m < 6; m++) after.push(month(state).street);
     expect(after[0]).toBeLessThan(backlog.at(-1)!);
@@ -372,11 +452,8 @@ describe('overload and recovery (GAME_DESIGN §5.2, A13–A14)', () => {
     expect(piled).toBeGreaterThan(150);
     run(state, { type: 'buildRoad', path: [{ x: 16, y: 7 }] });
     const r = month(state);
-    expect(r.landfilled).toBe(200);
-    expect(r.street).toBe(piled + r.generated - 200);
-    while (month(state).street > 0) {
-      /* the free reserve works the backlog off */
-    }
+    expect(r.landfilled).toBe(piled + r.generated);
+    expect(r.street).toBe(0);
     expect(sources.every((b) => b.waste === 0)).toBe(true);
   });
 });
@@ -440,7 +517,7 @@ describe('determinism, preview and the month system', () => {
     return state;
   }
 
-  it('the same city and commands give the same hash; previews and capacities change nothing', () => {
+  it('the same city and commands give the same hash; previews, plans and capacities change nothing', () => {
     const a = mixedTown();
     const b = mixedTown();
     for (let m = 0; m < 12; m++) {
@@ -451,13 +528,15 @@ describe('determinism, preview and the month system', () => {
     const hash = hashState(a);
     const previews: Command[] = [
       { type: 'bulldoze', rect: { x: 0, y: ROW, w: 8, h: 2 } },
-      { type: 'dezone', rect: { x: 10, y: LANDFILL_ROW, w: 4, h: 1 } },
+      { type: 'dezone', rect: { x: 10, y: LANDFILL_ROW, w: 4, h: 2 } },
       { type: 'zoneLandfill', rect: { x: 0, y: 12, w: 4, h: 4 } },
       { type: 'placeBuilding', kind: 'waste_to_energy', x: 20, y: 20 },
     ];
     for (const cmd of previews) validateCommand(a, cmd);
     wasteCapacities(a);
     landfillIntakes(a);
+    planWasteMonth(a);
+    operatingExpenses(a);
     expect(hashState(a)).toBe(hash);
   });
 
@@ -466,10 +545,10 @@ describe('determinism, preview and the month system', () => {
     const commands: Command[][] = [
       [{ type: 'bulldoze', rect: { x: 0, y: ROW, w: 1, h: 1 } }],
       [{ type: 'setFunding', department: 'waste', level: 0 }],
-      [{ type: 'dezone', rect: { x: 10, y: LANDFILL_ROW, w: 4, h: 1 } }],
+      [{ type: 'dezone', rect: { x: 10, y: LANDFILL_ROW, w: 4, h: 2 } }],
       [{ type: 'setFunding', department: 'waste', level: 55 }],
       [{ type: 'bulldoze', rect: { x: BURNER_X, y: HIGHWAY_ROW - 2, w: 1, h: 1 } }],
-      [{ type: 'zoneLandfill', rect: { x: 14, y: LANDFILL_ROW, w: 2, h: 1 } }],
+      [{ type: 'zoneLandfill', rect: { x: 14, y: LANDFILL_ROW, w: 2, h: 2 } }],
       [{ type: 'bulldoze', rect: { x: 0, y: 0, w: 32, h: 32 } }],
     ];
     let last = stored(state);
@@ -493,8 +572,10 @@ describe('determinism, preview and the month system', () => {
     for (let d = 0; d < days; d++) stepTick(state, [], systems); // the first month closes: still a site
     expect(b.waste).toBe(114);
     for (let d = 0; d < days; d++) stepTick(state, [], systems); // built on day 45: the second month burns
-    expect(state.buildings.find((x) => x.kind === 'waste_to_energy')!.state).toBe('active');
+    const wte = state.buildings.find((x) => x.kind === 'waste_to_energy')!;
+    expect(wte.state).toBe('active');
     expect(b.waste).toBe(0);
+    expect(wte.output).toBe(1280);
   });
 });
 

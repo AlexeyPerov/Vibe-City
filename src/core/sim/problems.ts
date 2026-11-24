@@ -6,7 +6,7 @@
 // else, so its counts are the ones the maps, the inspector and the toasts show. Pure, never saved.
 
 import { BALANCE } from '../config/balance.ts';
-import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, defaultKindOf, placeableSpec, producesFor, serviceOfKind } from '../config/civic.ts';
+import { burnsWaste, DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, defaultKindOf, placeableSpec, producesFor, serviceOfKind } from '../config/civic.ts';
 import type { BuildTarget, CityProblem, CityProblemCode, ProblemAction, StoppedReason } from '../contracts.ts';
 import type { GameState } from '../state.ts';
 import {
@@ -476,10 +476,10 @@ function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
 
 function wasteProblems(state: GameState): CityProblem[] {
   const caps = wasteCapacities(state);
+  // Generation after the ordinances and recycling (P3-09: recycling lowers what is made, it takes nothing).
   const generation = cityGenerationMilli(state) / BALANCE.waste.fixedPoint;
-  const recycling = Math.min(caps.recycling, Math.floor(BALANCE.waste.recycling.maxShare * generation));
-  const capacity = caps.intake + caps.incineration + recycling;
-  const plantsWorking = wastePlants(state).some((p) => p.working);
+  const capacity = caps.intake + caps.incineration;
+  const plantsWorking = wastePlants(state).some((p) => p.working && burnsWaste(p.b.kind));
   const street = new Tally();
   for (const b of state.buildings) {
     if (!isZoneKey(b.kind) || b.waste <= FREE || !hasRoadAccess(state, b)) continue;
@@ -507,7 +507,7 @@ function wasteProblems(state: GameState): CityProblem[] {
       actions = [{ kind: 'funding', department: 'waste' }];
     } else if (caps.landfillTiles === 0 && !plantsWorking) {
       code = 'waste_no_handling';
-      actions = [landfill, recycle, burn];
+      actions = [landfill, burn, recycle];
     } else if (caps.landfillTiles > 0 && caps.landfillFree === 0) {
       code = 'waste_landfill_full';
       actions = [landfill, burn];
@@ -520,7 +520,7 @@ function wasteProblems(state: GameState): CityProblem[] {
     out.push(problem({ code, severity: 'warning', tally: street, actions, detail }));
   } else if (caps.landfillTiles > 0) {
     // Room for fewer months than the warning horizon at what the landfills take now.
-    const intoLandfills = Math.max(0, generation - caps.incineration - recycling);
+    const intoLandfills = Math.max(0, generation - caps.incineration);
     const months = intoLandfills > 0 ? Math.floor(caps.landfillFree / intoLandfills) : Infinity;
     if (months < LANDFILL_WARN_MONTHS) {
       const actions: ProblemAction[] = [{ kind: 'build', target: 'landfill' }];

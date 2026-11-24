@@ -102,7 +102,7 @@ describe('undo (P2-D52): each build action is reversed exactly and refunded', ()
     const state = blankGame({ funds: 50_000 });
     const { world } = state;
     act(state, { type: 'zone', rect: { x: 6, y: ROW, w: 1, h: 2 }, zone: 'R', density: 'medium' });
-    act(state, { type: 'zoneLandfill', rect: { x: 7, y: ROW + 1, w: 1, h: 1 } });
+    act(state, { type: 'zoneLandfill', rect: { x: 7, y: ROW + 1, w: 2, h: 2 } });
     world.tree[idx(world, 5, ROW + 1)] = 3;
     const path = [5, 6, 7, 8].map((x) => ({ x, y: ROW + 1 }));
     const { record, charged } = roundTrip(state, { type: 'buildRoad', path: [{ x: 5, y: ROW }, ...path] });
@@ -291,7 +291,7 @@ describe('undo (P2-D52): refused once the month has closed or the world has chan
 
   it('landfill: a tile with contents or dezoned → changed; density: a building that grew → built', () => {
     const state = blankGame({ funds: 50_000 });
-    const fill = act(state, { type: 'zoneLandfill', rect: { x: 2, y: ROW + 1, w: 2, h: 1 } });
+    const fill = act(state, { type: 'zoneLandfill', rect: { x: 2, y: ROW + 1, w: 2, h: 2 } });
     state.waste.landfill = [{ tile: fill.tiles[0]!, stored: 5, remainder: 0 }];
     expect(undoCodes(state, fill)).toEqual(['undo_changed']);
 

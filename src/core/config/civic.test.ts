@@ -167,8 +167,13 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
     expect(placeableSpec('medical_center')).toMatchObject({ capacity: 0, places: 3000, radius: 37, buildDays: 60 });
     expect(BALANCE.bridge).not.toHaveProperty('serviceCapacity');
     expect(BALANCE.bridge).not.toHaveProperty('serviceReach');
-    expect(placeableSpec('recycling_center').capacity).toBe(BALANCE.bridge.recyclingCapacity);
-    expect(placeableSpec('waste_to_energy').capacity).toBe(BALANCE.bridge.burnCapacity);
+    // The waste plants left the bridge with P3-09: a recycling centre serves 25 000 residents, the waste-to-energy
+    // plant burns 500 a month (`sanitation`); recycling needs a road and power, the burner (a power plant) a road.
+    expect(placeableSpec('recycling_center')).toMatchObject({ capacity: BALANCE.sanitation.recycling.residents, needs: { road: true, power: true, water: false } });
+    expect(placeableSpec('waste_to_energy')).toMatchObject({ capacity: BALANCE.sanitation.burning.perMonth, needs: { road: true, power: false, water: false } });
+    expect(placeableSpec('waste_to_energy').waterUse).toBeGreaterThan(0);
+    expect(BALANCE.bridge).not.toHaveProperty('recyclingCapacity');
+    expect(BALANCE.bridge).not.toHaveProperty('burnCapacity');
     // Parks left the bridge's bonus and reach with P3-08: their radius is the larger SC4 effect.
     expect(placeableSpec('park')).toMatchObject({ radius: 15, buildDays: 10 });
     expect(placeableSpec('plaza')).toMatchObject({ radius: 25, buildDays: 20 });
@@ -183,6 +188,7 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
         expect(s.powerUse > 0 && s.waterUse > 0, kind).toBe(true);
         continue;
       }
+      if (s.role === 'waste') continue; // they draw water without needing it (P3-09)
       expect(s.needs.power, kind).toBe(s.powerUse > 0);
       expect(s.needs.water, kind).toBe(s.waterUse > 0);
     }
