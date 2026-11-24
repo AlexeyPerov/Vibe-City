@@ -14,7 +14,7 @@ It runs as one static page, with no backend.
 
 It's open source, so do whatever you like with it: play it, fork it, change it, or contribute back.
 
-![Downtown of the demo city: offices and towers by the highway, residential blocks of every stage, industry in the corner](docs/images/screenshot-downtown.jpg)
+![Downtown of the demo city: towers by the highway, schools and plazas, residential blocks of every stage, industry in the corner](docs/images/screenshot-downtown.jpg)
 
 ## Features
 
@@ -35,7 +35,7 @@ It's open source, so do whatever you like with it: play it, fork it, change it, 
 - Procedural 3D buildings, trees and decor; colour-blind-friendly maps.
 - Deterministic simulation, undo, autosave and quick save, export and import of cities.
 
-![The demo city with a service map and the City issues panel](docs/images/screenshot-city-issues.jpg)
+![The demo city with the clinics map, amber where clinics have no places left, and the City issues panel](docs/images/screenshot-city-issues.jpg)
 
 ## Quick start
 

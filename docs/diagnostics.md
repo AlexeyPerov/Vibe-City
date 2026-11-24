@@ -2,7 +2,7 @@
 
 How to find out why a city is stuck: maps, the inspector, City issues and notifications.
 
-![The demo city with a service map and the City issues panel listing causes with Show and Build buttons](images/screenshot-city-issues.jpg)
+![The demo city with the clinics map, amber where clinics have no places left, and the City issues panel listing causes with Show and Build buttons](images/screenshot-city-issues.jpg)
 
 ## Maps
 
