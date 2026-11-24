@@ -10,6 +10,8 @@ import { refreshParkEffect } from '../sim/fields.ts';
 import { loanRefusal, newLoan, receiveLoan, type LoanRefusal } from '../sim/finance.ts';
 import { hasFleet, hasOwnFunding, inDepartment } from '../sim/funding.ts';
 import { fundingMovesParks } from '../sim/parks.ts';
+import { recomputeUtilities } from '../sim/utilities.ts';
+import { producesFor } from '../config/civic.ts';
 import { fundingMax, isFundingLevel, type GameState } from '../state.ts';
 import { isDepartment, type Department } from '../types.ts';
 import { getBuilding, isBuildingFundingLevel, type Building } from '../world/buildings.ts';
@@ -86,10 +88,14 @@ export const setBuildingFunding: CommandHandler<CommandOf<'setBuildingFunding'>>
   validate(state, cmd) {
     return buildingFundingIssue(state, cmd) ?? accepted();
   },
-  apply(state, cmd) {
+  apply(state, cmd, _validation, ctx) {
     const b = getBuilding(state, cmd.id)!;
+    const moved = cmd.funding !== undefined && b.funding !== cmd.funding;
     if (cmd.funding !== undefined) b.funding = cmd.funding;
     if (cmd.fleetFunding !== undefined) b.fleetFunding = cmd.fleetFunding;
+    // A power plant's output follows its funding (P3-10, AP-17): the networks change at once. The waste-to-energy
+    // plant's funding changes what it burns, so its power only from the next month (P3-09).
+    if (moved && producesFor(b.kind) === 'power') recomputeUtilities(state, ctx.changes.dirty);
   },
 };
 

@@ -40,7 +40,7 @@ import { desirabilityTermsAt, type DesirabilityTerms } from '../core/sim/fields.
 import { buildingUpkeepOf, roundMoney } from '../core/sim/finance.ts';
 import { isParkBuilding } from '../core/sim/parks.ts';
 import { facilityStatus } from '../core/sim/services.ts';
-import { consumptionOf } from '../core/sim/utilities.ts';
+import { consumptionFactor, consumptionOf, producerSupply } from '../core/sim/utilities.ts';
 import type { GameState } from '../core/state.ts';
 import {
   buildingClassOf,
@@ -62,8 +62,10 @@ import { idx, inBounds } from '../core/world/world.ts';
 
 export interface UtilityOutput {
   resource: 'power' | 'water';
-  /** Output while working. */
+  /** Output a month while working (MWh or m³): a power plant's at its funding (`producerSupply`, P3-10). */
   capacity: number;
+  /** Output a month at 100 % funding (the catalog's). */
+  nominal: number;
   /** Producing now (has road access to the network; a pump also needs power). */
   working: boolean;
 }
@@ -217,7 +219,8 @@ function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsC
     if (spec.class === 'utility') {
       const resource = spec.output?.resource ?? 'power';
       const i = idx(world, b.x, b.y);
-      output = { resource, capacity: spec.capacity, working: active && world[resource][i] === 1 };
+      const capacity = producerSupply(state, b, resource);
+      output = { resource, capacity, nominal: spec.capacity, working: active && capacity > 0 && world[resource][i] === 1 };
     } else if (isParkBuilding(b)) {
       park = parkDiagnostics(state, b);
     } else {
@@ -239,8 +242,8 @@ function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsC
     upkeep,
     upkeepFull,
     status: cls === 'civic' ? facilityStatus(state, b) : null,
-    powerUse: consumptionOf(b, 'power'),
-    waterUse: consumptionOf(b, 'water'),
+    powerUse: consumptionOf(b, 'power', consumptionFactor(state, 'power')),
+    waterUse: consumptionOf(b, 'water', consumptionFactor(state, 'water')),
     ageMonths: Math.max(0, monthIndexOf(state.tick) - monthIndexOf(b.bornAt)),
     readyInDays: b.state === 'construction' ? Math.max(0, b.readyAt - state.tick) : null,
     troubleMonths: b.troubleMonths,

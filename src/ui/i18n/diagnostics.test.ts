@@ -72,7 +72,7 @@ describe('diagnostics texts (P2-11)', () => {
 
     const power = { ...base, code: 'power_shortage' as const, service: null, detail: { without: 3, waiting: 12, supply: 500, demand: 520 } };
     expect(t.problemTitle(power)).toBe('Buildings without power');
-    expect(t.problemBody(power)).toBe('3 buildings have no power for their stage and will lose it; 12 buildings would grow but wait for power. Plants supply 500; buildings use 520.');
+    expect(t.problemBody(power)).toBe('3 buildings have no power for their stage and will lose it; 12 buildings would grow but wait for power. Plants supply 500 MWh a month; buildings use 520. A rolling blackout darkens another part of the city every month.');
     const waiting = { ...power, detail: { without: 0, waiting: 1, supply: 0, demand: 0 } };
     expect(t.problemTitle(waiting)).toBe('Growth waits for power');
     expect(t.problemBody(waiting)).toBe('1 building would grow but wait for power. There is no working power plant on the roads.');

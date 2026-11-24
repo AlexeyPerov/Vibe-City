@@ -149,15 +149,23 @@ function collectHarm(state: GameState, box: Box, lossAt: (i: TileIndex, x: numbe
 /**
  * What `sources` would add to the air of the tiles around them and the desirability that costs: their stamps
  * (× the air ordinances) over today's air, and the air term of each tile's own zone before and after.
- * `skip`: tiles the change itself takes (the footprint, buildings it replaces) — not counted.
+ * `skip`: tiles the change itself takes (the footprint, buildings it replaces) — not counted; `waste`: the sources are
+ * waste plants (× `landfillAir` too).
  */
-export function pollutionHarm(state: GameState, sources: readonly PlacedSource[], skip: readonly TileIndex[] = []): DesirabilityHarm {
+export function pollutionHarm(
+  state: GameState,
+  sources: readonly PlacedSource[],
+  skip: readonly TileIndex[] = [],
+  waste = false,
+): DesirabilityHarm {
   if (sources.length === 0) return emptyHarm();
   const { world } = state;
   const { width, height, zone } = world;
   const acc = new Float64Array(width * height);
   const box: Box = { x0: width, y0: height, x1: -1, y1: -1 };
-  const factor = airFactors(state).all;
+  // A waste plant's air also takes `landfillAir` (P3-10), like `airSources` gives it.
+  const factors = airFactors(state);
+  const factor = factors.all * (waste ? factors.waste : 1);
   for (const s of sources) {
     stampEdgeSource(width, height, acc, s, s.strength > 0 ? s.strength * factor : s.strength, s.radius);
     const b = edgeSourceBox(s, s.radius, width, height);
@@ -550,7 +558,7 @@ export function placementEffect(state: GameState, kind: PlaceableKind, x: number
   const source = placedPollution(kind);
   if (source) {
     const skip = [...footprintTiles(state.world, { x, y, w: spec.w, h: spec.h }), ...(ctx.replaced?.demolished ?? [])];
-    const harm = pollutionHarm(state, [{ x, y, w: spec.w, h: spec.h, ...source }], skip);
+    const harm = pollutionHarm(state, [{ x, y, w: spec.w, h: spec.h, ...source }], skip, spec.role === 'waste');
     return { type: 'pollution', harm, whileWorking: pollutesWhileWorking(kind) };
   }
   if (spec.service === 'police') return { type: 'police', gain: policeGain(state, kind, x, y, ctx.replaced?.buildings ?? []) };

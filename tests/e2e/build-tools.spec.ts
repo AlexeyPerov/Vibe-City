@@ -124,29 +124,50 @@ test('services, parks and waste plants: palettes and keys, the preview at the cu
   expect(errors).toEqual([]);
 });
 
-test('a building dearer than the funds: the price in red at the cursor, the click builds nothing (demo-64)', async ({ page }) => {
-  // The demo city has spent most of its money (~$17,500): the waste-to-energy plant ($25,000) is more than
-  // it has. (A new city starts with $100,000 since P3-00, so the player scenario no longer shows this.)
+test('a building dearer than the funds: the price in red at the cursor, the click builds nothing (e2e-start)', async ({ page }) => {
+  // No fixture is short of $25,000 any more (the demo city keeps ~$200,000 since P3-10's cheaper power): the starter
+  // town (~$68,700) buys waste-to-energy plants ($25,000) with the mouse until one more is more than it has.
   const errors = collectConsoleErrors(page);
-  await gotoGame(page, { load: 'fixture:demo-64', speed: 0, autosave: 0 });
-  const before = await funds(page);
-  // A free, unzoned 4×4 with a road in reach (reading the map only to aim the mouse).
-  const site = await page.evaluate(() => {
+  await gotoGame(page, { load: 'fixture:e2e-start', speed: 0, autosave: 0 });
+  // Free, unzoned 4×4 squares with a road in reach, apart from each other (reading the map only to aim the mouse).
+  const sites = await page.evaluate(() => {
     const c = window.__city!;
     const n = c.getSnapshot().mapSize;
-    for (let y = 2; y < n - 6; y++) {
-      for (let x = 2; x < n - 6; x++) {
+    const taken = new Set<number>();
+    const out: { x: number; y: number }[] = [];
+    for (let y = 0; y <= n - 4; y++) {
+      for (let x = 0; x <= n - 4; x++) {
         const cells = [];
-        for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) cells.push(c.getTile(x + dx, y + dy)!);
-        if (cells.every((t) => t.building === 0 && t.road === 0 && t.zone === 0) && cells.some((t) => t.access === 1)) return { x, y };
+        let free = true;
+        for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) {
+          cells.push(c.getTile(x + dx, y + dy)!);
+          if (taken.has((y + dy) * n + x + dx)) free = false;
+        }
+        if (!free || !cells.every((t) => t.building === 0 && t.road === 0 && t.zone === 0) || !cells.some((t) => t.access === 1)) continue;
+        for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) taken.add((y + dy) * n + x + dx);
+        out.push({ x, y });
       }
     }
-    return null;
+    return out;
   });
-  expect(site, 'a free 4×4 in demo-64').not.toBeNull();
   await selectFamilyTool(page, 'waste', 'place-incinerator');
-  await aimAt(page, site!);
-  await hoverTile(page, site!);
+  let k = 0;
+  while ((await funds(page)) >= 25_000) {
+    expect(k, 'a free 4×4 in e2e-start').toBeLessThan(sites.length - 1);
+    const spot = sites[k++]!;
+    await aimAt(page, spot);
+    await hoverTile(page, spot);
+    await expect.poll(async () => (await preview(page))?.cmd).toMatchObject({ type: 'placeBuilding', kind: 'waste_to_energy', ...spot });
+    await expect.poll(async () => (await preview(page))?.severity).toBe('ok');
+    const price = (await preview(page))!.result.cost;
+    const had = await funds(page);
+    await clickTile(page, spot);
+    await expect.poll(() => funds(page)).toBe(had - price);
+  }
+  const site = sites[k]!;
+  const before = await funds(page);
+  await aimAt(page, site);
+  await hoverTile(page, site);
   await expect.poll(async () => (await preview(page))?.cmd).toMatchObject({ type: 'placeBuilding', kind: 'waste_to_energy', ...site });
   await expect.poll(async () => (await preview(page))?.issue).toBe('insufficient_funds');
   const cost = (await preview(page))!.result.cost;
@@ -159,7 +180,7 @@ test('a building dearer than the funds: the price in red at the cursor, the clic
   await page.mouse.down();
   await page.mouse.up();
   expect(await funds(page)).toBe(before);
-  expect((await tileInfo(page, site!)).buildingInfo).toBeNull();
+  expect((await tileInfo(page, site)).buildingInfo).toBeNull();
   expect(errors).toEqual([]);
 });
 

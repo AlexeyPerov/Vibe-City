@@ -1,11 +1,20 @@
-// Power and water (GAME_DESIGN §7, D-06, D-34). Working utilities feed the one network of roads
-// connected to the highway; consumers are served in order of distance from the nearest producer
-// (ties: building id) while capacity lasts, and everyone after the first one that does not fit goes
-// without. Power is distributed first: a water tower or pump is a power consumer and pumps only when
-// powered. Producers are the proto-3 power plants and water buildings (`producesFor`, catalog), each
-// giving its catalog `capacity` in network units (the proto-3 bridge until P3-10), and the waste-to-energy plant,
-// which gives the power its last month's burning earned (`Building.output` MWh, P3-09) in the same units.
-// Recomputed in full once a month and right after commands that change roads or buildings.
+// Power and water (GAME_DESIGN §7, D-06, D-34; proto-3 GAME_DESIGN §14, P3-10). Working producers feed the one
+// network of roads connected to the highway (P3-D03: the proto-2 road network until proto-4's lines and pipes),
+// in SC4 units: power in MWh and water in m³ a month. Producers are the four power plants and the water tower
+// and pump, each giving its catalog `output` × the `output` funding curve of its own funding (AP-17: linear below
+// 100 %, no more above), and the waste-to-energy plant, which gives the power its last month's burning earned
+// (`Building.output` MWh, P3-09, AP-16). Consumers draw `consumptionOf`: R/C/I by zone and stage (AP-08), civic
+// buildings their catalog SC4 use, × the `power` and `water` ordinances.
+// Power is distributed first: a water tower or pump is a power consumer and pumps only while it gets power.
+// - Power short of demand — a rolling blackout (BALANCE §14 P, AP-24): the consumers stand in a ring in the order of
+//   their anchor tiles and a window as long as the shortfall cuts a part of it; the window moves every month by
+//   the month's number (`blackout.stride`), so the dark part of the city changes month to month and no state is
+//   kept. Without any working plant nobody gets power.
+// - Water short of demand: consumers are served in order of road distance from the nearest producer (ties:
+//   building id) while capacity lasts, and everyone after the first one that does not fit goes without — the
+//   farthest go dry first (BALANCE §15 P).
+// Recomputed in full once a month and right after commands that change roads, buildings, a power plant's funding
+// or the power and water ordinances.
 
 import { BALANCE } from '../config/balance.ts';
 import type { ApplyContext } from '../rules/registry.ts';
@@ -16,26 +25,42 @@ import { isZoneKey, type TileIndex } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import type { World } from '../world/world.ts';
+import { monthIndexOf } from './clock.ts';
+import { fundingEffect, fundingOf, wholeUnits } from './funding.ts';
 import { emitNotification } from './notifications.ts';
+import { ordinanceFactor } from './ordinances.ts';
 import type { SimSystem } from './tick.ts';
 
 export type Resource = 'power' | 'water';
 
-/** Distribution of one resource over the network. */
+/** A rolling blackout of one month (BALANCE §14 P, AP-24): the part of the city the power shortfall leaves dark. */
+export interface Blackout {
+  /** Index of the month it is for (`monthIndexOf`): the window's place in the ring follows it. */
+  month: number;
+  /** Where the window starts, as a share of the ring (0..1). */
+  phase: number;
+  /** Consumers left dark and what they would draw (at least the shortfall). */
+  dark: number;
+  cut: number;
+}
+
+/** Distribution of one resource over the network, in MWh (power) or m³ (water) a month. */
 export interface ResourceFlow {
-  /** Capacity of the working producers. */
+  /** Output of the working producers. */
   supply: number;
   /** Consumption of every consumer in the network (served or not). */
   demand: number;
   /** max(0, supply − demand): what upgrades may still take (T08). */
   spare: number;
-  /** Producers that work (have access; pumps also need power). */
+  /** Producers that work (have access and output; pumps also need power). */
   producers: number;
   /** Consumers in the network and how many of them are served. */
   consumers: number;
   served: number;
-  /** Top-left tile of the nearest consumer left without the resource (camera focus), if any. */
+  /** Top-left tile of the first consumer left without the resource (camera focus), if any. */
   firstUnserved: TileIndex | null;
+  /** Power short of demand with a working plant: the month's rolling blackout; `null` otherwise (and for water). */
+  blackout: Blackout | null;
 }
 
 export interface UtilityReport {
@@ -49,31 +74,39 @@ export function producedBy(b: Pick<Building, 'kind'>): Resource | null {
 }
 
 /**
- * What a working producer gives the network of `resource`, in network units: a utility its catalog capacity
- * (bridge until P3-10); the waste-to-energy plant its `output` MWh of this month (what it burnt last month,
- * AP-16) through the same MWh bridge.
+ * What a producer gives the network of `resource` a month while it works (P3-10): a power plant its catalog output
+ * (MWh) × the `output` curve of its own funding (AP-17: 50 % gives half, nothing above 100 %), whole MWh; the water
+ * tower and pump their output (m³; water has no funding of its own, 100 %); the waste-to-energy plant its `output`
+ * MWh of this month — what it burnt last month (AP-16), its funding already in it. 0 for anything else.
  */
-export function producerSupply(b: Pick<Building, 'kind' | 'output'>, resource: Resource): number {
+export function producerSupply(state: GameState, b: Pick<Building, 'kind' | 'output' | 'funding'>, resource: Resource): number {
   if (producedBy(b) !== resource) return 0;
-  if (burnsWaste(b.kind)) return Math.round(b.output * BALANCE.bridge.powerUnitsPerMWh);
-  return catalogSpec(b.kind)?.capacity ?? 0;
+  if (burnsWaste(b.kind)) return b.output;
+  const spec = catalogSpec(b.kind);
+  if (!spec?.output) return 0;
+  return wholeUnits(spec.output.amount, fundingEffect(spec.kind, fundingOf(state, b)));
 }
 
 /** Road distance of tiles no producer reaches. */
 export const UNREACHED = 0x7fffffff;
 const RADIUS = BALANCE.roads.accessRadius;
 
+/** What the ordinances do to every consumer's use of `resource` now: Power / Water Conservation × 0.9 (P3-10). */
+export function consumptionFactor(state: GameState, resource: Resource): number {
+  return ordinanceFactor(state, resource);
+}
+
 /**
- * What an `active` building draws of `resource` (0: not a consumer). R/C/I follow the stage tables
- * (power from stage 2, water from stage 3); utilities and civic buildings draw what the catalog says
- * (a pump draws power); construction and abandoned buildings draw nothing. Pass a modified copy
- * (`{ ...b, level: 2 }`) to price an upgrade (T08).
+ * What an `active` building draws of `resource` a month, in MWh or m³ (0: not a consumer), × `factor` — the
+ * ordinances (`consumptionFactor`). R/C/I by zone and stage (`consumption`, AP-08: power from stage 1, water from
+ * stage 2); civic buildings and utilities their catalog use (a pump draws power); construction and abandoned
+ * buildings draw nothing. Pass a modified copy (`{ ...b, level: 2 }`) to price an upgrade (T08).
  */
-export function consumptionOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>, resource: Resource): number {
+export function consumptionOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>, resource: Resource, factor = 1): number {
   if (b.state !== 'active') return 0;
-  if (isZoneKey(b.kind)) return BALANCE.buildings[resource][b.kind][stageKeyOf(b)];
+  if (isZoneKey(b.kind)) return BALANCE.consumption[resource][b.kind][stageKeyOf(b)] * factor;
   const spec = placeableSpec(b.kind);
-  return resource === 'power' ? spec.powerUse : spec.waterUse;
+  return (resource === 'power' ? spec.powerUse : spec.waterUse) * factor;
 }
 
 /** Free capacity of the network for `resource`, as of the last recompute plus reservations (T08). */
@@ -240,28 +273,97 @@ function networkFlags(state: GameState): Uint8Array {
   return flags;
 }
 
+/** The month a recompute now is for: at a month close (the last day) the coming one, mid-month the current one. */
+export function blackoutMonth(state: GameState): number {
+  return monthIndexOf(state.tick + 1);
+}
+
+/** Where the blackout window of month `month` starts, as a share of the ring: `frac(month · stride)`. */
+export function blackoutPhase(month: number): number {
+  const x = month * BALANCE.blackout.stride;
+  return x - Math.floor(x);
+}
+
 /**
- * Serves the network's consumers of `resource` from `producers` (GAME_DESIGN §7, items 2–3). The
- * order only matters in a shortage: when supply covers demand everyone is served, and the distances
- * are not computed at all.
+ * The rolling blackout (BALANCE §14 P, AP-24): which of `consumers` (positions with their `use`) go dark so that
+ * the rest draw at most `supply`. The consumers stand in a ring by anchor tile (row by row, then id), each on an arc
+ * as long as its use; the window of length `demand − supply` starts at `blackoutPhase(month)` of the ring, and every
+ * consumer whose arc meets it goes dark — at least the shortfall, never more than the window plus two arcs.
+ * Marks `served` (0 dark, 1 served) and returns the blackout with the first dark consumer.
+ */
+function rollingBlackout(
+  state: GameState,
+  consumers: readonly number[],
+  use: Float64Array,
+  demand: number,
+  supply: number,
+  served: Int8Array,
+): { blackout: Blackout; first: number | null } {
+  const { buildings, world } = state;
+  const anchor = (k: number): number => buildings[k]!.y * world.width + buildings[k]!.x;
+  const ring = [...consumers].sort((p, q) => anchor(p) - anchor(q) || buildings[p]!.id - buildings[q]!.id);
+  const month = blackoutMonth(state);
+  const phase = blackoutPhase(month);
+  const start = phase * demand;
+  const end = start + (demand - supply);
+  // The window [start, end) may run past the ring's end and on from 0: [0, end − demand).
+  const wrap = end - demand;
+  let at = 0;
+  let dark = 0;
+  let cut = 0;
+  let first: number | null = null;
+  for (const k of ring) {
+    const u = use[k]!;
+    const from = at;
+    const to = at + u;
+    at = to;
+    const meets = (from < end && to > start) || (wrap > 0 && from < wrap);
+    served[k] = meets ? 0 : 1;
+    if (!meets) continue;
+    dark += 1;
+    cut += u;
+    first ??= k;
+  }
+  return { blackout: { month, phase, dark, cut }, first };
+}
+
+/**
+ * Serves the network's consumers of `resource` from `producers`. While supply covers demand everyone is served and
+ * nothing else is computed; short of it, power goes out by a rolling blackout (nobody served without any supply),
+ * water by road distance from the nearest producer (GAME_DESIGN §7, items 2–3).
  */
 function distribute(state: GameState, resource: Resource, producers: readonly Building[], inNet: Uint8Array): Distribution {
   const { world, buildings } = state;
   let supply = 0;
-  for (const p of producers) supply += producerSupply(p, resource);
+  for (const p of producers) supply += producerSupply(state, p, resource);
+  const factor = consumptionFactor(state, resource);
   // Consumers as positions in `buildings` (id order) with their use.
   let consumers: number[] = [];
   const use = new Float64Array(buildings.length);
   let demand = 0;
   for (let k = 0; k < buildings.length; k++) {
     if (inNet[k] === 0) continue;
-    const u = consumptionOf(buildings[k]!, resource);
+    const u = consumptionOf(buildings[k]!, resource, factor);
     if (u === 0) continue;
     consumers.push(k);
     use[k] = u;
     demand += u;
   }
-  if (demand > supply) {
+
+  const served = new Int8Array(buildings.length).fill(-1);
+  let count = 0;
+  let firstUnserved: TileIndex | null = null;
+  let blackout: Blackout | null = null;
+  const tileOf = (k: number): TileIndex => buildings[k]!.y * world.width + buildings[k]!.x;
+  if (demand <= supply) {
+    for (const k of consumers) served[k] = 1;
+    count = consumers.length;
+  } else if (resource === 'power' && supply > 0) {
+    const out = rollingBlackout(state, consumers, use, demand, supply, served);
+    blackout = out.blackout;
+    count = consumers.length - out.blackout.dark;
+    firstUnserved = out.first === null ? null : tileOf(out.first);
+  } else {
     const dist = new Float64Array(buildings.length).fill(UNREACHED);
     if (producers.length > 0) {
       const tileDist = tileDistances(world, roadDistances(world, producers));
@@ -269,22 +371,17 @@ function distribute(state: GameState, resource: Resource, producers: readonly Bu
     }
     // Buildings are kept in id order, and the sort is stable, but the id tie-break says it outright.
     consumers = consumers.sort((p, q) => dist[p]! - dist[q]! || buildings[p]!.id - buildings[q]!.id);
-  }
-
-  const served = new Int8Array(buildings.length).fill(-1);
-  let left = supply;
-  let firstUnserved: TileIndex | null = null;
-  let count = 0;
-  for (const k of consumers) {
-    const u = use[k]!;
-    const ok = firstUnserved === null && u <= left;
-    served[k] = ok ? 1 : 0;
-    if (ok) {
-      left -= u;
-      count += 1;
-    } else {
-      const b = buildings[k]!;
-      firstUnserved ??= b.y * world.width + b.x;
+    let left = supply;
+    for (const k of consumers) {
+      const u = use[k]!;
+      const ok = firstUnserved === null && u <= left;
+      served[k] = ok ? 1 : 0;
+      if (ok) {
+        left -= u;
+        count += 1;
+      } else {
+        firstUnserved ??= tileOf(k);
+      }
     }
   }
   const flow: ResourceFlow = {
@@ -295,25 +392,23 @@ function distribute(state: GameState, resource: Resource, producers: readonly Bu
     consumers: consumers.length,
     served: count,
     firstUnserved,
+    blackout,
   };
   return { flow, served };
 }
 
 /**
  * The layer of one resource: consumers show whether they are served, producers whether they work,
- * everything else in the network (empty lots, roads) shows 1 while spare capacity is left (GAME_DESIGN §7,
- * item 4). An R/C/I building that draws none of it (stage 1 power, stage 1–2 water: proto-2's tables until
- * P3-10, AP-08) shows 1 while a working producer feeds its network, spare or not: proto-3 needs power from
- * stage 1 and water from stage 2 (P3-08), and a network at its capacity must not cut off the buildings that
- * take nothing from it — only new lots wait for spare capacity. A building's value covers its whole footprint.
- * `working`: producers that work, by position.
+ * everything else in the network (empty lots, roads, buildings that draw none of it — a stage-1 R/C/I needs and
+ * draws no water) shows 1 while spare capacity is left (GAME_DESIGN §7, item 4; P3-10 ended the P3-08 bridge that
+ * fed R/C/I drawing nothing from any working producer: every stage that needs a resource draws some now). A
+ * building's value covers its whole footprint. `working`: producers that work, by position.
  */
 function buildLayer(state: GameState, d: Distribution, resource: Resource, working: Uint8Array, inNet: Uint8Array): Uint8Array {
   const { world, buildings } = state;
   const { width, accessNet } = world;
   const layer = new Uint8Array(accessNet.length);
   const reach = d.flow.spare > 0 ? 1 : 0;
-  const fed = d.flow.producers > 0 ? 1 : 0;
   if (reach) for (let i = 0; i < layer.length; i++) if (accessNet[i] === HIGHWAY_NET) layer[i] = 1;
   for (let k = 0; k < buildings.length; k++) {
     const b = buildings[k]!;
@@ -321,7 +416,6 @@ function buildLayer(state: GameState, d: Distribution, resource: Resource, worki
     let value: number;
     if (producedBy(b) === resource) value = working[k]!;
     else if (served !== -1) value = served;
-    else if (isZoneKey(b.kind)) value = fed && inNet[k] ? 1 : 0;
     else if (b.w === 1 && b.h === 1) continue; // the tile already shows the network
     else value = reach && inNet[k] ? 1 : 0;
     for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) layer[y * width + x] = value;
@@ -349,8 +443,9 @@ export function recomputeUtilities(state: GameState, dirty?: DirtySet): UtilityR
   for (let k = 0; k < buildings.length; k++) {
     const b = buildings[k]!;
     if (producedBy(b) !== 'power' || b.state !== 'active' || !inNet[k]) continue;
-    // A waste-to-energy plant feeds the network only while it has power from last month's burning.
-    if (burnsWaste(b.kind) && producerSupply(b, 'power') === 0) continue;
+    // A plant at 0 % funding gives nothing; a waste-to-energy plant feeds the network only while last month's
+    // burning gave it power: neither works.
+    if (producerSupply(state, b, 'power') === 0) continue;
     plants.push(b);
     plantWorks[k] = 1;
   }
@@ -359,8 +454,9 @@ export function recomputeUtilities(state: GameState, dirty?: DirtySet): UtilityR
   const pumpWorks = new Uint8Array(buildings.length);
   const pumps: Building[] = [];
   for (let k = 0; k < buildings.length; k++) {
-    if (producesFor(buildings[k]!.kind) === 'water' && power.served[k] === 1) {
-      pumps.push(buildings[k]!);
+    const b = buildings[k]!;
+    if (producesFor(b.kind) === 'water' && power.served[k] === 1 && producerSupply(state, b, 'water') > 0) {
+      pumps.push(b);
       pumpWorks[k] = 1;
     }
   }
@@ -376,13 +472,27 @@ export function recomputeUtilities(state: GameState, dirty?: DirtySet): UtilityR
   return { power: power.flow, water: water.flow };
 }
 
-/** The monthly step (ARCHITECTURE §5, 3.1): recompute, then warn about shortages (GAME_DESIGN §11). */
+/**
+ * The monthly step (ARCHITECTURE §5, step 2): recompute for the coming month, then the events of a shortage
+ * (GAME_DESIGN §11, P3-10): power short with a working plant — `rolling_blackout` (supply, demand, the dark buildings
+ * and what they would draw), with no plant at all — `power_shortage`; water short — `water_shortage`. Each with the
+ * first consumer left out as its tile, each on the notification cooldown.
+ */
 export function utilitiesMonthly(state: GameState, ctx: ApplyContext): void {
   const report = recomputeUtilities(state, ctx.changes.dirty);
-  for (const [resource, key] of [['power', 'power_shortage'], ['water', 'water_shortage']] as const) {
-    const { supply, demand, firstUnserved } = report[resource];
-    if (demand <= supply) continue;
-    emitNotification(state, ctx, key, { supply, demand }, firstUnserved === null ? {} : { tile: firstUnserved });
+  const round = (n: number): number => Math.round(n);
+  const { power, water } = report;
+  const tileOf = (f: ResourceFlow): { tile?: TileIndex } => (f.firstUnserved === null ? {} : { tile: f.firstUnserved });
+  if (power.demand > power.supply) {
+    if (power.blackout) {
+      const { dark, cut } = power.blackout;
+      emitNotification(state, ctx, 'rolling_blackout', { supply: round(power.supply), demand: round(power.demand), buildings: dark, cut: round(cut) }, tileOf(power));
+    } else {
+      emitNotification(state, ctx, 'power_shortage', { supply: round(power.supply), demand: round(power.demand) }, tileOf(power));
+    }
+  }
+  if (water.demand > water.supply) {
+    emitNotification(state, ctx, 'water_shortage', { supply: round(water.supply), demand: round(water.demand) }, tileOf(water));
   }
 }
 

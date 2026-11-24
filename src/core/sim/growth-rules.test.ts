@@ -101,21 +101,28 @@ describe('checkRequirements', () => {
 
   it('a working network with nothing to spare is a shortage, not a missing plant', () => {
     const state = blankGame();
-    place(state, 'coal_plant', 24, 5);
+    const turbine = place(state, 'wind_turbine', 24, 5); // 200 MWh
     place(state, 'water_pump', 22, 5);
-    const house = lot(state, 3, 6, { level: 2 }); // a consumer: stage 1 draws no power until P3-10
-    const small = lot(state, 4, 6);
+    const house = lot(state, 3, 6, { level: 2 });
+    const small = lot(state, 4, 6); // stage 1 draws power too since P3-10 (AP-08)
     recomputeUtilities(state);
     expect(checkRequirements(state, house)).toEqual([]);
-    // More consumers than the plant can serve: the farthest ones (our house) go without.
+    expect(checkRequirements(state, small)).toEqual([]);
+    // More consumers than the turbine at 10 % can serve: a rolling blackout leaves most of them dark, ours too.
+    turbine.funding = 10;
     for (let x = 0; x < 32; x++) {
       for (const y of [1, 2, 3]) if (state.world.building[idx(state.world, x, y)] === 0) lot(state, x, y, { kind: 'I', level: 3 });
     }
+    // Month 1: the lit 20 MWh lie before 0.618 of the ring, among the factories of rows 1–3.
+    state.tick = 40;
     recomputeUtilities(state);
     expect(state.stats.powerDemand).toBeGreaterThan(state.stats.powerSupply);
-    expect(checkRequirements(state, house)).toEqual([{ code: 'power_shortage' }]);
-    // A stage-1 house draws nothing: it keeps power while a plant feeds the network (P3-08 bridge); new lots wait.
-    expect(checkRequirements(state, small)).toEqual([]);
+    expect(state.stats.powerSupply).toBe(20);
+    // The pump is in the dark part too: no water this month (BALANCE §14 P).
+    expect(checkRequirements(state, house)).toEqual([{ code: 'power_shortage' }, { code: 'no_water' }]);
+    // No bridge any more (P3-08's, removed by P3-10): a stage-1 house in the dark part is short of power like any other.
+    expect(state.world.power[idx(state.world, small.x, small.y)]).toBe(0);
+    expect(checkRequirements(state, small)).toEqual([{ code: 'power_shortage' }]);
   });
 });
 
@@ -152,7 +159,7 @@ describe('canUpgrade', () => {
     expect(canUpgrade(state, house)).toEqual([]);
 
     // Spare capacity below the extra need of the next stage: a shortage with the numbers.
-    const extra = BALANCE.buildings.power.R[2] - BALANCE.buildings.power.R[1];
+    const extra = BALANCE.consumption.power.R[2] - BALANCE.consumption.power.R[1];
     state.stats.powerDemand = state.stats.powerSupply - (extra - 1);
     expect(canUpgrade(state, house)).toEqual([{ code: 'power_shortage', value: extra - 1, required: extra }]);
     expect(spareCapacity(state, 'power')).toBe(extra - 1);

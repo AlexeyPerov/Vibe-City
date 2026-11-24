@@ -62,6 +62,7 @@ export function notificationFix(n: Pick<UiNotification, 'key' | 'params'>): Noti
       return budget('forecast');
     case 'power_needed':
     case 'power_shortage':
+    case 'rolling_blackout':
       return build(DEFAULT_POWER_KIND);
     case 'water_needed':
     case 'water_shortage':

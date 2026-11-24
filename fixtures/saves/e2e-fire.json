@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
   "version": 3,
-  "savedAt": "2026-11-24T05:22:45.996Z",
+  "savedAt": "2026-11-24T06:27:25.086Z",
   "name": "Fire Town",
   "summary": {
     "tick": 390,
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Fire Town",
       "seed": 2033,
-      "createdAt": "2026-11-24T05:22:45.949Z"
+      "createdAt": "2026-11-24T06:27:25.021Z"
     },
     "tick": 390,
     "rng": [
@@ -303,10 +303,10 @@
           "big": 0
         }
       },
-      "powerSupply": 500,
-      "powerDemand": 13,
-      "waterSupply": 250,
-      "waterDemand": 0
+      "powerSupply": 6000,
+      "powerDemand": 180,
+      "waterSupply": 20000,
+      "waterDemand": 12
     },
     "flags": {
       "first_building:R": true,

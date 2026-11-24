@@ -34,6 +34,19 @@ describe('air sources (GAME_DESIGN proto-3 §8, AP-12)', () => {
     const sources = airSources(state);
     expect(sources.map((s) => s.strength)).toEqual([200 * 0.9, -15]);
   });
+
+  it('Landfill Gas Recovery takes 3% off the air of the waste plants, not the power plants (landfills have none, P3-10)', () => {
+    const state = blankGame();
+    stampPlaceable(state, 'coal_plant', 2, 5);
+    stampPlaceable(state, 'waste_to_energy', 10, 5); // by the highway: it works
+    expect(airSources(state).map((s) => s.strength)).toEqual([200, 250]);
+    state.economy.ordinances = ['landfill_gas'];
+    expect(airSources(state).map((s) => s.strength)).toEqual([200, 250 * 0.97]);
+    state.economy.ordinances = ['clean_air', 'landfill_gas'];
+    const [coal, wte] = airSources(state).map((s) => s.strength);
+    expect(coal).toBeCloseTo(200 * 0.9, 9);
+    expect(wte).toBeCloseTo(250 * 0.9 * 0.97, 9);
+  });
 });
 
 describe('airField and previews', () => {

@@ -63,13 +63,35 @@ offers a fix for the biggest problem.
 ## Power and water
 
 Build a **power plant** (`P`) and a **water pump** (`U`) next to a connected road. Power and water travel
-along the road network.
+along the road network. Power is counted in MWh a month and water in m³ a month.
 
 - An empty lot is built on only with power, a road, demand and desirability of at least 50.
 - Buildings need power from stage 1 and water from stage 2. A 2×2 building needs both.
+- What a building draws grows with its stage. A small house takes 1 MWh, a 2×2 tower 12 MWh and 24 m³.
+  Industry is the thirstiest: a stage-3 factory takes 6 MWh and 80 m³. A city of ~30,000 people needs
+  about one coal plant and two pumps. The Power and Water Conservation ordinances cut use by 10 %.
+- A water pump or tower runs on power: 3 MWh for a pump, 1 for a tower. Without power it pumps nothing.
+- **Power short of demand: a rolling blackout.** For a month, enough of the city goes dark to bring use
+  under what the plants make, and the next month another part does. At 90 % of the power it needs, no
+  building stays dark two months in a row. A pump in the dark part leaves its water off too.
+- **Water short of demand:** the buildings farthest from the pumps go dry first.
+- A power plant's output follows its own funding up to 100 % (50 % gives half). Above 100 % it gives no
+  more. At 0 % it makes nothing.
 - A building that loses what its stage needs is abandoned or drops a stage. That happens after
   **6 months** without power or water, or **2 months** without a road.
 - Keep the coal plant away from homes: its smoke reaches 16 tiles.
+
+| Plant | Price | Upkeep / month | Output a month | Air pollution |
+|---|---|---|---|---|
+| Wind turbine (2×1) | $500 | $50 | 200 MWh | none |
+| Gas plant (4×4) | $9,000 | $400 | 3,000 MWh | 60, reaches 12 tiles |
+| Coal plant (4×4) | $10,000 | $250 | 6,000 MWh | 200, reaches 16 tiles |
+| Oil plant (4×4) | $17,000 | $600 | 7,000 MWh | 150, reaches 14 tiles |
+| Waste-to-energy plant (4×4) | $25,000 | $1,000 | up to 5,000 MWh from burnt waste | 250, reaches 20 tiles |
+| Water tower | $150 | $50 | 2,400 m³ for 1 MWh | none |
+| Water pump | $1,400 | $350 | 20,000 m³ for 3 MWh | 1 |
+
+For now the toolbar places the coal plant and the water pump.
 
 ## Growth and desirability
 
@@ -126,8 +148,8 @@ The city starts with $100,000. Upkeep is per month at 100 % funding.
 |---|---|---|---|
 | Road | $10 a tile | $0.10 a tile | Connects lots within 3 tiles to the highway |
 | Zoning low / medium / high | $10 / $20 / $50 a tile | — | Lots grow up to stage 1 / 2 / 3 and 2×2 |
-| Coal power plant (4×4) | $10,000 | $250 | 500 power along connected roads |
-| Water pump | $1,400 | $350 | 250 water; needs power |
+| Coal power plant (4×4) | $10,000 | $250 | 6,000 MWh a month along connected roads |
+| Water pump | $1,400 | $350 | 20,000 m³ a month; needs 3 MWh of power |
 | Small park | $40 | $5 | Lifts homes and shops nearby; cleans the air |
 | Plaza (2×2) | $210 | $25 | Lifts shops more than homes |
 | Police station (3×2) | $250 | $125 | Strength 200 at its centre, fading out at 24 tiles |

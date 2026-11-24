@@ -34,7 +34,7 @@ const effects: Readonly<Record<OrdinanceId, string>> = {
   emission_checks: 'Air pollution −10%',
   free_clinics: 'Health of residents +10%; costs more as health funding grows',
   gambling: `Brings ${formatMoney(BALANCE.ordinances.gambling.income)} a month; crime +20%`,
-  landfill_gas: 'Air pollution of landfills −3%',
+  landfill_gas: 'Air pollution of recycling and waste-to-energy plants −3%',
   neighborhood_watch: 'Crime −5%',
   paper_reduction: 'Waste −10%; commercial demand slightly lower',
   power_saving: 'Power use −10%; industry demand slightly lower',

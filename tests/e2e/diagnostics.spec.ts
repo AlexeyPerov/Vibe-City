@@ -128,9 +128,9 @@ test('the inspector of a fire station and of a landfill tile: status, field, upk
   await expect(info.getByTestId('info-facility')).toContainText('Strength falls to a quarter at 24 tiles from its centre');
   await expect(info.getByTestId('info-upkeep')).toHaveText(`$${details.upkeep}/month`);
   await expect(info.getByTestId('info-overloaded')).toHaveCount(0);
-  // The primary school at (53, 37) gives all it has while homes in its reach go short: the overload marker's
-  // rule (demo-64 as regrown by P3-09) — more users than places, its grade below 5.
-  await clickTile(page, { x: 53, y: 37 });
+  // The primary school at (53, 35) gives all it has while homes in its reach go short: the overload marker's
+  // rule (demo-64 as regrown by P3-10) — more users than places, its grade below 5.
+  await clickTile(page, { x: 53, y: 35 });
   await expect(info.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
   const school = (await snapshot(page)).selected!.building!;
   expect(school.kind).toBe('primary_school');

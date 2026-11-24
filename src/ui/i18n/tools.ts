@@ -121,8 +121,8 @@ const familyHints: Record<ToolFamily, string> = {
 
 /** What a placeable kind's capacity counts, after the number, by its role (parks have their own line). */
 const capacityLines: Partial<Record<KindRole, (capacity: string, radius: number, kind: PlaceableKind) => string>> = {
-  power: (c) => `${c} power along connected roads`,
-  water: (c) => `${c} water along connected roads`,
+  power: (c) => `${c} MWh a month along connected roads`,
+  water: (c, _r, kind) => `${c} m³ of water a month along connected roads; draws ${formatCount(spec(kind).powerUse)} MWh of power`,
   police: (c, r) => `Strength ${c} at its centre, fading out at ${formatCount(r)} tiles`,
   fire: (c, r, kind) => `Strength ${c} at its centre, fading to ${Math.round((100 * spec(kind).strengthEdge) / spec(kind).strength)}% of it at ${formatCount(r)} tiles`,
   education: (c, r) => `Teaches ${c} pupils within ${formatCount(r)} tiles of its centre`,
@@ -151,9 +151,11 @@ const warnings: Record<PlacementGap, string> = {
 };
 
 const upkeepLine = (upkeep: number, funding: number | null, department: Department | null): string =>
-  funding === null || department === null
+  funding === null
     ? `+${formatMoney(upkeep)}/month upkeep`
-    : `+${formatMoney(upkeep)}/month upkeep at ${funding}% ${departmentNames[department]} funding`;
+    : department === null
+      ? `+${formatMoney(upkeep)}/month upkeep at ${funding}% funding` // a power plant's own funding (P3-10)
+      : `+${formatMoney(upkeep)}/month upkeep at ${funding}% ${departmentNames[department]} funding`;
 
 /** Who loses what when buildings are replaced: "24 residents lose their homes and 6 jobs go". */
 function displaced(c: Pick<PlacementClearance, 'residents' | 'jobs'>): string {

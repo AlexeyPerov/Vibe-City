@@ -24,7 +24,7 @@ import {
 } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import type { World } from '../world/world.ts';
-import { consumptionOf, spareCapacity, type Resource } from './utilities.ts';
+import { consumptionFactor, consumptionOf, spareCapacity, type Resource } from './utilities.ts';
 
 const G = BALANCE.growth;
 const ZG = BALANCE.zoneGrowth;
@@ -232,15 +232,16 @@ export function stateBlock(b: Building): GrowthBlock | null {
   return null;
 }
 
-/** Extra consumption of `resource` when the active buildings `from` become one active `to`. */
+/** Extra consumption of `resource` when the active buildings `from` become one active `to`, × the ordinances' `factor`. */
 export function extraConsumption(
   from: readonly Building[],
   to: Pick<Building, 'kind' | 'level' | 'w' | 'h'>,
   resource: Resource,
+  factor = 1,
 ): number {
   let now = 0;
-  for (const b of from) now += consumptionOf(b, resource);
-  return consumptionOf({ ...to, state: 'active' }, resource) - now;
+  for (const b of from) now += consumptionOf(b, resource, factor);
+  return consumptionOf({ ...to, state: 'active' }, resource, factor) - now;
 }
 
 /**
@@ -256,7 +257,7 @@ export function checkCapacity(
   for (const r of RESOURCES) {
     const code = shortageCode(r);
     if (out.some((x) => x.code === code || x.code === (r === 'power' ? 'no_power' : 'no_water'))) continue;
-    const extra = extraConsumption(from, to, r);
+    const extra = extraConsumption(from, to, r, consumptionFactor(state, r));
     const spare = spareCapacity(state, r);
     if (extra > 0 && spare < extra) out.push({ code, value: spare, required: extra });
   }

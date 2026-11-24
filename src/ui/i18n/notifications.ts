@@ -50,12 +50,18 @@ export const notificationTexts: Record<NotificationKey, (p: NotificationParams) 
     body: `${formatCount(num(p, 'count'))} buildings are ready to grow but have no water. Build a water pump.`,
   }),
   power_shortage: (p) => ({
-    title: 'Power shortage',
-    body: `Buildings need ${formatCount(num(p, 'demand'))} power, plants supply ${formatCount(num(p, 'supply'))}. The farthest go dark.`,
+    title: 'No power',
+    body: `Buildings need ${formatCount(num(p, 'demand'))} MWh a month and no power plant supplies any. Build one by a connected road.`,
+  }),
+  rolling_blackout: (p) => ({
+    title: 'Rolling blackout',
+    body:
+      `Buildings need ${formatCount(num(p, 'demand'))} MWh a month, plants make ${formatCount(num(p, 'supply'))}: ` +
+      `${formatCount(num(p, 'buildings'))} buildings are dark this month, another part of the city next month. Build more power.`,
   }),
   water_shortage: (p) => ({
     title: 'Water shortage',
-    body: `Buildings need ${formatCount(num(p, 'demand'))} water, pumps supply ${formatCount(num(p, 'supply'))}.`,
+    body: `Buildings need ${formatCount(num(p, 'demand'))} m³ of water a month, pumps supply ${formatCount(num(p, 'supply'))}. The farthest go dry.`,
   }),
   no_access: (p) => ({
     title: 'Zones without roads',

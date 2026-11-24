@@ -84,8 +84,8 @@ export function stampPlaceable(
 }
 
 /**
- * The power plant of the test towns: a coal plant (4×4, the successor of the proto-2 2×2 plant; 500
- * network units through the proto-3 bridge) in the top-right corner of a `blankGame`, right above the
+ * The power plant of the test towns: a coal plant (4×4, the successor of the proto-2 2×2 plant; 6 000 MWh a
+ * month, P3-10) in the top-right corner of a `blankGame`, right above the
  * highway: tiles (26..29, 0..3). Leaves (30, `HIGHWAY_ROW` − 1) free for a pump.
  */
 export function stampPlant(state: GameState, x = 26, y = HIGHWAY_ROW - 4): Building {

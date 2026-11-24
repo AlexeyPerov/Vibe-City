@@ -6,7 +6,7 @@ import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
 import { footprintTiles, type Building } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
-import { consumptionOf, reserveCapacity } from './utilities.ts';
+import { consumptionFactor, consumptionOf, reserveCapacity } from './utilities.ts';
 
 /**
  * The site is finished: the building works (if its needs are met) and draws its catalog consumption,
@@ -15,7 +15,7 @@ import { consumptionOf, reserveCapacity } from './utilities.ts';
 export function completeCivicConstruction(state: GameState, ctx: ApplyContext, b: Building): void {
   b.state = 'active';
   for (const r of ['power', 'water'] as const) {
-    const use = consumptionOf(b, r);
+    const use = consumptionOf(b, r, consumptionFactor(state, r));
     if (use > 0) reserveCapacity(state, r, use);
   }
   for (const i of footprintTiles(state.world, b)) markTileDirty(ctx.changes.dirty, state.world, 'buildings', i);

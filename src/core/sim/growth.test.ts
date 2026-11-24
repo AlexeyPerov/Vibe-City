@@ -142,12 +142,12 @@ describe('stages', () => {
     expect(months).toBeLessThanOrEqual(24);
     const upgraded = houses.find((h) => h.level === 2)!;
     expect(upgraded.variant).toBeLessThan(B.variants);
-    // Power is booked at once and counted in full by the next recompute (stage 2 draws no water until P3-10).
+    // Power is booked at once and counted in full by the next recompute (stage 2 draws water too since P3-10).
     runMonths(state, 1);
     const draw = (r: 'power' | 'water'): number => state.buildings.reduce((n, b) => n + consumptionOf(b, r), 0);
     expect(state.stats.powerDemand).toBe(draw('power'));
     expect(state.stats.waterDemand).toBe(draw('water'));
-    expect(draw('power')).toBeGreaterThanOrEqual(B.power.R[2]);
+    expect(draw('power')).toBeGreaterThanOrEqual(BALANCE.consumption.power.R[2]);
   });
 
   it('with power and water stage 3 comes', () => {
@@ -171,7 +171,7 @@ describe('stages', () => {
     const houses = Array.from({ length: 10 }, (_, k) => lot(state, 2 + k, 6));
     recomputeUtilities(state);
     pinDemand(state, { R: 100 });
-    const extra = B.power.R[2] - B.power.R[1];
+    const extra = BALANCE.consumption.power.R[2] - BALANCE.consumption.power.R[1];
     state.stats.powerDemand = state.stats.powerSupply - 2 * extra; // room for two upgrades (stage 1 draws none)
     runMonths(state, 6, [growthSystem]); // no recompute: only the reservations move the numbers
     expect(houses.filter((h) => h.level === 2)).toHaveLength(2);

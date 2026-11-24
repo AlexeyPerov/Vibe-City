@@ -24,7 +24,7 @@ import type { World } from '../world/world.ts';
 import { effectiveCapacity, exactUpkeepAtFunding, kindUpkeepAt, lineUpkeepChange, roundMoney, upkeepAtFunding } from './finance.ts';
 import { sourceBox } from './coverage-field.ts';
 import { edgeSourceBox } from './edge-field.ts';
-import { fundingEffect, initialFunding } from './funding.ts';
+import { fundingEffect, initialFunding, wholeUnits } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { servicePlaces, serviceRadius } from './services.ts';
 import { inNetwork, spareCapacity, type Resource } from './utilities.ts';
@@ -37,12 +37,16 @@ export interface PlaceableTerms {
   kind: PlaceableKind;
   /** One-off price (what `placeBuilding` charges). */
   cost: number;
-  /** Monthly upkeep it adds: `upkeepAtFunding` at its department's funding; fixed for utilities. */
+  /** Monthly upkeep it adds: `upkeepAtFunding` at its department's funding, a power plant's at its own; fixed for water. */
   upkeep: number;
-  /** Funding percent of its department; `null` for utilities (fixed upkeep, fixed output). */
+  /**
+   * Funding percent of its department; a power plant's own funding it starts with (100, P3-02); `null` for water
+   * buildings (fixed upkeep, fixed output).
+   */
   funding: number | null;
   /**
-   * Capacity at that funding (`effectiveCapacity`) once working; utilities: their output; police and fire:
+   * Capacity at that funding (`effectiveCapacity`) once working; stations: their output a month at that funding
+   * (MWh or m³, `producerSupply`: the `output` curve, AP-17, P3-10); police and fire:
    * the strength at the centre of its field (P3-05, the `coverage` curve), rounded; schools and health: places
    * at the staff funding a new one starts with (`servicePlaces`, P3-07).
    */
@@ -79,6 +83,13 @@ export function placeableTerms(kind: PlaceableKind, funding: Readonly<FundingLev
     const capacity = Math.round(spec.strength * factor);
     const radius = Math.round(spec.radius * factor * 10) / 10;
     return { kind, cost: spec.cost, upkeep, funding: level, capacity, nominal: spec.strength, radius, buildDays: spec.buildDays };
+  }
+  if (spec.class === 'utility' && spec.output) {
+    // A station (P3-10): its output a month at the funding it starts with — a power plant its own (100), water 100.
+    const own = spec.buildingFunding ? start.funding : null;
+    const output = wholeUnits(spec.output.amount, fundingEffect(kind, own ?? 100));
+    const upkeep = own === null ? spec.upkeep : roundMoney(kindUpkeepAt(kind, own));
+    return { kind, cost: spec.cost, upkeep, funding: own, capacity: output, nominal: spec.output.amount, radius: 0, buildDays: spec.buildDays };
   }
   if (spec.service) {
     // Schools and health (P3-07): places by the staff funding curve, the radius by the bus or ambulance one.

@@ -83,7 +83,9 @@ describe('placeableTerms', () => {
       }
       for (const kind of UTILITY_KINDS) {
         const spec = placeableSpec(kind);
-        expect(placeableTerms(kind, state.economy.funding), kind).toMatchObject({ upkeep: spec.upkeep, funding: null, capacity: spec.capacity });
+        // A station starts at 100 % (a power plant of its own funding, P3-02; water has none): its full output (P3-10).
+        const own = spec.buildingFunding ? 100 : null;
+        expect(placeableTerms(kind, state.economy.funding), kind).toMatchObject({ upkeep: spec.upkeep, funding: own, capacity: spec.capacity, nominal: spec.capacity });
       }
     }
   });

@@ -32,7 +32,11 @@ describe('build tool texts (P2-09)', () => {
     expect(en.tools.placementEffect(placeableTerms('playground', full))).toBe(
       'Lifts homes +60 fading out at 15 tiles (all parks together: homes +24, shops +20 at most)',
     );
-    expect(en.tools.placementUpkeep(placeableTerms('coal_plant', full))).toBe('+$250/month upkeep');
+    // A power plant at the 100 % of its own funding it starts with; its output in MWh a month (P3-10); water has no funding.
+    expect(en.tools.placementUpkeep(placeableTerms('coal_plant', full))).toBe('+$250/month upkeep at 100% funding');
+    expect(en.tools.placementEffect(placeableTerms('coal_plant', full))).toBe('6,000 MWh a month along connected roads');
+    expect(en.tools.placementUpkeep(placeableTerms('water_pump', full))).toBe('+$350/month upkeep');
+    expect(en.tools.placementEffect(placeableTerms('water_pump', full))).toBe('20,000 m³ of water a month along connected roads; draws 3 MWh of power');
     expect(en.tools.buildTime(45)).toBe('Ready 45 days after placing');
     expect(en.tools.buildTime(0)).toBeNull();
   });

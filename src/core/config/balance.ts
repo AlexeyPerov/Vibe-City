@@ -51,23 +51,7 @@ export const BALANCE = {
       C: { 1: 4, 2: 10, 3: 22, big: 110 },
       I: { 1: 6, 2: 14, 3: 26, big: 120 },
     },
-    /**
-     * Power and water a building draws, in proto-2 network units — proto-2's numbers, kept until P3-10 brings MWh
-     * and m³ by zone and stage (AP-08). Since P3-08 power is needed from stage 1 and water from stage 2
-     * (`zoneGrowth.requiresFromStage`, balance-proto3.ts): a stage that needs a resource but draws nothing here
-     * (stage 1 power, stage 2 water) needs the network to reach it with capacity to spare (the layer value of a
-     * tile that is not a consumer, D-34); P3-10 makes every stage that needs a resource draw some.
-     */
-    power: {
-      R: { 1: 0, 2: 2, 3: 4, big: 18 },
-      C: { 1: 0, 2: 3, 3: 5, big: 22 },
-      I: { 1: 0, 2: 4, 3: 7, big: 30 },
-    },
-    water: {
-      R: { 1: 0, 2: 0, 3: 3, big: 14 },
-      C: { 1: 0, 2: 0, 3: 3, big: 14 },
-      I: { 1: 0, 2: 0, 3: 4, big: 18 },
-    },
+    // Power (MWh) and water (m³) a building draws a month by zone and stage: `consumption` (balance-proto3.ts, P3-10, AP-08).
     constructionDays: 20,
     mergeConstructionDays: 60,
     /**

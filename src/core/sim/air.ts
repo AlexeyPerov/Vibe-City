@@ -8,8 +8,9 @@
 // - waste handling (`wastePollutionSources`, waste-effects.ts): recycling and the waste-to-energy plant while
 //   they work; landfills emit nothing (X39, P3-09);
 // - trees: −2 a tree tile within `air.trees.radius` of a tile, at most −7 (BALANCE §17 P).
-// The ordinances multiply the positive sources: `airPollution` all of them. `landfillAir` (Landfill Gas Recovery)
-// has nothing to scale since landfills have no air (P3-09, DECISIONS P3-D21).
+// The ordinances multiply the positive sources: `airPollution` all of them, `landfillAir` (Landfill Gas Recovery,
+// ×0.97) those of waste handling — landfills have no air (X39, P3-09), so it scales the waste plants', the other
+// half of GAME_DESIGN §6's «воздух от свалок и мусорных объектов» (P3-10, DECISIONS P3-D22).
 //
 // Derived, never saved: the `pollution` layer (map, health, inspector) keeps the month close's sum rounded and
 // clamped to 0..`air.layerMax`; desirability reads the signed value (clean air from trees and parks is a plus).
@@ -59,13 +60,15 @@ export function buildingAirOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | '
   return { strength: spec.air.strength, radius: spec.air.radius };
 }
 
-/** What `ordinanceFactor` gives the positive sources now: every source (landfills have none, X39). */
+/** What `ordinanceFactor` gives the positive sources now: every source, and waste plants once more (landfills have none, X39). */
 export interface AirFactors {
   all: number;
+  /** × `all` for the waste plants' air (`landfillAir`, P3-10). */
+  waste: number;
 }
 
 export function airFactors(state: GameState): AirFactors {
-  return { all: ordinanceFactor(state, 'airPollution') };
+  return { all: ordinanceFactor(state, 'airPollution'), waste: ordinanceFactor(state, 'landfillAir') };
 }
 
 /** A source scaled by the ordinances: a positive one × `factor`, a cleaning one as it is. */
@@ -85,7 +88,7 @@ export function airSources(state: GameState, factors: AirFactors = airFactors(st
     out.push({ x: b.x, y: b.y, w: b.w, h: b.h, strength: scaled(own.strength, factors.all), radius: own.radius });
   }
   for (const s of wastePollutionSources(state)) {
-    out.push({ x: s.x, y: s.y, w: s.w, h: s.h, strength: scaled(s.strength, factors.all), radius: s.radius });
+    out.push({ x: s.x, y: s.y, w: s.w, h: s.h, strength: scaled(s.strength, factors.all * factors.waste), radius: s.radius });
   }
   return out;
 }

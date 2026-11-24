@@ -7,7 +7,7 @@ import type { Blocker, BlockerCode, DesirabilityDrag, GrowthCheck, GrowthCheckCo
 import { DensityCode, densityOf, type StageKey, type ZoneKey } from '../../core/types.ts';
 import { isDataMode, type DensityLevel, type LegendItem, type OverlayCategory, type OverlayKind } from '../../render/overlay-modes.ts';
 import { mapTexts } from './diagnostics.ts';
-import { formatCount, formatSigned } from '../format.ts';
+import { formatAmount, formatCount, formatSigned } from '../format.ts';
 
 const RADIUS = BALANCE.roads.accessRadius;
 const T = BALANCE.growth.levelThreshold;
@@ -54,15 +54,15 @@ const reasons: Texts = {
   no_power: (b) => `${b.decline ? 'No power for its stage' : `${capital(goal(b.stage))} needs power`}: no working power plant on its roads`,
   power_shortage: (b) =>
     b.value !== undefined
-      ? `Spare power ${formatCount(v(b))} / ${formatCount(req(b))} needed for ${goal(b.stage)}`
+      ? `Spare power ${formatAmount(v(b))} / ${formatAmount(req(b))} MWh needed for ${goal(b.stage)}`
       : b.decline
-        ? 'Not served: the power plants are at capacity'
-        : `${capital(goal(b.stage))} needs power: the plants are at capacity`,
+        ? 'Dark this month: the plants are short and a rolling blackout cut it off'
+        : `${capital(goal(b.stage))} needs power: the plants have none to spare`,
   no_water: (b) =>
     `${b.decline ? 'No water for its stage' : `${capital(goal(b.stage))} needs water`}: no working water pump on its roads (pumps need power)`,
   water_shortage: (b) =>
     b.value !== undefined
-      ? `Spare water ${formatCount(v(b))} / ${formatCount(req(b))} needed for ${goal(b.stage)}`
+      ? `Spare water ${formatAmount(v(b))} / ${formatAmount(req(b))} m³ needed for ${goal(b.stage)}`
       : b.decline
         ? 'Not served: the water pumps are at capacity'
         : `${capital(goal(b.stage))} needs water: the pumps are at capacity`,
@@ -113,13 +113,13 @@ function unmet(c: GrowthCheck, step: GrowthStep, noun: string): string {
       return 'No power: no working power plant on its roads';
     case 'power_shortage':
       return b.value !== undefined
-        ? `Not enough spare power: ${formatCount(v(b))} of ${formatCount(req(b))} needed`
-        : 'No power: the plants are at capacity';
+        ? `Not enough spare power: ${formatAmount(v(b))} of ${formatAmount(req(b))} MWh needed`
+        : 'No power: the plants are short (none to spare, or a rolling blackout)';
     case 'no_water':
       return 'No water: no working water pump on its roads (pumps need power)';
     case 'water_shortage':
       return b.value !== undefined
-        ? `Not enough spare water: ${formatCount(v(b))} of ${formatCount(req(b))} needed`
+        ? `Not enough spare water: ${formatAmount(v(b))} of ${formatAmount(req(b))} m³ needed`
         : 'No water: the pumps are at capacity';
     case 'low_demand':
       return `Demand for ${noun} ${formatSigned(v(b))} (${need(c, step)})${noPower(b)}`;

@@ -14,7 +14,7 @@
 //
 // Sections by owner task: P3-00 — the catalog of placeable kinds, the bounds of the v3 state and the
 // bridge. Later tasks add their own sections here (P3-01 money, P3-02 funding and strikes, P3-03 loans and
-// taxes, P3-04 ordinances, P3-05–P3-10 their systems: P3-09 `sanitation`) and delete the bridge entries they replace.
+// taxes, P3-04 ordinances, P3-05–P3-10 their systems: P3-09 `sanitation`, P3-10 `consumption` and `blackout`) and delete the bridge entries they replace.
 
 /** SC4 air pollution of a building: strength on its footprint and radius in tiles (BALANCE §17). */
 export interface AirSource {
@@ -319,7 +319,9 @@ export const PROTO3_BALANCE = {
     // Legalize Gambling: 0 / 20, no monthly price; income +100 a month, crime ×1.20 — research 02 E, BALANCE §7 P + E.
     gambling: { enact: 0, repeal: 20, constant: 0, rate: 0, base: 'residents', income: 100, effects: { crime: 1.2 }, requires: [] },
     // Landfill Gas Recovery: 20 / 10, 20 + 0.001 a resident (X12: the files, not 50 a landfill tile); air of
-    // landfills ×0.97; needs a landfill and a gas plant — research 02 E.
+    // landfills ×0.97; needs a landfill and a gas plant — research 02 E. Landfills have no air (X39): the factor
+    // scales the waste plants' (GAME_DESIGN §6 «свалок и мусорных объектов», P3-D22); «the gas plant works better»
+    // has no number in SC4 and is not modelled.
     landfill_gas: { enact: 20, repeal: 10, constant: 20, rate: 0.001, base: 'residents', income: 0, effects: { landfillAir: 0.97 }, requires: ['landfill', 'gas_plant'] },
     // Neighborhood Watch: 10 / 10, 10 + 0.001 a resident (20 at 10 000: BALANCE §7 D); crime ×0.95; needs police — research 02 E.
     neighborhood_watch: { enact: 10, repeal: 10, constant: 10, rate: 0.001, base: 'residents', income: 0, effects: { crime: 0.95 }, requires: ['police'] },
@@ -628,6 +630,51 @@ export const PROTO3_BALANCE = {
     burning: { perMonth: 500, mwhPerUnit: 10 },
   },
 
+  // ------------------------------------------------------------------ P3-10: power, water and rolling blackouts (GAME_DESIGN §14)
+
+  /**
+   * What an active R/C/I building draws a month: power in MWh, water in m³, by zone and stage (1×1 stages 1–3, `big`
+   * the merged 2×2) — AP-08. SC4 gives consumption per building in its exemplars, not per resident (BALANCE §14, §15 E,
+   * research 04 «Потребление R/C/I»); the tables put those examples on our stages by the people they hold
+   * (`buildings.capacity`: R 8 / 20 / 45 / 220 residents, C 4 / 10 / 22 / 110, I 6 / 14 / 26 / 120 jobs):
+   * - power: a small house 1 MWh (White Cottage, Small Ranch House, 2 Story House: 1), a richer one 2–3 (Small
+   *   Estate 3), a block of flats 3, a 2×2 tower 12 (Concrete Manor 4 for 1 565 people, Tri-Tip Towers 46 for 2 692:
+   *   a large building draws less per resident); shops 1 / 1 / 2 / 8 (Bob's Grease Pit 1 for 15 jobs, Willmott
+   *   Drive-In 3 for 131, Gordon Theaters 10 for 117); industry 2 / 4 / 6 / 28 (B. Powers Cloth, IM: 12 for 53 jobs,
+   *   ≈ 0.23 a job);
+   * - water: stage 1 draws none — it does not need water (`zoneGrowth.requiresFromStage.water` 2, BALANCE §10 P,
+   *   X38), and drawing some would put a city without a pump into a shortage from its first houses; homes 2 / 5 / 24
+   *   (2 Story House 2, Small Estate 6, Apartments 7 for 119, Concrete Manor 16); shops 6 / 12 / 50 (Bob's Grease
+   *   Pit 6 for 15 jobs, Willmott Drive-In 32 for 131); industry 40 / 80 / 360 (B. Powers Cloth 197 for 53 jobs,
+   *   ≈ 3.7 a job; a large factory 450 for ~150, F) — SC4's thirsty industry.
+   * A 2×2 never draws less than the four stage-3 buildings it merges (it holds more people than they do): a merge
+   * needs spare capacity for what it adds, not a free gift of it.
+   * A city of ~30 000 residents draws ~5 000 MWh (one coal plant, 6 000) and ~30 000 m³ (two pumps). × the
+   * `power` and `water` ordinances (Power / Water Conservation 0.9, BALANCE §14, §15 P). Civic buildings draw their
+   * catalog SC4 `power` / `water` (`catalog` above); a water building draws power (pump 3, tower 1 MWh, BALANCE §15 P).
+   */
+  consumption: {
+    power: {
+      R: { 1: 1, 2: 2, 3: 3, big: 12 },
+      C: { 1: 1, 2: 1, 3: 2, big: 8 },
+      I: { 1: 2, 2: 4, 3: 6, big: 28 },
+    },
+    water: {
+      R: { 1: 0, 2: 2, 3: 5, big: 24 },
+      C: { 1: 0, 2: 6, 3: 12, big: 50 },
+      I: { 1: 0, 2: 40, 3: 80, big: 360 },
+    },
+  },
+  /**
+   * Rolling blackout (BALANCE §14 P: «на месяц обесточивают такую часть города, чтобы потребление ушло ниже мощности.
+   * Через месяц … другую часть»; the order SC4 picks is unknown — AP-24). The power consumers of the network stand in a
+   * ring in the order of their anchor tiles (row by row, then id), each taking an arc as long as its consumption; a
+   * month cuts the consumers whose arc meets a window as long as the shortfall that starts at `frac(m · stride)` of
+   * the ring, `m` the index of the month it is for. The golden-ratio stride puts the next month's window 0.38 of the
+   * ring away, so with a shortfall under 38 % of demand no building is dark two months in a row; nothing is saved.
+   */
+  blackout: { stride: 0.6180339887498949 },
+
   // ------------------------------------------------------------------ P3-00: bridge (DECISIONS P3-D09)
 
   /**
@@ -635,13 +682,8 @@ export const PROTO3_BALANCE = {
    * that owner; the owner deletes it with the rule. Nothing outside this section is a bridge value.
    */
   bridge: {
-    /**
-     * Units of the proto-2 power and water networks per SC4 MWh and m³ — bridge until P3-10 (consumption
-     * of R/C/I in MWh and m³, AP-08). The coal plant's 6 000 MWh are the proto-2 plant's 500 units, the
-     * pump's 20 000 m³ the proto-2 pump's 250. A building that needs a resource draws at least 1 unit.
-     */
-    powerUnitsPerMWh: 1 / 12,
-    waterUnitsPerM3: 1 / 80,
+    // Units of the proto-2 power and water networks per SC4 MWh and m³: gone with P3-10 (the networks count MWh and
+    // m³, `consumption` above).
     // Service capacity and reach of proto-2: gone with P3-05 (police), P3-06 (fire) and P3-07 (schools and
     // health: SC4 places and radius, `places` above).
     /**

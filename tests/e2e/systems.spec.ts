@@ -87,10 +87,11 @@ test('resource outage: bulldozed water pumps leave homes, schools and clinics dr
 
   // The bulldozer over pumps, the last first, until a school or a clinic is left dry (demo-64 has more water
   // than it needs, and the network keeps it for the buildings nearest the pumps); the price is the one in
-  // the tooltip. One pump stays.
+  // the tooltip. Since P3-10 the demo city has two pumps of 20 000 m³ for ~19 800 m³: one pump left still waters
+  // nearly everyone, so the loop may take both.
   await selectTool(page, 'bulldoze');
   const removed: Placed[] = [];
-  for (const pump of [...pumps].reverse().slice(0, pumps.length - 1)) {
+  for (const pump of [...pumps].reverse()) {
     await aimAt(page, pump);
     await hoverTile(page, pump);
     await expect.poll(async () => (await preview(page))?.result.cost ?? 0).toBeGreaterThan(0);
@@ -160,12 +161,16 @@ test('resource outage: bulldozed water pumps leave homes, schools and clinics dr
   expect(errors).toEqual([]);
 });
 
-test('service overload: clinics at 50% funding run out of places; full funding gives them back', async ({ page }) => {
+test('service overload: clinics cut to 70% funding run out of places; full funding gives them back', async ({ page }) => {
   // Every clinic inspected, two month closes and three budget visits on software WebGL: slow under a full
   // run (P3-04 and P3-05 saw the longer version time out there).
   test.slow();
   const errors = await boot(page, 'demo-64');
   const health = async () => (await snapshot(page)).services!.services.find((s) => s.service === 'health')!;
+  // The cut: 70 % since P3-10. In the demo city regrown by P3-10 (~23 500 residents) the clinics with places to
+  // spare at 120 % lose most of their need with the radius at 50 % (12 tiles) and never run out; at 70 % (16.8
+  // tiles, 350 places) they do.
+  const CUT = 70;
 
   // demo-64 (regrown by P3-09, ~19 000 residents) is short of clinic places at 100 %; at 120 % (+10 % places,
   // AP-17) ~3–4 % of the patients within reach of a clinic wait — under the alert's raise share (5 %,
@@ -176,9 +181,9 @@ test('service overload: clinics at 50% funding run out of places; full funding g
   expect(base.unserved.over_capacity).toBeLessThan(0.05 * base.demand); // no overload alert now
 
   // Clinics that have places to spare now (the inspector's overload marker is the core's rule), with more need
-  // in reach than half their places. At 50 % their ambulances reach half as far too (P3-07), so the one that
-  // runs out is found after the cut (P3-09: in the regrown demo city the calm clinic with the most need in
-  // reach keeps only a third of it within the halved radius).
+  // in reach than half their places. At the cut their ambulances reach less far too (P3-07), so the one that
+  // runs out is found after the cut (P3-10: in the regrown demo city the calm clinics keep less than half their places
+  // of need within the halved radius at 50 %, hence the cut to 70 %).
   const calmOnes: Placed[] = [];
   for (const h of await buildingsOfKind(page, 'clinic')) {
     await inspect(page, h);
@@ -190,11 +195,11 @@ test('service overload: clinics at 50% funding run out of places; full funding g
   }
   expect(calmOnes.length, 'clinics with places to spare').toBeGreaterThan(0);
 
-  // Funding to 50% in the budget window: half the places (and the ambulances reach half as far, P3-07);
+  // Funding to 70% in the budget window: 70 % of the places (and the ambulances reach 70 % as far, P3-07);
   // the rest of the need goes unserved and the places grade falls below 5 (a strike may follow).
-  await setFundingInBudget(page, 'health', 50);
+  await setFundingInBudget(page, 'health', CUT);
   const half = await health();
-  expect(half.capacity).toBe(base.nominal / 2);
+  expect(half.capacity).toBe((base.nominal * CUT) / 100);
   expect(half.unserved.over_capacity).toBeGreaterThan(0.05 * half.demand);
   expect(half.grade!).toBeLessThan(5);
   await page.getByTestId('open-services').click();
@@ -210,10 +215,10 @@ test('service overload: clinics at 50% funding run out of places; full funding g
       break;
     }
   }
-  expect(calm, 'a calm clinic short of places at 50 %').not.toBeNull();
+  expect(calm, `a calm clinic short of places at ${CUT} %`).not.toBeNull();
   await inspect(page, calm!);
   await expect(page.getByTestId('info-overloaded')).toBeVisible();
-  await expect(page.getByTestId('info-funding')).toHaveText('50%');
+  await expect(page.getByTestId('info-funding')).toHaveText(`${CUT}%`);
 
   // The month close announces the overload once, with the service and its unserved residents.
   await advance(page, 30);
@@ -221,7 +226,7 @@ test('service overload: clinics at 50% funding run out of places; full funding g
   expect(overload).toHaveLength(1);
   expect(Number(overload[0]!.params.units)).toBeGreaterThan(0.05 * base.demand);
 
-  // 120 % again. The 50 % month (the grade below 5) may start a strike — demo-64's draw does (P3-02, P3-07):
+  // 120 % again. The cut month (the grade below 5) may start a strike — demo-64's draw does (P3-02, P3-07):
   // 20 % of the places until a close sees the grade back at 4. The next close ends it: the places come back,
   // the overload falls back below the alert's raise share and the marker goes. demo-64 keeps growing past its
   // clinics (P3-08: ~2 % of its patients wait even at 120 %, a little more each month; how many clinics it
@@ -231,7 +236,7 @@ test('service overload: clinics at 50% funding run out of places; full funding g
   const full = await health();
   expect(full.capacity).toBe(base.capacity);
   expect(full.unserved.over_capacity).toBeLessThan(0.05 * full.demand);
-  // At 120 % ~3–4 % wait already (P3-09's demo city), a little more each month: a quarter of the 50 % shortfall.
+  // At 120 % ~3–4 % wait already (P3-09's demo city), a little more each month: a quarter of the shortfall at the cut.
   expect(full.unserved.over_capacity).toBeLessThan(half.unserved.over_capacity / 4);
   await inspect(page, calm!);
   await expect(page.getByTestId('info-overloaded')).toHaveCount(0);

@@ -142,7 +142,7 @@ describe('getDevelopmentBlockers: buildings', () => {
     expect(growthChance(state, 3, 6)).toBeCloseTo(upgradeChance(state, 'R'));
 
     // A plant that has nothing to spare for the extra consumption: a shortage with the numbers.
-    const extra = B.power.R[2] - B.power.R[1];
+    const extra = BALANCE.consumption.power.R[2] - BALANCE.consumption.power.R[1];
     state.stats.powerDemand = state.stats.powerSupply - (extra - 1);
     expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'power_shortage', value: extra - 1, required: extra, stage: 2 }]);
   });
@@ -161,7 +161,9 @@ describe('getDevelopmentBlockers: buildings', () => {
     expect(getDevelopmentBlockers(state, 3, 6)).toEqual([]);
     expect(growthReport(state, 3, 6).troubleLimit).toBeNull();
     state.stats.waterDemand = state.stats.waterSupply;
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'water_shortage', value: 0, required: B.water.R[3], stage: 3 }]);
+    // The extra of stage 3 over stage 2 (P3-10: stage 2 already draws water).
+    const extra = BALANCE.consumption.water.R[3] - BALANCE.consumption.water.R[2];
+    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'water_shortage', value: 0, required: extra, stage: 3 }]);
   });
 
   it('a building failing its own stage is declining: those reasons come first, then the checklist of the next stage', () => {

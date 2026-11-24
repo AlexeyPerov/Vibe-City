@@ -46,8 +46,8 @@ describe('describeTile', () => {
       state: 'active',
       capacity: 45,
       capacityUnit: 'residents',
-      powerUse: 4,
-      waterUse: 3,
+      powerUse: BALANCE.consumption.power.R[3],
+      waterUse: BALANCE.consumption.water.R[3],
       ageMonths: 12,
       readyInDays: null,
       output: null,
@@ -68,17 +68,19 @@ describe('describeTile', () => {
       kind: 'coal_plant',
       w: COAL.w,
       h: COAL.h,
-      output: { resource: 'power', capacity: COAL.capacity, working: true },
+      output: { resource: 'power', capacity: COAL.capacity, nominal: COAL.capacity, working: true },
       upkeep: COAL.upkeep,
       upkeepFull: COAL.upkeep,
       capacityUnit: null,
     });
-    // The proto-2 plant's 500 network units through the proto-3 bridge.
-    expect(plant?.output?.capacity).toBe(500);
+    // SC4 MWh a month (P3-10); at 50 % of its own funding half of it (AP-17), the catalog's as `nominal`.
+    expect(plant?.output?.capacity).toBe(6000);
+    run(state, { type: 'setBuildingFunding', id: state.buildings.find((b) => b.kind === 'coal_plant')!.id, funding: 50 });
+    expect(describeTile(state, 4, HIGHWAY_ROW + 2)?.building?.output).toMatchObject({ capacity: 3000, nominal: 6000, working: true });
 
     place(state, 'water_pump', 20, 20); // far from roads: no access, no power
     expect(describeTile(state, 20, 20)?.building).toMatchObject({
-      output: { resource: 'water', capacity: PUMP.capacity, working: false },
+      output: { resource: 'water', capacity: PUMP.capacity, nominal: PUMP.capacity, working: false },
       upkeep: PUMP.upkeep,
     });
     expect(describeTile(state, 7, HIGHWAY_ROW + 1)).toMatchObject({ power: true });

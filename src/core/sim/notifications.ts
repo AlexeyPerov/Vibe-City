@@ -25,7 +25,10 @@ export interface NotificationDef {
  * - `funds_low`, `funds_negative` { funds };
  * - `deficit_streak` { months };
  * - `power_needed`, `water_needed` { count } (T08);
- * - `power_shortage`, `water_shortage` { supply, demand } (T06);
+ * - `power_shortage` { supply, demand } — power short without any working plant (T06, P3-10);
+ * - `rolling_blackout` { supply, demand, buildings, cut } — power short with a working plant: the month's dark part
+ *   of the city, its buildings and what they would draw (P3-10, BALANCE §14 P);
+ * - `water_shortage` { supply, demand } (T06): the farthest go dry;
  * - `no_access` { count } + tile;
  * - `high_unemployment` { percent }; `worker_shortage` { percent };
  * - `high_taxes` { zones: 'R, I', rate };
@@ -40,6 +43,7 @@ export const NOTIFICATIONS = {
   power_needed: { severity: 'hint' },
   water_needed: { severity: 'hint' },
   power_shortage: { severity: 'warning' },
+  rolling_blackout: { severity: 'warning' },
   water_shortage: { severity: 'warning' },
   no_access: { severity: 'hint' },
   high_unemployment: { severity: 'warning' },

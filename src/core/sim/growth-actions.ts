@@ -19,7 +19,7 @@ import { emitNotification } from './notifications.ts';
 import { grownIndicators, mergedIndicators } from './social.ts';
 import { mergedWaste, releaseBacklog } from './waste.ts';
 import type { ZoneBuilding } from './growth-rules.ts';
-import { consumptionOf, reserveCapacity } from './utilities.ts';
+import { consumptionFactor, consumptionOf, reserveCapacity } from './utilities.ts';
 
 const B = BALANCE.buildings;
 
@@ -46,7 +46,7 @@ function touch(state: GameState, ctx: ApplyContext, b: ZoneBuilding, event: Grow
 /** Books what the building draws now, so later upgrades this month see the capacity as taken (D-34). */
 function reserveConsumption(state: GameState, b: Building): void {
   for (const r of ['power', 'water'] as const) {
-    const use = consumptionOf(b, r);
+    const use = consumptionOf(b, r, consumptionFactor(state, r));
     if (use > 0) reserveCapacity(state, r, use);
   }
 }
@@ -95,7 +95,8 @@ export function upgradeBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuil
   const from = b.level;
   const next = (from + 1) as BuildingLevel;
   for (const r of ['power', 'water'] as const) {
-    const extra = consumptionOf({ ...b, level: next }, r) - consumptionOf(b, r);
+    const factor = consumptionFactor(state, r);
+    const extra = consumptionOf({ ...b, level: next }, r, factor) - consumptionOf(b, r, factor);
     if (extra > 0) reserveCapacity(state, r, extra);
   }
   if (b.kind === 'R') {

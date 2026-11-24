@@ -274,6 +274,6 @@ test('power plant: green footprint and price at the cursor, a click builds it an
   expect(placed.power).toBe(1);
   expect((await tileAt(page, at(30, 1))).power).toBe(1); // next to the highway, far from the plant
   expect((await tileAt(page, at(30, 4))).power).toBe(0); // out of road reach
-  expect(await page.evaluate(() => window.__city!.getSnapshot().stats.powerSupply)).toBe(500);
+  expect(await page.evaluate(() => window.__city!.getSnapshot().stats.powerSupply)).toBe(6000); // SC4 MWh a month (P3-10)
   expect(errors).toEqual([]);
 });

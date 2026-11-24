@@ -1,6 +1,7 @@
 // Number and date formatting for the UI (en-US).
 
 const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+const upToOneDecimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 const oneDecimal = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -30,6 +31,11 @@ export function formatMoneyDelta(value: number): string {
 /** `1,240`. */
 export function formatCount(value: number): string {
   return whole.format(value);
+}
+
+/** `1,240`, `2.7`: an amount that may be fractional (MWh and m³ under a conservation ordinance, P3-10), one decimal at most. */
+export function formatAmount(value: number): string {
+  return upToOneDecimal.format(value);
 }
 
 /** `+42`, `-7`, `0`: a signed whole number (demand). */

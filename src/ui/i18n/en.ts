@@ -8,7 +8,7 @@ import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, placeableSpec } from '../../cor
 import { PLACED_KIND } from '../../game/tools/place.ts';
 import type { ToolId } from '../../game/tools/types.ts';
 import type { SaveErrorCode } from '../../persistence/errors.ts';
-import { formatCount, formatMoney, formatMoneyRate } from '../format.ts';
+import { formatAmount, formatCount, formatMoney, formatMoneyRate } from '../format.ts';
 import { firstStepsTexts } from './first-steps.ts';
 import { growthTexts, overlayTexts } from './growth.ts';
 import { budgetTexts, servicesTexts } from './management.ts';
@@ -70,8 +70,8 @@ const toolHints: Record<ToolId, string> = {
   'zone-c': 'Shops and offices. Drag a rectangle near roads',
   'zone-i': 'Workshops and factories. Drag a rectangle near roads',
   dezone: 'Remove zoning from empty lots',
-  'place-power': `${formatCount(power.capacity)} power for buildings along connected roads`,
-  'place-water': `${formatCount(water.capacity)} water; needs power itself`,
+  'place-power': `${formatCount(power.capacity)} MWh a month for buildings along connected roads`,
+  'place-water': `${formatCount(water.capacity)} m³ of water a month; needs ${formatCount(water.powerUse)} MWh of power itself`,
   ...newToolHints,
 };
 
@@ -285,13 +285,16 @@ export const en = {
     residents: 'Residents',
     jobs: 'Jobs',
     output: { power: 'Power output', water: 'Water output' } as const,
+    /** A station's output a month at its funding, and at 100 % when that is more (P3-10). */
+    outputValue: (resource: 'power' | 'water', amount: number, nominal: number): string =>
+      `${formatCount(amount)} ${resource === 'power' ? 'MWh' : 'm³'}/month` + (amount < nominal ? ` (${formatCount(nominal)} at 100%)` : ''),
     working: 'Working',
     notWorking: 'Not working',
     upkeep: 'Upkeep',
     perMonth: (money: string): string => `${money}/month`,
     uses: 'Uses',
     use: (power: number, water: number): string =>
-      [power > 0 ? `${formatCount(power)} power` : '', water > 0 ? `${formatCount(water)} water` : ''].filter(Boolean).join(', '),
+      [power > 0 ? `${formatAmount(power)} MWh` : '', water > 0 ? `${formatAmount(water)} m³ of water` : ''].filter(Boolean).join(', '),
     age: 'Age',
     months: (n: number): string => plural(n, 'month', 'months'),
     readyIn: 'Ready in',

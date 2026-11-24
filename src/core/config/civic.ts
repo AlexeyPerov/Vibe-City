@@ -7,10 +7,10 @@
 // it, so they cannot disagree. Several kinds share a service: ask `kindsOf(service)`, never "the" kind.
 //
 // Until their proto-3 owners rewrite the systems, the proto-2 rules read the record's bridge fields
-// (`buildDays`, `needs`, `powerUse`, `waterUse`, `capacity`, DECISIONS P3-D09; the four services left `capacity`
-// and `reach` with P3-05–P3-07, parks `reach` and the plants `pollution` with P3-08: SC4 `parkEffect` and `air`;
-// the waste plants their proto-2 capacity and needs with P3-09: `sanitation`), derived here from the SC4 numbers
-// through `BALANCE.bridge`. Pure data: no procgen or render imports.
+// (`buildDays`, `needs`, DECISIONS P3-D09; the four services left `capacity` and `reach` with P3-05–P3-07, parks
+// `reach` and the plants `pollution` with P3-08: SC4 `parkEffect` and `air`; the waste plants their proto-2
+// capacity and needs with P3-09: `sanitation`; the networks their proto-2 units with P3-10: `powerUse`, `waterUse`
+// and a station's `capacity` are SC4 MWh and m³). Pure data: no procgen or render imports.
 // R/C/I are not here: they grow, and their numbers are the stage tables of `BALANCE.buildings`.
 
 import type { AirSource, CoverageNumbers, ParkEffect, ParkNumbers, PlacesNumbers, StationNumbers } from './balance-proto3.ts';
@@ -105,16 +105,22 @@ export interface PlaceableSpec {
   /** The service it provides (police, fire, education, health), if any. */
   service: ServiceKind | null;
 
+  /**
+   * Power (MWh) and water (m³) an active building draws a month from the networks (`consumptionOf`, P3-10): its SC4
+   * `consumption` where it draws that resource, else 0 — a kind draws what it needs (a pump power), and police,
+   * fire, schools, health and recycling draw both, needing neither or only some (P3-05–P3-09); parks and power plants
+   * draw nothing.
+   */
+  powerUse: number;
+  waterUse: number;
+
   // Bridge fields (DECISIONS P3-D09): what the proto-2 rules read until the proto-3 owners rewrite them.
   /** Days of construction after placing; 0: active at once (utilities). */
   buildDays: number;
   /** What it needs to work. A missing need allows placing with a warning (ARCHITECTURE §3), it does not block. */
   needs: { road: boolean; power: boolean; water: boolean };
-  /** Power and water an active building draws in proto-2 network units (`consumptionOf`). */
-  powerUse: number;
-  waterUse: number;
   /**
-   * Capacity at 100 %: power or water of a utility in proto-2 network units (bridge until P3-10); of a waste plant
+   * Capacity at 100 %: of a station the power (MWh) or water (m³) a month of its `output` (P3-10); of a waste plant
    * (P3-09, `sanitation`) the residents a recycling centre serves (25 000) or the units a month the waste-to-energy
    * plant burns (500); 0 for parks and the four services (police and fire: a coverage field of `strength` and
    * `radius` since P3-05, P3-06; schools and health: `places` within `radius` since P3-07).
@@ -128,11 +134,6 @@ const BR = BALANCE.bridge;
 /** The rows of a catalog table with their kinds (the tables are keyed by kind). */
 function rows<T>(table: Readonly<Record<string, T>>): [PlaceableKind, T][] {
   return Object.entries(table) as [PlaceableKind, T][];
-}
-
-/** Proto-2 network units of `amount` SC4 units: at least 1 when the building needs the resource, 0 when it does not. */
-function networkUse(needed: boolean, amount: number, unitsPer: number): number {
-  return needed ? Math.max(1, Math.ceil(amount * unitsPer)) : 0;
 }
 
 function nonzeroAir(air: AirSource): AirSource | null {
@@ -184,8 +185,8 @@ function base(n: Common, needs: PlaceableSpec['needs'], buildDays: number, draws
     service: null,
     buildDays,
     needs,
-    powerUse: networkUse(draws.power, n.power, BR.powerUnitsPerMWh),
-    waterUse: networkUse(draws.water, n.water, BR.waterUnitsPerM3),
+    powerUse: draws.power ? n.power : 0,
+    waterUse: draws.water ? n.water : 0,
     capacity: 0,
   };
 }
@@ -264,7 +265,7 @@ function stationSpecs(): PlaceableSpec[] {
       buildingFunding: true,
       output: { resource: 'power', amount: n.output },
       air: nonzeroAir(n.air),
-      capacity: Math.round(n.output * BR.powerUnitsPerMWh),
+      capacity: n.output,
     });
   }
   for (const [kind, n] of rows<StationNumbers>(CAT.water)) {
@@ -272,7 +273,7 @@ function stationSpecs(): PlaceableSpec[] {
       ...base({ ...n, kind, role: 'water' }, NEEDS_POWER, BR.buildDays.water),
       output: { resource: 'water', amount: n.output },
       air: nonzeroAir(n.air),
-      capacity: Math.round(n.output * BR.waterUnitsPerM3),
+      capacity: n.output,
     });
   }
   const { recycling_center: recycling, waste_to_energy: wte } = CAT.waste;

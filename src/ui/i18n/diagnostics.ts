@@ -13,7 +13,7 @@ import type { NotificationParams } from '../../core/sim/notifications.ts';
 import type { BuildingKind, Department, ServiceKind } from '../../core/types.ts';
 import { ALERT_RULES, type AlertKey } from '../../game/city-alerts.ts';
 import type { MapLegendKey, ScaleKey } from '../../render/overlay-modes.ts';
-import { formatCount, formatMoney, formatShare, formatSigned } from '../format.ts';
+import { formatAmount, formatCount, formatMoney, formatShare, formatSigned } from '../format.ts';
 import type { FixMetric } from '../issue-fix.ts';
 import { byKind, kindWithArticle } from './kinds.ts';
 import type { NotificationText } from './notifications.ts';
@@ -400,6 +400,8 @@ function utilityCount(d: CityProblem['detail']): string {
   return parts.join(' and ') || 'utilities';
 }
 
+const unitOf = (what: 'power' | 'water'): string => (what === 'power' ? 'MWh' : 'm³');
+
 /** `power_shortage` / `water_shortage`: who is without, who waits to grow, and the network's numbers. */
 function shortageBody(p: CityProblem, what: 'power' | 'water'): string {
   const d = p.detail;
@@ -420,7 +422,12 @@ function shortageBody(p: CityProblem, what: 'power' | 'water'): string {
   const network =
     supply === 0
       ? `There is no working ${producer} on the roads${what === 'water' ? ' (pumps need power)' : ''}.`
-      : `${what === 'power' ? 'Plants' : 'Pumps'} supply ${formatCount(supply)}; buildings use ${formatCount(d.demand ?? 0)}.`;
+      : `${what === 'power' ? 'Plants' : 'Pumps'} supply ${formatAmount(supply)} ${unitOf(what)} a month; buildings use ${formatAmount(d.demand ?? 0)}.` +
+        ((d.demand ?? 0) > supply
+          ? what === 'power'
+            ? ' A rolling blackout darkens another part of the city every month.'
+            : ' The farthest go dry first.'
+          : '');
   return `${who.charAt(0).toUpperCase()}${who.slice(1)} ${network}`;
 }
 
@@ -446,7 +453,7 @@ function problemTitle(p: CityProblem): string {
     case 'water_shortage':
       return (d.without ?? 0) > 0 ? 'Buildings without water' : 'Growth waits for water';
     case 'utility_not_working':
-      return `${utilityNames(d)} without ${p.reason === 'no_power' ? 'power' : 'a road'}`;
+      return p.reason === 'unfunded' ? `${utilityNames(d)} at 0% funding` : `${utilityNames(d)} without ${p.reason === 'no_power' ? 'power' : 'a road'}`;
     case 'waste_unfunded':
       return 'Waste not collected: no funding';
     case 'waste_no_handling':
@@ -489,7 +496,9 @@ function problemBody(p: CityProblem): string {
     case 'water_shortage':
       return shortageBody(p, 'water');
     case 'utility_not_working':
-      return `${utilityCount(d)} ${p.count === 1 ? 'does' : 'do'} not work: ${stopReasons[p.reason ?? 'no_road']}. Upkeep is still paid.`;
+      return p.reason === 'unfunded'
+        ? `${utilityCount(d)} ${p.count === 1 ? 'makes' : 'make'} nothing at 0% funding: a plant's output follows its funding up to 100%.`
+        : `${utilityCount(d)} ${p.count === 1 ? 'does' : 'do'} not work: ${stopReasons[p.reason ?? 'no_road']}. Upkeep is still paid.`;
     case 'waste_unfunded':
       return 'Waste funding is 0%: landfills take nothing and plants stand still. Waste piles up by homes and shops.';
     case 'waste_no_handling':

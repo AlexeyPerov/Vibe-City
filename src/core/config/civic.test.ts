@@ -154,9 +154,16 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
   });
 
   it('the bridge keeps the proto-2 rule values of the successor kinds (DECISIONS P3-D09)', () => {
-    // Power and water network units: the coal plant is the proto-2 plant, the pump the proto-2 pump.
-    expect(placeableSpec('coal_plant').capacity).toBe(500);
-    expect(placeableSpec('water_pump').capacity).toBe(250);
+    // The networks left the bridge's units with P3-10: a station's capacity is its SC4 output in MWh or m³ a month, a
+    // kind draws its SC4 consumption (a pump 3 MWh, a tower 1, a kiosk 1 MWh and 1 m³ — AP-20).
+    expect(placeableSpec('coal_plant').capacity).toBe(6000);
+    expect(placeableSpec('wind_turbine').capacity).toBe(200);
+    expect(placeableSpec('water_pump')).toMatchObject({ capacity: 20000, powerUse: 3, waterUse: 0 });
+    expect(placeableSpec('water_tower')).toMatchObject({ capacity: 2400, powerUse: 1, waterUse: 0 });
+    expect(placeableSpec('police_post')).toMatchObject({ powerUse: 1, waterUse: 1 });
+    expect(placeableSpec('coal_plant')).toMatchObject({ powerUse: 0, waterUse: 0 });
+    expect(BALANCE.bridge).not.toHaveProperty('powerUnitsPerMWh');
+    expect(BALANCE.bridge).not.toHaveProperty('waterUnitsPerM3');
     // The air of the plants is SC4's since P3-08 (no bridge: from the footprint's edge, AP-12).
     expect(placeableSpec('coal_plant').air).toEqual({ strength: 200, radius: 16 });
     // The services left the bridge's places and reach: police and fire with P3-05, P3-06 (fields), schools and

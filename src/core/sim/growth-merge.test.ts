@@ -102,7 +102,7 @@ describe('merge squares', () => {
     setDesirability(state, G.levelThreshold.R.big, 4, 6);
     pinDemand(state, { R: G.merge.minDemand - 1 });
     state.stats.waterDemand = state.stats.waterSupply - 1;
-    const extraWater = B.water.R.big - 4 * B.water.R[3];
+    const extraWater = BALANCE.consumption.water.R.big - 4 * BALANCE.consumption.water.R[3];
     expect(checkMergeSquare(state, 'R', 4, 5)).toEqual([
       { code: 'low_desirability', value: G.levelThreshold.R.big - 1, required: G.levelThreshold.R.big },
       { code: 'low_demand', value: G.merge.minDemand - 1, required: G.merge.minDemand },
@@ -133,7 +133,7 @@ describe('merging', () => {
     }
     // Under construction it houses nobody and draws nothing (the month-end recompute saw that).
     expect(computeStats(state).population).toBe(0);
-    expect(state.stats.powerDemand).toBe(powerBefore - 4 * B.power.R[3]);
+    expect(state.stats.powerDemand).toBe(powerBefore - 4 * BALANCE.consumption.power.R[3]);
 
     runDays(state, merged.readyAt - state.tick);
     const done = runDays(state, 1);
@@ -141,7 +141,7 @@ describe('merging', () => {
     expect(eventsOf(done.events, 'buildingCompleted').map((e) => e.building.id)).toEqual([merged.id]);
     expect(computeStats(state).population).toBe(B.capacity.R.big);
     // Its consumption is booked at once, before the month-end recompute.
-    expect(spareCapacity(state, 'power')).toBe(placeableSpec('coal_plant').capacity - B.power.R.big - placeableSpec('water_pump').powerUse);
+    expect(spareCapacity(state, 'power')).toBe(placeableSpec('coal_plant').capacity - BALANCE.consumption.power.R.big - placeableSpec('water_pump').powerUse);
   });
 
   it('reports the merge: event with the merged ids, removed and added buildings', () => {

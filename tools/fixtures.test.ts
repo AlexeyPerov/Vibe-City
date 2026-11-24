@@ -29,12 +29,12 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * landfills of 300 a tile in 2×2 blocks with a NIMBY of 32 tiles, P3-D21); P3-15 regrows them for the proto-3 systems.
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: 'f8d179cda5cda8d3' },
-  'stress-64': { hash: '0d0dfe9291ed72cc' },
-  'stress-128': { hash: '8f2756cc0e6a6f97' },
-  'e2e-start': { hash: '64e83c3e7099a2c4' },
-  'e2e-fire': { hash: '144502d2dd45eb2c' },
-  'e2e-town-32': { hash: 'a8ddc5d1ba935fec' },
+  'demo-64': { hash: '0ddca19c94cef334' },
+  'stress-64': { hash: '049b1d65c1727ac1' },
+  'stress-128': { hash: '8aebcab45e09567e' },
+  'e2e-start': { hash: 'fb622b148ebe3d15' },
+  'e2e-fire': { hash: 'f2223894f7cd15c6' },
+  'e2e-town-32': { hash: '98b1df77307d17ee' },
 };
 
 /** The README recipes that take a second or two (stress-128 takes ~5 s and is left to the CLI). */

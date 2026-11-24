@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
   "version": 3,
-  "savedAt": "2026-11-24T05:22:16.229Z",
+  "savedAt": "2026-11-24T06:27:25.092Z",
   "name": "Starter Town",
   "summary": {
     "tick": 240,
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Starter Town",
       "seed": 2026,
-      "createdAt": "2026-11-24T05:22:16.187Z"
+      "createdAt": "2026-11-24T06:27:25.042Z"
     },
     "tick": 240,
     "rng": [
@@ -303,9 +303,9 @@
           "big": 0
         }
       },
-      "powerSupply": 500,
-      "powerDemand": 1,
-      "waterSupply": 250,
+      "powerSupply": 6000,
+      "powerDemand": 105,
+      "waterSupply": 20000,
       "waterDemand": 0
     },
     "flags": {

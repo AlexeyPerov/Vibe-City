@@ -61,7 +61,7 @@ first.
 The list covers:
 - a service with no places left, out of reach or not built yet;
 - buildings stopped for lack of a road, power, water or funding;
-- power plants and pumps that do not work;
+- power plants and pumps that do not work (no road, no power for a pump, a plant at 0 % funding);
 - waste with nowhere to go;
 - full landfills;
 - density limits;

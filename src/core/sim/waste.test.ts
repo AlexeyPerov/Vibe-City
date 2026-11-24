@@ -220,7 +220,7 @@ describe('the waste-to-energy plant (GAME_DESIGN §13, AP-16)', () => {
     expect(r).toMatchObject({ burned: 500, incinerationCapacity: 500, generated: 28, collected: 500 });
     expect([a.waste, b.waste]).toEqual([14, 214]);
     expect(wte.output).toBe(5000);
-    expect(state.stats.powerSupply).toBe(supply + Math.round(5000 * BALANCE.bridge.powerUnitsPerMWh));
+    expect(state.stats.powerSupply).toBe(supply + 5000);
 
     // Funding 50 %: it burns up to 250 and gives half the power.
     run(state, { type: 'setFunding', department: 'waste', level: 50 });
@@ -257,7 +257,7 @@ describe('the waste-to-energy plant (GAME_DESIGN §13, AP-16)', () => {
     run(state, { type: 'bulldoze', rect: { x: 26, y: 0, w: 4, h: 4 } });
     expect(month(state)).toMatchObject({ burned: 114 });
     expect(wte.output).toBe(1140);
-    expect(state.stats.powerSupply).toBe(Math.round(1140 * BALANCE.bridge.powerUnitsPerMWh));
+    expect(state.stats.powerSupply).toBe(1140);
     // A burner far from any road burns nothing.
     const far = blankGame({ funds: 1_000_000 });
     const lonely = stampBuilding(far, { kind: 'waste_to_energy', x: 10, y: 20, w: 4, h: 4 });

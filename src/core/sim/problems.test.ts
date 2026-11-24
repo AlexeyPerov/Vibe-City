@@ -273,6 +273,21 @@ describe('cityProblems (P2-11)', () => {
     expect([10, 11].map((y) => y * state.world.width + 11)).toContain(power.exampleTile);
   });
 
+  it('a power plant at 0% of its own funding makes nothing: a utility not working, its fix the budget (P3-10)', () => {
+    const state = blankGame();
+    roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
+    const plant = stampPlant(state);
+    lot(state, 11, 8, { level: 1 });
+    recomputeUtilities(state);
+    expect(problems(state).some((p) => p.code === 'utility_not_working')).toBe(false);
+    plant.funding = 0;
+    recomputeUtilities(state);
+    const off = find(problems(state), 'utility_not_working', { reason: 'unfunded' });
+    expect(off).toMatchObject({ count: 1, detail: { plants: 1, pumps: 0 }, actions: [{ kind: 'budget', tab: 'overview' }] });
+    expect(off.exampleTile).toBe(plant.y * state.world.width + plant.x);
+    expect(find(problems(state), 'power_shortage').detail).toMatchObject({ supply: 0, without: 1 });
+  });
+
   it('zoned lots wait for power: nothing is built without it (proto-3 §7)', () => {
     const state = blankGame();
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
@@ -330,10 +345,11 @@ describe('cityProblems (P2-11)', () => {
     expect(find(problems(calm), 'water_shortage')).toMatchObject({ severity: 'info', count: 4, detail: { without: 0, waiting: 4 } });
     expect(problems(calm).some((p) => p.code === 'power_shortage')).toBe(false);
 
-    // A plant short of capacity: the buildings the distribution leaves out, by its own count.
+    // A plant short of capacity: the buildings the rolling blackout leaves out, by its own count (a coal plant at 10 %
+    // of its funding: 600 MWh for 26 big factories, 728).
     const busy = blankGame();
     roadColumn(busy, 10, HIGHWAY_ROW + 1, 31);
-    stampPlant(busy);
+    stampPlant(busy).funding = 10;
     for (let y = 5; y <= 29; y += 2) for (const x of [8, 11]) lot(busy, x, y, { kind: 'I', level: 3, w: 2, h: 2 });
     const report = recomputeUtilities(busy);
     expect(report.power.demand).toBeGreaterThan(report.power.supply);
@@ -341,7 +357,7 @@ describe('cityProblems (P2-11)', () => {
     expect(short.detail).toMatchObject({
       without: report.power.consumers - report.power.served,
       waiting: 0,
-      supply: placeableSpec('coal_plant').capacity,
+      supply: placeableSpec('coal_plant').capacity / 10,
       demand: report.power.demand,
     });
     expect(short.amount).toBe(report.power.demand - report.power.supply);

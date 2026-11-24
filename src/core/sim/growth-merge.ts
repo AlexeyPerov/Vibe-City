@@ -21,6 +21,7 @@ import {
   type GrowthBound,
   type ZoneBuilding,
 } from './growth-rules.ts';
+import { consumptionFactor } from './utilities.ts';
 
 const G = BALANCE.growth;
 
@@ -114,7 +115,10 @@ export function tryMerge(state: GameState, ctx: ApplyContext, b: ZoneBuilding): 
   const parts = squareBuildings(state, b.kind, square.x, square.y);
   if (!parts) return false;
   const big = { kind: b.kind, level: 3, w: 2, h: 2 } as const;
-  const extra = { power: extraConsumption(parts, big, 'power'), water: extraConsumption(parts, big, 'water') };
+  const extra = {
+    power: extraConsumption(parts, big, 'power', consumptionFactor(state, 'power')),
+    water: extraConsumption(parts, big, 'water', consumptionFactor(state, 'water')),
+  };
   mergeBuildings(state, ctx, parts, square.x, square.y, extra);
   return true;
 }

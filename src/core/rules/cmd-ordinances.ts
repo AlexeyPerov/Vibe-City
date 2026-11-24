@@ -4,10 +4,11 @@
 // month close (`core/sim/ordinances.ts`). Not undoable: undo is for build actions only (P2-D52).
 
 import { isEnacted, ordinanceAvailability, ordinanceNumbers, withOrdinance, withoutOrdinance, type OrdinanceBlock } from '../sim/ordinances.ts';
+import { recomputeUtilities } from '../sim/utilities.ts';
 import type { GameState } from '../state.ts';
-import { isOrdinanceId } from '../types.ts';
+import { isOrdinanceId, type OrdinanceId } from '../types.ts';
 import { accepted, rejected, type CommandOf, type IssueCode, type ValidationResult } from './commands.ts';
-import type { CommandHandler } from './registry.ts';
+import type { ApplyContext, CommandHandler } from './registry.ts';
 
 const BLOCK_ISSUES: Record<OrdinanceBlock, IssueCode> = {
   in_force: 'ordinance_in_force',
@@ -32,10 +33,20 @@ export const enactOrdinance: CommandHandler<CommandOf<'enactOrdinance'>> = {
   validate(state, cmd) {
     return enactOrdinanceIssue(state, cmd.id) ?? accepted(ordinanceNumbers(cmd.id).enact);
   },
-  apply(state, cmd) {
+  apply(state, cmd, _validation, ctx) {
     state.economy.ordinances = withOrdinance(state.economy.ordinances, cmd.id);
+    refreshNetworks(state, cmd.id, ctx);
   },
 };
+
+/**
+ * Power and Water Conservation change what every consumer draws (P3-10): the networks are recomputed at once, so the
+ * layers, spare capacity and the inspector follow the ordinance without waiting for the month close.
+ */
+function refreshNetworks(state: GameState, id: OrdinanceId, ctx: ApplyContext): void {
+  const { effects } = ordinanceNumbers(id);
+  if ('power' in effects || 'water' in effects) recomputeUtilities(state, ctx.changes.dirty);
+}
 
 /** What `repealOrdinance { id }` may not do (funds aside), or `null`. */
 export function repealOrdinanceIssue(state: GameState, id: unknown): ValidationResult | null {
@@ -47,7 +58,8 @@ export const repealOrdinance: CommandHandler<CommandOf<'repealOrdinance'>> = {
   validate(state, cmd) {
     return repealOrdinanceIssue(state, cmd.id) ?? accepted(ordinanceNumbers(cmd.id).repeal);
   },
-  apply(state, cmd) {
+  apply(state, cmd, _validation, ctx) {
     state.economy.ordinances = withoutOrdinance(state.economy.ordinances, cmd.id);
+    refreshNetworks(state, cmd.id, ctx);
   },
 };

@@ -44,7 +44,7 @@ import { coverageSource, footprintStrength, sourceStrengthAt, type CoverageSourc
 import { centreDistance2, withinRadius } from './service-allocation.ts';
 import { facilityStatus } from './services.ts';
 import { shortageFactor } from './social-field.ts';
-import { hasResource, inNetwork, spareCapacity, type Resource } from './utilities.ts';
+import { consumptionFactor, hasResource, inNetwork, producerSupply, spareCapacity, type Resource } from './utilities.ts';
 import { cityGenerationMilli, wasteCapacities, wastePlants } from './waste.ts';
 
 const FREE = BALANCE.waste.street.freePerBuilding;
@@ -297,7 +297,7 @@ function nextStageLacks(state: GameState, b: Building): boolean {
 /** The resource is missing on the tile of `b`, or the network has less to spare than stage `next` adds. */
 function lacksFor(state: GameState, b: Building, next: 2 | 3, r: Resource): boolean {
   if (state.world[r][b.y * state.world.width + b.x] !== 1) return true;
-  return spareCapacity(state, r) < extraConsumption([b], { ...b, level: next }, r);
+  return spareCapacity(state, r) < extraConsumption([b], { ...b, level: next }, r, consumptionFactor(state, r));
 }
 
 /**
@@ -451,14 +451,16 @@ function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
     );
   }
 
-  const stopped: Record<'no_road' | 'no_power', Building[]> = { no_road: [], no_power: [] };
+  const stopped: Record<'no_road' | 'no_power' | 'unfunded', Building[]> = { no_road: [], no_power: [], unfunded: [] };
   for (const b of state.buildings) {
     const makes = producesFor(b.kind);
     if (b.state !== 'active' || makes === null) continue;
     if (!inNetwork(state.world, b)) stopped.no_road.push(b);
     else if (makes === 'water' && !hasResource(state.world, b, 'power')) stopped.no_power.push(b);
+    // A power plant at 0 % of its own funding makes nothing (P3-10, AP-17).
+    else if (producerSupply(state, b, makes) === 0) stopped.unfunded.push(b);
   }
-  for (const reason of ['no_road', 'no_power'] as const) {
+  for (const reason of ['no_road', 'no_power', 'unfunded'] as const) {
     const list = stopped[reason];
     if (list.length === 0) continue;
     const plants = list.filter((b) => producesFor(b.kind) === 'power').length;
@@ -468,7 +470,8 @@ function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
     tally.affected = (plants > 0 ? people.power : 0) + (pumps > 0 ? people.water : 0);
     tally.count = list.length;
     tally.example = list[0]!.y * state.world.width + list[0]!.x;
-    const actions: ProblemAction[] = [{ kind: 'build', target: reason === 'no_road' ? 'road' : DEFAULT_POWER_KIND }];
+    const actions: ProblemAction[] =
+      reason === 'unfunded' ? [{ kind: 'budget', tab: 'overview' }] : [{ kind: 'build', target: reason === 'no_road' ? 'road' : DEFAULT_POWER_KIND }];
     out.push(problem({ code: 'utility_not_working', severity: 'warning', reason, tally, actions, detail: { plants, pumps } }));
   }
   return out;

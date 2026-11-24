@@ -87,8 +87,8 @@
         {/if}
         {#if b.output}
           <dt>{t.output[b.output.resource]}</dt>
-          <dd class="num">
-            {formatCount(b.output.capacity)}
+          <dd class="num" data-testid="info-output">
+            {t.outputValue(b.output.resource, b.output.capacity, b.output.nominal)}
             <span class={b.output.working ? 'good' : 'bad'}>{b.output.working ? t.working : t.notWorking}</span>
           </dd>
         {/if}

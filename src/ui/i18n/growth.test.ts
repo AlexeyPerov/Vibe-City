@@ -23,7 +23,7 @@ describe('growth texts', () => {
     );
     expect(r({ code: 'low_demand', value: 3, required: 5, stage: 2, noPower: true })).toContain('without power');
     expect(r({ code: 'zone_demand_negative', value: -45, required: -30, decline: true }, 'I')).toContain('below -30 buildings get abandoned');
-    expect(r({ code: 'power_shortage', value: 1, required: 2, stage: 2 })).toBe('Spare power 1 / 2 needed for stage 2');
+    expect(r({ code: 'power_shortage', value: 1, required: 2, stage: 2 })).toBe('Spare power 1 / 2 MWh needed for stage 2');
     expect(r({ code: 'under_construction', value: 1 })).toBe('Under construction: ready in 1 day');
     expect(r({ code: 'road_not_connected' })).toBe('The road nearby is not connected to the highway');
     expect(r({ code: 'density_limit', value: 1, required: 2, stage: 2 })).toBe('Low density: stage 2 needs medium or high density');
@@ -59,7 +59,7 @@ describe('growth texts', () => {
     expect(c({ code: 'demand', value: 3, required: 5, blocker: { code: 'low_demand', value: 3, required: 5, stage: 2, noPower: true } })).toBe(
       'Demand for homes +3 (needs +5): nobody moves to a town without power, build a power plant',
     );
-    expect(c({ code: 'power', blocker: { code: 'power_shortage', value: 1, required: 2, stage: 2 } })).toBe('Not enough spare power: 1 of 2 needed');
+    expect(c({ code: 'power', blocker: { code: 'power_shortage', value: 1, required: 2, stage: 2 } })).toBe('Not enough spare power: 1 of 2 MWh needed');
     expect(c({ code: 'water', blocker: { code: 'no_water', stage: 3 } }, 3)).toBe('No water: no working water pump on its roads (pumps need power)');
     expect(c({ code: 'road', blocker: { code: 'road_not_connected', stage: 2 } })).toBe('The road nearby is not connected to the highway');
     // A first building: demand above the bound.
