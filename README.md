@@ -58,21 +58,7 @@ npm run preview
 
 `dist/` is plain static files that you can serve from any web host.
 
-## Controls
-
-| Input | Action |
-|---|---|
-| Left mouse | Use the tool (click or drag) |
-| Right / middle drag, `WASD` | Pan the camera |
-| Mouse wheel | Zoom |
-| `Space` | Pause / resume |
-| `R` / `1` `2` `3` | Road / residential, commercial, industrial zone |
-| `P` / `U` | Power plant / water pump |
-| `K` / `E` / `B` | Parks / services / waste |
-| `Q` / `X` | Inspect / bulldoze |
-| `O` | Cycle map overlays |
-| `Ctrl+Z` / `Ctrl+S` | Undo / quick save |
-| `?` | All controls |
+Press `?` in the game for every key and mouse action, or see [Controls](docs/controls.md).
 
 ## Roadmap
 
