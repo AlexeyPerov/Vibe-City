@@ -367,7 +367,7 @@ export function defaultKindOf(service: ServiceKind): CivicKind {
   return DEFAULT_KIND[service];
 }
 
-/** The power plant and the water building the toolbar places (and a fix builds) until P3-13: the proto-2 successors. */
+/** The first kind of the `P` and `U` keys and the kind a fix builds: the proto-2 successors (each palette offers all, P3-13). */
 export const DEFAULT_POWER_KIND: UtilityKind = 'coal_plant';
 export const DEFAULT_WATER_KIND: UtilityKind = 'water_pump';
 

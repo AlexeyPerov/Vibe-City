@@ -7,12 +7,15 @@ it, content our own). Player and contributor docs: [`README.md`](README.md) and 
 ## Where to start
 
 - **Plans and design documents live in `specs/`, which is local only** (in `.gitignore`, not in clones or
-  worktrees). If it exists, start with the current stage: `specs/proto-3/README.md`, then its `PLAN.md`,
-  `ARCHITECTURE.md`, the relevant parts of `GAME_DESIGN.md`, `DECISIONS.md`, the latest `JOURNAL.md`
-  entries and the task file. Later stages are in `specs/proto-3/ROADMAP.md`. The SimCity 4 reference
-  (numbers with sources) is in `specs/reference-sc-4/`. Earlier stages are in `specs/first-proto/` and
-  `specs/proto-2/`.
-- Start implementing a stage task only when the user explicitly asks for it.
+  worktrees). The SimCity 4 reference (numbers with sources) is in `specs/reference-sc-4/`. Stages:
+  `specs/first-proto/`, `specs/proto-2/`, `specs/proto-3/`.
+- **Proto-3 (SimCity 4 economy and services) is done:** P3-00…P3-18, accepted on the K01–K22 table in
+  `specs/proto-3/tasks/P3-18-acceptance.md`, with two points open for the user (a human playtest, FPS on
+  the target hardware class). Its `README.md`, `PLAN.md`, `ARCHITECTURE.md`, `GAME_DESIGN.md` and
+  `DECISIONS.md` describe the rules the code follows now.
+- **Next is proto-4 (utility networks).** Its goal, scope and open questions are in
+  `specs/proto-3/ROADMAP.md`; the stage's own `specs/proto-4/` set is written when the user starts it.
+- Start a new stage or implement a stage task only when the user explicitly asks for it.
 - Without `specs/`, the code, its tests and `docs/` are the source of truth.
 
 ## Commands

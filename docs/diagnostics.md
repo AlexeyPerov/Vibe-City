@@ -46,7 +46,7 @@ Wherever nothing serves a building, and over fire hotspots, the map and its lege
 
 ## Inspector
 
-**Inspect** (`Q`, or a right click) a tile. For a home, shop or factory, the panel answers *"Why isn't it
+**Inspect** (`Q`, or a right click to go back to it) and click a tile. For a home, shop or factory, the panel answers *"Why isn't it
 growing?"* with a checklist of everything the next step needs:
 - a road to the highway;
 - power, and water from stage 2;

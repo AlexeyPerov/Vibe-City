@@ -96,7 +96,8 @@ a wind turbine, gas, coal and oil plants; the water palette a water tower and a 
 | Water tower | $150 | $50 | 2,400 m³ for 1 MWh | none |
 | Water pump | $1,400 | $350 | 20,000 m³ for 3 MWh | 1 |
 
-For now the toolbar places the coal plant and the water pump.
+`P` and `U` start on the coal plant and the water pump; press the key again, or pick in the palette, for
+the other kinds.
 
 ## Growth and desirability
 
@@ -197,5 +198,5 @@ Every city starts with $100,000 and 9 % taxes; there is no difficulty to choose.
 Bulldozing a home, shop or factory costs $10 a tile per stage ($5 a tile once it is abandoned). The same
 price applies when a building placed with `Shift` replaces it.
 
-At 100 % tax, the smallest buildings bring $7 a resident, $8.50 a shop job and $7 a factory job a month;
-the largest bring up to 30 % less. At the starting 9 % that is about $0.44–0.77 a month each.
+At 100 % tax, the smallest buildings bring $5 a resident, $6 a shop job and $5 a factory job a month;
+the largest bring up to 30 % less. At the starting 9 % that is about $0.32–0.54 a month each.
