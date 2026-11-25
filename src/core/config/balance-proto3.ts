@@ -283,11 +283,12 @@ export const PROTO3_BALANCE = {
     demand: { low: 0.35, high: 3.5, power: 2 },
     /**
      * Income a month per resident (R) or filled job (C, I) of a stage-1 building at a 100 % rate — AP-01
-     * (SC4: rate × building value × occupancy, scale unknown; a placeholder until P3-15, ≈ the proto-2
-     * income of 8 / 10 / 8 at 7 % carried to 9 %). Larger buildings pay less per head — AP-02 (BALANCE §9
-     * P, no numbers): `stageFactor` of the stage, a merged 2×2 least.
+     * (SC4: rate × building value × occupancy, scale unknown). P3-15 tuned it to PLAN §6: 5 / 6 / 5 gives the
+     * reasonable city of seeds 1–5 an operating surplus of 16–21 % of taxes in years 8–12 (the P3-03 placeholder
+     * 7 / 8.5 / 7 gave ~44 %), keeping P3-03's ratio of the zones. Larger buildings pay less per head — AP-02
+     * (BALANCE §9 P, no numbers): `stageFactor` of the stage, a merged 2×2 least (P3-15 kept P3-03's shape).
      */
-    incomePerUnit: { R: 7, C: 8.5, I: 7 },
+    incomePerUnit: { R: 5, C: 6, I: 5 },
     stageFactor: { 1: 1, 2: 0.9, 3: 0.8, big: 0.7 },
   },
 

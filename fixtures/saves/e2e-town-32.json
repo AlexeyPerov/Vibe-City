@@ -6,7 +6,7 @@
   "summary": {
     "tick": 400,
     "population": 612,
-    "funds": 77093,
+    "funds": 75927,
     "mapWidth": 32,
     "mapHeight": 32,
     "buildings": 120
@@ -27,7 +27,7 @@
     ],
     "nextBuildingId": 121,
     "economy": {
-      "funds": 77093,
+      "funds": 75927,
       "funding": {
         "police": 100,
         "fire": 100,
@@ -48,11 +48,11 @@
       },
       "lastMonth": {
         "monthStartTick": 360,
-        "funds": 77093,
+        "funds": 75927,
         "income": {
-          "R": 368,
-          "C": 69,
-          "I": 84
+          "R": 263,
+          "C": 49,
+          "I": 60
         },
         "expenses": {
           "roads": 7,
@@ -76,16 +76,16 @@
         },
         "populationForTaxes": 600,
         "populationEnd": 600,
-        "operatingNet": -86,
+        "operatingNet": -235,
         "cashflow": {
-          "openingFunds": 77179,
-          "taxes": 521,
+          "openingFunds": 76162,
+          "taxes": 372,
           "gambling": 0,
           "loanDraws": 0,
           "capitalOutflows": 0,
           "operatingExpenses": 607,
           "principalPaid": 0,
-          "closingFunds": 77093
+          "closingFunds": 75927
         }
       },
       "history": {
@@ -97,19 +97,19 @@
           },
           "funds": {
             "type": "Uint32Array",
-            "base64": "uTkBAIw3AQCYNQEA8zMBAH8yAQBTMQEAXjABAH8vAQDVLgEASS4BANAtAQB7LQEAJS0BAA=="
+            "base64": "uTkBAH03AQBrNQEAkTMBANkxAQBVMAEA+C4BAKstAQCDLAEAcSsBAG0qAQCCKQEAlygBAA=="
           },
           "income.R": {
             "type": "Uint16Array",
-            "base64": "AAAjAEwAgwCmANkAAQERATYBSwFYAXABcAE="
+            "base64": "AAAZADYAXgB3AJsAuADDAN0A7QD2AAcBBwE="
           },
           "income.C": {
             "type": "Uint8Array",
-            "base64": "AAgPGyEqKis1OT9HRQ=="
+            "base64": "AAULExcdHR4lKCwyMQ=="
           },
           "income.I": {
             "type": "Uint8Array",
-            "base64": "AAcQHCQwP0RKT09TVA=="
+            "base64": "AAUMFBkjLTE1ODk7PA=="
           },
           "expenses.roads": {
             "type": "Uint8Array",
@@ -185,15 +185,15 @@
           },
           "operatingNet": {
             "type": "Int16Array",
-            "base64": "of3T/Qz+W/6M/tT+C/8h/1b/dP+H/6v/qv8="
+            "base64": "of3E/e79Jv5I/nz+o/6z/tj+7v78/hX/Ff8="
           },
           "cashflow.openingFunds": {
             "type": "Uint32Array",
-            "base64": "oIYBALk5AQCMNwEAmDUBAPMzAQB/MgEAUzEBAF4wAQB/LwEA1S4BAEkuAQDQLQEAey0BAA=="
+            "base64": "oIYBALk5AQB9NwEAazUBAJEzAQDZMQEAVTABAPguAQCrLQEAgywBAHErAQBtKgEAgikBAA=="
           },
           "cashflow.taxes": {
             "type": "Uint16Array",
-            "base64": "AAAyAGsAugDrADMBagGAAbUB0wHmAQoCCQI="
+            "base64": "AAAjAE0AhQCnANsAAgESATcBTQFbAXQBdAE="
           },
           "cashflow.gambling": {
             "type": "Uint8Array",
@@ -217,14 +217,14 @@
           },
           "cashflow.closingFunds": {
             "type": "Uint32Array",
-            "base64": "uTkBAIw3AQCYNQEA8zMBAH8yAQBTMQEAXjABAH8vAQDVLgEASS4BANAtAQB7LQEAJS0BAA=="
+            "base64": "uTkBAH03AQBrNQEAkTMBANkxAQBVMAEA+C4BAKstAQCDLAEAcSsBAG0qAQCCKQEAlygBAA=="
           }
         }
       },
       "deficitStreak": 13,
       "loans": [],
       "ledger": {
-        "openingFunds": 77093,
+        "openingFunds": 75927,
         "taxes": {
           "R": 0,
           "C": 0,

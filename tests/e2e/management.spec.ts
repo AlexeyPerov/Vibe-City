@@ -42,11 +42,12 @@ test('budget: funding sliders preview and apply, the loan being repaid, forecast
   await expect(page.getByTestId('funding-upkeep-police')).toHaveText(`$${halfPolice.upkeep}/mo`);
   await expect(page.getByTestId('funding-capacity-police')).toContainText(`${halfPolice.capacity!.toLocaleString('en-US')} strength`); // police: the strength of its field (P3-05)
 
-  // Keys stay in the panel: an arrow moves the focused slider by one step, letters pick no tool.
-  await page.getByTestId('funding-education').focus();
+  // Keys stay in the panel: an arrow moves the focused slider by one step, letters pick no tool. (Fire: every
+  // station at 100 %; demo-64's player funds some schools to their users since P3-15, so their slider shows a mean.)
+  await page.getByTestId('funding-fire').focus();
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('x');
-  expect((await snapshot(page)).funding.education).toBe(95);
+  expect((await snapshot(page)).funding.fire).toBe(95);
   expect((await snapshot(page)).tool).toBe('inspect');
 
   // Tabs follow the arrow keys.

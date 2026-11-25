@@ -100,10 +100,10 @@ test('budget: the tax slider sets the rate, the next month earns at it, Esc clos
   await page.evaluate(() => window.__city!.step(30));
   const after = await snapshot(page);
   expect(after.lastMonth!.population).toBe(120);
-  expect(after.lastMonth!.income.R).toBe(Math.round((120 * 6.3 * 15) / 100)); // $6.30 per resident of stage 2 at 100% (AP-01, AP-02)
+  expect(after.lastMonth!.income.R).toBe(Math.round((120 * 4.5 * 15) / 100)); // $4.50 per resident of stage 2 at 100% (AP-01 as tuned by P3-15, AP-02)
   expect(after.demandWhy.zones.R.demandRate).toBe(15);
   await page.getByTestId('open-budget').click();
-  await expect(page.getByTestId('budget-report')).toContainText('$113');
+  await expect(page.getByTestId('budget-report')).toContainText('$81');
   await page.getByTestId('budget-tab-history').click(); // the charts moved to the History tab (P2-10)
   await expect(page.getByTestId('spark-population')).toBeVisible();
   await page.screenshot({ path: 'test-results/shots/hud-budget.png' });

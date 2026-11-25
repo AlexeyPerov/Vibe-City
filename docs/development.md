@@ -42,11 +42,20 @@ port.
 ## Console simulation
 
 `npm run sim -- --strategy reasonable --seed 1 --years 12` prints a city's progress year by year:
-growth, the budget, service coverage, education, health, crime, fire risk and waste flows.
+growth, the budget, loans, ordinances and strikes, service coverage, education, health, crime, fire risk
+and waste flows.
 
 - `--csv <file>` writes every month to a CSV file.
 - `--size`, `--tax` and `--save <file>` are also available.
-- The strategies (`reasonable`, `demo`, `stress`, `low-density`, …) are listed in `tools/sim-cli.ts`.
+- The strategies (`reasonable`, `demo`, `stress`, `no-fire`, `low-density`, …) are listed in `tools/sim-cli.ts`.
+  The autoplayer acts only through game commands: it picks the kind of each service and power or water
+  building that brings the most per dollar of upkeep, funds schools, clinics and power plants to what they
+  are used for, takes loans when a purchase is short of money and enacts ordinances when crime, health or
+  waste call for them (`tools/strategies/planner.ts`).
+- `--targets` checks the balance targets on seeds 1–5 (the reasonable city over 15 years and its paired
+  scenarios: funding, strikes, loans, ordinances, fires, waste, rolling blackouts, pollution and parks) and
+  writes `targets.md`, `targets.json` and monthly CSVs to `test-results/proto-3/`. The same targets run as
+  `tools/balance-proto3.scenario.test.ts` in `npm test`.
 
 ## Fixtures
 

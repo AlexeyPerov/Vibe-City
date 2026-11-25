@@ -57,7 +57,9 @@ test.describe('at 1280×800', () => {
     await expect(panel).toBeVisible();
 
     // Police funding to 0 with the slider: the stations stop, the panel says so, the open map is rebuilt.
-    const stations = (await buildingsOfKind(page, 'police_station')).length; // all built in the fixture
+    // Every police building counts: stations and kiosks (the P3-15 player builds both), all built in the fixture.
+    let stations = 0;
+    for (const kind of ['police_post', 'police_station', 'police_headquarters']) stations += (await buildingsOfKind(page, kind)).length;
     expect(stations).toBeGreaterThanOrEqual(2);
     const builds = (await view(page)).overlay.dataBuilds;
     await page.getByTestId('budget-tab-funding').click();

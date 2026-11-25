@@ -1,35 +1,52 @@
-// PLAN §6 balance targets of proto-2, measured seed by seed (P2-12). The `reasonable` autoplayer plays
-// 64×64 maps with taxes 7% for 15 years; paired scenarios branch its city through the save format (a
-// round trip, so a branch continues exactly like the city would) and change one thing with ordinary
-// commands: department funding, waste collection, water supply, extra facilities and a loan, a park,
-// density. Every number is a pure function of the seed. The console run prints the report
-// (`npm run sim -- --targets`), the scenario tests assert it (tools/balance-proto2.scenario.test.ts).
+// PLAN §6 balance targets of proto-3, measured seed by seed (P3-15). The `reasonable` autoplayer plays 64×64
+// maps with taxes 9% for 15 years; paired scenarios branch its city through the save format (a round trip, so a
+// branch continues exactly like the city would) and change one thing with ordinary commands: department
+// funding, ordinances, plant funding, a coal plant or a park next to homes, a recycling center, a
+// waste-to-energy plant. Two more runs play other autoplayers from the start: `stress` (it zones faster than its
+// money and borrows) and `no-fire` (no fire stations). Every number is a pure function of the seed. The console
+// run prints the report (`npm run sim -- --targets`), the scenario tests assert it
+// (tools/balance-proto3.scenario.test.ts). The proto-2 targets are history: GAME_DESIGN proto-2 §9.
 
 import { BALANCE } from '../src/core/config/balance.ts';
-import { defaultKindOf, placeableSpec, serviceOfKind } from '../src/core/config/civic.ts';
+import { burnsWaste, placeableSpec, producesFor } from '../src/core/config/civic.ts';
 import { massReportIssue, monthReportIssue } from '../src/core/contracts.ts';
 import { hashState } from '../src/core/hash.ts';
 import { departmentEffect, withFunding } from '../src/core/sim/departments.ts';
-import { diagnosticsContext } from '../src/core/sim/diagnostics.ts';
-import { forecast } from '../src/core/sim/forecast.ts';
+import { loanSchedule, newLoan } from '../src/core/sim/finance.ts';
+import { hasRoadAccess } from '../src/core/sim/growth-rules.ts';
 import { parkEffectsAt } from '../src/core/sim/parks.ts';
 import { serviceCoverage } from '../src/core/sim/services.ts';
+import { cityCrime, suppression } from '../src/core/sim/social.ts';
+import { hasResource } from '../src/core/sim/utilities.ts';
 import type { GameState } from '../src/core/state.ts';
-import { RoadType, SERVICE_KINDS, ZoneType, type CivicKind, type ServiceKind, type TileCoord, type TileRect } from '../src/core/types.ts';
-import { getBuilding, type Building } from '../src/core/world/buildings.ts';
-import { CityAlerts } from '../src/game/city-alerts.ts';
+import { capacityOf } from '../src/core/sim/economy.ts';
+import {
+  isZoneKey,
+  ORDINANCE_IDS,
+  RoadType,
+  SERVICE_KINDS,
+  ZoneType,
+  type OrdinanceId,
+  type PlaceableKind,
+  type ServiceKind,
+  type TileCoord,
+  type TileRect,
+} from '../src/core/types.ts';
+import { stageKeyOf } from '../src/core/world/buildings.ts';
 import { deserialize, parseSaveText, saveFileText, serialize } from '../src/persistence/format.ts';
 import { Autoplayer, type MonthRecord, type Strategy, type StrategyContext } from './autoplayer.ts';
 import { createStrategy } from './strategies/index.ts';
-import { blockStreets, createLayout, rectTiles, type Block } from './strategies/layout.ts';
+import { createLayout, rectTiles, type Block } from './strategies/layout.ts';
 
 export const TARGET_SEEDS = [1, 2, 3, 4, 5] as const;
 /** Years of the main run: the growth targets end at year 15. */
 export const TARGET_YEARS = 15;
 /** The mature city: years 8–12, i.e. the records of months 85..144. */
 export const MATURE = { from: 84, to: 144 } as const;
-/** Month (records played) where the scenarios branch off the main run. */
-export const BRANCH = { funding: 120, waste: 120, frozen: 144, park: 72 } as const;
+/** Months (records played) where the scenarios branch off the main run: the mature city, and a young one with free blocks. */
+export const BRANCH = { mature: 120, young: 72 } as const;
+/** Seeds out of five on which police at 50 % strikes within 24 months (PLAN §6: at least three). */
+export const STRIKE_SEEDS_MIN = 3;
 
 const SAVED_AT = '2000-01-01T00:00:00.000Z';
 
@@ -46,10 +63,12 @@ export class ScriptStrategy implements Strategy {
   readonly description = 'scenario commands at given months, otherwise nothing (no zoning: a frozen city)';
   readonly decideEveryMonths = 1;
   readonly #steps: ReadonlyMap<number, (ctx: StrategyContext) => void>;
+  readonly #every: ((ctx: StrategyContext) => void) | null;
   #start = 0;
 
-  constructor(steps: Record<number, (ctx: StrategyContext) => void> = {}) {
+  constructor(steps: Record<number, (ctx: StrategyContext) => void> = {}, every: ((ctx: StrategyContext) => void) | null = null) {
     this.#steps = new Map(Object.entries(steps).map(([k, f]) => [Number(k), f]));
+    this.#every = every;
   }
 
   start(ctx: StrategyContext): void {
@@ -58,12 +77,13 @@ export class ScriptStrategy implements Strategy {
 
   decide(ctx: StrategyContext): void {
     this.#steps.get(ctx.month - this.#start)?.(ctx);
+    this.#every?.(ctx);
   }
 }
 
-/** A branch of `state` (a copy) played by a script. */
-export function branch(state: GameState, steps: Record<number, (ctx: StrategyContext) => void> = {}): Autoplayer {
-  return new Autoplayer({ seed: state.meta.seed, state: copyCity(state), strategy: new ScriptStrategy(steps) });
+/** A branch of `state` (a copy) played by a script; `every` runs after the steps, every month. */
+export function branch(state: GameState, steps: Record<number, (ctx: StrategyContext) => void> = {}, every: ((ctx: StrategyContext) => void) | null = null): Autoplayer {
+  return new Autoplayer({ seed: state.meta.seed, state: copyCity(state), strategy: new ScriptStrategy(steps, every) });
 }
 
 function mean(xs: readonly number[]): number {
@@ -75,50 +95,56 @@ function round(x: number, digits = 1): number {
   return Math.round(x * k) / k;
 }
 
-/** Every condition holds. */
-function allOf(conditions: boolean[]): boolean {
-  return conditions.every(Boolean);
+function must(ok: boolean, what: string): void {
+  if (!ok) throw new Error(`balance targets: ${what}`);
+}
+
+/** Dispatch that must succeed (scenario setup). */
+function run(ctx: StrategyContext, cmd: Parameters<StrategyContext['dispatch']>[0]): void {
+  const r = ctx.dispatch(cmd);
+  must(r.ok, `${cmd.type} refused`);
 }
 
 /** The reasonable city of a seed: its 15 years and copies of the city at the branch months. */
 interface MainRun {
   player: Autoplayer;
   states: Map<number, GameState>;
-  /** First month from `BRANCH.park` with `PARK_FUNDS` (null: never). */
-  parkMonth: number | null;
 }
 
-/** Two plazas and the streets of their block, with some spare. */
-const PARK_FUNDS = 2 * placeableSpec('plaza').cost + 800;
-const PARK_KEY = -1;
-
 const mainRuns = new Map<number, MainRun>();
+const otherRuns = new Map<string, Autoplayer>();
 
 /** The 15-year reasonable run of `seed` (cached: a pure function of the seed). */
 function mainRun(seed: number): MainRun {
-  let run = mainRuns.get(seed);
-  if (!run) {
+  let r = mainRuns.get(seed);
+  if (!r) {
     const player = new Autoplayer({ seed, strategy: createStrategy('reasonable') });
     const states = new Map<number, GameState>();
     const marks = new Set<number>(Object.values(BRANCH));
-    let parkMonth: number | null = null;
     for (let m = 1; m <= TARGET_YEARS * 12; m++) {
       player.runMonths(1);
       if (marks.has(m)) states.set(m, copyCity(player.state));
-      // The park scenario starts once the city can pay for its plazas (and their streets).
-      if (parkMonth === null && m >= BRANCH.park && player.state.economy.funds >= PARK_FUNDS) {
-        parkMonth = m;
-        states.set(PARK_KEY, copyCity(player.state));
-      }
     }
-    run = { player, states, parkMonth };
-    mainRuns.set(seed, run);
+    r = { player, states };
+    mainRuns.set(seed, r);
   }
-  return run;
+  return r;
 }
 
 export function reasonableRun(seed: number): Autoplayer {
   return mainRun(seed).player;
+}
+
+/** The 15-year run of another strategy (cached). */
+function strategyRun(name: 'stress' | 'no-fire', seed: number): Autoplayer {
+  const key = `${name}:${seed}`;
+  let p = otherRuns.get(key);
+  if (!p) {
+    p = new Autoplayer({ seed, strategy: createStrategy(name) });
+    p.runYears(TARGET_YEARS);
+    otherRuns.set(key, p);
+  }
+  return p;
 }
 
 /** A copy of the main city right after `month` records (one of the `BRANCH` months). */
@@ -128,14 +154,59 @@ export function stateAt(seed: number, month: number): GameState {
   return s;
 }
 
+/** Residents of the active homes, and their mean crime after the police, unrounded (ordinance effects show exactly). */
+export function homeCrime(state: GameState): number {
+  const crime = cityCrime(state);
+  let residents = 0;
+  let sum = 0;
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || b.kind !== 'R') continue;
+    const n = capacityOf('R', stageKeyOf(b));
+    residents += n;
+    sum += n * Math.min(100, (crime.raw.get(b.id) ?? 0) * (1 - suppression(crime.strength.get(b.id) ?? 0)));
+  }
+  return residents === 0 ? 0 : sum / residents;
+}
+
+/**
+ * A free spot for `kind` with road access: every footprint tile without road, zone or building, scanning row
+ * by row from the top-left; `near` picks the free spot whose centre is closest to that tile instead.
+ */
+export function freeSpot(state: GameState, kind: PlaceableKind, near?: TileCoord): TileCoord | null {
+  const { w, h } = placeableSpec(kind);
+  const { world } = state;
+  let best: TileCoord | null = null;
+  let bestD = Infinity;
+  for (let y = 0; y + h <= world.height; y++) {
+    for (let x = 0; x + w <= world.width; x++) {
+      let free = true;
+      for (let dy = 0; dy < h && free; dy++) {
+        for (let dx = 0; dx < w && free; dx++) {
+          const i = (y + dy) * world.width + x + dx;
+          free = world.road[i] === RoadType.None && world.zone[i] === ZoneType.None && world.building[i] === 0;
+        }
+      }
+      if (!free || !hasRoadAccess(state, { x, y, w, h })) continue;
+      if (!near) return { x, y };
+      const d = (x + w / 2 - near.x) ** 2 + (y + h / 2 - near.y) ** 2;
+      if (d < bestD) {
+        best = { x, y };
+        bestD = d;
+      }
+    }
+  }
+  return best;
+}
+
 // ---------------------------------------------------------------- growth and the mature city
 
 export interface GrowthResult {
-  /** Records (months played) when the city first had 5 000 / 10 000 residents; null: not within the run. */
+  /** Records (months played) when the city first had 2 000 / 5 000 / 10 000 residents; null: not within the run. */
+  month2000: number | null;
   month5000: number | null;
   month10000: number | null;
-  /** Service facilities (any status) when the city first had 1 000 residents. */
-  facilitiesAt1000: number;
+  /** Loans taken before the city first had 2 000 residents (the start money must carry it). */
+  loansBefore2000: number;
   population: { y5: number; y10: number; y15: number };
   ok: boolean;
 }
@@ -145,637 +216,542 @@ export function growthOf(months: readonly MonthRecord[]): GrowthResult {
     const i = months.findIndex((m) => m.population >= p);
     return i < 0 ? null : i + 1;
   };
-  const at1000 = months.find((m) => m.population >= 1000);
-  const facilitiesAt1000 = at1000 ? SERVICE_KINDS.reduce((n, s) => n + at1000.facilities[s], 0) : 0;
+  const month2000 = first(2000);
   const month5000 = first(5000);
   const month10000 = first(10000);
+  const loansBefore2000 = months.slice(0, month2000 ?? months.length).filter((m) => m.loanDraws > 0).length;
   const pop = (y: number): number => months[y * 12 - 1]?.population ?? 0;
   return {
+    month2000,
     month5000,
     month10000,
-    facilitiesAt1000,
+    loansBefore2000,
     population: { y5: pop(5), y10: pop(10), y15: pop(15) },
-    ok: allOf([month5000 !== null && month5000 <= 120, month10000 !== null && month10000 <= 180, facilitiesAt1000 < 4]),
+    ok: month5000 !== null && month5000 <= 120 && month10000 !== null && month10000 <= 180 && month2000 !== null && loansBefore2000 === 0,
   };
 }
 
-export interface MatureResult {
+/** Expense lines of the services: what PLAN §6 wants to be the largest after power. */
+const SERVICE_LINES = ['police', 'fire', 'education', 'health'] as const;
+
+export interface FinanceResult {
   avgPopulation: number;
-  /** Mean monthly coverage of each service over years 8–12, and the lowest month. */
+  /** Mean monthly coverage of each service over years 8–12 (police: residents at full suppression, fire: R/C/I in cover). */
   coverage: Record<ServiceKind, number>;
-  coverageMin: Record<ServiceKind, number>;
+  /** The mean coverage of schools and health is at least 80 % and police protects at least 80 % of residents fully. */
+  covered: boolean;
   taxes: number;
   operatingExpenses: number;
   operatingNet: number;
-  /** Σ operating result / Σ taxes over the 60 months (interest, upkeep and funding in; one-offs and loans out). */
+  /** Σ operating result / Σ taxes over the 60 months (interest, upkeep, ordinances and funding in; one-offs and loans out). */
   surplusShare: number;
-  /** Shown apart (cash flow): one-off spending, loans received, principal repaid, total change of funds. */
-  capital: number;
-  loanDraws: number;
-  principal: number;
-  cashflow: number;
+  /** Σ of each expense line over the 60 months. */
+  lines: Record<string, number>;
+  /** Σ of the four service lines, and the largest other line apart from power with its name. */
+  services: number;
+  largestOther: { line: string; amount: number };
   ok: boolean;
 }
 
-export function matureOf(months: readonly MonthRecord[]): MatureResult {
+export function financeOf(months: readonly MonthRecord[]): FinanceResult {
   const span = months.slice(MATURE.from, MATURE.to);
   const per = <T>(f: (s: ServiceKind) => T): Record<ServiceKind, T> => Object.fromEntries(SERVICE_KINDS.map((s) => [s, f(s)])) as Record<ServiceKind, T>;
   const sum = (f: (m: MonthRecord) => number): number => span.reduce((a, m) => a + f(m), 0);
   const coverage = per((s) => round(mean(span.map((m) => m.coverage[s])), 3));
+  const covered = coverage.education >= 0.8 && coverage.health >= 0.8 && coverage.police >= 0.8;
   const taxes = sum((m) => m.income);
   const operatingNet = sum((m) => m.net);
+  const lines: Record<string, number> = {};
+  for (const m of span) for (const [k, v] of Object.entries(m.expenseLines)) lines[k] = (lines[k] ?? 0) + v;
+  const services = SERVICE_LINES.reduce((a, l) => a + (lines[l] ?? 0), 0);
+  let largestOther = { line: '', amount: -1 };
+  for (const [line, amount] of Object.entries(lines)) {
+    if ((SERVICE_LINES as readonly string[]).includes(line) || line === 'power') continue;
+    if (amount > largestOther.amount) largestOther = { line, amount };
+  }
   const surplusShare = taxes > 0 ? operatingNet / taxes : 0;
-  const avgPopulation = Math.round(mean(span.map((m) => m.population)));
   return {
-    avgPopulation,
+    avgPopulation: Math.round(mean(span.map((m) => m.population))),
     coverage,
-    coverageMin: per((s) => Math.min(...span.map((m) => m.coverage[s]))),
+    covered,
     taxes,
     operatingExpenses: sum((m) => m.expenses),
     operatingNet,
     surplusShare: round(surplusShare, 4),
-    capital: sum((m) => m.capital),
-    loanDraws: sum((m) => m.loanDraws),
-    principal: sum((m) => m.principal),
-    cashflow: sum((m) => m.cashflow),
-    ok: allOf([
-      span.length === MATURE.to - MATURE.from,
-      avgPopulation >= 5000,
-      SERVICE_KINDS.every((s) => coverage[s] >= 0.8),
-      surplusShare >= 0.05 && surplusShare <= 0.25,
-    ]),
+    lines,
+    services,
+    largestOther,
+    ok: covered && surplusShare >= 0.05 && surplusShare <= 0.25 && services > largestOther.amount,
   };
 }
 
-// ---------------------------------------------------------------- funding 0 / 50 / 100
+// ---------------------------------------------------------------- funding 0 / 50 / 100 / 120
 
-/** The indicator a service department moves, and whether higher is worse. */
-const INDICATOR: Record<ServiceKind, { key: 'crime' | 'fireRisk' | 'education' | 'health'; worseUp: boolean }> = {
-  police: { key: 'crime', worseUp: true },
-  fire: { key: 'fireRisk', worseUp: true },
-  education: { key: 'education', worseUp: false },
-  health: { key: 'health', worseUp: false },
-};
+export const FUNDING_LEVELS = [0, 50, 100, 120] as const;
 
 export interface FundingResult {
   department: ServiceKind;
-  /** Department capacity (`departmentEffect`) at 100 / 50 / 0% at the branch. */
-  capacity: [number, number, number];
-  /** Mean monthly line of the department over the 12 months at 100 / 50 / 0%. */
-  upkeep: [number, number, number];
-  indicator: string;
-  /** The indicator at the branch, after 12 months at 100 / 50 / 0%, and 12 months after 0% went back to 100%. */
-  start: number;
-  after12: [number, number, number];
-  restored: number;
+  /** Monthly upkeep of the department at each level of `FUNDING_LEVELS`. */
+  upkeep: number[];
+  /** Its capacity (police and fire: strength summed; schools and health: places) and its coverage at each level. */
+  capacity: number[];
+  coverage: number[];
+  /** Upkeep and capacity at 120 % against 100 %. */
+  costRatio: number;
+  effectRatio: number;
   ok: boolean;
 }
 
+/** The mature city's department at 0 / 50 / 100 / 120 % (the budget window's preview: `departmentEffect`). */
 export function fundingScenario(seed: number, department: ServiceKind): FundingResult {
-  const base = stateAt(seed, BRANCH.funding);
-  const { key, worseUp } = INDICATOR[department];
-  const levels = [100, 50, 0] as const;
-  const capacity = levels.map((l) => departmentEffect(base, department, l).capacity ?? 0) as [number, number, number];
-  const runs = levels.map((level) => {
-    const p = branch(base, {
-      0: (ctx) => ctx.dispatch({ type: 'setFunding', department, level }),
-      12: (ctx) => ctx.dispatch({ type: 'setFunding', department, level: 100 }),
-    });
-    p.runMonths(level === 0 ? 24 : 12);
-    return p.months;
-  });
-  const startValue = reasonableRun(seed).months[BRANCH.funding - 1]![key];
-  const after12 = runs.map((m) => m[11]![key]) as [number, number, number];
-  const upkeep = runs.map((m) => Math.round(mean(m.slice(0, 12).map((r) => r.expenseLines[department])))) as [number, number, number];
-  const restored = runs[2]![23]![key];
-  const worse = (a: number, b: number): boolean => (worseUp ? a > b : a < b);
+  const state = stateAt(seed, BRANCH.mature);
+  const effects = FUNDING_LEVELS.map((level) => departmentEffect(state, department, level));
+  const upkeep = effects.map((e) => e.upkeep);
+  const capacity = effects.map((e) => e.capacity ?? 0);
+  const coverage = FUNDING_LEVELS.map((level) => round(serviceCoverage(withFunding(state, department, level), department), 3));
+  const rising = (xs: number[]): boolean => xs.every((x, k) => k === 0 || x >= xs[k - 1]!);
+  const costRatio = round(upkeep[3]! / upkeep[2]!, 3);
+  const effectRatio = round(capacity[3]! / capacity[2]!, 3);
   return {
     department,
-    capacity,
     upkeep,
-    indicator: key,
-    start: startValue,
-    after12,
-    restored,
-    ok: allOf([
-      capacity[2] === 0 && capacity[1] > 0 && capacity[1] < capacity[0],
-      upkeep[2] < upkeep[1] && upkeep[1] < upkeep[0],
-      // Worse at 0% than at 100% after 12 months (at least a point), and back the other way after restoring.
-      worse(after12[2], after12[0]) && Math.abs(after12[2] - after12[0]) >= 1,
-      worse(after12[2], restored) && Math.abs(after12[2] - restored) >= 1,
-    ]),
+    capacity,
+    coverage,
+    costRatio,
+    effectRatio,
+    ok: rising(upkeep) && rising(capacity) && rising(coverage) && upkeep[0]! < upkeep[2]! && capacity[0]! < capacity[2]! && Math.abs(costRatio - 1.2) <= 0.01 && effectRatio > 1 && effectRatio <= 1.1 + 1e-9,
   };
 }
 
-// ---------------------------------------------------------------- waste: mature, overload, recovery
+// ---------------------------------------------------------------- strikes
+
+export interface StrikeResult {
+  /** Police at 50 % for 24 months: the month a strike started (null: none); the same city at 100 %. */
+  at50: number | null;
+  at100: number | null;
+  /** No strike at 100 % (the per-seed half; at 50 % PLAN §6 counts seeds: at least `STRIKE_SEEDS_MIN` of five). */
+  ok: boolean;
+}
+
+export function strikeScenario(seed: number): StrikeResult {
+  const base = stateAt(seed, BRANCH.mature);
+  const firstStrike = (level: number): number | null => {
+    const p = branch(base, { 0: (ctx) => ctx.dispatch({ type: 'setFunding', department: 'police', level }) });
+    for (let m = 1; m <= 24; m++) {
+      p.runMonths(1);
+      if (p.state.economy.strikes.police) return m;
+    }
+    return null;
+  };
+  const at50 = firstStrike(50);
+  const at100 = firstStrike(100);
+  return { at50, at100, ok: at100 === null };
+}
+
+// ---------------------------------------------------------------- loans
+
+export interface LoanResult {
+  /** The `stress` autoplayer (zoning faster than its money): loans it took (month and amount). */
+  draws: { month: number; amount: number }[];
+  /** Outstanding principal at the end of year 15 (every loan taken by year 5 is due by then). */
+  debtAtEnd: number;
+  /** Principal and interest it paid over the 15 years, and interest / amounts borrowed. */
+  principal: number;
+  interest: number;
+  overpayment: number;
+  /** Interest of the game's schedules of those loans (the SC4 payment rounded down, X18: 49.5 % on 10 000). */
+  scheduledInterest: number;
+  ok: boolean;
+}
+
+/** The annuity's overpayment over 120 months at 8.5 % (BALANCE §6): Σ payments / amount − 1. */
+export function annuityOverpayment(): number {
+  const { termMonths, annualRateBp } = BALANCE.loans;
+  const r = annualRateBp / 10000 / 12;
+  return (termMonths * r) / (1 - (1 + r) ** -termMonths) - 1;
+}
+
+export function loanScenario(seed: number): LoanResult {
+  const p = strategyRun('stress', seed);
+  const draws = p.months.filter((m) => m.loanDraws > 0).map((m) => ({ month: m.month, amount: m.loanDraws }));
+  const borrowed = draws.reduce((a, d) => a + d.amount, 0);
+  const principal = p.months.reduce((a, m) => a + m.principal, 0);
+  const interest = p.months.reduce((a, m) => a + (m.expenseLines.loanInterest ?? 0), 0);
+  const debtAtEnd = p.months.at(-1)!.debt;
+  const overpayment = borrowed > 0 ? round(interest / borrowed, 4) : 0;
+  const due = draws.every((d) => d.month + BALANCE.loans.termMonths <= p.months.length);
+  const scheduledInterest = draws.reduce((a, d) => a + loanSchedule(newLoan(0, d.amount)).totalInterest, 0);
+  return {
+    draws,
+    debtAtEnd,
+    principal,
+    interest,
+    overpayment,
+    scheduledInterest,
+    // Repaid without a rest, as scheduled, and about the annuity's 48.8 % (PLAN §6) within a point.
+    ok: draws.length > 0 && due && debtAtEnd === 0 && principal === borrowed && interest === scheduledInterest && Math.abs(overpayment - annuityOverpayment()) <= 0.01,
+  };
+}
+
+// ---------------------------------------------------------------- ordinances
+
+const CRIME_ORDINANCES: readonly OrdinanceId[] = ['curfew', 'neighborhood_watch', 'youth_sports'];
+
+export interface OrdinanceResult {
+  /** Mean crime of homes after 12 months without and with the three crime ordinances, and the drop. */
+  crime: [number, number];
+  drop: number;
+  ok: boolean;
+}
+
+export function ordinanceScenario(seed: number): OrdinanceResult {
+  const base = stateAt(seed, BRANCH.mature);
+  const twin = (enact: boolean): Autoplayer => {
+    const p = branch(base, {
+      0: (ctx) => {
+        for (const id of CRIME_ORDINANCES) {
+          const inForce = ctx.state.economy.ordinances.includes(id);
+          if (enact && !inForce) run(ctx, { type: 'enactOrdinance', id });
+          if (!enact && inForce) run(ctx, { type: 'repealOrdinance', id });
+        }
+      },
+    });
+    p.runMonths(12);
+    return p;
+  };
+  const crime = [twin(false), twin(true)].map((p) => round(homeCrime(p.state), 2)) as [number, number];
+  const drop = crime[0] > 0 ? round(1 - crime[1] / crime[0], 4) : 0;
+  return { crime, drop, ok: drop >= 0.1 && drop <= 0.2 };
+}
+
+export interface AllOrdinancesResult {
+  /** Buildings the scenario added for the ordinances that need them (a gas plant, a recycling center). */
+  built: string[];
+  /** Ordinances in force, the ordinance line of the last month, and the worst and mean operating result over 12 months. */
+  enacted: number;
+  ordinanceLine: number;
+  worstNet: number;
+  meanNet: number;
+  ok: boolean;
+}
+
+/** The mature city with all 15 ordinances for 12 months (taxes 9 %): it keeps an operating surplus every month. */
+export function allOrdinancesScenario(seed: number): AllOrdinancesResult {
+  const base = stateAt(seed, BRANCH.mature);
+  const built: string[] = [];
+  const p = branch(base, {
+    0: (ctx) => {
+      for (const kind of ['gas_plant', 'recycling_center'] as const) {
+        if (ctx.state.buildings.some((b) => b.kind === kind)) continue;
+        const spot = freeSpot(ctx.state, kind);
+        must(spot !== null, `no spot for a ${kind}`);
+        run(ctx, { type: 'placeBuilding', kind, x: spot!.x, y: spot!.y });
+        built.push(kind);
+      }
+    },
+    // The recycling center takes 45 days to build: Trash Presort waits for it.
+    2: (ctx) => {
+      for (const id of ORDINANCE_IDS) if (!ctx.state.economy.ordinances.includes(id)) run(ctx, { type: 'enactOrdinance', id });
+    },
+  });
+  p.runMonths(14);
+  const span = p.months.slice(2);
+  const nets = span.map((m) => m.net);
+  return {
+    built,
+    enacted: p.state.economy.ordinances.length,
+    ordinanceLine: span.at(-1)!.expenseLines.ordinances ?? 0,
+    worstNet: Math.min(...nets),
+    meanNet: Math.round(mean(nets)),
+    ok: p.state.economy.ordinances.length === ORDINANCE_IDS.length && Math.min(...nets) >= 0,
+  };
+}
+
+// ---------------------------------------------------------------- fires
+
+export interface FireResult {
+  /** Mean share of R/C/I in fire cover (strength ≥ 50) in years 3–15 of the reasonable city. */
+  covered: number;
+  /** Fires and buildings they burnt over 15 years: the reasonable city and the same player without fire stations. */
+  fires: [number, number];
+  burnt: [number, number];
+  ok: boolean;
+}
+
+export function fireScenario(seed: number): FireResult {
+  const withFire = reasonableRun(seed).months;
+  const without = strategyRun('no-fire', seed).months;
+  const covered = round(mean(withFire.slice(24).map((m) => m.coverage.fire)), 3);
+  const count = (ms: readonly MonthRecord[], f: (m: MonthRecord) => number): number => ms.reduce((a, m) => a + f(m), 0);
+  const fires: [number, number] = [count(withFire, (m) => m.fires), count(without, (m) => m.fires)];
+  const burnt: [number, number] = [count(withFire, (m) => m.fireDamage), count(without, (m) => m.fireDamage)];
+  return { covered, fires, burnt, ok: covered >= 0.8 && burnt[1] >= 3 * burnt[0] };
+}
+
+// ---------------------------------------------------------------- waste
 
 export interface WasteResult {
-  /** Years 8–12 of the main run: the most unprocessed street waste of a month, and street waste at both ends. */
-  matureUnprocessedMax: number;
-  matureStreet: [number, number];
-  /** Branch at the end of year 10: waste funding 25% for 6 months, then 100% for 12. */
-  street: { start: number; overloadEnd: number; recovered: number };
-  overloadGrows: boolean;
+  /** Street waste of the mature city: at the start and the end of years 8–12 and the most. */
+  street: { start: number; end: number; max: number };
+  /**
+   * A new recycling center (3 months after it): what the city still made and what recycling kept from being made
+   * that month, the share it kept and what SC4 gives (20 % up to 25 000 residents a center).
+   */
+  generation: [number, number];
+  recyclingDrop: number;
+  recyclingExpected: number;
+  /** A waste-to-energy plant: MWh it gave in its 6th month and 10 × what it burnt the month before; at 0 % funding. */
+  wteOutput: number;
+  wteFromBurnt: number;
+  wteUnfunded: number;
   ok: boolean;
 }
 
 export function wasteScenario(seed: number): WasteResult {
-  const main = reasonableRun(seed).months;
-  const span = main.slice(MATURE.from, MATURE.to);
-  const unprocessedMax = Math.max(...span.map((m) => m.waste?.unprocessed ?? 0));
-  const matureStreet: [number, number] = [span[0]!.waste?.street ?? 0, span.at(-1)!.waste?.street ?? 0];
-  const base = stateAt(seed, BRANCH.waste);
-  const p = branch(base, {
-    0: (ctx) => ctx.dispatch({ type: 'setFunding', department: 'waste', level: 25 }),
-    6: (ctx) => ctx.dispatch({ type: 'setFunding', department: 'waste', level: 100 }),
+  const span = reasonableRun(seed).months.slice(MATURE.from, MATURE.to);
+  const streets = span.map((m) => m.waste?.street ?? 0);
+  const street = { start: streets[0]!, end: streets.at(-1)!, max: Math.max(...streets) };
+  const base = stateAt(seed, BRANCH.mature);
+  // Recycling: one more center; in its 4th month, the share of what the city would make that recycling kept (the
+  // same city's figures: twin cities drift apart by their growth draws).
+  const withCenter = branch(base, {
+    0: (ctx) => {
+      const spot = freeSpot(ctx.state, 'recycling_center');
+      must(spot !== null, 'no spot for a recycling center');
+      run(ctx, { type: 'placeBuilding', kind: 'recycling_center', x: spot!.x, y: spot!.y });
+    },
   });
-  p.runMonths(18);
-  const street = (i: number): number => p.months[i]!.waste?.street ?? 0;
-  const overload = p.months.slice(0, 6).map((m) => m.waste?.street ?? 0);
-  const overloadGrows = overload.every((v, i) => i === 0 || v > overload[i - 1]!);
-  const start = main[BRANCH.waste - 1]!.waste?.street ?? 0;
-  const result = { start, overloadEnd: street(5), recovered: street(17) };
-  return {
-    matureUnprocessedMax: unprocessedMax,
-    matureStreet,
-    street: result,
-    overloadGrows,
-    ok: allOf([unprocessedMax === 0, matureStreet[1] <= matureStreet[0], overloadGrows, result.overloadEnd > start, result.recovered < result.overloadEnd / 4]),
-  };
-}
-
-// ---------------------------------------------------------------- frozen city: overspending and fixes
-
-/** The main city frozen at the end of year 12 (no more zoning) and played a year: it saves up. */
-const frozen = new Map<number, { state: GameState; last: MonthRecord }>();
-function frozenRun(seed: number): { state: GameState; last: MonthRecord } {
-  let f = frozen.get(seed);
-  if (!f) {
-    const p = branch(stateAt(seed, BRANCH.frozen));
-    p.runMonths(12);
-    f = { state: copyCity(p.state), last: p.months.at(-1)! };
-    frozen.set(seed, f);
-  }
-  return f;
-}
-
-export function frozenCity(seed: number): GameState {
-  return frozenRun(seed).state;
-}
-
-/**
- * The frozen city two more years on (three without zoning): the overspending scenario starts from it.
- * A year after the last zoning a city may still grow by upgrades ~1% a month, enough to grow out of a
- * deficit of a few percent of its taxes within months; after three years growth has settled and the
- * city has saved up enough to overbuild at once (P2-D56).
- */
-const settled = new Map<number, GameState>();
-export function settledCity(seed: number): GameState {
-  let s = settled.get(seed);
-  if (!s) {
-    const p = branch(frozenCity(seed));
-    p.runMonths(OVERSPEND_SAVING_MONTHS);
-    s = copyCity(p.state);
-    settled.set(seed, s);
-  }
-  return s;
-}
-
-/** Free 2×2 slots on unzoned, unbuilt land next to roads of the city (row by row). */
-function freeSlots(state: GameState, limit: number): TileCoord[] {
-  const { world } = state;
-  const out: TileCoord[] = [];
-  const taken = new Set<number>();
-  const free = (i: number): boolean => world.road[i] === RoadType.None && world.building[i] === 0 && world.zone[i] === ZoneType.None && !taken.has(i);
-  for (let y = 1; y + 1 < world.height && out.length < limit; y++) {
-    for (let x = 1; x + 1 < world.width && out.length < limit; x++) {
-      const tiles = [0, 1, world.width, world.width + 1].map((d) => y * world.width + x + d);
-      if (!tiles.every(free)) continue;
-      if (!tiles.some((i) => world.access[i] === 1)) continue;
-      for (const i of tiles) taken.add(i);
-      out.push({ x, y });
-    }
-  }
-  return out;
-}
-
-/** Facilities the overspending player adds, in turn (the costly ones first): the default kind of each service. */
-const EXTRA_KINDS: readonly CivicKind[] = (['health', 'education', 'police', 'fire'] as const).map(defaultKindOf);
-
-export interface OverspendFix {
-  name: string;
-  /** Monthly cash flow the no-growth forecast gives right after the fix (taxes − upkeep − interest − principal). */
-  forecastCashflow: number;
-  meanCashflow: number;
-  last3: number[];
-  population: number;
-  loanDraws: number;
-  /** Cash flow ≥ 0 in the last three months and in the no-growth forecast, with no new loan. */
-  restores: boolean;
-}
-
-export interface OverspendResult {
-  /** Facilities added, months it took, and whether the loan was taken then (false: one was outstanding). */
-  extra: number;
-  months: number;
-  loanTaken: boolean;
-  /** Cash flow of the 6 months after the overspending ended (all negative is the point). */
-  negativeMonths: number;
-  cashflow6: number[];
-  /**
-   * 12 months after: no fix, funding of the overbuilt departments cut to what coverage needs, the extras
-   * demolished (refused while funds are below the demolition price), taxes +2 points.
-   */
-  fixes: OverspendFix[];
-  populationAtFix: number;
-  ok: boolean;
-}
-
-/**
- * Settled frozen city (`settledCity`: three years without zoning) overbuilds: month after month it
- * takes the one loan if there is none and adds duplicate facilities in free slots as far as its money
- * goes, until the no-growth forecast's monthly cash flow is below −`OVERSPEND_SHARE` of its taxes. The
- * next 6 months are watched; then four branches for 12 months: no fix, funding of the overbuilt
- * departments cut to what their coverage needs, the extra facilities demolished, taxes raised. At least two fixes must improve the cash flow
- * and one must bring it to ≥ 0 (last three months and the no-growth forecast) with no new loan.
- */
-export function overspendScenario(seed: number): OverspendResult {
-  const city = settledCity(seed);
-  const extras: { x: number; y: number; kind: CivicKind }[] = [];
-  let loanTaken = false;
-  let overspentAt: number | null = null;
-  let month = 0;
-  const coverageBefore = Object.fromEntries(SERVICE_KINDS.map((s) => [s, serviceCoverage(city, s)])) as Record<ServiceKind, number>;
-  const overspend = (ctx: StrategyContext): void => {
-    const k = month++;
-    if (overspentAt !== null) return;
-    for (;;) {
-      if (forecastCashflow(ctx.state) < -OVERSPEND_SHARE * forecast(ctx.state, 1).months[0]!.taxes) {
-        overspentAt = k;
-        return;
-      }
-      if (ctx.state.economy.loans.length === 0) loanTaken = ctx.dispatch({ type: 'takeLoan', amount: 10_000 }).ok || loanTaken;
-      const kind = EXTRA_KINDS[extras.length % EXTRA_KINDS.length]!;
-      const slot = freeSlots(ctx.state, 1)[0];
-      if (!slot || ctx.state.economy.funds < placeableSpec(kind).cost) return;
-      if (!ctx.dispatch({ type: 'placeBuilding', kind, x: slot.x, y: slot.y }).ok) return;
-      extras.push({ ...slot, kind });
-    }
-  };
-  const steps: Record<number, (ctx: StrategyContext) => void> = {};
-  for (let k = 0; k < MAX_OVERSPEND_MONTHS; k++) steps[k] = overspend;
-  const p = branch(city, steps);
-  while (overspentAt === null && p.months.length < MAX_OVERSPEND_MONTHS) p.runMonths(1);
-  if (overspentAt === null) throw new Error(`overspend scenario: seed ${seed} never overspent`);
-  const from: number = overspentAt;
-  p.runMonths(from + 1 + 6 - p.months.length);
-  const cashflow6 = p.months.slice(from + 1, from + 7).map((m) => m.cashflow);
-  const atFix = p.state;
-  const populationAtFix = atFix.stats.population;
-  const departments = [...new Set(extras.map((e) => serviceOf(e.kind)))];
-  const cutFunding = (ctx: StrategyContext): void => {
-    const { step } = BALANCE.funding;
-    for (const s of departments) {
-      let level = 100;
-      while (level - step > 0 && serviceCoverage(withFunding(ctx.state, s, level - step), s) >= Math.min(0.85, coverageBefore[s])) level -= step;
-      ctx.dispatch({ type: 'setFunding', department: s, level });
-    }
-  };
-  const demolish = (ctx: StrategyContext): void => {
-    for (const e of extras) ctx.dispatch({ type: 'bulldoze', rect: { x: e.x, y: e.y, w: 2, h: 2 } });
-  };
-  const raiseTaxes = (ctx: StrategyContext): void => {
-    for (const zone of ['R', 'C', 'I'] as const) ctx.dispatch({ type: 'setTaxRate', zone, rate: ctx.state.economy.taxRates[zone] + FIX_TAX_STEP });
-  };
-  const fixes = (
-    [
-      ['none', () => {}],
-      ['funding', cutFunding],
-      ['demolish', demolish],
-      ['taxes', raiseTaxes],
-    ] as [string, (ctx: StrategyContext) => void][]
-  ).map(([name, fix]): OverspendFix => {
-    let after = 0;
-    const f = branch(atFix, {
+  withCenter.runMonths(4);
+  const last = withCenter.months.at(-1)!.waste;
+  const generation: [number, number] = [last?.generated ?? 0, last?.recycled ?? 0];
+  const recyclingDrop = round(generation[1] / Math.max(1, generation[0] + generation[1]), 4);
+  const { residents: perCenter, share } = BALANCE.sanitation.recycling;
+  const centres = withCenter.state.buildings.filter((b) => b.kind === 'recycling_center').length;
+  const recyclingExpected = round(share * Math.min(1, (perCenter * centres) / Math.max(1, withCenter.state.stats.population)), 4);
+  // Waste-to-energy: its output follows what it burnt; at 0 % funding it burns nothing and gives nothing.
+  const wte = (funding: number): { output: number; fromBurnt: number } => {
+    let id = 0;
+    const p = branch(base, {
       0: (ctx) => {
-        fix(ctx);
-        after = forecastCashflow(ctx.state);
+        const spot = freeSpot(ctx.state, 'waste_to_energy');
+        must(spot !== null, 'no spot for a waste-to-energy plant');
+        id = ctx.state.nextBuildingId;
+        run(ctx, { type: 'placeBuilding', kind: 'waste_to_energy', x: spot!.x, y: spot!.y });
+        if (funding !== 100) run(ctx, { type: 'setBuildingFunding', id, funding });
       },
     });
-    f.runMonths(12);
-    const last3 = f.months.slice(-3).map((m) => m.cashflow);
-    const loanDraws = f.months.reduce((a, m) => a + m.loanDraws, 0);
-    return {
-      name,
-      forecastCashflow: after,
-      meanCashflow: Math.round(mean(f.months.map((m) => m.cashflow))),
-      last3,
-      population: f.state.stats.population,
-      loanDraws,
-      restores: after >= 0 && last3.every((c) => c >= 0) && loanDraws === 0,
-    };
-  });
-  const [none, ...cures] = fixes as [OverspendFix, ...OverspendFix[]];
-  const negativeMonths = cashflow6.filter((c) => c < 0).length;
+    p.runMonths(5);
+    const burnt = p.months.at(-1)!.waste?.burned ?? 0;
+    p.runMonths(1);
+    const plant = p.state.buildings.find((b) => b.id === id);
+    must(plant !== undefined && burnsWaste(plant.kind), 'the waste-to-energy plant is gone');
+    return { output: plant!.output, fromBurnt: Math.min(placeableSpec('waste_to_energy').output?.amount ?? 0, burnt * BALANCE.sanitation.burning.mwhPerUnit) };
+  };
+  const funded = wte(100);
+  const unfunded = wte(0);
   return {
-    extra: extras.length,
-    months: from,
-    loanTaken,
-    negativeMonths,
-    cashflow6,
-    fixes,
-    populationAtFix,
-    ok: allOf([
-      negativeMonths === 6,
-      !none.restores,
-      cures.filter((f) => f.meanCashflow > none.meanCashflow).length >= 2,
-      cures.some((f) => f.restores),
-    ]),
+    street,
+    generation,
+    recyclingDrop,
+    recyclingExpected,
+    wteOutput: funded.output,
+    wteFromBurnt: funded.fromBurnt,
+    wteUnfunded: unfunded.output,
+    ok:
+      street.max <= 0.01 * Math.max(1, mean(span.map((m) => m.waste?.generated ?? 0))) &&
+      Math.abs(recyclingDrop - recyclingExpected) <= 0.01 &&
+      funded.output > 0 &&
+      funded.output === funded.fromBurnt &&
+      unfunded.output === 0,
   };
 }
 
-/** The no-growth forecast's cash flow of the next month: taxes − operating expenses (interest in) − principal. */
-function forecastCashflow(state: GameState): number {
-  const f = forecast(state, 1).months[0]!;
-  return f.taxes - f.operatingExpenses - f.principal;
-}
+// ---------------------------------------------------------------- power at 90 %
 
-/** Percentage points the tax fix adds to every zone (7% → 9%). */
-const FIX_TAX_STEP = 2;
-
-/** Months the frozen city saves up beyond its first year before it overspends (`settledCity`). */
-const OVERSPEND_SAVING_MONTHS = 24;
-
-/** The overspending player gives up after this many months (a city that cannot overspend fails the scenario). */
-const MAX_OVERSPEND_MONTHS = 36;
-
-/** A no-growth forecast cash flow below this share of the taxes counts as overspent. */
-const OVERSPEND_SHARE = 0.03;
-
-function serviceOf(kind: CivicKind): ServiceKind {
-  const s = serviceOfKind(kind);
-  if (!s) throw new Error(`${kind} is not a service building`);
-  return s;
-}
-
-// ---------------------------------------------------------------- water outage and recovery
-
-export interface OutageResult {
-  pumps: number;
-  /** Working service facilities and police coverage before, after 3 months without water, and 6 months after the pumps return. */
-  working: [number, number, number];
-  policeCoverage: [number, number, number];
-  crime: [number, number, number];
+export interface PowerResult {
+  /** Mean supply / demand over the 12 months (the plants' funding set each month to at most 90 %). */
+  supplyShare: number;
+  /** Months with a rolling blackout, R/C/I left dark at least once, and the longest run of dark months of one building. */
+  blackoutMonths: number;
+  darkBuildings: number;
+  longestDark: number;
   ok: boolean;
 }
 
-/** Frozen city: every water pump bulldozed; after 3 months the pumps are built again where they stood. */
-export function outageScenario(seed: number): OutageResult {
-  const city = frozenCity(seed);
-  const pumps = city.buildings.filter((b) => b.kind === 'water_pump').map((b) => ({ x: b.x, y: b.y }));
-  const p = branch(city, {
-    0: (ctx) => {
-      for (const t of pumps) ctx.dispatch({ type: 'bulldoze', rect: { x: t.x, y: t.y, w: 1, h: 1 } });
-    },
-    3: (ctx) => {
-      for (const t of pumps) ctx.dispatch({ type: 'placeBuilding', kind: 'water_pump', x: t.x, y: t.y });
-    },
-  });
-  const before = p.months.length;
-  p.runMonths(9);
-  const working = (m: MonthRecord): number => SERVICE_KINDS.reduce((n, s) => n + m.working[s], 0);
-  const start = frozenRun(seed).last;
-  const outage = p.months[before + 2]!;
-  const back = p.months[before + 8]!;
-  const result: OutageResult = {
-    pumps: pumps.length,
-    working: [working(start), working(outage), working(back)],
-    policeCoverage: [start.coverage.police, outage.coverage.police, back.coverage.police],
-    crime: [start.crime, outage.crime, back.crime],
-    ok: false,
+export function powerScenario(seed: number): PowerResult {
+  const base = stateAt(seed, BRANCH.mature);
+  const shares: number[] = [];
+  // Every month: the power plants' funding (step 5) as close to 90 % of the demand as it goes without passing it — a
+  // common level, then plant by plant one step more while the total stays at or below 90 %.
+  const throttle = (ctx: StrategyContext): void => {
+    const { state } = ctx;
+    const output = (b: { kind: string }): number => placeableSpec(b.kind as PlaceableKind).output?.amount ?? 0;
+    let fixed = 0;
+    const plants = state.buildings.filter((b) => b.state === 'active' && producesFor(b.kind) === 'power');
+    for (const b of state.buildings) if (b.state === 'active' && burnsWaste(b.kind)) fixed += b.output;
+    const full = plants.reduce((a, b) => a + output(b), 0);
+    const step = BALANCE.buildingFunding.step;
+    const target = 0.9 * state.stats.powerDemand - fixed;
+    const common = Math.max(0, Math.floor((target / full) * (100 / step)) * step);
+    const levels = plants.map(() => common);
+    let supply = plants.reduce((a, b) => a + Math.floor((output(b) * common) / 100), 0);
+    for (let k = 0; k < plants.length; k++) {
+      const more = Math.floor((output(plants[k]!) * (common + step)) / 100) - Math.floor((output(plants[k]!) * common) / 100);
+      if (common + step <= 100 && supply + more <= target) {
+        levels[k] = common + step;
+        supply += more;
+      }
+    }
+    plants.forEach((b, k) => {
+      if (b.funding !== levels[k]) run(ctx, { type: 'setBuildingFunding', id: b.id, funding: levels[k]! });
+    });
   };
-  result.ok = allOf([
-    result.working[1] === 0,
-    result.working[2] === result.working[0],
-    result.policeCoverage[1] === 0 && result.policeCoverage[2] >= 0.8 * result.policeCoverage[0],
-    result.crime[1] > result.crime[0] && result.crime[2] < result.crime[1],
-  ]);
-  return result;
+  const p = branch(base, {}, throttle);
+  const runs = new Map<number, number>();
+  let longestDark = 0;
+  const everDark = new Set<number>();
+  let blackoutMonths = 0;
+  for (let m = 0; m < 12; m++) {
+    p.runMonths(1);
+    const r = p.months.at(-1)!;
+    shares.push(r.powerDemand > 0 ? r.powerSupply / r.powerDemand : 1);
+    let dark = 0;
+    for (const b of p.state.buildings) {
+      if (b.state !== 'active' || !isZoneKey(b.kind)) continue;
+      if (hasResource(p.state.world, b, 'power')) {
+        runs.delete(b.id);
+        continue;
+      }
+      dark += 1;
+      everDark.add(b.id);
+      const n = (runs.get(b.id) ?? 0) + 1;
+      runs.set(b.id, n);
+      longestDark = Math.max(longestDark, n);
+    }
+    if (dark > 0) blackoutMonths += 1;
+  }
+  const supplyShare = round(mean(shares), 3);
+  return { supplyShare, blackoutMonths, darkBuildings: everDark.size, longestDark, ok: supplyShare <= 0.9 && supplyShare >= 0.8 && blackoutMonths > 0 && longestDark <= 2 };
 }
 
-// ---------------------------------------------------------------- park and density
+// ---------------------------------------------------------------- pollution and parks
 
-export interface ParkResult {
-  /** Month of the main run the scenario branches at (the first from year 6 with money for the plazas). */
-  month: number;
-  /** R lots of the block next to the park. */
+export interface NeighbourResult {
+  /** R lots of the block next to the free block where the plant or park goes. */
   lots: number;
-  /** Mean desirability of the block's R lots and its residents after 24 months, with and without the park. */
-  desirability: [number, number];
-  /** Mean park term of the block's lots in the park branch (desirability points). */
-  parkTerm: number;
-  residents: [number, number];
-  /** Upgrades of the block's buildings by month in the park branch, and its buildings: growth stays gradual. */
-  upgradesByMonth: number[];
-  buildings: number;
-  /** Buildings of the block above its density's stage limit that were not there at the branch (must be 0). */
-  overCap: number;
+  /** Mean desirability of those lots a month after: without, with a coal plant, with a large park. */
+  desirability: [number, number, number];
+  /** Coal plant: drop; large park: rise. */
+  coalDrop: number;
+  parkRise: number;
+  /** The largest park term of any R tile with the park (Res cap 24, BALANCE §13). */
+  parkTermMax: number;
   ok: boolean;
 }
 
-/**
- * At the end of year 6: the free block with the most R lots next to it (across one street); both
- * branches build the free block's streets and set that R block to `medium` (stage 2 at most); one also
- * places two plazas in the free block. Desirability and residents of the R block after 24 months are
- * compared, and no building there passes stage 2 in either branch.
- */
-export function parkScenario(seed: number): ParkResult {
-  const run = mainRun(seed);
-  const base = run.states.get(PARK_KEY);
-  if (!base) throw new Error(`park scenario: seed ${seed} never had ${PARK_FUNDS} for the plazas`);
+/** In the young city (year 6): the free block next to the R block with the lowest park term (at least 12 R lots). */
+export function neighbourScenario(seed: number): NeighbourResult {
+  const base = stateAt(seed, BRANCH.young);
   const layout = createLayout(base.world);
   const { world } = base;
   const at = (t: TileCoord): number => t.y * world.width + t.x;
   const isFree = (rect: TileRect): boolean =>
     rectTiles(rect).every((t) => world.zone[at(t)] === ZoneType.None && world.building[at(t)] === 0 && world.road[at(t)] === RoadType.None);
-  const rLots = (rect: TileRect): number => rectTiles(rect).filter((t) => world.zone[at(t)] === ZoneType.R).length;
-  let pick: { r: Block; park: Block; lots: number } | null = null;
+  const rTiles = (rect: TileRect): number[] => rectTiles(rect).map(at).filter((i) => world.zone[i] === ZoneType.R);
+  const parkTerm = (s: GameState, i: number): number => parkEffectsAt(s, i % world.width, Math.floor(i / world.width)).value.R;
+  let pick: { r: Block; free: Block; term: number } | null = null;
   for (const b of layout.blocks) {
     if (b.rect.w < 4 || b.rect.h < 4 || !isFree(b.rect)) continue;
     for (const n of layout.blocks) {
       if (n.side !== b.side || Math.abs(n.k - b.k) + Math.abs(n.ring - b.ring) !== 1) continue;
-      const lots = rLots(n.rect);
-      if (lots >= 20 && (!pick || lots > pick.lots)) pick = { r: n, park: b, lots };
+      const lots = rTiles(n.rect);
+      if (lots.length < 12) continue;
+      const term = mean(lots.map((i) => parkTerm(base, i)));
+      if (!pick || term < pick.term) pick = { r: n, free: b, term };
     }
   }
-  if (!pick) throw new Error(`park scenario: no free block next to homes on seed ${seed}`);
-  const r = pick.r.rect;
-  const park = pick.park.rect;
-  const streets = blockStreets(layout, pick.park);
-  const plazas = [
-    { x: park.x, y: park.y },
-    { x: park.x + park.w - 2, y: park.y + park.h - 2 },
-  ];
-  const setup =
-    (withPark: boolean) =>
-    (ctx: StrategyContext): void => {
-      for (const cmd of streets) ctx.dispatch(cmd);
-      ctx.dispatch({ type: 'setZoneDensity', rect: r, density: 'medium' });
-      if (!withPark) return;
-      for (const t of plazas) {
-        if (!ctx.dispatch({ type: 'placeBuilding', kind: 'plaza', x: t.x, y: t.y }).ok) throw new Error(`park scenario: plaza at ${t.x},${t.y} refused`);
-      }
-    };
-  const startLevels = new Map(base.buildings.map((b) => [b.id, b.level]));
-  const upgradesByMonth: number[] = [];
-  const runs = [true, false].map((withPark) => {
-    const p = branch(base, { 0: setup(withPark) });
-    let levels = new Map(blockHomes(base, r).map((b) => [b.id, b.level]));
-    for (let m = 0; m < 24; m++) {
-      p.runMonths(1);
-      const now = new Map(blockHomes(p.state, r).map((b) => [b.id, b.level]));
-      if (withPark) upgradesByMonth.push([...now].filter(([id, level]) => level > (levels.get(id) ?? level)).length);
-      levels = now;
-    }
-    return p;
-  });
-  const lots = (s: GameState): number[] => rectTiles(r).map(at).filter((i) => s.world.zone[i] === ZoneType.R);
-  const desirability = runs.map((p) => round(mean(lots(p.state).map((i) => p.state.world.desirability[i] ?? 0)))) as [number, number];
-  const residents = runs.map((p) => blockHomes(p.state, r).filter((b) => b.state === 'active').reduce((n, b) => n + homeCapacity(b), 0)) as [number, number];
-  const withPark = runs[0]!.state;
-  const parkTerm = round(mean(lots(withPark).map((i) => parkEffectsAt(withPark, i % world.width, Math.floor(i / world.width)).value.R)));
-  const cap = BALANCE.density.maxStage.medium;
-  let overCap = 0;
-  for (const p of runs) {
-    for (const b of blockHomes(p.state, r)) {
-      const was = startLevels.get(b.id);
-      if (b.level > Math.max(cap, was ?? 0) || (b.w > 1 && was === undefined)) overCap += 1;
-    }
-  }
-  const buildings = blockHomes(withPark, r).length;
-  return {
-    month: run.parkMonth ?? 0,
-    lots: pick.lots,
-    desirability,
-    parkTerm,
-    residents,
-    upgradesByMonth,
-    buildings,
-    overCap,
-    ok: allOf([desirability[0] > desirability[1], parkTerm > 0, overCap === 0, Math.max(...upgradesByMonth) < buildings / 2]),
+  must(pick !== null, `no free block next to homes on seed ${seed}`);
+  const { r, free } = pick!;
+  const lots = rTiles(r.rect);
+  // The plant or park in the free block's corner nearest the R block.
+  const toward = (w: number, h: number): TileCoord => {
+    const cx = r.rect.x + r.rect.w / 2;
+    const cy = r.rect.y + r.rect.h / 2;
+    const x = cx < free.rect.x ? free.rect.x : cx > free.rect.x + free.rect.w ? free.rect.x + free.rect.w - w : free.rect.x + Math.floor((free.rect.w - w) / 2);
+    const y = cy < free.rect.y ? free.rect.y : cy > free.rect.y + free.rect.h ? free.rect.y + free.rect.h - h : free.rect.y + Math.floor((free.rect.h - h) / 2);
+    return { x, y };
   };
-}
-
-/** R buildings with a footprint tile in `r`. */
-function blockHomes(state: GameState, r: TileRect): Building[] {
-  const out = new Map<number, Building>();
-  for (const t of rectTiles(r)) {
-    const b = getBuilding(state, state.world.building[t.y * state.world.width + t.x] ?? 0);
-    if (b && b.kind === 'R') out.set(b.id, b);
-  }
-  return [...out.values()];
-}
-
-function homeCapacity(b: Building): number {
-  const c = BALANCE.buildings.capacity.R;
-  return b.w > 1 ? c.big : c[b.level];
-}
-
-// ---------------------------------------------------------------- density: low against high
-
-export interface DensityResult {
-  /** Population after 15 years zoning everything low, and the reasonable (medium, then high) city. */
-  population: [number, number];
-  /** Buildings above stage 1 in the low city at any month (must be 0). */
-  lowAboveStage1: number;
-  ok: boolean;
-}
-
-export function densityScenario(seed: number): DensityResult {
-  const low = new Autoplayer({ seed, strategy: createStrategy('low-density') });
-  low.runYears(TARGET_YEARS);
-  const high = reasonableRun(seed).months.at(-1)!;
-  const above = Math.max(...low.months.map((m) => ['R', 'C', 'I'].reduce((n, z) => {
-    const s = m.buildingsByLevel[z as 'R' | 'C' | 'I'];
-    return n + s[2] + s[3] + s.big;
-  }, 0)));
-  return {
-    population: [low.months.at(-1)!.population, high.population],
-    lowAboveStage1: above,
-    ok: allOf([above === 0, low.months.at(-1)!.population < high.population]),
-  };
-}
-
-// ---------------------------------------------------------------- alerts and the books
-
-export interface AlertsResult {
-  /** Alerts the session would toast over the 15 years (local fires included), the busiest year, by key. */
-  total: number;
-  maxPerYear: number;
-  byKey: Record<string, number>;
-  ok: boolean;
-}
-
-/** The main run replayed with the session's alerts (`CityAlerts`, the thresholds of `ALERT_RULES`). */
-export function alertsOf(seed: number): AlertsResult {
-  const p = new Autoplayer({ seed, strategy: createStrategy('reasonable') });
-  const alerts = new CityAlerts();
-  alerts.reset(p.state, diagnosticsContext(p.state));
-  const byKey: Record<string, number> = {};
-  const perYear: number[] = [];
-  for (let m = 0; m < TARGET_YEARS * 12; m++) {
+  const twin = (kind: PlaceableKind | null): Autoplayer => {
+    const p = branch(base, {
+      0: (ctx) => {
+        if (!kind) return;
+        const spec = placeableSpec(kind);
+        const t = toward(spec.w, spec.h);
+        run(ctx, { type: 'placeBuilding', kind, x: t.x, y: t.y });
+      },
+    });
     p.runMonths(1);
-    const out = alerts.monthClosed(p.state, diagnosticsContext(p.state));
-    for (const a of out) byKey[a.key] = (byKey[a.key] ?? 0) + 1;
-    const fires = p.months.at(-1)!.fires;
-    if (fires > 0) byKey['local_fire'] = (byKey['local_fire'] ?? 0) + fires;
-    const y = Math.floor(m / 12);
-    perYear[y] = (perYear[y] ?? 0) + out.length + fires;
-  }
-  const total = perYear.reduce((a, b) => a + b, 0);
-  const maxPerYear = Math.max(...perYear);
-  // About one toast a month at most, and never the same overload every few months.
-  return { total, maxPerYear, byKey, ok: maxPerYear <= 12 && (byKey['service_overloaded'] ?? 0) <= 30 };
+    return p;
+  };
+  const runs = [twin(null), twin('coal_plant'), twin('large_park')];
+  const desirability = runs.map((p) => round(mean(lots.map((i) => p.state.world.desirability[i] ?? 0)))) as [number, number, number];
+  const withPark = runs[2]!.state;
+  let parkTermMax = 0;
+  for (let i = 0; i < world.width * world.height; i++) if (withPark.world.zone[i] === ZoneType.R) parkTermMax = Math.max(parkTermMax, parkTerm(withPark, i));
+  const coalDrop = round(desirability[0] - desirability[1]);
+  const parkRise = round(desirability[2] - desirability[0]);
+  return {
+    lots: lots.length,
+    desirability,
+    coalDrop,
+    parkRise,
+    parkTermMax: round(parkTermMax),
+    ok: coalDrop >= 15 && parkRise >= 10 && parkTermMax <= BALANCE.parks.cap.R,
+  };
 }
+
+// ---------------------------------------------------------------- the books
 
 export interface BooksResult {
   /** Months whose budget report or waste mass report does not add up (must be none). */
   moneyIssues: number;
   massIssues: number;
-  /** A copy through the save format at the end of year 10 and the city itself, both left alone 60 months: same hash. */
+  /** A copy through the save format at the end of year 10 and the city itself, both left alone 24 months: same hash. */
   continuation: boolean;
   ok: boolean;
 }
 
-/** The money and mass books of the 15-year run, and save/load continuation over 5 years. */
+/** The money and mass books of the 15-year run, and save/load continuation over 2 years. */
 export function booksOf(seed: number): BooksResult {
   const main = reasonableRun(seed);
   let moneyIssues = 0;
   let massIssues = 0;
   for (const r of main.session.state.economy.history) if (monthReportIssue(r)) moneyIssues += 1;
   for (const m of main.months) if (!m.waste || massReportIssue(m.waste)) massIssues += 1;
-  const p = new Autoplayer({ seed, strategy: createStrategy('reasonable') });
-  p.runMonths(BRANCH.funding);
-  const copy = branch(p.state);
-  const same = new Autoplayer({ seed, state: p.state, strategy: new ScriptStrategy() });
-  copy.runMonths(60);
-  same.runMonths(60);
+  const base = stateAt(seed, BRANCH.mature);
+  const copy = branch(base);
+  const same = new Autoplayer({ seed, state: copyCity(base), strategy: new ScriptStrategy() });
+  copy.runMonths(24);
+  same.runMonths(24);
   const continuation = hashState(copy.state) === hashState(same.state);
   return { moneyIssues, massIssues, continuation, ok: moneyIssues === 0 && massIssues === 0 && continuation };
 }
 
 // ---------------------------------------------------------------- the report
+
 export interface SeedReport {
   seed: number;
   growth: GrowthResult;
-  mature: MatureResult;
+  finance: FinanceResult;
   funding: FundingResult[];
+  strikes: StrikeResult;
+  loans: LoanResult;
+  ordinances: OrdinanceResult;
+  fires: FireResult;
   waste: WasteResult;
-  overspend: OverspendResult;
-  outage: OutageResult;
-  park: ParkResult;
-  density: DensityResult;
-  alerts: AlertsResult;
+  power: PowerResult;
+  neighbours: NeighbourResult;
+  allOrdinances: AllOrdinancesResult;
   books: BooksResult;
 }
 
@@ -784,21 +760,28 @@ export function seedReport(seed: number): SeedReport {
   return {
     seed,
     growth: growthOf(main),
-    mature: matureOf(main),
+    finance: financeOf(main),
     funding: SERVICE_KINDS.map((d) => fundingScenario(seed, d)),
+    strikes: strikeScenario(seed),
+    loans: loanScenario(seed),
+    ordinances: ordinanceScenario(seed),
+    fires: fireScenario(seed),
     waste: wasteScenario(seed),
-    overspend: overspendScenario(seed),
-    outage: outageScenario(seed),
-    park: parkScenario(seed),
-    density: densityScenario(seed),
-    alerts: alertsOf(seed),
+    power: powerScenario(seed),
+    neighbours: neighbourScenario(seed),
+    allOrdinances: allOrdinancesScenario(seed),
     books: booksOf(seed),
   };
 }
 
-/** Whether every target of the seed holds. */
+/** Whether every per-seed target of the seed holds (the strike count is over seeds: `strikesOk`). */
 export function seedOk(r: SeedReport): boolean {
-  return [r.growth, r.mature, ...r.funding, r.waste, r.overspend, r.outage, r.park, r.density, r.alerts, r.books].every((x) => x.ok);
+  return [r.growth, r.finance, ...r.funding, r.strikes, r.loans, r.ordinances, r.fires, r.waste, r.power, r.neighbours, r.allOrdinances, r.books].every((x) => x.ok);
+}
+
+/** Police at 50 % struck on at least `STRIKE_SEEDS_MIN` seeds (PLAN §6 «хотя бы на 3 seed из 5»). */
+export function strikesOk(reports: readonly SeedReport[]): boolean {
+  return reports.filter((r) => r.strikes.at50 !== null).length >= Math.min(STRIKE_SEEDS_MIN, reports.length);
 }
 
 const yes = (ok: boolean): string => (ok ? 'PASS' : 'FAIL');
@@ -826,37 +809,48 @@ export function formatReport(reports: readonly SeedReport[]): string {
     r.growth.month5000 !== null && r.growth.month5000 <= 120 && r.growth.month10000 !== null && r.growth.month10000 <= 180,
     `${years(r.growth.month5000)} / ${years(r.growth.month10000)}`,
   ]);
-  line('service buildings when P first ≥ 1 000 (< 4)', (r) => [r.growth.facilitiesAt1000 < 4, `${r.growth.facilitiesAt1000}`]);
-  line('years 8–12: mean P ≥ 5 000', (r) => [r.mature.avgPopulation >= 5000, `${r.mature.avgPopulation}`]);
-  line('years 8–12: mean coverage P/F/E/H ≥ 80%', (r) => [
-    SERVICE_KINDS.every((s) => r.mature.coverage[s] >= 0.8),
-    SERVICE_KINDS.map((s) => Math.round(r.mature.coverage[s] * 100)).join('/'),
+  line('no loan before P ≥ 2 000', (r) => [r.growth.month2000 !== null && r.growth.loansBefore2000 === 0, `${years(r.growth.month2000)}, ${r.growth.loansBefore2000} loans`]);
+  line('y 8–12: coverage P/F/E/H (P, E, H ≥ 80%)', (r) => [r.finance.covered, SERVICE_KINDS.map((s) => Math.round(r.finance.coverage[s] * 100)).join('/')]);
+  line('y 8–12: operating surplus 5–25% of taxes', (r) => [r.finance.surplusShare >= 0.05 && r.finance.surplusShare <= 0.25, pct(r.finance.surplusShare)]);
+  line('y 8–12: services > any other line but power', (r) => [
+    r.finance.services > r.finance.largestOther.amount,
+    `$${Math.round(r.finance.services / 60)} > ${r.finance.largestOther.line} $${Math.round(r.finance.largestOther.amount / 60)} a month`,
   ]);
-  line('years 8–12: operating surplus 5–25% of taxes', (r) => [r.mature.surplusShare >= 0.05 && r.mature.surplusShare <= 0.25, pct(r.mature.surplusShare)]);
-  line('years 8–12: principal repaid / capital spent', (r) => [true, `$${r.mature.principal} / $${r.mature.capital}`]);
-  for (const s of SERVICE_KINDS) {
-    line(`${s} funding 100/50/0: upkeep; ${INDICATOR[s].key} at 12 mo → restored`, (r) => {
-      const f = r.funding.find((x) => x.department === s)!;
-      return [f.ok, `$${f.upkeep.join('/')}; ${f.after12.join('/')} → ${f.restored}`];
+  for (const f of SERVICE_KINDS) {
+    line(`${f} 0/50/100/120 %: upkeep; capacity; 120 vs 100`, (r) => {
+      const x = r.funding.find((y) => y.department === f)!;
+      return [x.ok, `$${x.upkeep.join('/')}; ${x.capacity.join('/')}; ×${x.costRatio} / ×${x.effectRatio}`];
     });
   }
-  line('waste, years 8–12: most unprocessed street waste', (r) => [r.waste.matureUnprocessedMax === 0, `${r.waste.matureUnprocessedMax}`]);
-  line('waste funding 25% 6 mo, then 100% 12 mo: street', (r) => [r.waste.ok, `${r.waste.street.start} → ${r.waste.street.overloadEnd} → ${r.waste.street.recovered}`]);
-  line('overspending: negative cash-flow months (of 6)', (r) => [
-    r.overspend.negativeMonths === 6,
-    `${r.overspend.negativeMonths} (${r.overspend.extra} extras, loan ${r.overspend.loanTaken ? 'taken' : 'outstanding'})`,
+  line('police 50 % / 100 % 24 mo: strike month', (r) => [r.strikes.ok, `${r.strikes.at50 ?? 'none'} / ${r.strikes.at100 ?? 'none'}`]);
+  line('stress: loans; debt at 15 y; overpayment', (r) => [
+    r.loans.ok,
+    `${r.loans.draws.map((d) => `$${d.amount}@${d.month}`).join(' ')}; $${r.loans.debtAtEnd}; ${pct(r.loans.overpayment)} (annuity ${pct(annuityOverpayment())})`,
   ]);
-  line('fixes, mean cash flow: none/funding/demolish/taxes (✓ ≥ 0)', (r) => [
-    r.overspend.ok,
-    r.overspend.fixes.map((f) => `${f.meanCashflow}${f.restores ? '✓' : ''}`).join('/'),
+  line('3 crime ordinances 12 mo: home crime; drop 10–20%', (r) => [r.ordinances.ok, `${r.ordinances.crime.join(' → ')}; ${pct(r.ordinances.drop)}`]);
+  line('all 15 ordinances 12 mo: worst / mean net', (r) => [
+    r.allOrdinances.ok,
+    `$${r.allOrdinances.worstNet} / $${r.allOrdinances.meanNet} (line $${r.allOrdinances.ordinanceLine}${r.allOrdinances.built.length ? `, +${r.allOrdinances.built.join(', ')}` : ''})`,
   ]);
-  line('water outage 3 mo: working facilities; crime', (r) => [r.outage.ok, `${r.outage.working.join('→')}; ${r.outage.crime.join('→')}`]);
-  line('park: R desirability with/without; residents', (r) => [r.park.ok, `${r.park.desirability.join('/')}; ${r.park.residents.join('/')}`]);
-  line('density: P low/reasonable at 15 y; low above stage 1', (r) => [r.density.ok, `${r.density.population.join('/')}; ${r.density.lowAboveStage1}`]);
-  line('alerts in 15 y: total / busiest year', (r) => [r.alerts.ok, `${r.alerts.total} / ${r.alerts.maxPerYear}`]);
+  line('fires 15 y: covered; burnt with / without (×3)', (r) => [r.fires.ok, `${pct(r.fires.covered)}; ${r.fires.burnt.join(' / ')} of ${r.fires.fires.join(' / ')}`]);
+  line('waste y 8–12: street max; recycling drop (SC4)', (r) => [
+    r.waste.street.max <= 0.01 * Math.max(1, r.waste.generation[0] + r.waste.generation[1]) && Math.abs(r.waste.recyclingDrop - r.waste.recyclingExpected) <= 0.01,
+    `${r.waste.street.max}; ${pct(r.waste.recyclingDrop)} (${pct(r.waste.recyclingExpected)})`,
+  ]);
+  line('WTE: MWh = 10 × burnt; at 0 % funding', (r) => [
+    r.waste.wteOutput > 0 && r.waste.wteOutput === r.waste.wteFromBurnt && r.waste.wteUnfunded === 0,
+    `${r.waste.wteOutput} = ${r.waste.wteFromBurnt}; ${r.waste.wteUnfunded}`,
+  ]);
+  line('power ≤ 90 % 12 mo: supply; longest dark (≤ 2)', (r) => [r.power.ok, `${pct(r.power.supplyShare)}; ${r.power.longestDark} mo (${r.power.darkBuildings} dark once)`]);
+  line('coal plant / large park next to homes', (r) => [
+    r.neighbours.ok,
+    `−${r.neighbours.coalDrop} / +${r.neighbours.parkRise} (park term ≤ ${r.neighbours.parkTermMax})`,
+  ]);
   line('books: money / mass issues; save-load continuation', (r) => [
     r.books.ok,
     `${r.books.moneyIssues}/${r.books.massIssues}; ${r.books.continuation ? 'same' : 'differs'}`,
   ]);
+  const struck = reports.filter((r) => r.strikes.at50 !== null).length;
+  lines.push('', `Police at 50 % struck on ${struck} of ${reports.length} seeds (${yes(strikesOk(reports))}: at least ${STRIKE_SEEDS_MIN} of 5).`);
   return lines.join('\n');
 }

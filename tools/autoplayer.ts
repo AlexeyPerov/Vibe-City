@@ -3,7 +3,8 @@
 // months. The session stays paused, so commands apply at once and land in the command log; time
 // moves with `session.step`. Used by the console run (tools/sim-cli.ts) and the balance scenarios.
 // Since P2-12 a month record also carries the proto-2 picture: the budget (operating result, cash
-// flow, debt), service coverage, social indicators and risks, the waste mass report and fires.
+// flow, debt), service coverage, social indicators and risks, the waste mass report and fires; since P3-15
+// the loans, ordinances and strikes of proto-3.
 
 import type { LocalFireReport, WasteMassReport } from '../src/core/contracts.ts';
 import type { ExpenseLine } from '../src/core/config/civic.ts';
@@ -96,6 +97,10 @@ export interface MonthRecord {
   /** Local fires of the month and how many damaged their building. */
   fires: number;
   fireDamage: number;
+  /** Proto-3 (P3-15): loans outstanding, ordinances in force and departments on strike after the month. */
+  loans: number;
+  ordinances: number;
+  strikes: number;
 }
 
 export interface AutoplayerOptions {
@@ -200,6 +205,9 @@ export function monthRecord(state: GameState, month: number, events: MonthEvents
     waste: events.waste,
     fires: events.fires.length,
     fireDamage: events.fires.filter((f) => f.outcome === 'damaged').length,
+    loans: state.economy.loans.length,
+    ordinances: state.economy.ordinances.length,
+    strikes: SERVICE_KINDS.filter((s) => state.economy.strikes[s] !== null).length,
   };
 }
 

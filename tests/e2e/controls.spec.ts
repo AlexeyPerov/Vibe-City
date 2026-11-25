@@ -67,15 +67,24 @@ test('budget: ordinances enacted and repealed with their buttons, a loan from th
   await expect(page.getByTestId('tax-memory-hint')).toContainText('90 days');
 
   await page.getByTestId('budget-tab-ordinances').click();
-  await expect(page.getByTestId('ordinances-summary')).toHaveText('None in force');
+  // demo-64 (P3-15) has eight ordinances its player enacted: Neighborhood Watch among them (it has police).
+  const inForce = (await snapshot(page)).budget!.ordinances.items.filter((o) => o.enacted).length;
+  expect(inForce).toBeGreaterThan(0);
+  await expect(page.getByTestId('ordinances-summary')).toContainText(`${inForce} in force`);
   const watch = page.getByTestId('ordinance-neighborhood_watch');
-  await expect(watch).toHaveAttribute('data-state', 'available'); // demo-64 has police
+  await expect(watch).toHaveAttribute('data-state', 'in_force');
   const shown = (await snapshot(page)).budget!.ordinances.items.find((o) => o.id === 'neighborhood_watch')!;
+  // Repealed with its button, then enacted again: each at its one-off price.
   let before = await funds(page);
+  await page.getByTestId('ordinance-toggle-neighborhood_watch').click();
+  await expect(watch).toHaveAttribute('data-state', 'available');
+  expect(before - (await funds(page))).toBe(shown.repealCost);
+  await expect(page.getByTestId('ordinances-summary')).toContainText(`${inForce - 1} in force`);
+  before = await funds(page);
   await page.getByTestId('ordinance-toggle-neighborhood_watch').click();
   await expect(watch).toHaveAttribute('data-state', 'in_force');
   expect(before - (await funds(page))).toBe(shown.enactCost);
-  await expect(page.getByTestId('ordinances-summary')).toContainText('1 in force');
+  await expect(page.getByTestId('ordinances-summary')).toContainText(`${inForce} in force`);
   // Methane capture needs a landfill and a gas plant the demo city does not have: the reason, no button.
   await expect(page.getByTestId('ordinance-state-landfill_gas')).toContainText('Needs');
   await expect(page.getByTestId('ordinance-toggle-landfill_gas')).toBeDisabled();

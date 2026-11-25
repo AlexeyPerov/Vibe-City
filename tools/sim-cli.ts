@@ -1,8 +1,8 @@
 // Console run of the simulation (T16): `npm run sim -- --strategy reasonable --seed 1 --years 12`.
 // The autoplayer plays a city without rendering; a table by year goes to stdout (growth, then the
-// proto-2 budget, services, indicators and waste), optionally a monthly CSV and a save file
-// (fixtures/saves/*.json are made this way, see its README). `--targets` measures the PLAN §6
-// balance targets of proto-2 seed by seed with their paired scenarios (tools/balance-targets.ts).
+// budget, loans, ordinances, strikes, services, indicators and waste), optionally a monthly CSV and a save
+// file (fixtures/saves/*.json are made this way, see its README). `--targets` measures the PLAN §6
+// balance targets of proto-3 seed by seed with their paired scenarios (tools/balance-targets.ts).
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ import { DEPARTMENTS, SERVICE_KINDS, ZONE_KEYS, zoneKeyOf } from '../src/core/ty
 import { getBuildingAt } from '../src/core/world/buildings.ts';
 import { saveFileText, serialize } from '../src/persistence/format.ts';
 import { Autoplayer, type MonthRecord } from './autoplayer.ts';
-import { formatReport, reasonableRun, seedOk, seedReport, TARGET_SEEDS, TARGET_YEARS } from './balance-targets.ts';
+import { formatReport, reasonableRun, seedOk, seedReport, strikesOk, TARGET_SEEDS, TARGET_YEARS } from './balance-targets.ts';
 import { createStrategy, isStrategyName, STRATEGY_NAMES, strategyDescription } from './strategies/index.ts';
 
 const HELP = `Usage: npm run sim -- [options]
@@ -34,11 +34,11 @@ const HELP = `Usage: npm run sim -- [options]
   --save <file>       save file of the final city (the game's save format)
   --why               what holds the zoned tiles back at the end (the inspector's reasons)
   --quiet             only the final line
-  --targets           PLAN §6 balance targets of proto-2 instead of one run: the reasonable city on 64×64,
-                      taxes 7%, 15 years, and its paired scenarios, per seed. Writes targets.md,
-                      targets.json and a monthly CSV per seed to --out
+  --targets           PLAN §6 balance targets of proto-3 instead of one run: the reasonable city on 64×64,
+                      taxes 9%, 15 years, its paired scenarios and the stress and no-fire players, per
+                      seed. Writes targets.md, targets.json and a monthly CSV per seed to --out
   --seeds <list>      seeds for --targets: 1-5 or 1,3,4 (default: ${TARGET_SEEDS.join(',')})
-  --out <dir>         directory of the --targets files (default: test-results/proto-2)
+  --out <dir>         directory of the --targets files (default: test-results/proto-3)
   --help              this text`;
 
 function fail(message: string): never {
@@ -92,7 +92,7 @@ const COLUMNS: [title: string, width: number, cell: (r: MonthRecord) => string |
 
 const pct = (x: number): string => `${Math.round(x * 100)}`;
 
-/** The proto-2 picture by year: budget, services, social indicators and risks, waste (P2-12). */
+/** The budget, loans, ordinances and strikes, services, social indicators and risks, waste by year (P2-12, P3-15). */
 const SYSTEM_COLUMNS: [title: string, width: number, cell: (r: MonthRecord) => string | number][] = [
   ['year', 5, (r) => (r.month % 12 === 0 ? r.month / 12 : (r.month / 12).toFixed(1))],
   ['taxes', 6, (r) => r.income],
@@ -101,6 +101,9 @@ const SYSTEM_COLUMNS: [title: string, width: number, cell: (r: MonthRecord) => s
   ['op%', 4, (r) => (r.income > 0 ? Math.round((100 * r.net) / r.income) : '-')],
   ['cash', 6, (r) => r.cashflow],
   ['debt', 6, (r) => r.debt],
+  ['loans', 5, (r) => r.loans],
+  ['ord', 3, (r) => r.ordinances],
+  ['strk', 4, (r) => r.strikes],
   ['cov P/F/E/H %', 15, (r) => SERVICE_KINDS.map((s) => pct(r.coverage[s])).join('/')],
   ['n P/F/E/H', 10, (r) => SERVICE_KINDS.map((s) => r.facilities[s]).join('/')],
   ['edu', 4, (r) => Math.round(r.education)],
@@ -131,7 +134,8 @@ const WASTE_FIELDS = [
 /**
  * The first prototype's columns (unchanged, in order), then the proto-2 ones (P2-12): the budget (income,
  * expenses and net are the taxes, operating expenses and operating result), expense lines, funding,
- * service coverage and facilities, social means, waste flows and fires.
+ * service coverage and facilities, social means, waste flows and fires; then proto-3's (P3-15): loans
+ * outstanding, ordinances in force, departments on strike.
  */
 const CSV_HEADER = [
   'month', 'date', 'P', 'Jc', 'Ji', 'demandR', 'demandC', 'demandI', 'funds', 'income', 'expenses', 'net',
@@ -144,6 +148,7 @@ const CSV_HEADER = [
   'parks', 'education', 'health', 'crime', 'fireRisk',
   ...WASTE_FIELDS.map((f) => `waste_${f}`),
   'fires', 'fireDamage', 'burned',
+  'loans', 'ordinances', 'strikes',
 ].join(',');
 
 function csvRow(r: MonthRecord): string {
@@ -163,6 +168,7 @@ function csvRow(r: MonthRecord): string {
     r.parks, r.education, r.health, r.crime, r.fireRisk,
     ...WASTE_FIELDS.map((f) => r.waste?.[f] ?? 0),
     r.fires, r.fireDamage, r.burned.R + r.burned.C + r.burned.I,
+    r.loans, r.ordinances, r.strikes,
   ].join(',');
 }
 
@@ -209,12 +215,12 @@ function targets(seeds: readonly number[], out: string): void {
     console.error(`seed ${seed}: ${seedOk(report) ? 'all targets hold' : 'a target fails'} (hash ${hashState(player.state)})`);
     return report;
   });
-  const title = `# PLAN §6 targets: reasonable, 64×64, taxes 7%, ${TARGET_YEARS} years\n\n`;
+  const title = `# PLAN §6 targets of proto-3: reasonable, 64×64, taxes 9%, ${TARGET_YEARS} years\n\n`;
   const table = formatReport(reports);
   writeFileSync(join(out, 'targets.md'), `${title}${table}\n`);
   writeFileSync(join(out, 'targets.json'), `${JSON.stringify({ seeds: reports }, null, 2)}\n`);
   console.log(table);
-  const ok = reports.every(seedOk);
+  const ok = reports.every(seedOk) && strikesOk(reports);
   console.log(`\n${ok ? 'all targets hold' : 'TARGETS FAIL'} on seeds ${seeds.join(', ')}; files in ${out} (${((performance.now() - started) / 1000).toFixed(1)} s)`);
   if (!ok) process.exitCode = 1;
 }
@@ -235,7 +241,7 @@ function main(): void {
       quiet: { type: 'boolean', default: false },
       targets: { type: 'boolean', default: false },
       seeds: { type: 'string' },
-      out: { type: 'string', default: 'test-results/proto-2' },
+      out: { type: 'string', default: 'test-results/proto-3' },
       help: { type: 'boolean', default: false },
     },
     strict: true,

@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../src/core/config/balance.ts';
-import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, defaultKindOf } from '../src/core/config/civic.ts';
+import { kindsOf, producesFor } from '../src/core/config/civic.ts';
 import { HIGHWAY_NET } from '../src/core/rules/roads.ts';
-import { createNewGame } from '../src/core/state.ts';
+import { createNewGame, type GameState } from '../src/core/state.ts';
 import { RoadType, SERVICE_KINDS } from '../src/core/types.ts';
 import { deserialize, parseSaveText } from '../src/persistence/format.ts';
 import { Autoplayer } from './autoplayer.ts';
@@ -64,19 +64,20 @@ describe('autoplayer', () => {
   });
 
   it('plays the reasonable plan: a district and a power plant at once, water in year 2, a record per month', () => {
-    // Proto-3 (P3-08): nothing is built without power, stage 2 needs water.
+    // Proto-3 (P3-08): nothing is built without power, stage 2 needs water. P3-15: the kind that is cheapest per
+    // unit the town draws — a wind turbine and a water tower while it is small.
     const player = new Autoplayer({ seed: 2, strategy: createStrategy('reasonable') });
     player.runMonths(1);
     const strategy = player.strategy as PlannerStrategy;
     expect([...strategy.uses.values()].sort()).toEqual(['C', 'I', 'R', 'R', 'utility']);
-    const kinds = (): string[] => player.state.buildings.map((b) => b.kind).filter((k) => k === DEFAULT_POWER_KIND || k === DEFAULT_WATER_KIND);
-    expect(kinds()).toEqual([DEFAULT_POWER_KIND]);
+    const kinds = (resource: 'power' | 'water'): string[] => player.state.buildings.map((b) => b.kind).filter((k) => producesFor(k) === resource);
+    expect(kinds('power')).toEqual(['wind_turbine']);
     player.runMonths(11);
-    expect(kinds()).toEqual([DEFAULT_POWER_KIND]);
+    expect(kinds('water')).toEqual([]);
     expect(player.state.stats.population).toBeGreaterThan(0);
-    // From month 13 the pump, within the year.
+    // From month 13 water, within the year.
     player.runMonths(12);
-    expect(kinds()).toContain(DEFAULT_WATER_KIND);
+    expect(kinds('water')).toContain('water_tower');
     player.runMonths(12);
     expect(player.months).toHaveLength(36);
     const last = player.months.at(-1)!;
@@ -86,16 +87,15 @@ describe('autoplayer', () => {
   });
 
   // Fifteen years of a city that the SC4 start lets grow larger than before (P3-00): more than vitest's 5 s under load.
-  it('plays proto-2 with commands only: density, services, plazas, landfill, funding; records the systems (P2-12)', { timeout: 60_000 }, () => {
-    // The planner cuts funding and borrows only when money runs short. With power from the first month and only
-    // desirable lots counted as room (P3-08) the reasonable cities of seeds 1–12 grow to ~30 000 in 15 years and
-    // never run short: no `setFunding` or `takeLoan` here until P3-15 retunes the balance and the planner.
+  it('plays proto-3 with commands only: density, services, plazas, landfill, funding, ordinances; records the systems', { timeout: 60_000 }, () => {
     const player = new Autoplayer({ seed: 3, strategy: createStrategy('reasonable') });
     player.runYears(15);
     const used = new Set<string>(player.session.commandLog.map(({ cmd }) => (cmd.type === 'placeBuilding' ? cmd.kind : cmd.type)));
-    for (const what of ['setZoneDensity', ...SERVICE_KINDS.map(defaultKindOf), 'plaza', 'zoneLandfill']) {
+    for (const what of ['setZoneDensity', 'plaza', 'zoneLandfill', 'setBuildingFunding', 'enactOrdinance', 'coal_plant', 'water_pump']) {
       expect(used.has(what), what).toBe(true);
     }
+    // Every service by one of its kinds (P3-15: the most per § of upkeep where it is short).
+    for (const s of SERVICE_KINDS) expect(kindsOf(s).some((k) => used.has(k)), s).toBe(true);
     // No service building before the city has 1 000 residents (PLAN §6).
     const first = player.months.find((m) => m.population >= 1000)!;
     expect(Object.values(first.facilities).reduce((a, b) => a + b, 0)).toBe(0);
@@ -105,12 +105,15 @@ describe('autoplayer', () => {
     expect(last.waste).not.toBeNull();
     expect(last.coverage.police).toBeGreaterThan(0);
     expect(last.education).toBeGreaterThan(0);
-    // The demo strategy adds a waste plant; the low-density one never raises a block.
+    expect(last.ordinances).toBe(player.state.economy.ordinances.length);
+    expect(last.ordinances).toBeGreaterThan(0);
+    // The demo strategy adds both waste plants, the second on a loan; the low-density one never raises a block.
     const demo = new Autoplayer({ seed: 4, strategy: createStrategy('demo') });
     demo.runYears(11);
     const kinds = new Set(demo.state.buildings.map((b) => b.kind));
-    // The SC4 waste-to-energy plant (25 000, 1 000 a month) is beyond this budget until P3-09/P3-15.
     expect(kinds.has('recycling_center')).toBe(true);
+    expect(kinds.has('waste_to_energy')).toBe(true);
+    expect(demo.session.commandLog.some(({ cmd }) => cmd.type === 'takeLoan')).toBe(true);
     const low = new Autoplayer({ seed: 4, strategy: createStrategy('low-density') });
     low.runYears(4);
     expect(low.session.commandLog.some(({ cmd }) => cmd.type === 'setZoneDensity')).toBe(false);
@@ -129,15 +132,31 @@ describe('autoplayer', () => {
     expect(roads).toBeGreaterThan(20);
   });
 
+  it('borrows when the funds run short: an SC4 loan of what it needs, in steps of 5 000 (P3-15)', { timeout: 30_000 }, () => {
+    const player = new Autoplayer({ seed: 2, strategy: createStrategy('reasonable') });
+    player.runMonths(36);
+    expect(player.state.economy.loans).toHaveLength(0);
+    // A city whose money is gone (a test poke: the strategy itself only dispatches).
+    (player.session.state as GameState).economy.funds = 100;
+    player.runMonths(1);
+    const loans = player.session.commandLog.filter(({ cmd }) => cmd.type === 'takeLoan').map(({ cmd }) => (cmd.type === 'takeLoan' ? cmd.amount : 0));
+    expect(loans.length).toBeGreaterThan(0);
+    for (const amount of loans) expect(amount % BALANCE.loans.step).toBe(0);
+    expect(player.months.at(-1)!.loanDraws).toBe(loans.reduce((a, b) => a + b, 0));
+    expect(player.state.economy.funds).toBeGreaterThanOrEqual(0);
+  });
+
   it('spends no money it does not have', () => {
     const player = new Autoplayer({ seed: 1, strategy: createStrategy('zero-tax') });
     player.runYears(5); // broke in its 5th year (P3-03: the SC4 tax term grows a 0 % city a little slower)
-    // Broke from some point on: nothing is built after the treasury hits zero.
+    // Broke from some point on: nothing is built after the treasury hits zero, and no loan comes (no taxes to repay
+    // it from); funding changes cost nothing.
     const broke = player.months.findIndex((m) => m.funds < 0);
     expect(broke).toBeGreaterThan(0);
-    const before = player.session.commandLog.length;
+    const paid = (): number => player.session.commandLog.filter(({ cmd }) => cmd.type !== 'setBuildingFunding' && cmd.type !== 'setFunding').length;
+    const before = paid();
     player.runYears(1);
-    expect(player.session.commandLog.length).toBe(before);
+    expect(paid()).toBe(before);
   });
 });
 
@@ -153,7 +172,7 @@ describe('sim-cli', () => {
         { encoding: 'utf8' },
       );
       expect(out).toMatch(/^ year +date +P/m);
-      expect(out).toMatch(/^ year +taxes +opex +opNet +op% +cash +debt +cov P\/F\/E\/H %/m);
+      expect(out).toMatch(/^ year +taxes +opex +opNet +op% +cash +debt +loans +ord +strk +cov P\/F\/E\/H %/m);
       expect(out).toMatch(/starter seed 7: P \d+/);
       const rows = readFileSync(csv, 'utf8').trim().split('\n');
       expect(rows[0]).toMatch(/^month,date,P,Jc,Ji,demandR,demandC,demandI,funds,income,expenses,net,R1,/);

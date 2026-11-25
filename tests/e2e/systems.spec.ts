@@ -32,6 +32,8 @@ test.use({ viewport: { width: 1280, height: 800 } });
 
 const CIVIC = ['police_station', 'fire_station', 'primary_school', 'clinic'] as const; // the kinds demo-64 has (P3-00)
 const count = (n: number): string => n.toLocaleString('en-US');
+/** Places of a clinic at 100 % (SC4 Medical Clinic, BALANCE §23). */
+const CLINIC_PLACES = 500;
 
 async function boot(page: Page, fixture: string): Promise<string[]> {
   const errors = collectConsoleErrors(page);
@@ -69,9 +71,11 @@ async function closeServices(page: Page): Promise<void> {
   await expect(page.getByTestId('services-panel')).toHaveCount(0);
 }
 
-test('resource outage: bulldozed water pumps leave homes, schools and clinics dry; they keep working and say so; new pumps bring the water back', async ({ page }) => {
+test('resource outage: bulldozed water buildings leave homes, schools and clinics dry; they keep working and say so; new ones bring the water back', async ({ page }) => {
   const errors = await boot(page, 'demo-64');
-  const pumps = await buildingsOfKind(page, 'water_pump');
+  // demo-64 (P3-15) draws from water towers and a pump: the bulldozer takes them in turn, each comes back as it was.
+  const pumps: (Placed & { kind: 'water_pump' | 'water_tower' })[] = [];
+  for (const kind of ['water_tower', 'water_pump'] as const) for (const b of await buildingsOfKind(page, kind)) pumps.push({ ...b, kind });
   expect(pumps.length).toBeGreaterThan(1);
   // Police, fire, schools and clinics work without water (P3-05–P3-07): a dry network leaves them working,
   // with the shortage on their status.
@@ -90,7 +94,7 @@ test('resource outage: bulldozed water pumps leave homes, schools and clinics dr
   // the tooltip. Since P3-10 the demo city has two pumps of 20 000 m³ for ~19 800 m³: one pump left still waters
   // nearly everyone, so the loop may take both.
   await selectTool(page, 'bulldoze');
-  const removed: Placed[] = [];
+  const removed: (Placed & { kind: 'water_pump' | 'water_tower' })[] = [];
   for (const pump of [...pumps].reverse()) {
     await aimAt(page, pump);
     await hoverTile(page, pump);
@@ -142,16 +146,15 @@ test('resource outage: bulldozed water pumps leave homes, schools and clinics dr
   await expect.poll(() => funds(page)).toBeGreaterThan(short);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('budget-panel')).toHaveCount(0);
-  if ((await snapshot(page)).tool !== 'place-water_pump') await selectTool(page, 'place-water_pump');
-
-  // New pumps where the old ones stood, for the previewed price: the buildings have water again.
+  // New pumps and towers where the old ones stood, for the previewed price: the buildings have water again.
   for (const pump of removed) {
+    if ((await snapshot(page)).tool !== `place-${pump.kind}`) await selectTool(page, `place-${pump.kind}`);
     await aimAt(page, pump);
     await hoverTile(page, pump);
     await expect.poll(async () => (await preview(page))?.severity).toBe('ok');
     const pumpCost = await tooltipCost(page);
     expect(await applyAt(page, pump)).toBe(pumpCost);
-    expect((await tileInfo(page, pump)).buildingInfo).toMatchObject({ kind: 'water_pump', state: 'active' });
+    expect((await tileInfo(page, pump)).buildingInfo).toMatchObject({ kind: pump.kind, state: 'active' });
   }
   expect((await snapshot(page)).water.supply).toBe(before.water.supply);
   expect(await dry()).toEqual([]);
@@ -177,7 +180,9 @@ test('service overload: clinics cut to 70% funding run out of places; full fundi
   // `ALERT_RULES.overload`): nothing to announce.
   await setFundingInBudget(page, 'health', 120);
   const base = await health();
-  expect(base.capacity).toBeGreaterThan(base.nominal);
+  // demo-64 (P3-15) has a clinic still being built: its places are in the nominal, not yet in the capacity.
+  const built = base.nominal - (base.statuses.construction ?? 0) * CLINIC_PLACES;
+  expect(base.capacity).toBeGreaterThan(built);
   expect(base.unserved.over_capacity).toBeLessThan(0.05 * base.demand); // no overload alert now
 
   // Clinics that have places to spare now (the inspector's overload marker is the core's rule), with more need
@@ -199,7 +204,7 @@ test('service overload: clinics cut to 70% funding run out of places; full fundi
   // the rest of the need goes unserved and the places grade falls below 5 (a strike may follow).
   await setFundingInBudget(page, 'health', CUT);
   const half = await health();
-  expect(half.capacity).toBe((base.nominal * CUT) / 100);
+  expect(half.capacity).toBe((built * CUT) / 100);
   expect(half.unserved.over_capacity).toBeGreaterThan(0.05 * half.demand);
   expect(half.grade!).toBeLessThan(5);
   await page.getByTestId('open-services').click();
@@ -234,7 +239,8 @@ test('service overload: clinics cut to 70% funding run out of places; full fundi
   await setFundingInBudget(page, 'health', 120);
   await advance(page, 30);
   const full = await health();
-  expect(full.capacity).toBe(base.capacity);
+  // The clinic being built may open meanwhile: at least the places of before.
+  expect(full.capacity).toBeGreaterThanOrEqual(base.capacity);
   expect(full.unserved.over_capacity).toBeLessThan(0.05 * full.demand);
   // At 120 % ~3–4 % wait already (P3-09's demo city), a little more each month: a quarter of the shortfall at the cut.
   expect(full.unserved.over_capacity).toBeLessThan(half.unserved.over_capacity / 4);
@@ -405,8 +411,8 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   // fires break out at any size since P3-06 (~600 residents).
   const sim = await page.evaluate(() => window.__city!.getSim());
   expect(sim).toMatchObject({ options: { localFires: true }, firesAllowed: true });
-  const house: Tile = { x: 22, y: 20 }; // pinned by tools/fixtures.test.ts
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 8, kind: 'R', state: 'active' });
+  const house: Tile = { x: 22, y: 27 }; // pinned by tools/fixtures.test.ts
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 41, kind: 'R', state: 'active' });
   await inspect(page, house);
   await expect(page.getByTestId('info-building')).toContainText('Active');
   await page.keyboard.press('Escape');
@@ -417,7 +423,7 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   const fire = await notificationsOf(page, 'fire_damaged');
   expect(fire).toHaveLength(1);
   expect(fire[0]!.tile).toEqual(house);
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 8, state: 'abandoned', abandonCause: 'fire' });
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 41, state: 'abandoned', abandonCause: 'fire' });
 
   // The log keeps it (a toast would be gone after 6 s): its button takes the camera to the house.
   await aimAt(page, { x: 4, y: 4 }, 30);

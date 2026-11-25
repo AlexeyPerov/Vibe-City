@@ -1,30 +1,37 @@
 // A rule-based city planner on top of the street-grid layout: the "player" behind every autoplayer
 // strategy. It zones whole blocks, keeps the zoned area near target R:C:I shares, expands when a
-// zone is wanted (demand above a bound) and short of free lots, builds power plants and water pumps
+// zone is wanted (demand above a bound) and short of free lots, builds power plants and water buildings
 // from a given month and adds more when the network runs low. It only issues ordinary commands.
 //
 // Proto-2 (P2-12): it zones cheap `medium` blocks until there is water and `high` ones after, raising
 // built-up blocks to `high` with `setZoneDensity` when their zone is wanted; it zones landfill 2×2 by 2×2
 // (proto-3 P3-09: blocks of at least 2×2) in blocks far from homes and shops (the landfill NIMBY reaches 32 tiles)
-// when collection falls short and may add a recycling center and a waste-to-energy plant; it builds the
-// default kind of each service (police and fire stations, primary schools, clinics — the proto-3
-// catalog, P3-00; P3-15 teaches it the rest) where the service's unserved demand is largest while a
-// service's coverage is below target; it adds plazas to the civic blocks; it takes the one loan when
-// an essential purchase is short of money and the budget can pay it back, and lowers the funding of a
-// department with spare capacity while the budget is in deficit (raising it again when coverage
-// falls). Everything it knows it reads from the state, the allocation and the previews of the game.
+// when collection falls short and may add a recycling center and a waste-to-energy plant; it adds plazas to the
+// civic blocks. Everything it knows it reads from the state, the allocation and the previews of the game.
+//
+// Proto-3 (P3-15) taught it the SC4 player's tools: of every kind of a service it builds the one that brings
+// the most where it is short per § of upkeep — police and fire by the strength the field still lacks on homes
+// (and shops and factories), schools and clinics by the unserved pupils and patients in their radius, capped
+// by their places; of the power plants and water buildings the cheapest per MWh or m³ the city will draw; it
+// funds schools and clinics only as far as their users need places and power plants only as far as the
+// network needs power (building funding), lets parks run at 60 % in deficit months, takes SC4 loans of the
+// amount a purchase lacks while the budget carries their payments (and a bridge loan when funds run out),
+// and enacts ordinances when crime, health or waste call for them and the budget pays their price.
 
 import { BALANCE } from '../../src/core/config/balance.ts';
-import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, defaultKindOf, placeableSpec, producesFor, serviceOfKind } from '../../src/core/config/civic.ts';
+import { burnsWaste, defaultKindOf, kindsOf, placeableSpec, producesFor, serviceOfKind, utilityKindsOf } from '../../src/core/config/civic.ts';
 import type { ServiceAllocation } from '../../src/core/contracts.ts';
 import type { Command } from '../../src/core/rules/commands.ts';
-import { withFunding } from '../../src/core/sim/departments.ts';
-import { loanPaymentDue, newLoan } from '../../src/core/sim/finance.ts';
-import { isParkKind } from '../../src/core/sim/parks.ts';
+import { coverageField, footprintStrength, plannedSource, sourceStrengthAt, type CoverageService } from '../../src/core/sim/coverage-field.ts';
+import { capacityOf, totalIncome } from '../../src/core/sim/economy.ts';
+import { fireHazard } from '../../src/core/sim/fires.ts';
+import { loanPaymentDue, loanRefusal, loansPaymentDue, newLoan, totalDebt } from '../../src/core/sim/finance.ts';
+import { isEnacted, ordinanceAvailability, ordinanceCost, ordinanceNumbers } from '../../src/core/sim/ordinances.ts';
+import { isParkBuilding, isParkKind } from '../../src/core/sim/parks.ts';
 import { footprintsDistance } from '../../src/core/sim/service-allocation.ts';
-import { coverageField, footprintStrength } from '../../src/core/sim/coverage-field.ts';
-import { capacityOf } from '../../src/core/sim/economy.ts';
-import { allocateServices, serviceCoverage, type CityServices } from '../../src/core/sim/services.ts';
+import { allocateServices, servicePlaces, serviceCoverage, type CityServices } from '../../src/core/sim/services.ts';
+import { cityCrime } from '../../src/core/sim/social.ts';
+import { producerSupply } from '../../src/core/sim/utilities.ts';
 import { cityGenerationMilli, wasteCapacities } from '../../src/core/sim/waste.ts';
 import type { GameState, PerZone } from '../../src/core/state.ts';
 import {
@@ -34,9 +41,12 @@ import {
   SERVICE_KINDS,
   ZONE_KEYS,
   ZoneType,
+  type CivicKind,
+  type OrdinanceId,
   type ServiceKind,
   type TileCoord,
   type PlaceableKind,
+  type UtilityKind,
   type TileRect,
   type ZoneDensity,
   type ZoneKey,
@@ -55,6 +65,11 @@ export interface UtilityPlan {
   fromMonth: number;
   /** Another one is built when spare capacity falls below this share of the supply. */
   spareShare: number;
+  /**
+   * Kinds it may build (proto-3 P3-15): the cheapest per unit the city draws (`utilityScore`); all of the
+   * resource's kinds by default.
+   */
+  kinds?: readonly UtilityKind[];
 }
 
 /**
@@ -71,6 +86,8 @@ export interface WastePlan {
   roomMonths: number;
   recyclingFrom: number | null;
   wasteToEnergyFrom: number | null;
+  /** A waste plant that is due may take a loan like an essential purchase (P3-15: the demo city borrows for it). */
+  borrow?: boolean;
 }
 
 /**
@@ -87,6 +104,8 @@ export interface ServicePlan {
   /** From this many residents a service below `saveBelow` is bought before any new zoning. */
   saveFrom: number;
   saveBelow: number;
+  /** Services it never builds (a scenario city: `no-fire`). */
+  skip?: readonly ServiceKind[];
 }
 
 /**
@@ -100,16 +119,43 @@ export interface ParkPlan {
 }
 
 /**
- * Money management. `loan`: take the one loan when an essential purchase (utility, landfill, service)
- * is short of money and the last months' operating result is at least `loanCover` × its first
- * payment. `trimFunding`: while the operating result of the last month is negative, lower the funding
- * of the service department with the most spare capacity as far as its coverage stays ≥ the service
- * target; any department whose coverage falls below the target goes back up first.
+ * Money management (proto-3 P3-15).
+ * - `loan`: when an essential purchase (utility, landfill, service) is short of money, an SC4 loan of the amount it
+ *   lacks (with the reserve, in steps of 5 000), while the worst operating result of the last three months is at
+ *   least `loanCover` × the payments of every loan with the new one; and a bridge loan when the funds fall below
+ *   the reserve (whatever the result: what a player does in a deficit).
+ * - `trimFunding`: parks at `parksLow` % while the last month ran an operating deficit, back at 100 % after
+ *   three months in surplus. Police and fire stay at 100 %: below it they may strike (AP-04).
+ * - `buildingFunding`: each school and clinic at the lowest staff funding (from 50 %, step 5) whose places hold its
+ *   users with `placesMargin` to spare — lowered only by 10 points or more at a time, raised at once.
+ * - `plantFunding`: the power plants at the lowest common funding (from 50 %) that gives the network its demand
+ *   with the power plan's spare share.
  */
 export interface FinancePlan {
   loan: boolean;
   loanCover: number;
   trimFunding: boolean;
+  parksLow: number;
+  buildingFunding: boolean;
+  placesMargin: number;
+  plantFunding: boolean;
+}
+
+/**
+ * Ordinances (proto-3 P3-15, GAME_DESIGN §6), from `fromPopulation` residents and only while the worst operating
+ * result of the last three months is at least `cover` × the price of everything in force with the new one: the
+ * crime ones (Youth Curfew, Neighborhood Watch, Junior Sports) when the mean crime of homes is above `crimeAbove`;
+ * the health ones (CPR Training, Free Clinics) when the mean health of homes is below `healthBelow`; the waste
+ * ones (Paper Reduction, Tire Recycling, Trash Presort) when the landfills fill faster than `landfillMonths` of
+ * room; Smoke Detectors while the city has a fire hotspot. The last one enacted is repealed after three months in
+ * operating deficit. Gambling never (crime ×1.2).
+ */
+export interface OrdinancePlan {
+  fromPopulation: number;
+  cover: number;
+  crimeAbove: number;
+  healthBelow: number;
+  landfillMonths: number;
 }
 
 export interface PlannerOptions {
@@ -134,6 +180,7 @@ export interface PlannerOptions {
   services: ServicePlan | null;
   parks: ParkPlan | null;
   finance: FinancePlan | null;
+  ordinances: OrdinancePlan | null;
   /** Streets reach the highway; `false` builds an isolated district (never touching it). */
   connected: boolean;
   /** Innermost ring zoned (2+ keeps an isolated district out of the highway's access radius). */
@@ -155,17 +202,12 @@ export interface PlannerOptions {
   frozen?: boolean;
 }
 
-/**
- * The loan the planner takes, one at a time (the proto-2 habit, until P3-15 teaches it the SC4 loans):
- * 10 000, the SC4 guide's example amount (payment 123 a month over 120 months).
- */
-export const PLANNER_LOAN = 10_000;
-
 export const REASONABLE: PlannerOptions = {
   name: 'reasonable',
   description:
-    'street grid from the highway, R:C:I ≈ 50:20:30 (medium, high once there is water), power at once, water in year 2, ' +
-    'landfills, services by coverage from 1 000 residents, plazas, taxes 9%',
+    'street grid from the highway, R:C:I ≈ 50:20:30 (medium, high once there is water), power at once and water in year 2 ' +
+    '(the cheapest kind per unit drawn), landfills, services by coverage from 1 000 residents (the kind that brings most per §), ' +
+    'school, clinic and plant funding to need, loans when short, ordinances from 5 000, plazas, taxes 9%',
   taxes: { R: 9, C: 9, I: 9 },
   shares: { R: 0.5, C: 0.2, I: 0.3 },
   density: 'high',
@@ -180,7 +222,8 @@ export const REASONABLE: PlannerOptions = {
   waste: { fromMonth: 6, intakeShare: 1.2, roomMonths: 6, recyclingFrom: null, wasteToEnergyFrom: null },
   services: { fromPopulation: 1000, buildBelow: 0.9, minUse: 0.2, saveFrom: 4000, saveBelow: 0.8 },
   parks: { fromPopulation: 3000, perCivicBlock: 1, spare: 4000 },
-  finance: { loan: true, loanCover: 2, trimFunding: true },
+  finance: { loan: true, loanCover: 2, trimFunding: true, parksLow: 60, buildingFunding: true, placesMargin: 0.1, plantFunding: true },
+  ordinances: { fromPopulation: 5000, cover: 3, crimeAbove: 15, healthBelow: 70, landfillMonths: 12 },
   connected: true,
   minRing: 1,
   startBlocks: ['R', 'R', 'C', 'I'],
@@ -249,13 +292,17 @@ function blockScore(layout: Layout, placement: Placement, use: BlockUse, block: 
   }
 }
 
-/** Unserved demand of one service's consumers (the allocation's gaps, road access given). */
+/**
+ * Unserved demand of one service's consumers (the allocation's gaps, road access given). For police and fire
+ * (`lack`): the strength the field still lacks on the building to reach the planner's mark.
+ */
 interface Unserved {
   x: number;
   y: number;
   w: number;
   h: number;
   units: number;
+  lack?: number;
 }
 
 function unservedOf(state: GameState, a: ServiceAllocation): Unserved[] {
@@ -269,31 +316,18 @@ function unservedOf(state: GameState, a: ServiceAllocation): Unserved[] {
 }
 
 /**
- * Homes the police field does not protect fully (strength below `crime.suppression.full`, P3-05), with
- * their residents as units: what a new police station should reach.
+ * Buildings below the planner's mark of a coverage field, with what they still lack: homes without full police
+ * (strength below `crime.suppression.full`, P3-05) by their residents; homes, shops and factories out of fire
+ * cover (below `fire.covered`, P3-06) by their residents and jobs. What a new station should reach.
  */
-function unprotectedHomes(state: GameState): Unserved[] {
-  const field = coverageField(state, 'police');
-  const full = BALANCE.crime.suppression.full;
+function belowField(state: GameState, service: CoverageService): Unserved[] {
+  const field = coverageField(state, service);
+  const mark = service === 'police' ? BALANCE.crime.suppression.full : BALANCE.fire.covered;
   const out: Unserved[] = [];
   for (const b of state.buildings) {
-    if (b.state !== 'active' || b.kind !== 'R' || footprintStrength(field, b) >= full) continue;
-    out.push({ x: b.x, y: b.y, w: b.w, h: b.h, units: capacityOf('R', stageKeyOf(b)) });
-  }
-  return out;
-}
-
-/**
- * Homes, shops and factories out of fire cover (strength below `fire.covered`, P3-06), with their residents
- * and jobs as units: what a new fire station should reach.
- */
-function uncoveredBuildings(state: GameState): Unserved[] {
-  const field = coverageField(state, 'fire');
-  const covered = BALANCE.fire.covered;
-  const out: Unserved[] = [];
-  for (const b of state.buildings) {
-    if (b.state !== 'active' || !isZoneKey(b.kind) || footprintStrength(field, b) >= covered) continue;
-    out.push({ x: b.x, y: b.y, w: b.w, h: b.h, units: capacityOf(b.kind, stageKeyOf(b)) });
+    if (b.state !== 'active' || !isZoneKey(b.kind) || (service === 'police' && b.kind !== 'R')) continue;
+    const s = footprintStrength(field, b);
+    if (s < mark) out.push({ x: b.x, y: b.y, w: b.w, h: b.h, units: capacityOf(b.kind, stageKeyOf(b)), lack: mark - s });
   }
   return out;
 }
@@ -304,6 +338,31 @@ function reach(unserved: readonly Unserved[], x: number, y: number, w: number, h
   let units = 0;
   for (const u of unserved) if (footprintsDistance(spot, u) <= radius) units += u.units;
   return units;
+}
+
+/** Units of the buildings a new station of `kind` at (x, y) would lift to the mark (their `lack` met on average over the footprint). */
+function lifted(state: GameState, unserved: readonly Unserved[], kind: PlaceableKind, x: number, y: number): number {
+  const src = plannedSource(state, { kind, x, y, funding: BALANCE.funding.default });
+  if (!src) return 0;
+  const r = src.radius + 2;
+  let units = 0;
+  for (const u of unserved) {
+    if (u.x + u.w < src.cx - r || u.x > src.cx + r || u.y + u.h < src.cy - r || u.y > src.cy + r) continue;
+    let add = 0;
+    for (let ty = u.y; ty < u.y + u.h; ty++) for (let tx = u.x; tx < u.x + u.w; tx++) add += sourceStrengthAt(src, tx, ty);
+    if (add / (u.w * u.h) >= (u.lack ?? 0)) units += u.units;
+  }
+  return units;
+}
+
+/**
+ * What a power plant or water building of `kind` costs a month (upkeep and its price over ten years) per unit of
+ * what the city will draw from it: its output, or `need` if that is less. Lower is better.
+ */
+function utilityScore(kind: UtilityKind, need: number): number {
+  const spec = placeableSpec(kind);
+  const output = spec.output?.amount ?? 0;
+  return (spec.cost / 120 + spec.upkeep) / Math.max(1, Math.min(output, need));
 }
 
 export class PlannerStrategy implements Strategy {
@@ -343,6 +402,7 @@ export class PlannerStrategy implements Strategy {
   }
 
   decide(ctx: StrategyContext): void {
+    this.#bridgeLoan(ctx);
     this.#funding(ctx);
     // A city short of power or water saves up for the plant first: nothing else is bought meanwhile.
     if (!this.#utility(ctx, 'power') || !this.#utility(ctx, 'water')) return;
@@ -351,6 +411,7 @@ export class PlannerStrategy implements Strategy {
     if (!this.#wastePlant(ctx, 'recycling_center') || !this.#wastePlant(ctx, 'waste_to_energy')) return;
     // A service short of its floor coverage in a grown city: save up for the facility, zone nothing.
     if (!this.#service(ctx)) return;
+    this.#ordinances(ctx);
     this.#plaza(ctx);
     if (this.options.frozen) return;
     this.#upzone(ctx);
@@ -495,22 +556,38 @@ export class PlannerStrategy implements Strategy {
   }
 
   /**
-   * Whether an essential purchase of `cost` can be paid, taking the one loan first when that is the
-   * only way and the budget can carry it (`FinancePlan`).
+   * Whether an essential purchase of `cost` can be paid, taking an SC4 loan of what it lacks first when that is
+   * the only way and the budget carries the payments (`FinancePlan.loan`).
    */
   #canPayEssential(ctx: StrategyContext, cost: number): boolean {
     if (this.#canPay(ctx, cost)) return true;
     const f = this.options.finance;
+    if (!f?.loan) return false;
     const { economy } = ctx.state;
-    if (!f?.loan || economy.loans.length > 0) return false;
-    if (economy.funds + PLANNER_LOAN - cost < this.options.reserve) return false;
-    // The operating result of the last three closed months must cover the payments.
-    const recent = economy.history.slice(-3);
-    if (recent.length < 3) return false;
-    const net = Math.min(...recent.map((m) => m.operatingNet));
-    const due = loanPaymentDue(newLoan(0, PLANNER_LOAN));
-    if (net < f.loanCover * (due.interest + due.principal)) return false;
-    return ctx.dispatch({ type: 'takeLoan', amount: PLANNER_LOAN }).ok && this.#canPay(ctx, cost);
+    const amount = loanAmount(cost + this.options.reserve - economy.funds);
+    if (amount === null || loanRefusal(economy.loans, amount) !== null) return false;
+    // The worst operating result of the last three closed months (interest of the loans in it) must cover the
+    // principal of the loans there are and the whole payment of the new one, `loanCover` times.
+    const now = loansPaymentDue(economy.loans);
+    const due = loanPaymentDue(newLoan(0, amount));
+    if (this.#recentNet(ctx) - now.principal < f.loanCover * (due.interest + due.principal)) return false;
+    return ctx.dispatch({ type: 'takeLoan', amount }).ok && this.#canPay(ctx, cost);
+  }
+
+  /**
+   * A bridge loan when the funds have fallen below the reserve (`FinancePlan.loan`): enough for the reserve and six
+   * months of the last month's deficit — what a player does to stay solvent — while the debt with it stays within
+   * `BRIDGE_DEBT_MONTHS` months of taxes (a city without income gets none: it could never repay).
+   */
+  #bridgeLoan(ctx: StrategyContext): void {
+    const { economy } = ctx.state;
+    const last = economy.lastMonth;
+    if (!this.options.finance?.loan || !last || economy.funds >= this.options.reserve) return;
+    const deficit = Math.max(0, -last.operatingNet);
+    const amount = loanAmount(2 * this.options.reserve + 6 * deficit - economy.funds);
+    if (amount === null || loanRefusal(economy.loans, amount) !== null) return;
+    if (totalDebt(economy.loans) + amount > BRIDGE_DEBT_MONTHS * totalIncome(last)) return;
+    ctx.dispatch({ type: 'takeLoan', amount });
   }
 
   /** Total cost of the commands as they would apply now (streets overlap, so this is an upper bound). */
@@ -531,14 +608,18 @@ export class PlannerStrategy implements Strategy {
   #utility(ctx: StrategyContext, resource: 'power' | 'water'): boolean {
     const plan = resource === 'power' ? this.options.power : this.options.water;
     if (!plan || ctx.month < plan.fromMonth) return true;
-    const kind = resource === 'power' ? DEFAULT_POWER_KIND : DEFAULT_WATER_KIND;
     const { stats, buildings } = ctx.state;
     const count = buildings.filter((b) => producesFor(b.kind) === resource).length;
     if (resource === 'water' && !buildings.some((b) => producesFor(b.kind) === 'power')) return true;
     if (buildings.some((b) => producesFor(b.kind) === resource && b.state === 'construction')) return true;
-    const supply = resource === 'power' ? stats.powerSupply : stats.waterSupply;
+    // What the producers give at full funding: the planner lowers plant funding when power is plentiful (`plantFunding`).
+    const supply = fullSupply(ctx.state, resource);
     const demand = resource === 'power' ? stats.powerDemand : stats.waterDemand;
     if (count > 0 && supply - demand >= plan.spareShare * supply) return true;
+    // The kind that is cheapest per unit the city will draw: what it lacks now, at least what it draws already (it grows).
+    const need = Math.max(demand * (1 + plan.spareShare) - supply, demand);
+    const kinds = plan.kinds ?? utilityKindsOf(resource);
+    const kind = [...kinds].sort((a, b) => utilityScore(a, need) - utilityScore(b, need))[0]!;
     const cost = placeableSpec(kind).cost;
     if (!(count > 0 ? this.#canPayEssential(ctx, cost) : this.#canPay(ctx, cost))) return false;
     const spot = this.#utilitySpot(ctx, kind) ?? this.#newUtilitySpot(ctx, kind);
@@ -581,7 +662,7 @@ export class PlannerStrategy implements Strategy {
     if (state.buildings.some((b) => b.kind === kind)) return true;
     const spec = placeableSpec(kind);
     if (this.#recentNet(ctx) < spec.upkeep) return true;
-    if (!this.#canPay(ctx, spec.cost)) return false;
+    if (!(plan?.borrow ? this.#canPayEssential(ctx, spec.cost) : this.#canPay(ctx, spec.cost))) return false;
     const spot = this.#utilitySpot(ctx, kind) ?? this.#newUtilitySpot(ctx, kind);
     if (spot) ctx.dispatch({ type: 'placeBuilding', kind, x: spot.x, y: spot.y });
     return true;
@@ -594,9 +675,10 @@ export class PlannerStrategy implements Strategy {
   }
 
   /**
-   * One service facility where coverage is lowest (see `ServicePlan`). Returns false while a service of
-   * a city of `saveFrom` residents or more is below `saveBelow` and its facility is not affordable yet:
-   * the planner then saves up for it instead of zoning.
+   * One service facility where coverage is lowest (see `ServicePlan`): of the service's kinds the one whose best
+   * spot brings the most per § of upkeep (`#serviceChoice`). Returns false while a service of a city of `saveFrom`
+   * residents or more is below `saveBelow` and its facility is not affordable yet: the planner then saves up for it
+   * instead of zoning.
    */
   #service(ctx: StrategyContext): boolean {
     const plan = this.options.services;
@@ -604,39 +686,56 @@ export class PlannerStrategy implements Strategy {
     if (!plan || state.stats.population < plan.fromPopulation || state.stats.waterSupply === 0) return true;
     const services = allocateServices(state);
     const order = SERVICE_KINDS.map((s) => ({ s, coverage: serviceCoverage(state, s, services) }))
-      .filter((x) => x.coverage < plan.buildBelow)
+      .filter((x) => x.coverage < plan.buildBelow && !plan.skip?.includes(x.s))
       .sort((a, b) => a.coverage - b.coverage);
     const saving = (coverage: number): boolean => state.stats.population >= plan.saveFrom && coverage < plan.saveBelow;
     for (const { s, coverage } of order) {
-      const kind = defaultKindOf(s);
       // A facility still being built counts as coming coverage: wait for it.
       if (state.buildings.some((b) => serviceOfKind(b.kind) === s && b.state === 'construction')) continue;
-      // Below target funding first: raising it costs no construction.
-      // The autoplayer never funds above 100 % (the extra 20 % buys at most +10 %, P3-02).
+      // Below target funding first: raising it costs no construction (`#funding`).
       if (state.economy.funding[s] < BALANCE.funding.default) continue;
-      const spec = placeableSpec(kind);
+      const pick = this.#serviceChoice(ctx, s, services, plan);
+      if (!pick) continue;
+      const spec = placeableSpec(pick.kind);
       // The budget must carry the upkeep: the worst of the last three operating results covers it.
       if (this.#recentNet(ctx) < spec.upkeep) return true;
-      // Police has no places (P3-05): it should reach homes without full police, at least the residents a
-      // proto-2 station held times `minUse`, within half its radius (where its strength is at least half).
-      // Fire likewise (P3-06): R/C/I out of fire cover, by their residents and jobs, within the square inside
-      // its circle (its whole radius gives at least the edge strength, 50). Schools and health (P3-07): the
-      // unserved pupils or patients within the square inside the circle of its radius, at least its places
-      // times `minUse`.
-      const inside = Math.floor(spec.radius * Math.SQRT1_2);
-      const spot =
-        s === 'police' ? this.#serviceSpot(ctx, unprotectedHomes(state), kind, Math.floor(spec.radius / 2), POLICE_STATION_RESIDENTS * plan.minUse, s)
-        : s === 'fire' ? this.#serviceSpot(ctx, uncoveredBuildings(state), kind, inside, POLICE_STATION_RESIDENTS * plan.minUse, s)
-        : this.#serviceSpot(ctx, unservedOf(state, services[s]), kind, inside, spec.places * plan.minUse, s);
-      if (!spot) continue;
-      if (!this.#canPayEssential(ctx, spec.cost + (spot.block ? this.#streetsCost(ctx, spot.block) : 0))) return !saving(coverage);
-      if (spot.block && !this.#claimBlock(ctx, 'civic', false, spot.block)) return !saving(coverage);
-      ctx.dispatch({ type: 'placeBuilding', kind, x: spot.x, y: spot.y });
+      if (!this.#canPayEssential(ctx, spec.cost + (pick.block ? this.#streetsCost(ctx, pick.block) : 0))) return !saving(coverage);
+      if (pick.block && !this.#claimBlock(ctx, 'civic', false, pick.block)) return !saving(coverage);
+      ctx.dispatch({ type: 'placeBuilding', kind: pick.kind, x: pick.x, y: pick.y });
       return true;
     }
     return true;
   }
 
+  /**
+   * The kind and spot of a new facility of `service` (P3-15): for each kind its best spot (`#serviceSpot`) and what
+   * it brings there — police and fire: the residents (and jobs) of buildings it lifts to the field's mark
+   * (`lifted`); schools and clinics: the unserved pupils or patients within the square inside its radius, at most
+   * its places. A kind counts only where it brings at least `minUse` of a default facility's worth (2 500
+   * residents of a police or fire station; the places of a primary school or clinic) scaled by its upkeep; the
+   * best units per § of upkeep wins.
+   */
+  #serviceChoice(ctx: StrategyContext, service: ServiceKind, services: CityServices, plan: ServicePlan): (TileCoord & { kind: CivicKind; block: Block | null }) | null {
+    const { state } = ctx;
+    const field = service === 'police' || service === 'fire';
+    const unserved = field ? belowField(state, service) : unservedOf(state, services[service]);
+    if (unserved.length === 0) return null;
+    const base = placeableSpec(defaultKindOf(service));
+    const baseUnits = field ? STATION_RESIDENTS : base.places;
+    let best: (TileCoord & { kind: CivicKind; block: Block | null; score: number }) | null = null;
+    for (const kind of kindsOf(service)) {
+      const spec = placeableSpec(kind);
+      const inside = Math.floor(spec.radius * Math.SQRT1_2);
+      const units = field
+        ? (x: number, y: number) => lifted(state, unserved, kind, x, y)
+        : (x: number, y: number) => Math.min(spec.places, reach(unserved, x, y, spec.w, spec.h, inside));
+      const spot = this.#serviceSpot(ctx, kind, units, (baseUnits * plan.minUse * spec.upkeep) / base.upkeep, service);
+      if (!spot) continue;
+      const score = spot.units / spec.upkeep;
+      if (!best || score > best.score) best = { x: spot.x, y: spot.y, kind, block: spot.block, score };
+    }
+    return best;
+  }
 
   /** The worst operating result of the last three closed months (−∞ before three closes). */
   #recentNet(ctx: StrategyContext): number {
@@ -654,26 +753,23 @@ export class PlannerStrategy implements Strategy {
   }
 
   /**
-   * The slot of `kind`'s footprint that reaches the most unserved demand of the service: a free slot of
-   * a civic block, or the first slot of a free block (claimed as civic) when that reaches clearly more.
-   * Null when no slot reaches `minUnits`.
+   * The slot of `kind`'s footprint that brings the most (`units` of a slot): a free slot of a civic block, or the
+   * first slot of a free block (claimed as civic) when that brings clearly more. Null when no slot brings `minUnits`.
    */
   #serviceSpot(
     ctx: StrategyContext,
-    unserved: readonly Unserved[],
     kind: PlaceableKind,
-    radius: number,
+    units: (x: number, y: number) => number,
     minUnits: number,
     service: ServiceKind,
-  ): (TileCoord & { block: Block | null }) | null {
+  ): (TileCoord & { block: Block | null; units: number }) | null {
     const { w, h } = placeableSpec(kind);
-    if (unserved.length === 0) return null;
     let best: (TileCoord & { block: Block | null; units: number }) | null = null;
     for (const [id, use] of this.#uses) {
       if (use !== 'civic') continue;
       for (const slot of this.#freeSlots(ctx, this.layout.blocks[id]!.rect, w, h)) {
-        const units = reach(unserved, slot.x, slot.y, w, h, radius);
-        if (!best || units > best.units) best = { ...slot, block: null, units };
+        const n = units(slot.x, slot.y);
+        if (!best || n > best.units) best = { ...slot, block: null, units: n };
       }
     }
     let fresh: (TileCoord & { block: Block | null; units: number }) | null = null;
@@ -684,11 +780,11 @@ export class PlannerStrategy implements Strategy {
       // Civic blocks among homes, away from plants and landfills — but fire stations go where the risk is.
       const around = neighbours(this.layout, block, true).map((b) => this.#uses.get(b.id));
       if (service !== 'fire' && around.some((u) => u === 'utility' || u === 'landfill')) continue;
-      const units = reach(unserved, slot.x, slot.y, w, h, radius);
-      if (!fresh || units > fresh.units) fresh = { ...slot, block, units };
+      const n = units(slot.x, slot.y);
+      if (!fresh || n > fresh.units) fresh = { ...slot, block, units: n };
     }
     if (fresh && (!best || fresh.units > NEW_CIVIC_BLOCK_GAIN * best.units)) best = fresh;
-    return best && best.units >= minUnits ? best : null;
+    return best && best.units >= minUnits && best.units > 0 ? best : null;
   }
 
   /** Free `w × h` slots of a block rectangle on a grid of that size, row by row. */
@@ -722,37 +818,117 @@ export class PlannerStrategy implements Strategy {
   }
 
   /**
-   * Funding (`FinancePlan.trimFunding`): a service below target at reduced funding goes back up a
-   * step; while the last month ran an operating deficit, the department whose coverage stays at
-   * target at the lowest level is cut to that level.
+   * Funding (`FinancePlan`): a service department below 100 % whose coverage fell below target goes back up a
+   * step at a time; parks at `parksLow` in deficit and back at 100 % in surplus; schools and clinics at the
+   * staff funding their users need; power plants at the funding the network needs.
    */
   #funding(ctx: StrategyContext): void {
     const f = this.options.finance;
     const { state } = ctx;
-    if (!f?.trimFunding) return;
-    const { funding } = state.economy;
-    const { step, default: max } = BALANCE.funding;
-    const target = this.#target;
+    if (!f) return;
+    const { funding, history } = state.economy;
+    const { step, default: full } = BALANCE.funding;
     let services: CityServices | null = null;
     for (const s of SERVICE_KINDS) {
-      if (funding[s] >= max) continue;
+      if (funding[s] >= full) continue;
       services ??= allocateServices(state);
-      if (serviceCoverage(state, s, services) < target) ctx.dispatch({ type: 'setFunding', department: s, level: Math.min(max, funding[s] + 2 * step) });
+      if (serviceCoverage(state, s, services) < this.#target) ctx.dispatch({ type: 'setFunding', department: s, level: Math.min(full, funding[s] + 2 * step) });
     }
-    const last = state.economy.lastMonth;
-    if (!last || last.operatingNet >= 0) return;
-    let best: { s: ServiceKind; level: number; saving: number } | null = null;
-    for (const s of SERVICE_KINDS) {
-      let upkeep = 0;
-      for (const b of state.buildings) if (serviceOfKind(b.kind) === s) upkeep += placeableSpec(b.kind as PlaceableKind).upkeep;
-      if (upkeep === 0) continue;
-      let level = funding[s];
-      while (level - step >= step && serviceCoverage(withFunding(state, s, level - step), s) >= target) level -= step;
-      if (level === funding[s]) continue;
-      const saving = (funding[s] - level) * upkeep;
-      if (!best || saving > best.saving) best = { s, level, saving };
+    if (f.trimFunding && state.buildings.some(isParkBuilding)) {
+      const recent = history.slice(-3);
+      const last = state.economy.lastMonth;
+      if (last && last.operatingNet < 0 && funding.parks > f.parksLow) ctx.dispatch({ type: 'setFunding', department: 'parks', level: f.parksLow });
+      else if (funding.parks < full && recent.length === 3 && recent.every((m) => m.operatingNet > 0)) ctx.dispatch({ type: 'setFunding', department: 'parks', level: full });
     }
-    if (best) ctx.dispatch({ type: 'setFunding', department: best.s, level: best.level });
+    if (f.buildingFunding) this.#facilityFunding(ctx, f.placesMargin);
+    if (f.plantFunding) this.#plantFunding(ctx);
+  }
+
+  /**
+   * Each working school and clinic at the lowest staff funding (50–100 %, step 5) whose places hold its users with
+   * `margin` to spare: raised at once when short, lowered only by 10 points or more (no monthly flutter).
+   */
+  #facilityFunding(ctx: StrategyContext, margin: number): void {
+    const { state } = ctx;
+    const services = allocateServices(state);
+    const { step, default: full } = BALANCE.buildingFunding;
+    for (const s of ['education', 'health'] as const) {
+      for (const f of services[s].facilities) {
+        if (f.status !== 'working') continue;
+        const b = getBuilding(state, f.id);
+        if (!b) continue;
+        const kind = b.kind as CivicKind;
+        let level: number = full;
+        for (let l = FACILITY_FUNDING_FLOOR; l < full; l += step) {
+          if (servicePlaces(kind, l) >= f.users * (1 + margin)) {
+            level = l;
+            break;
+          }
+        }
+        if (level > b.funding || level <= b.funding - 2 * step) ctx.dispatch({ type: 'setBuildingFunding', id: b.id, funding: level });
+      }
+    }
+  }
+
+  /**
+   * The power plants (not the waste-to-energy plant: its funding is what it burns) at the lowest common funding
+   * (50–100 %, step 5) that gives the network its demand with the power plan's spare share.
+   */
+  #plantFunding(ctx: StrategyContext): void {
+    const { state } = ctx;
+    const spare = this.options.power?.spareShare ?? 0.2;
+    let full = 0;
+    let fixed = 0;
+    const plants = [];
+    for (const b of state.buildings) {
+      if (b.state !== 'active') continue;
+      if (burnsWaste(b.kind)) fixed += b.output;
+      else if (producesFor(b.kind) === 'power') {
+        plants.push(b);
+        full += placeableSpec(b.kind as UtilityKind).output?.amount ?? 0;
+      }
+    }
+    if (full === 0) return;
+    const { step, default: top } = BALANCE.buildingFunding;
+    const share = (state.stats.powerDemand * (1 + spare) - fixed) / full;
+    const level = Math.min(top, Math.max(FACILITY_FUNDING_FLOOR, Math.ceil((share * 100) / step) * step));
+    for (const b of plants) if (b.funding !== level) ctx.dispatch({ type: 'setBuildingFunding', id: b.id, funding: level });
+  }
+
+  /** Ordinances the planner enacted, in order (the last is repealed first). */
+  readonly #enacted: OrdinanceId[] = [];
+
+  /** One ordinance a decision (see `OrdinancePlan`), or the repeal of the last one after three deficit months. */
+  #ordinances(ctx: StrategyContext): void {
+    const plan = this.options.ordinances;
+    const { state } = ctx;
+    if (!plan || state.stats.population < plan.fromPopulation) return;
+    const recent = state.economy.history.slice(-3);
+    if (recent.length === 3 && recent.every((m) => m.operatingNet < 0)) {
+      const id = this.#enacted.pop();
+      if (id && isEnacted(state, id)) ctx.dispatch({ type: 'repealOrdinance', id });
+      return;
+    }
+    const wanted: OrdinanceId[] = [];
+    const homes = homeMeans(state);
+    if (homes.crime > plan.crimeAbove) wanted.push('curfew', 'neighborhood_watch', 'youth_sports');
+    if (homes.health < plan.healthBelow) wanted.push('cpr_training', 'free_clinics');
+    if (this.#landfillRoom(ctx) < plan.landfillMonths * cityGenerationMilli(state) / BALANCE.waste.fixedPoint) {
+      wanted.push('paper_reduction', 'tire_recycling', 'trash_presort');
+    }
+    if (fireHazard(state).hotspots.length > 0) wanted.push('smoke_detectors');
+    const net = this.#recentNet(ctx);
+    for (const id of wanted) {
+      if (!ordinanceAvailability(state, id).available) continue;
+      if (net < plan.cover * ordinanceCost(state, id) || !this.#canPay(ctx, ordinanceNumbers(id).enact)) return;
+      if (ctx.dispatch({ type: 'enactOrdinance', id }).ok) this.#enacted.push(id);
+      return;
+    }
+  }
+
+  /** Room left in the landfills and in the unzoned land of the planner's landfill blocks, units. */
+  #landfillRoom(ctx: StrategyContext): number {
+    return wasteCapacities(ctx.state).landfillFree + this.#landfillLandLeft(ctx) * BALANCE.sanitation.landfill.capacityPerTile;
   }
 
   /** Tiles of the claimed landfill blocks not zoned landfill yet. */
@@ -830,7 +1006,44 @@ const UPZONE_CAPPED = 0.4;
 /** A new civic block is claimed only if its slot reaches this many times the best existing slot. */
 const NEW_CIVIC_BLOCK_GAIN = 1.5;
 /**
- * The residents a police station is worth to the planner (P3-05: no places any more): what the proto-2
- * station held (2 500), so a new one is built where it reaches `minUse` of that without full police.
+ * The residents a police or fire station is worth to the planner (P3-05, P3-06: no places any more): what the
+ * proto-2 station held (2 500), so a new one is built where it lifts `minUse` of that (scaled by its upkeep).
  */
-const POLICE_STATION_RESIDENTS = 2500;
+const STATION_RESIDENTS = 2500;
+/** The most debt a bridge loan may bring, in months of the last month's taxes. */
+const BRIDGE_DEBT_MONTHS = 12;
+/** The lowest building funding the planner sets (schools, clinics, power plants), percent. */
+const FACILITY_FUNDING_FLOOR = 50;
+
+/** A loan amount for `lack` §: whole steps of 5 000 from 5 000 up (null above the largest loan). */
+function loanAmount(lack: number): number | null {
+  const { step, min, max } = BALANCE.loans;
+  const amount = Math.max(min, Math.ceil(lack / step) * step);
+  return amount > max ? null : amount;
+}
+
+/** What the producers of `resource` give at full funding (what is left to gain before building another). */
+function fullSupply(state: GameState, resource: 'power' | 'water'): number {
+  let sum = 0;
+  for (const b of state.buildings) {
+    if (b.state === 'active' && producesFor(b.kind) === resource) sum += producerSupply(state, { ...b, funding: BALANCE.buildingFunding.default }, resource);
+  }
+  if (resource === 'power') for (const b of state.buildings) if (b.state === 'active' && burnsWaste(b.kind)) sum += b.output;
+  return sum;
+}
+
+/** Mean crime (after the police) and health of the active homes, by residents. */
+function homeMeans(state: GameState): { crime: number; health: number } {
+  const crime = cityCrime(state).byId;
+  let residents = 0;
+  let c = 0;
+  let h = 0;
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || b.kind !== 'R') continue;
+    const n = capacityOf('R', stageKeyOf(b));
+    residents += n;
+    c += n * (crime.get(b.id) ?? 0);
+    h += n * b.health;
+  }
+  return residents === 0 ? { crime: 0, health: 100 } : { crime: c / residents, health: h / residents };
+}

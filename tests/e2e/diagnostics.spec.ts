@@ -129,9 +129,9 @@ test('the inspector of a fire station and of a landfill tile: status, field, upk
   // A station's upkeep is by its funding slider in the building window (P3-13).
   await expect(info.getByTestId('building-funding-upkeep')).toHaveText(`$${details.upkeep}/mo`);
   await expect(info.getByTestId('info-overloaded')).toHaveCount(0);
-  // The primary school at (53, 35) gives all it has while homes in its reach go short: the overload marker's
-  // rule (demo-64 as regrown by P3-10) — more users than places, its grade below 5.
-  await clickTile(page, { x: 53, y: 35 });
+  // The primary school at (48, 35) gives all it has while homes in its reach go short: the overload marker's
+  // rule (demo-64 as regrown by P3-15) — more users than places, its grade below 5.
+  await clickTile(page, { x: 48, y: 35 });
   await expect(info.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
   const school = (await snapshot(page)).selected!.building!;
   expect(school.kind).toBe('primary_school');
@@ -142,7 +142,7 @@ test('the inspector of a fire station and of a landfill tile: status, field, upk
   await expect(info.getByTestId('info-facility')).toContainText('Takes pupils from homes within 24 tiles of its centre');
   // A police station (P3-05): no places and no overload — the strength at its centre and the radius of
   // its field.
-  await clickTile(page, { x: 53, y: 33 });
+  await clickTile(page, { x: 46, y: 33 });
   await expect(info.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
   const police = (await snapshot(page)).selected!.building!;
   expect(police.kind).toBe('police_station');
@@ -214,7 +214,9 @@ test('alerts: one per cause, not every month; recovery is summed up; a funding f
   const stopped = (await snapshot(page)).notifications.filter((n) => n.key === 'facilities_stopped');
   // One alert for the cause, however many stations it stops.
   expect(stopped).toHaveLength(1);
-  expect(stopped[0]!.params).toMatchObject({ reason: 'unfunded', count: await countKind(page, 'police_station') });
+  // Every police building: stations and kiosks (the P3-15 player builds both).
+  const police = (await countKind(page, 'police_station')) + (await countKind(page, 'police_post')) + (await countKind(page, 'police_headquarters'));
+  expect(stopped[0]!.params).toMatchObject({ reason: 'unfunded', count: police });
   // Months go by with the station still unfunded: no new alert for it — one entry in the log.
   await advance(page, 90);
   expect((await snapshot(page)).notifications.filter((n) => n.key === 'facilities_stopped')).toHaveLength(1);

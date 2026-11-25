@@ -46,6 +46,12 @@ const PRESETS = {
     shares: { R: 0.3, C: 0.6, I: 0.1 },
     startBlocks: ['R', 'C', 'C', 'R', 'C', 'C', 'I', 'R', 'C', 'C'],
   },
+  'no-fire': {
+    ...REASONABLE,
+    name: 'no-fire',
+    description: 'reasonable without fire stations (the fire target of PLAN §6)',
+    services: { ...REASONABLE.services!, skip: ['fire'] },
+  },
   'industry-next-to-homes': {
     ...REASONABLE,
     name: 'industry-next-to-homes',
@@ -72,8 +78,10 @@ const PRESETS = {
   demo: {
     ...REASONABLE,
     name: 'demo',
-    description: 'reasonable, plus a recycling center from 4 000 residents, a waste-to-energy plant from 6 000, two plazas a civic block, homes from the third ring medium (the demo city)',
-    waste: { ...REASONABLE.waste!, recyclingFrom: 4000, wasteToEnergyFrom: 6000 },
+    description:
+      'reasonable, plus a recycling center from 4 000 residents, a waste-to-energy plant from 6 000 (on a loan if need be), ' +
+      'two plazas a civic block, homes from the third ring medium (the demo city)',
+    waste: { ...REASONABLE.waste!, recyclingFrom: 4000, wasteToEnergyFrom: 6000, borrow: true },
     parks: { fromPopulation: 2500, perCivicBlock: 2, spare: 1000 },
     suburbs: { fromRing: 3, density: 'medium' },
   },
