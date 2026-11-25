@@ -59,6 +59,7 @@ test('palettes: a kind of each new family for the price in its tile and tooltip'
 });
 
 test('budget: ordinances enacted and repealed with their buttons, a loan from the presets, the marks of the sliders', async ({ page }) => {
+  test.slow(); // demo-64, a month close and four budget tabs on software WebGL: 50–80 s under a full run (P3-17)
   const errors = await boot(page, '?load=fixture:demo-64&speed=0&autosave=0');
   await page.getByTestId('open-budget').click();
   await expect(page.getByTestId('budget-panel')).toBeVisible();

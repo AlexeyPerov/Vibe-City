@@ -51,9 +51,9 @@ export default defineConfig({
     },
     {
       // `npm run build` + `npm run preview`: what players get (IndexedDB saves, `?debug=1` for the API).
-      // The player scenarios of both prototypes and the continuity of saves run on both projects (P2-14).
+      // The main player scenarios of the three prototypes run on both projects (P2-14, P3-17).
       name: 'preview',
-      testMatch: ['**/*-preview.spec.ts', '**/main-scenario.spec.ts', '**/city-scenario.spec.ts', '**/continuity.spec.ts'],
+      testMatch: ['**/*-preview.spec.ts', '**/main-scenario.spec.ts', '**/city-scenario.spec.ts', '**/economy-scenario.spec.ts'],
       metadata: { build: 'static' },
       use: { ...chromium, baseURL: previewURL, storageState: returningPlayer(previewURL) },
     },

@@ -140,6 +140,7 @@ test.describe('at 1280×800', () => {
   });
 
   test('demo-64: each zone as the snapshot says; high industry taxes become the driver, the fix opens the budget', async ({ page }) => {
+    test.slow(); // demo-64, three demand panels and the budget on software WebGL: 40–70 s under a full run (P3-17)
     const errors = collectConsoleErrors(page);
     await gotoGame(page, '?load=fixture:demo-64&speed=0&autosave=0');
     await page.getByTestId('demand-bar-I').click();

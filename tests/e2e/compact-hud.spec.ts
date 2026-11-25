@@ -142,9 +142,11 @@ test.describe('at 1024×640', () => {
     await expect(menu).toBeFocused();
 
     // A taller window has the room: the panel of twelve buttons is back.
+    // The media query's change comes with the next frame, and the first frame of the larger canvas is the slowest:
+    // under a full run each click here already waits 4–8 s for a SwiftShader frame of demo-64 (P3-17 trace).
     await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(menu).toHaveCount(0);
-    await expect(page.getByTestId('overlay-toggle').getByTestId('overlay-police')).toBeVisible();
+    await expect(menu).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByTestId('overlay-toggle').getByTestId('overlay-police')).toBeVisible({ timeout: 30_000 });
     expect(errors).toEqual([]);
   });
 
