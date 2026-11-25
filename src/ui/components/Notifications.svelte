@@ -143,7 +143,7 @@
       onBudget(f.tab);
       return;
     }
-    pickTool({ bridge, tools }, f.tool, f.map);
+    pickTool({ bridge, tools }, f.tool, f.map, f.view);
     if (n.tile) bridge.focusTile(n.tile);
     if (logOpen) onCloseLog();
   }

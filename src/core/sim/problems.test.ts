@@ -3,7 +3,7 @@ import { BALANCE } from '../config/balance.ts';
 import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, placeableSpec } from '../config/civic.ts';
 import type { CityProblem, CoverageGap } from '../contracts.ts';
 import { hashState } from '../hash.ts';
-import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { isZoneKey, ZoneType, type AllocatedService } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
@@ -11,6 +11,7 @@ import { setZone } from '../world/density.ts';
 import { idx } from '../world/world.ts';
 import { coverageField, footprintStrength } from './coverage-field.ts';
 import { diagnosticsContext } from './diagnostics.ts';
+import { forecast } from './forecast.ts';
 import { civic, troubleTown } from './diagnostics-fixtures.ts';
 import { capacityOf } from './economy.ts';
 import { hasRoadAccess, stageRequires } from './growth-rules.ts';
@@ -565,5 +566,152 @@ describe('police in the city summary (P3-05: a field, no places)', () => {
     stampPlaceable(state, 'police_post', 29, 20);
     stampPlaceable(state, 'police_post', 28, HIGHWAY_ROW + 1);
     expect(problems(state).filter((p) => p.service === 'police' || p.code === 'facility_not_working')).toEqual([]);
+  });
+});
+
+describe('the causes of P3-14: strikes, hotspots without fire cover, blackouts, loans', () => {
+  /** Houses by the highway with power and water (as `police in the city summary`). */
+  function town(): { state: GameState; near: Building; far: Building } {
+    const state = blankGame();
+    stampPlant(state);
+    stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
+    const near = lot(state, 4, HIGHWAY_ROW + 1, { level: 3 });
+    const far = lot(state, 29, HIGHWAY_ROW + 1, { level: 3 });
+    recomputeUtilities(state);
+    state.stats.population = 5000;
+    return { state, near, far };
+  }
+
+  it('a striking department is one entry: its buildings, the people it serves, the funding tab as the fix', () => {
+    const { state, near, far } = town();
+    const post = stampPlaceable(state, 'police_post', 2, HIGHWAY_ROW + 1);
+    expect(problems(state).some((p) => p.code === 'department_strike')).toBe(false);
+    state.economy.strikes.police = { untilTick: state.tick + 1 + 5 * BALANCE.time.daysPerMonth };
+    const list = problems(state);
+    const strike = find(list, 'department_strike', { service: 'police' });
+    // The kiosk without the strike reaches the near house only: that is who loses police strength.
+    expect(strike).toMatchObject({
+      severity: 'warning',
+      count: 1,
+      affected: people(near),
+      exampleTile: idx(state.world, post.x, post.y),
+      actions: [{ kind: 'funding', department: 'police' }],
+      detail: { months: 5, funding: 100 },
+    });
+    expect(people(far)).toBeGreaterThan(0);
+    // The far house out of reach: while the police strike, their funding comes first (it shrinks every radius).
+    expect(find(list, 'service_out_of_range', { service: 'police' })).toMatchObject({
+      count: 1,
+      actions: [{ kind: 'funding', department: 'police' }, { kind: 'build', target: 'police_station' }],
+      detail: { homes: 1, residents: people(far), funding: 100, strike: 1 },
+    });
+    // Ranked with the other warnings by people, one entry per department (its own key).
+    expect(list.filter((p) => causeKey(p) === causeKey(strike))).toHaveLength(1);
+    const warnings = list.filter((p) => p.severity === 'warning' && !p.cityWide);
+    for (let k = 1; k < warnings.length; k++) expect(warnings[k - 1]!.affected).toBeGreaterThanOrEqual(warnings[k]!.affected);
+
+    // No strike, funding below 100 %: building one closer first, the funding after.
+    state.economy.strikes.police = null;
+    post.funding = 60;
+    expect(find(problems(state), 'service_out_of_range', { service: 'police' }).actions).toEqual([
+      { kind: 'build', target: 'police_station' },
+      { kind: 'funding', department: 'police' },
+    ]);
+    post.funding = 100;
+    expect(find(problems(state), 'service_out_of_range', { service: 'police' }).actions).toEqual([{ kind: 'build', target: 'police_station' }]);
+    state.economy.strikes.police = { untilTick: state.tick + 1 + 5 * BALANCE.time.daysPerMonth };
+    // Schools strike over places: build more of them or fund their staff; the grade is in the detail.
+    stampPlaceable(state, 'primary_school', 6, HIGHWAY_ROW + 3);
+    state.economy.strikes.education = { untilTick: state.tick + 1 + 18 * BALANCE.time.daysPerMonth };
+    const school = find(problems(state), 'department_strike', { service: 'education' });
+    expect(school.actions).toEqual([
+      { kind: 'build', target: 'primary_school' },
+      { kind: 'funding', department: 'education' },
+    ]);
+    expect(school.detail.months).toBe(18);
+    expect(school.detail.grade).toBeGreaterThanOrEqual(0);
+    expect(causeKey(school)).not.toBe(causeKey(strike));
+    // A department with no finished building has nothing to strike with.
+    state.buildings.splice(state.buildings.indexOf(post), 1);
+    state.buildingIndex.delete(post.id);
+    expect(problems(state).some((p) => p.code === 'department_strike' && p.service === 'police')).toBe(false);
+  });
+
+  it('a hotspot without fire cover names its buildings; a station in reach, a site or fires off end it', () => {
+    const { state, near, far } = town();
+    const ctx = diagnosticsContext(state);
+    // A hotspot around the near house (the fire hazard of the moment, with one made-up hotspot).
+    const hot = { tile: idx(state.world, near.x, near.y), x: near.x, y: near.y, tiles: 60, chance: 0.12 };
+    const withHotspot = { ...ctx, hazard: { ...ctx.hazard, hotspots: [hot] } };
+    const list = cityProblems(state, withHotspot);
+    const entry = find(list, 'fire_hotspot');
+    expect(entry).toMatchObject({
+      severity: 'warning',
+      service: null,
+      count: 1,
+      affected: people(near),
+      amount: 1,
+      exampleTile: idx(state.world, near.x, near.y),
+      actions: [{ kind: 'build', target: 'fire_station' }],
+      detail: { hotspots: 1, chance: 12, tiles: 60 },
+    });
+    expect(people(far)).toBeGreaterThan(0);
+    // Its own cause next to fire protection out of reach (same fix, another key).
+    expect(causeKey(entry)).not.toBe(causeKey(find(list, 'service_missing', { service: 'fire' })));
+    // Fires off: nothing can burn.
+    state.options.localFires = false;
+    expect(cityProblems(state, withHotspot).some((p) => p.code === 'fire_hotspot')).toBe(false);
+    state.options.localFires = true;
+    // A fire station being built by it will cover it: left out, as service gaps leave out sites.
+    const site = stampPlaceable(state, 'fire_station', 6, HIGHWAY_ROW + 3, { state: 'construction', readyAt: 45 });
+    expect(cityProblems(state, withHotspot).some((p) => p.code === 'fire_hotspot')).toBe(false);
+    // Built, it reaches the house: covered.
+    site.state = 'active';
+    const covered = diagnosticsContext(state);
+    expect(footprintStrength(covered.fire, near)).toBeGreaterThan(0);
+    expect(cityProblems(state, { ...covered, hazard: { ...covered.hazard, hotspots: [hot] } }).some((p) => p.code === 'fire_hotspot')).toBe(false);
+  });
+
+  it('working plants short of the demand: the power entry is a rolling blackout', () => {
+    const state = blankGame();
+    roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
+    const plant = stampPlant(state);
+    for (let y = HIGHWAY_ROW + 1; y <= 20; y++) for (const x of [9, 11]) lot(state, x, y, { level: 3, kind: 'I' });
+    recomputeUtilities(state);
+    expect(state.stats.powerSupply).toBeGreaterThanOrEqual(state.stats.powerDemand);
+    expect(problems(state).find((p) => p.code === 'power_shortage')?.detail.blackout ?? 0).toBe(0);
+    plant.funding = 1;
+    recomputeUtilities(state);
+    expect(state.stats.powerSupply).toBeGreaterThan(0);
+    expect(state.stats.powerSupply).toBeLessThan(state.stats.powerDemand);
+    expect(find(problems(state), 'power_shortage')).toMatchObject({ severity: 'warning', detail: { blackout: 1 }, actions: [{ kind: 'build', target: DEFAULT_POWER_KIND }] });
+  });
+
+  it('a forecast below zero because of the loans is "loan unaffordable" — one cause with the deficit', () => {
+    const state = blankGame();
+    stampPlant(state);
+    expect(run(state, { type: 'takeLoan', amount: 200_000 }).result.ok).toBe(true);
+    // Funds just enough for the rest of the year without the loan payments: the payments take them below zero.
+    const f = forecast(state);
+    let net = 0;
+    let worst = 0;
+    for (const m of f.months) {
+      net += m.taxes + m.gambling - (m.operatingExpenses - m.interest);
+      worst = Math.min(worst, net);
+    }
+    state.economy.funds = -worst + 10;
+    const loan = find(problems(state), 'loan_unaffordable');
+    expect(loan).toMatchObject({ cityWide: true, severity: 'warning', actions: [{ kind: 'budget', tab: 'loan' }, { kind: 'budget', tab: 'forecast' }] });
+    expect(loan.detail.loans).toBe(1);
+    expect(loan.detail.payment).toBeGreaterThan(0);
+    expect(problems(state).some((p) => p.code === 'forecast_deficit')).toBe(false);
+    // Short even without the payments: the deficit itself, the same cause (key) as before.
+    state.economy.funds = -worst - f.months.reduce((s, m) => s + m.interest + m.principal, 0) - 10_000;
+    if (state.economy.funds < 0) state.economy.funds = 1;
+    const deficit = find(problems(state), 'forecast_deficit');
+    expect(causeKey(deficit)).toBe(causeKey(loan));
+    expect(problems(state).some((p) => p.code === 'loan_unaffordable')).toBe(false);
+    // City-wide entries first.
+    expect(problems(state)[0]!.code).toBe('forecast_deficit');
   });
 });

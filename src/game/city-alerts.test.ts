@@ -159,3 +159,74 @@ describe('CityAlerts (P2-11)', () => {
     expect(alerts.fire(state, { buildingId: house.id, tile, outcome: 'extinguished', cause: 'hotspot', chance: 0.25, flammability: 80, strength: 120, extinguishChance: 0.95 }).key).toBe('fire_extinguished');
   });
 });
+
+describe('hotspots appear (P3-14): announced by the session, not repeated while they last', () => {
+  /** A month later with these hotspots (centre tiles) in the fire hazard. */
+  function closeWith(alerts: CityAlerts, state: GameState, centres: readonly [number, number][]): Alert[] {
+    state.tick += DAYS;
+    const ctx = diagnosticsContext(state);
+    const w = state.world.width;
+    const hotspots = centres.map(([x, y]) => ({ tile: y * w + x, x, y, tiles: 50, chance: 0.1 }));
+    return alerts.monthClosed(state, { ...ctx, hazard: { ...ctx.hazard, hotspots } });
+  }
+
+  it('a new place toasts once with its tile and cover; the same place, shifted or back within the cooldown, is quiet', () => {
+    const state = calmTown();
+    const alerts = new CityAlerts();
+    const ctx = diagnosticsContext(state);
+    const w = state.world.width;
+    // At the load a hotspot at (12, 10) is the silent baseline.
+    alerts.reset(state, { ...ctx, hazard: { ...ctx.hazard, hotspots: [{ tile: 10 * w + 12, x: 12, y: 10, tiles: 50, chance: 0.1 }] } });
+    expect(closeWith(alerts, state, [[12, 10]])).toEqual([]);
+    // A second one far away: one alert, the tile of the new one, no fire station there.
+    const fresh = closeWith(alerts, state, [[12, 10], [28, 28]]);
+    expect(fresh).toEqual([{ key: 'hotspot_appeared', severity: 'warning', params: { hotspots: 1, tiles: 50, chance: 10, covered: 0 }, tile: 28 * w + 28 }]);
+    // It lasts (its centre moves a tile as buildings change): quiet.
+    expect(closeWith(alerts, state, [[12, 10], [29, 28]])).toEqual([]);
+    // Gone and back within the cooldown: quiet.
+    expect(closeWith(alerts, state, [[12, 10]])).toEqual([]);
+    expect(closeWith(alerts, state, [[12, 10], [28, 28]])).toEqual([]);
+    // Gone for a whole cooldown: news again.
+    for (let k = 0; k < COOLDOWN; k++) expect(closeWith(alerts, state, [])).toEqual([]);
+    expect(keys(closeWith(alerts, state, [[28, 28]]))).toEqual(['hotspot_appeared']);
+    // In the police station's town: the near hotspot is covered only if a fire station reaches it — none does.
+    const two = closeWith(alerts, state, [[28, 28], [2, 28], [28, 2]]);
+    expect(two).toHaveLength(1);
+    expect(two[0]!.params.hotspots).toBe(2);
+  });
+
+  it('a hotspot a fire station reaches says so; with local fires off nothing is announced', () => {
+    const state = calmTown();
+    civic(state, 'fire_station', 11, 14);
+    const alerts = started(state);
+    const near = closeWith(alerts, state, [[12, 12]]);
+    expect(near).toHaveLength(1);
+    expect(near[0]!.params.covered).toBe(1);
+    state.options.localFires = false;
+    const off = new CityAlerts();
+    off.reset(state, diagnosticsContext(state));
+    expect(closeWith(off, state, [[25, 25]])).toEqual([]);
+  });
+
+  it('a deficit the loans make is the forecast slot, with the number of loans for its text', () => {
+    const state = calmTown();
+    const ctx = diagnosticsContext(state);
+    const loan = {
+      code: 'loan_unaffordable' as const,
+      severity: 'warning' as const,
+      cityWide: true,
+      service: null,
+      reason: null,
+      affected: 0,
+      count: 0,
+      amount: 0,
+      exampleTile: null,
+      actions: [],
+      detail: { month: 3, funds: -500, loans: 2 },
+    };
+    expect(alertConditions(state, ctx, [loan])).toEqual([
+      { slot: 'forecast', raise: true, measure: 0, key: 'forecast_deficit', params: { month: 3, funds: -500, loans: 2 }, tile: null },
+    ]);
+    expect(alertConditions(state, ctx, [{ ...loan, code: 'forecast_deficit' }])[0]!.params.loans).toBe(0);
+  });
+});

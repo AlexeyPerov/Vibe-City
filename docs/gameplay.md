@@ -77,7 +77,8 @@ a wind turbine, gas, coal and oil plants; the water palette a water tower and a 
 - A water pump or tower runs on power: 3 MWh for a pump, 1 for a tower. Without power it pumps nothing.
 - **Power short of demand: a rolling blackout.** For a month, enough of the city goes dark to bring use
   under what the plants make, and the next month another part does. At 90 % of the power it needs, no
-  building stays dark two months in a row. A pump in the dark part leaves its water off too.
+  building stays dark two months in a row. A pump in the dark part leaves its water off too. City issues names the blackout and the
+  inspector of a dark building says *Dark this month*.
 - **Water short of demand:** the buildings farthest from the pumps go dry first.
 - A power plant's output follows its own funding up to 100 % (50 % gives half). Above 100 % it gives no
   more. At 0 % it makes nothing.
@@ -143,7 +144,8 @@ in two rows):
   8.5 % a year in equal payments: $123 a month per $10,000. Before you take it the tab shows the payment,
   the total cost and the **overpayment** (all the interest, about half the amount), a chart of the
   payments by year (interest and principal) and the whole schedule. Loans being repaid are listed with
-  what is still owed.
+  what is still owed. Loans cannot be repaid early: if their payments are what takes the forecast below zero,
+  City issues says so and its button opens this tab.
 - **Forecast** — a 12-month forecast assuming no growth and the current taxes and funding, plus the month
   your funds would go below zero.
 - **History** — charts and a table of up to 120 closed months.

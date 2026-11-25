@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte';
   import type { IconName } from './icons.ts';
   import InfoSection from './InfoSection.svelte';
+  import TermBreakdown from './TermBreakdown.svelte';
 
   /**
    * Services, indicators and street waste of a home or workplace (P2-11). `shortage`: while the penalty
@@ -75,7 +76,18 @@
         <dd class="num" data-testid="info-health">{t.towards(info.health.value, info.health.target)}</dd>
       {/if}
     </dl>
-    {#if info.hotspot && info.fireRisk !== null}<p class="small warn" data-testid="info-hotspot">{t.hotspot(info.hotspot)}</p>{/if}
+    {#if info.crimeParts}
+      {@const c = info.crimeParts}
+      <TermBreakdown id="crime-breakdown" toggle={t.crimeToggle} rows={t.crimeRows(c)} total={{ label: t.crimeTotal, value: `${c.crime}` }} note={t.crimeNote(c)} />
+    {/if}
+    {#if info.fireParts && info.fireRisk !== null}
+      {@const f = info.fireParts}
+      <TermBreakdown id="fire-breakdown" toggle={t.fireToggle} rows={t.fireRows(f)} total={{ label: t.fireTotal, value: `${f.total}` }} note={t.fireNote(f)} />
+    {/if}
+    {#if info.hotspot && info.fireRisk !== null}
+      <p class="small warn" data-testid="info-hotspot">{t.hotspot(info.hotspot)}</p>
+      <p class={['small', (info.fireParts?.strength ?? 0) > 0 ? 'good' : 'bad']} data-testid="info-hotspot-cover">{t.hotspotCover(info.fireParts?.strength ?? 0)}</p>
+    {/if}
   </InfoSection>
 {/if}
 
@@ -167,6 +179,10 @@
     margin-top: 2px;
     color: var(--hud-muted);
     font-size: 12px;
+  }
+
+  .small.good {
+    color: var(--hud-good);
   }
 
   .small.bad {

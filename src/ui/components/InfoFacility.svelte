@@ -12,6 +12,7 @@
   const status = $derived(building.status ?? 'working');
   const department = $derived(f?.department ?? (park ? 'parks' : null));
   const fix = $derived(t.fix(status));
+  const striking = $derived(status === 'working' && (building.funding?.strikeState ?? null) !== null);
   const unit = $derived(f?.service ? units[f.service] : building.kind === 'recycling_center' ? t.recyclingUnits : t.wasteUnits);
   /** Need in its reach that other buildings of the service serve: served here + there + unserved = in reach. */
   const others = $derived(
@@ -20,8 +21,9 @@
 </script>
 
 <section aria-label={t.status} data-testid="info-facility" data-status={status}>
-  <p class={['status', status === 'working' ? 'good' : status === 'construction' ? 'warn' : 'bad']} data-testid="info-status">
-    {t.statusText(status, department)}
+  <!-- A working building of a striking department works at 20 %: said at the top (P3-14), the date by its funding. -->
+  <p class={['status', status === 'working' ? (striking ? 'warn' : 'good') : status === 'construction' ? 'warn' : 'bad']} data-testid="info-status">
+    {striking ? t.statusStrike : t.statusText(status, department)}
   </p>
   {#if fix}<p class="fix" data-testid="info-fix">{fix}</p>{/if}
   <dl>

@@ -5,7 +5,16 @@
 
 import { BALANCE } from '../../core/config/balance.ts';
 import type { BuildTarget, CityProblem, ProblemAction, StoppedReason } from '../../core/contracts.ts';
-import type { BacklogView, BuildingService, DensityLimit, LandfillDiagnostics, ParkDiagnostics, ShortageView } from '../../core/sim/diagnostics.ts';
+import type {
+  BacklogView,
+  BuildingService,
+  CrimeBreakdown,
+  DensityLimit,
+  FlammabilityBreakdown,
+  LandfillDiagnostics,
+  ParkDiagnostics,
+  ShortageView,
+} from '../../core/sim/diagnostics.ts';
 import type { DesirabilityTerms } from '../../core/sim/fields.ts';
 import type { Hotspot } from '../../core/sim/fires.ts';
 import type { MapKind, MapView } from '../../core/sim/maps.ts';
@@ -195,7 +204,65 @@ function serviceLine(s: BuildingService): string {
   }
 }
 
+/** One row of a breakdown in the inspector: a term, its value as shown, and whether it raises or lowers the result. */
+export interface BreakdownRow {
+  key: string;
+  label: string;
+  value: string;
+  tone: 'up' | 'down' | 'plain';
+}
+
+const one = (v: number): string => v.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const factor = (v: number): string => `×${v.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+
+/** Crime terms (P3-14): for a home what it breeds, for a workplace its district; then what the police prevent. */
+function crimeRows(c: CrimeBreakdown): BreakdownRow[] {
+  const rows: BreakdownRow[] = [];
+  if (c.source === 'home') {
+    rows.push({ key: 'criminality', label: `Criminality at education ${formatCount(c.education ?? 0)}`, value: `${one(c.criminality ?? 0)}%`, tone: 'up' });
+    if ((c.unemployment ?? 0) >= 0.05) rows.push({ key: 'unemployment', label: 'Unemployment in the city', value: `+${one(c.unemployment ?? 0)}%`, tone: 'up' });
+    if (Math.abs(c.ordinance - 1) > 1e-9) rows.push({ key: 'ordinance', label: 'Ordinances', value: factor(c.ordinance), tone: c.ordinance < 1 ? 'down' : 'up' });
+    rows.push({ key: 'raw', label: `Before the police (${BALANCE.crime.fullScale}% = 100)`, value: one(c.raw), tone: 'plain' });
+  } else {
+    rows.push({ key: 'raw', label: `Homes within ${BALANCE.crime.district} tiles, before the police`, value: one(c.raw), tone: 'up' });
+  }
+  rows.push(
+    c.strength > 0
+      ? { key: 'police', label: `Police strength ${strengthText(c.strength)}`, value: `−${Math.round(c.prevented * 100)}%`, tone: 'down' }
+      : { key: 'police', label: 'No police strength here', value: 'none', tone: 'plain' },
+  );
+  return rows;
+}
+
+/** Flammability terms (P3-14): the building's own, street waste, water, abandonment, ordinances. */
+function fireRows(f: FlammabilityBreakdown): BreakdownRow[] {
+  const F = BALANCE.fire;
+  const rows: BreakdownRow[] = [{ key: 'base', label: 'Its kind and stage', value: formatCount(f.base), tone: 'plain' }];
+  if (f.waste >= 0.5) rows.push({ key: 'waste', label: 'Street waste', value: `+${formatCount(Math.round(f.waste))}`, tone: 'up' });
+  if (f.noWater) rows.push({ key: 'water', label: 'No water', value: factor(F.noWater), tone: 'up' });
+  if (f.abandoned) rows.push({ key: 'abandoned', label: 'Abandoned', value: factor(F.abandoned), tone: 'up' });
+  if (Math.abs(f.ordinance - 1) > 1e-9) rows.push({ key: 'ordinance', label: 'Ordinances', value: factor(f.ordinance), tone: f.ordinance < 1 ? 'down' : 'up' });
+  return rows;
+}
+
 export const inspectorTexts = {
+  /** "Why this crime?" (P3-14). */
+  crimeToggle: (open: boolean): string => (open ? 'Hide where it comes from' : 'Why this crime?'),
+  crimeRows,
+  crimeTotal: 'Crime now',
+  crimeNote: (c: CrimeBreakdown): string =>
+    c.strength > 0
+      ? `Police prevent up to ${Math.round(SUPPRESSION_MAX * 100)}% of crime, the most from strength ${BALANCE.crime.suppression.full}; jobs and schools lower what homes breed.`
+      : `No police station reaches it: build one within reach. Jobs and schools lower what homes breed.`,
+  /** "Why this flammability?" (P3-14). */
+  fireToggle: (open: boolean): string => (open ? 'Hide where it comes from' : 'Why this flammability?'),
+  fireRows,
+  fireTotal: `Flammability, of ${BALANCE.fire.max}`,
+  fireNote: (f: FlammabilityBreakdown): string =>
+    f.strength > 0
+      ? `Fire strength ${strengthText(f.strength)} here puts out ${Math.round(f.putOut * 100)}% of fires. From ${BALANCE.fire.hotspot.threshold} a building counts towards a hotspot.`
+      : `No fire station reaches it: a fire here burns it out. From ${BALANCE.fire.hotspot.threshold} a building counts towards a hotspot.`,
+
   density: 'Density',
   densityValue: (d: DensityLimit): string =>
     d.density === 'none'
@@ -217,6 +284,9 @@ export const inspectorTexts = {
   /** The fire hotspot a building lies in (P3-06): its flammable tiles and its fire chance a month. */
   hotspot: (h: Hotspot): string =>
     `In a fire hotspot: ${formatCount(h.tiles)} tiles of flammability ${BALANCE.fire.hotspot.threshold}+ within ${BALANCE.fire.hotspot.radius}, a fire there ${Math.round(h.chance * 100)}% a month`,
+  /** Under the hotspot line (P3-14): whether a fire station would put its fire out. */
+  hotspotCover: (strength: number): string =>
+    strength > 0 ? 'A fire station reaches it: most fires here are put out' : 'No fire station reaches it: a fire here burns it out — build one nearby',
   education: 'Education',
   health: 'Health',
   /** "52 → 85": now and where the monthly step takes it. */
@@ -250,6 +320,8 @@ export const inspectorTexts = {
         : status === 'unfunded'
           ? `Not working: ${department ? departmentNames[department] : 'its'} funding is 0%`
           : `Not working: ${stopReasons[status as StoppedReason]}`,
+  /** A working building whose department strikes (P3-14). */
+  statusStrike: `On strike: working at ${Math.round(BALANCE.strikes.efficiency * 100)}%`,
   fix: (status: string): string | null =>
     status === 'no_road' ? 'Build a road to it'
     : status === 'no_power' ? 'Build a power plant'
@@ -434,6 +506,47 @@ function shortageBody(p: CityProblem, what: 'power' | 'water'): string {
   return `${who.charAt(0).toUpperCase()}${who.slice(1)} ${network}`;
 }
 
+/** Who strikes, as the strike notifications name them. */
+const strikers: Record<ServiceKind, string> = { police: 'Police', fire: 'Firefighters', education: 'Teachers', health: 'Health workers' };
+
+/** `department_strike`: what it costs, why it started and how long it may last. */
+function strikeBody(p: CityProblem): string {
+  const d = p.detail;
+  const service = p.service ?? 'police';
+  const [, many] = serviceBuilding[service];
+  const left = (d.months ?? 0) > 0 ? ` for up to ${months(d.months ?? 0)} more` : '';
+  const works = `Its ${plural(p.count, 'building works', 'buildings work')} at ${Math.round(BALANCE.strikes.efficiency * 100)}%${left}`;
+  if (service === 'police' || service === 'fire') {
+    const what = service === 'police' ? 'police strength' : 'fire cover';
+    return `${works}: ${what} shrinks for ${formatCount(p.affected)} residents and jobs. The cause is funding at ${formatCount(d.funding ?? 0)}%: back to ${
+      BALANCE.strikes.endFunding
+    }% or more ends it sooner.`;
+  }
+  const grade = ((d.grade ?? 0) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return `${works}, with fewer places for ${formatCount(p.affected)} residents. The cause is too few places: the grade is ${grade} of 5; more ${many} or staff funding bring it to ${BALANCE.strikes.endGrade} and end it sooner.`;
+}
+
+/** Police and fire out of reach (P3-14): homes first — they breed crime, and their residents lose the most. */
+function fieldGap(p: CityProblem): string {
+  const homes = p.detail.homes ?? 0;
+  const workplaces = p.count - homes;
+  const parts: string[] = [];
+  if (homes > 0) parts.push(`${plural(homes, 'home', 'homes')} (${plural(p.detail.residents ?? 0, 'resident', 'residents')})`);
+  if (workplaces > 0) parts.push(plural(workplaces, 'workplace', 'workplaces'));
+  const who = parts.join(' and ') || 'Nobody';
+  const what = p.service === 'police' ? 'get no police strength: crime there is not held down' : 'get no fire cover: a fire there burns the building out';
+  return `${who.charAt(0).toUpperCase()}${who.slice(1)} ${what}`;
+}
+
+/** Police and fire out of reach: the funding and a strike shrink every station's radius (P3-05, P3-14). */
+function fieldFix(p: CityProblem): string {
+  const funding = p.detail.funding ?? 100;
+  const strike = (p.detail.strike ?? 0) > 0;
+  if (strike) return `A strike and funding at ${formatCount(funding)}% shrink every station's reach: fund them first, or build one closer.`;
+  if (funding < 100) return `Funding at ${formatCount(funding)}% shrinks every station's reach: raise it, or build one closer.`;
+  return 'Build one closer.';
+}
+
 function problemTitle(p: CityProblem): string {
   const d = p.detail;
   switch (p.code) {
@@ -441,6 +554,12 @@ function problemTitle(p: CityProblem): string {
       return 'The city is in debt';
     case 'forecast_deficit':
       return `Funds go below zero in ${months(d.month ?? 0)}`;
+    case 'loan_unaffordable':
+      return `Loan payments take funds below zero in ${months(d.month ?? 0)}`;
+    case 'department_strike':
+      return `${strikers[p.service ?? 'police']} on strike`;
+    case 'fire_hotspot':
+      return (p.amount ?? 0) > 1 ? 'Fire hotspots without fire cover' : 'Fire hotspot without fire cover';
     case 'service_over_capacity':
       return `${serviceNames[p.service ?? 'police']}: no places left`;
     case 'service_out_of_range':
@@ -452,7 +571,7 @@ function problemTitle(p: CityProblem): string {
     case 'no_road_access':
       return 'Buildings without a road';
     case 'power_shortage':
-      return (d.without ?? 0) > 0 ? 'Buildings without power' : 'Growth waits for power';
+      return (d.blackout ?? 0) > 0 ? 'Rolling blackout' : (d.without ?? 0) > 0 ? 'Buildings without power' : 'Growth waits for power';
     case 'water_shortage':
       return (d.without ?? 0) > 0 ? 'Buildings without water' : 'Growth waits for water';
     case 'utility_not_working':
@@ -482,13 +601,27 @@ function problemBody(p: CityProblem): string {
       return `Funds are ${formatMoney(d.funds ?? 0)}: nothing can be built. Raise taxes, cut funding or take the loan.`;
     case 'forecast_deficit':
       return `With today’s taxes, funding and buildings, funds reach ${formatMoney(d.funds ?? 0)} then. A forecast, not a promise.`;
+    case 'loan_unaffordable':
+      return `${plural(d.loans ?? 0, 'loan takes', 'loans take')} ${formatMoney(d.payment ?? 0)} this month; with today’s taxes and funding, funds reach ${formatMoney(
+        d.funds ?? 0,
+      )} then — without the payments they would not. Raise taxes or cut funding until the loans are paid off; a new loan only adds payments.`;
+    case 'department_strike':
+      return strikeBody(p);
+    case 'fire_hotspot': {
+      const more = (d.hotspots ?? 0) - p.amount;
+      return `${plural(p.count, 'building', 'buildings')} in ${plural(p.amount, 'hotspot', 'hotspots')} of flammable buildings have no fire station in reach: a fire there (up to ${formatCount(
+        d.chance ?? 0,
+      )}% a month) burns the building out.${more > 0 ? ` ${plural(more, 'more hotspot is', 'more hotspots are')} in reach of a station.` : ''} Build a fire station by them.`;
+    }
     case 'service_over_capacity':
       return `${formatCount(p.amount)} ${unit} go unserved within reach of a working ${one}: nearer buildings took all its places. ${
         p.actions.some((a) => a.kind === 'funding') ? `More funding or another ${one} adds places.` : `Funding is at 100%: another ${one} adds places.`
       }`;
     case 'service_out_of_range':
+      if (p.service === 'police' || p.service === 'fire') return `${fieldGap(p)} — ${many} elsewhere do not reach them. ${fieldFix(p)}`;
       return `${formatCount(p.amount)} ${unit} have no ${one} within reach — ${many} elsewhere do not help them. Build one closer.`;
     case 'service_missing':
+      if (p.service === 'police' || p.service === 'fire') return `${fieldGap(p)}, and the city has no ${one} yet. Build the first one among them.`;
       return `${formatCount(p.amount)} ${unit} need a ${one}, and the city has none yet. Build the first one among them.`;
     case 'facility_not_working':
       return `${plural(p.count, 'building does', 'buildings do')} not work: ${stopReasons[p.reason ?? 'no_road']}. Upkeep is still paid.`;
@@ -530,7 +663,7 @@ function problemBody(p: CityProblem): string {
 function actionLabel(a: ProblemAction): string {
   if (a.kind === 'build') return buildTargets[a.target];
   if (a.kind === 'funding') return `${departmentNames[a.department]} funding`;
-  return a.tab === 'forecast' ? 'Open the forecast' : 'Open the budget';
+  return a.tab === 'forecast' ? 'Open the forecast' : a.tab === 'loan' ? 'Open the loans' : 'Open the budget';
 }
 
 export const problemTexts = {
@@ -547,7 +680,9 @@ export const problemTexts = {
   problemTitle,
   problemBody,
   affected: (p: CityProblem): string =>
-    p.code === 'facility_not_working'
+    p.code === 'department_strike'
+      ? `${plural(p.count, 'building', 'buildings')} · ${formatCount(p.affected)} ${p.service === 'education' || p.service === 'health' ? 'residents' : 'residents and jobs'} served`
+      : p.code === 'facility_not_working'
       ? `${plural(p.count, 'building', 'buildings')} · ${formatCount(p.affected)} residents and jobs left without service`
       : p.code === 'utility_not_working'
         ? `${plural(p.count, 'building', 'buildings')}${p.affected > 0 ? ` · ${formatCount(p.affected)} residents and jobs short of ${utilityResources(p.detail)}` : ''}`
@@ -637,10 +772,16 @@ export const alertTexts: Record<AlertKey, (p: NotificationParams) => Notificatio
     str(p, 'risk') === 'fire'
       ? { title: 'High fire risk', body: `${formatCount(num(p, 'percent'))}% of residents and jobs are in buildings at fire risk ${ALERT_LEVEL} or more. Fire stations, water and waste collection lower it.` }
       : { title: 'High crime', body: `${formatCount(num(p, 'percent'))}% of residents and jobs are in buildings with crime ${ALERT_LEVEL} or more. Police stations and jobs lower it.` },
-  forecast_deficit: (p) => ({
-    title: 'Deficit ahead',
-    body: `With today’s taxes and funding, funds go below zero in ${months(num(p, 'month'))}. See the forecast in the Budget.`,
-  }),
+  forecast_deficit: (p) =>
+    num(p, 'loans') > 0
+      ? {
+          title: 'Loan payments outrun the budget',
+          body: `With today’s taxes and funding, the payments of ${plural(num(p, 'loans'), 'loan', 'loans')} take funds below zero in ${months(num(p, 'month'))}. Raise taxes or cut funding until they are paid off.`,
+        }
+      : {
+          title: 'Deficit ahead',
+          body: `With today’s taxes and funding, funds go below zero in ${months(num(p, 'month'))}. See the forecast in the Budget.`,
+        },
   recovered: (p) => ({
     title: 'Back to normal',
     body: `Resolved: ${str(p, 'items').split(',').filter(Boolean).map(recoveredItem).join(', ')}.`,
@@ -654,4 +795,11 @@ export const alertTexts: Record<AlertKey, (p: NotificationParams) => Notificatio
     body: `A fire in ${kindNames[str(p, 'kind') as BuildingKind] ?? 'a building'} was put out by the fire station in reach; the building stands.`,
   }),
   funds_recovered: (p) => ({ title: 'Funds back above zero', body: `Funds: ${formatMoney(num(p, 'funds'))}. Building is possible again.` }),
+  hotspot_appeared: (p) => ({
+    title: num(p, 'hotspots') > 1 ? 'New fire hotspots' : 'New fire hotspot',
+    body:
+      `${formatCount(num(p, 'tiles'))} tiles of flammable buildings now stand close together: a fire may break out there (${formatCount(num(p, 'chance'))}% a month)` +
+      (num(p, 'hotspots') > 1 ? `, and in ${plural(num(p, 'hotspots') - 1, 'more new hotspot', 'more new hotspots')}` : '') +
+      (num(p, 'covered') > 0 ? '. A fire station reaches it: most fires there are put out.' : '. No fire station reaches all of it: a fire there burns buildings out.'),
+  }),
 };

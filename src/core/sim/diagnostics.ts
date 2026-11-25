@@ -35,9 +35,10 @@ import { isParkBuilding, parkCap, parkEffectAt, parkEffectOf, parkFields, parkTe
 import { facilityGrade, withinRadius } from './service-allocation.ts';
 import { ordinanceFactor } from './ordinances.ts';
 import { coverageField, coverageSource, footprintStrength, sourceStrengthAt, stationFactor, type CoverageField, type CoverageService } from './coverage-field.ts';
-import { extinguishChance, fireHazard, hotspotOf, type FireHazard, type Hotspot } from './fires.ts';
+import { baseFlammability, extinguishChance, fireHazard, hotspotOf, type FireHazard, type Hotspot } from './fires.ts';
 import { allocateServices, allocationFacility, facilityShortages, facilityStatus, type CityServices, type FacilityShortage } from './services.ts';
-import { cityCrime, cityRisks, educationTarget, healthTarget, suppression, wasteHealthExtra, type BuildingRisk, type CityCrime } from './social.ts';
+import { cityCrime, cityRisks, criminality, educationTarget, healthTarget, suppression, unemploymentCrime, wasteHealthExtra, type BuildingRisk, type CityCrime } from './social.ts';
+import { hasResource } from './utilities.ts';
 import { strikeFactor } from './funding.ts';
 import { penaltyRamp } from './social-field.ts';
 import { streetWastePressure } from './waste-effects.ts';
@@ -231,6 +232,86 @@ export function backlogOf(state: GameState, b: Building): BacklogView {
   };
 }
 
+/**
+ * Where a building's crime comes from (GAME_DESIGN proto-3 §10, AP-05, AP-06; the inspector, P3-14) — the terms of
+ * `cityCrime`. A home breeds its own: criminality by its education plus the unemployment points, times the
+ * ordinances, on the index scale (`crime.fullScale` % = 100); a shop or factory carries the mean of the homes within
+ * `crime.district` tiles. Then the police strength on its footprint prevents a share of it.
+ */
+export interface CrimeBreakdown {
+  source: 'home' | 'district';
+  /** Home: criminality percent of its residents by its education (`criminality`), and the education it reads. */
+  criminality: number | null;
+  education: number | null;
+  /** Home: percentage points the city's unemployment adds (`unemploymentCrime`). */
+  unemployment: number | null;
+  /** `ordinanceFactor(state, 'crime')`. */
+  ordinance: number;
+  /** Index before the police (a home's own, a workplace's district mean), unrounded. */
+  raw: number;
+  /** Police strength on the footprint, and the share of crime it prevents (0..`crime.suppression.max`). */
+  strength: number;
+  prevented: number;
+  /** Crime 0..100 after the police: what the maps and the risks read. */
+  crime: number;
+}
+
+/** Where a building's flammability comes from (P3-06; the inspector, P3-14): the terms of `flammabilityOf`. */
+export interface FlammabilityBreakdown {
+  /** By kind and stage (`fire.flammability`). */
+  base: number;
+  /** Street waste above the harmless backlog adds this many points (before the factors). */
+  waste: number;
+  /** It gets no water: × `fire.noWater`. */
+  noWater: boolean;
+  abandoned: boolean;
+  /** `ordinanceFactor(state, 'flammability')`. */
+  ordinance: number;
+  /** Flammability now, 0..`fire.max`, whole (the inspector's value). */
+  total: number;
+  /** Fire strength on the footprint and the share of fires it puts out. */
+  strength: number;
+  putOut: number;
+}
+
+/** The crime terms of an active R/C/I (`null` otherwise), from the `cityCrime` of `ctx`. */
+export function crimeBreakdown(state: GameState, ctx: DiagnosticsContext, b: Building): CrimeBreakdown | null {
+  const raw = ctx.crime.raw.get(b.id);
+  const crime = ctx.crime.byId.get(b.id);
+  if (raw === undefined || crime === undefined) return null;
+  const strength = ctx.crime.strength.get(b.id) ?? 0;
+  const home = b.kind === 'R';
+  return {
+    source: home ? 'home' : 'district',
+    criminality: home ? criminality(b.education) : null,
+    education: home ? b.education : null,
+    unemployment: home ? unemploymentCrime(state.stats.unemployment) : null,
+    ordinance: ctx.crime.ordinance,
+    raw,
+    strength,
+    prevented: suppression(strength),
+    crime,
+  };
+}
+
+/** The flammability terms of a finished building (`null` while it is being built), from `ctx`'s hazard and fire field. */
+export function flammabilityBreakdown(state: GameState, ctx: DiagnosticsContext, b: Building): FlammabilityBreakdown | null {
+  if (b.state === 'construction') return null;
+  const F = BALANCE.fire;
+  const backlog = backlogOf(state, b);
+  const strength = footprintStrength(ctx.fire, b);
+  return {
+    base: baseFlammability(b),
+    waste: backlog.units > backlog.free ? backlog.fireRisk * F.wastePerPoint : 0,
+    noWater: !hasResource(state.world, b, 'water'),
+    abandoned: b.state === 'abandoned',
+    ordinance: ordinanceFactor(state, 'flammability'),
+    total: Math.round(ctx.hazard.flammability.get(b.id) ?? 0),
+    strength,
+    putOut: extinguishChance(strength),
+  };
+}
+
 /** The proto-2 view of a home or workplace. */
 export interface ZoneDiagnostics {
   /** The four services while active; empty otherwise. */
@@ -242,6 +323,10 @@ export interface ZoneDiagnostics {
   flammability: number | null;
   /** The fire hotspot its footprint lies in, if any (P3-06). */
   hotspot: Hotspot | null;
+  /** Where its crime comes from (P3-14); `null` unless active. */
+  crimeParts: CrimeBreakdown | null;
+  /** Where its flammability comes from (P3-14); `null` while it is being built. */
+  fireParts: FlammabilityBreakdown | null;
   /** R only, while active: the value and the target it moves to each month. */
   education: { value: number; target: number } | null;
   health: { value: number; target: number } | null;
@@ -262,6 +347,8 @@ export function zoneDiagnostics(state: GameState, ctx: DiagnosticsContext, b: Bu
     fireRisk: risk?.fireRisk ?? null,
     flammability: b.state === 'construction' ? null : Math.round(ctx.hazard.flammability.get(b.id) ?? 0),
     hotspot: b.state === 'construction' ? null : hotspotOf(ctx.hazard, b),
+    crimeParts: active ? crimeBreakdown(state, ctx, b) : null,
+    fireParts: flammabilityBreakdown(state, ctx, b),
     education: home ? { value: b.education, target: educationTarget(cover('education')) } : null,
     health: home ? { value: b.health, target: healthTarget(cover('health'), pollution, wasteHealthExtra(b), ordinanceFactor(state, 'healthTarget')) } : null,
     backlog: backlogOf(state, b),

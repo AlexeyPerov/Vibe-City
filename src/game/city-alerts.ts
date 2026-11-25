@@ -11,8 +11,15 @@
 // each last fired — lives in the page session, not in the GameState: the alerts change nothing in the
 // simulation, so saves and hashes stay as they are (P2-D27). After a load or a new city the current
 // state is the silent baseline: only changes from there are announced.
+//
+// Fire hotspots (P3-14): the core's `fire_hotspot` repeats on its cooldown while a hotspot lasts — it has no
+// memory of last month (P3-D23). The session announces a hotspot when it appears instead (`hotspot_appeared`):
+// one whose centre is not within the hotspot radius of one seen in the last `cooldownMonths` months; a hotspot
+// that comes and goes in one place stays quiet. The bridge drops the core's notice (one cause, one toast).
 
 import { BALANCE } from '../core/config/balance.ts';
+import { footprintStrength, strengthAt } from '../core/sim/coverage-field.ts';
+import { hotspotBuildings, type Hotspot } from '../core/sim/fires.ts';
 import type { CityProblem, LocalFireReport } from '../core/contracts.ts';
 import type { NotificationSeverity } from '../core/events.ts';
 import { monthIndexOf } from '../core/sim/clock.ts';
@@ -33,6 +40,7 @@ export const ALERTS = {
   fire_damaged: { severity: 'warning' },
   fire_extinguished: { severity: 'info' },
   funds_recovered: { severity: 'info' },
+  hotspot_appeared: { severity: 'warning' },
 } as const satisfies Record<string, { severity: NotificationSeverity }>;
 
 export type AlertKey = keyof typeof ALERTS;
@@ -139,9 +147,11 @@ export function alertConditions(state: GameState, ctx: DiagnosticsContext, probl
       const months = p.detail.months ?? 0;
       if (months >= R.landfillMonths.hold) continue;
       out.push({ slot: 'landfill', raise: months < R.landfillMonths.raise, measure: 0, key: 'landfill_filling', params: { months, tiles: p.count }, tile: null });
-    } else if (p.code === 'forecast_deficit') {
+    } else if (p.code === 'forecast_deficit' || p.code === 'loan_unaffordable') {
+      // One cause in two phases (`causeKey`): `loans` tells the toast the payments are what take funds below zero.
       const month = p.detail.month ?? 12;
-      out.push({ slot: 'forecast', raise: month <= R.forecastMonths, measure: 0, key: 'forecast_deficit', params: { month, funds: p.detail.funds ?? 0 }, tile: null });
+      const params = { month, funds: p.detail.funds ?? 0, loans: p.code === 'loan_unaffordable' ? (p.detail.loans ?? 0) : 0 };
+      out.push({ slot: 'forecast', raise: month <= R.forecastMonths, measure: 0, key: 'forecast_deficit', params, tile: null });
     }
   }
   // A full landfill with waste on the street is the same cause as one filling up: it stays on.
@@ -164,6 +174,8 @@ export class CityAlerts {
   /** Month index each slot last toasted, and last was on (it ended in that month's close). */
   readonly #lastFired = new Map<string, number>();
   readonly #lastOn = new Map<string, number>();
+  /** Centre tile of every hotspot seen in the last `cooldownMonths` months → the month it was last seen. */
+  readonly #hotspots = new Map<number, number>();
   #funds = 0;
 
   /** The silent baseline: what is on now is not announced, only what changes from here. */
@@ -172,6 +184,8 @@ export class CityAlerts {
     this.#lastFired.clear();
     this.#lastOn.clear();
     for (const c of alertConditions(state, ctx)) this.#watched.set(c.slot, { announced: false, measure: c.measure });
+    this.#hotspots.clear();
+    this.#newHotspots(state, ctx, monthIndexOf(state.tick));
     this.#remember(state);
   }
 
@@ -213,10 +227,41 @@ export class CityAlerts {
     // Recoveries of one month go in one summary: `items` lists their slots (`overload:police`, `street_waste`, …).
     if (recovered.length > 0) out.push(alert('recovered', { items: recovered.join(',') }, null));
 
+    const hot = this.#hotspotAlert(state, ctx, month);
+    if (hot) out.push(hot);
+
     const { funds } = state.economy;
     if (this.#funds < 0 && funds >= 0) out.push(alert('funds_recovered', { funds }, null));
     this.#remember(state);
     return out;
+  }
+
+  /**
+   * The hotspots of now that appeared (none seen near them within the cooldown), and every hotspot of now
+   * remembered as seen this month; with local fires off there are none (nothing can burn).
+   */
+  #newHotspots(state: GameState, ctx: DiagnosticsContext, month: number): Hotspot[] {
+    const cooldown = ALERT_RULES.cooldownMonths;
+    for (const [tile, seen] of this.#hotspots) if (month - seen >= cooldown) this.#hotspots.delete(tile);
+    if (!state.options.localFires) return [];
+    const { width } = state.world;
+    const r2 = BALANCE.fire.hotspot.radius * BALANCE.fire.hotspot.radius;
+    const known = [...this.#hotspots.keys()].map((tile) => ({ x: tile % width, y: Math.floor(tile / width) }));
+    const fresh = ctx.hazard.hotspots.filter((h) => !known.some((k) => (k.x - h.x) ** 2 + (k.y - h.y) ** 2 <= r2));
+    for (const h of ctx.hazard.hotspots) this.#hotspots.set(h.tile, month);
+    return fresh;
+  }
+
+  /** One alert for the hotspots that appeared at this close: the most dangerous of them, how many, and its cover. */
+  #hotspotAlert(state: GameState, ctx: DiagnosticsContext, month: number): Alert | null {
+    const fresh = this.#newHotspots(state, ctx, month);
+    const h = fresh.reduce<Hotspot | null>((best, x) => (!best || x.chance > best.chance || (x.chance === best.chance && x.tiles > best.tiles) ? x : best), null);
+    if (!h) return null;
+    // Uncovered: a building of its disc no fire station reaches — a fire there burns it out (the summary's rule).
+    const buildings = hotspotBuildings(state, h);
+    const uncovered = buildings.length === 0 ? strengthAt(ctx.fire, h.x, h.y) <= 0 : buildings.some((b) => footprintStrength(ctx.fire, b) <= 0);
+    const params = { hotspots: fresh.length, tiles: h.tiles, chance: Math.round(h.chance * 100), covered: uncovered ? 0 : 1 };
+    return alert('hotspot_appeared', params, h.tile);
   }
 
   /** One local fire of the month (at most `fire.maxPerMonth` a month, P3-06: no cooldown needed). */

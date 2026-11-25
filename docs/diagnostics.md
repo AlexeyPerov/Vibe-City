@@ -57,14 +57,23 @@ Each condition is ticked or crossed, with its numbers. The list runs in the orde
 nothing is crossed, it shows the monthly chance to grow.
 
 Below the checklist, foldable sections show:
-- each service (served, no places left, out of reach…);
-- crime, fire risk, education and health (now → where they are heading);
+- each service (served, no places left, out of reach…); police and fire as the strength of their field
+  on the building and the share of crime or fires it stops;
+- crime, fire risk, flammability, education and health (now → where they are heading);
+- *Why this crime?*: for a home, the criminality its education gives, what unemployment adds and the
+  ordinances; for a shop or factory, the homes around it; then the share the police strength prevents;
+- *Why this flammability?*: its kind and stage, street waste, no water, abandonment and the ordinances;
+- a fire hotspot it stands in, and whether a fire station reaches it;
 - street waste;
 - *Why this value?*, which breaks desirability down into every term.
 
+A building cut off by a rolling blackout says so in the checklist (*Dark this month*), with the months
+left before it loses its stage.
+
 For other tiles the panel shows:
 - **a public building**: whether it works and why not, its funding, its capacity, how much of the need
-  in its reach it serves, and its upkeep;
+  in its reach it serves, and its upkeep; police, fire, schools, health and power plants have their own
+  funding sliders here, and the strike of their department in words;
 - **a park**: how much it adds to the lots around it;
 - **a landfill tile**: how much it holds and when its zone can be removed.
 
@@ -78,16 +87,25 @@ Warnings come first, then notes; within each, the causes that affect the most re
 first.
 
 The list covers:
-- a service with no places left, out of reach or not built yet;
+- a department **on strike**: its buildings, the people it serves and why it struck (funding below 100 %
+  for police and fire, too few places for schools and health);
+- a **fire hotspot without fire cover**: the buildings in it that no fire station reaches;
+- homes and workplaces **without police strength** or fire cover, homes counted first; when the
+  department is underfunded or on strike, its funding is offered as a fix too;
+- a service with no places left (schools and health), out of reach or not built yet;
 - buildings stopped for lack of a road, power, water or funding;
+- a **rolling blackout** (plants make less power than the city uses), or buildings without power or water;
 - power plants and pumps that do not work (no road, no power for a pump, a plant at 0 % funding);
 - waste with nowhere to go;
 - full landfills;
 - density limits;
-- a coming deficit.
+- a coming deficit, or **loan payments the budget cannot carry** (the forecast goes below zero only
+  because of them).
 
-*Show* flies the camera to the worst place and inspects it. The action button picks the right tool
-(with its map) or opens the budget.
+*Show* flies the camera to the worst place and inspects it — for a strike, one of the department's
+buildings, with its funding and strike. The action button picks the right tool with its map (a fire
+station opens the fire map on its *Hazard* view for a hotspot) or opens the budget on its tab (Funding
+for a strike, Loans for unaffordable loans).
 
 While you build a fix, the list folds into a small *Fixing* bar. After each building, the bar shows the
 new count of residents and jobs affected, or *Resolved* once the cause is gone. Leave the tool or press
@@ -100,8 +118,15 @@ notifications have a fix button that picks the tool and its map.
 
 Changes in the city are announced once per cause, not once per house. Examples: a service running out
 of places, buildings stopping, waste piling up, a fire, a deficit ahead. The month's end also reports a
-department going on strike and back to work, a fire hotspot, a rolling blackout and a loan paid off. They are not repeated while they
-last unless the number doubles, and their end is summed up in one "Back to normal".
+department going on strike and back to work, a rolling blackout and a loan paid off. A **new fire
+hotspot** is announced when it appears, not again while it lasts or when it comes back to the same place
+within six months. Other causes are not repeated while they last unless the number doubles, and their end
+is summed up in one "Back to normal".
+
+One cause is one toast: a newer notice replaces the older one — a strike that ended replaces the strike
+that started, a rolling blackout the "Buildings need power" hint. The fix buttons: Funding for a police or
+fire strike, more schools or clinics for theirs, a fire station on the Hazard map for a hotspot, a power
+plant for a blackout, the Loans tab when loan payments take funds below zero.
 
 Notifications remember what they have announced only for the open session. After a load, what was
 already wrong shows in City issues, not as a notification.

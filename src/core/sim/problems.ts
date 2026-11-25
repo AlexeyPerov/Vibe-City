@@ -40,8 +40,10 @@ import {
   type GrowthBlockCode,
   type ZoneBuilding,
 } from './growth-rules.ts';
-import { coverageSource, footprintStrength, sourceStrengthAt, type CoverageSource } from './coverage-field.ts';
-import { centreDistance2, withinRadius } from './service-allocation.ts';
+import { coverageSource, footprintStrength, sourceBox, sourceStrengthAt, stationFactor, type CoverageSource } from './coverage-field.ts';
+import { hotspotBuildings, type Hotspot } from './fires.ts';
+import { fundingOf } from './funding.ts';
+import { allocationGrade, centreDistance2, withinRadius } from './service-allocation.ts';
 import { facilityStatus } from './services.ts';
 import { shortageFactor } from './social-field.ts';
 import { consumptionFactor, hasResource, inNetwork, producerSupply, spareCapacity, type Resource } from './utilities.ts';
@@ -117,12 +119,31 @@ function cityWideProblems(state: GameState): CityProblem[] {
     const f = forecast(state);
     if (f.firstNegative !== null) {
       const month = f.months[f.firstNegative]!;
-      out.push(
-        problem(
-          { code: 'forecast_deficit', severity: 'warning', actions: [{ kind: 'budget', tab: 'forecast' }], detail: { month: f.firstNegative + 1, funds: month.closingFunds } },
-          true,
-        ),
-      );
+      const detail = { month: f.firstNegative + 1, funds: month.closingFunds };
+      // The loan payments until that month (interest and principal): without them it would not go below zero —
+      // the loans are what the city cannot afford (P3-14). One cause with the deficit: `causeKey` joins them.
+      let payments = 0;
+      for (let k = 0; k <= f.firstNegative; k++) payments += f.months[k]!.interest + f.months[k]!.principal;
+      const loans = state.economy.loans.length;
+      if (loans > 0 && payments > 0 && month.closingFunds + payments >= 0) {
+        const first = f.months[0]!;
+        out.push(
+          problem(
+            {
+              code: 'loan_unaffordable',
+              severity: 'warning',
+              actions: [
+                { kind: 'budget', tab: 'loan' },
+                { kind: 'budget', tab: 'forecast' },
+              ],
+              detail: { ...detail, loans, payment: first.interest + first.principal, payments },
+            },
+            true,
+          ),
+        );
+      } else {
+        out.push(problem({ code: 'forecast_deficit', severity: 'warning', actions: [{ kind: 'budget', tab: 'forecast' }], detail }, true));
+      }
     }
   }
   return out;
@@ -202,6 +223,9 @@ function fieldProblems(
   const range = new Tally();
   const field = fieldOf(ctx, service);
   let idle: IdleStation[] | null = null;
+  // Homes among them (P3-14: homes breed crime, so homes without police are the cause), and their residents.
+  let homes = 0;
+  let residents = 0;
   for (const b of state.buildings) {
     if (b.state !== 'active' || !isZoneKey(b.kind) || !hasRoadAccess(state, b)) continue;
     const strength = service === 'police' ? (ctx.crime.strength.get(b.id) ?? footprintStrength(field, b)) : footprintStrength(field, b);
@@ -210,11 +234,32 @@ function fieldProblems(
     const reason = idleStationFor(b, (idle ??= idleStations(state, service, stopped)));
     if (reason === 'construction') continue;
     if (reason) byReason.get(reason)!.add(state, b, people, 0);
-    else range.add(state, b, people, people);
+    else {
+      range.add(state, b, people, people);
+      if (b.kind === 'R') {
+        homes += 1;
+        residents += people;
+      }
+    }
   }
   if (range.count === 0) return [];
   const any = state.buildings.some((b) => serviceOfKind(b.kind) === service);
-  return [problem({ code: any ? 'service_out_of_range' : 'service_missing', severity, service, tally: range, actions: [{ kind: 'build', target: defaultKindOf(service) }] })];
+  // Funding below 100 % and a strike shrink every station's radius (P3-05): raising the funding is a fix too,
+  // the first one while the department strikes (P3-14).
+  const funding = any ? departmentLevel(state, service) : 100;
+  const strike = state.economy.strikes[service] ? 1 : 0;
+  const fund: ProblemAction[] = any && (funding < 100 || strike === 1) ? [{ kind: 'funding', department: service }] : [];
+  const build: ProblemAction = { kind: 'build', target: defaultKindOf(service) };
+  return [
+    problem({
+      code: any ? 'service_out_of_range' : 'service_missing',
+      severity,
+      service,
+      tally: range,
+      actions: strike === 1 ? [...fund, build] : [build, ...fund],
+      detail: { homes, residents, funding, strike },
+    }),
+  ];
 }
 
 function serviceProblems(state: GameState, ctx: DiagnosticsContext, stopped: readonly Stopped[], byReason: Map<StoppedReason, Tally>): CityProblem[] {
@@ -275,6 +320,116 @@ function stoppedProblems(state: GameState, stopped: readonly Stopped[], byReason
     out.push(problem({ code: 'facility_not_working', severity: 'warning', reason, tally, actions, detail: { buildings: people.count } }));
   }
   return out;
+}
+
+/**
+ * People a police or fire department serves while it strikes: the active R/C/I whose footprint its working
+ * stations would reach at their funding without the strike (`stationFactor` with strike 1) — what the strike
+ * takes away from them (P3-14).
+ */
+function fieldDepartmentTally(state: GameState, service: FieldService): Tally {
+  const { width, height, building } = state.world;
+  const needsRoad = BALANCE.coverage.noRoad[service] !== 1;
+  const reached = new Set<number>();
+  for (const f of state.buildings) {
+    if (f.state !== 'active' || !isCivicKind(f.kind) || serviceOfKind(f.kind) !== service) continue;
+    const road = needsRoad ? hasRoadAccess(state, f) : true;
+    const source = coverageSource(f.kind, f, stationFactor(f.kind, fundingOf(state, f), 1, road), f.id);
+    if (!source) continue;
+    const box = sourceBox(source, width, height);
+    for (let y = box.y0; y <= box.y1; y++) {
+      for (let x = box.x0; x <= box.x1; x++) {
+        const id = building[y * width + x] ?? 0;
+        if (id !== 0 && !reached.has(id) && sourceStrengthAt(source, x, y) > 0) reached.add(id);
+      }
+    }
+  }
+  const tally = new Tally();
+  for (const id of [...reached].sort((a, b) => a - b)) {
+    const b = state.buildingIndex.get(id);
+    if (b && b.state === 'active' && isZoneKey(b.kind)) tally.add(state, b, 0, 0);
+  }
+  return tally;
+}
+
+/**
+ * Departments on strike (P3-02, P3-14): one entry a striking department, its finished buildings the count and
+ * the first of them the place to look (its building window shows the strike and its funding). Police and fire
+ * strike over funding below 100 %: the Funding tab fixes it. Schools and health strike over too few places: more
+ * of them, or more staff funding.
+ */
+function strikeProblems(state: GameState, ctx: DiagnosticsContext): CityProblem[] {
+  const out: CityProblem[] = [];
+  const nextTick = state.tick + 1;
+  for (const service of SERVICE_KINDS) {
+    const strike = state.economy.strikes[service];
+    if (!strike) continue;
+    const own = state.buildings.filter((b) => b.state === 'active' && isCivicKind(b.kind) && serviceOfKind(b.kind) === service);
+    if (own.length === 0) continue;
+    let tally: Tally;
+    const detail: Record<string, number> = {
+      months: Math.max(0, Math.ceil((strike.untilTick - nextTick) / BALANCE.time.daysPerMonth)),
+      funding: Math.round(own.reduce((sum, b) => sum + fundingOf(state, b), 0) / own.length),
+    };
+    let actions: ProblemAction[];
+    if (service === 'police' || service === 'fire') {
+      tally = fieldDepartmentTally(state, service);
+      actions = [{ kind: 'funding', department: service }];
+    } else {
+      tally = new Tally();
+      for (const c of ctx.services[service].consumers) {
+        const b = state.buildingIndex.get(c.id);
+        if (b && c.demand > 0) tally.add(state, b, 0, 0);
+      }
+      detail.grade = Math.floor(allocationGrade(ctx.services[service]).grade * 10);
+      actions = [
+        { kind: 'build', target: defaultKindOf(service) },
+        { kind: 'funding', department: service },
+      ];
+    }
+    const first = own[0]!;
+    const entry = new Tally();
+    entry.affected = tally.affected;
+    entry.example = first.y * state.world.width + first.x;
+    out.push(problem({ code: 'department_strike', severity: 'warning', service, tally: entry, count: own.length, actions, detail }));
+  }
+  return out;
+}
+
+/**
+ * Fire hotspots with buildings no fire station reaches (P3-06, P3-14): a fire there burns the building out.
+ * The active R/C/I of each hotspot's disc with fire strength 0 on their footprint, those a station being built
+ * will reach left out (as `fieldProblems`); the example is the most flammable of them in the most dangerous
+ * hotspot. Nothing with local fires off.
+ */
+function hotspotProblem(state: GameState, ctx: DiagnosticsContext): CityProblem | null {
+  const { hotspots } = ctx.hazard;
+  if (!state.options.localFires || hotspots.length === 0) return null;
+  const tally = new Tally();
+  let idle: IdleStation[] | null = null;
+  let uncovered = 0;
+  let worst: Hotspot | null = null;
+  for (const h of hotspots) {
+    let any = false;
+    for (const b of hotspotBuildings(state, h)) {
+      if (footprintStrength(ctx.fire, b) > 0) continue;
+      if (idleStationFor(b, (idle ??= idleStations(state, 'fire', []))) === 'construction') continue;
+      any = true;
+      tally.add(state, b, 0, h.chance * 1000 + (ctx.hazard.flammability.get(b.id) ?? 0) / 1000);
+    }
+    if (!any) continue;
+    uncovered += 1;
+    if (!worst || h.chance > worst.chance || (h.chance === worst.chance && h.tiles > worst.tiles)) worst = h;
+  }
+  if (!worst) return null;
+  return problem({
+    code: 'fire_hotspot',
+    severity: 'warning',
+    tally,
+    amount: uncovered,
+    actions: [{ kind: 'build', target: defaultKindOf('fire') }],
+    detail: { hotspots: hotspots.length, chance: Math.round(worst.chance * 100), tiles: worst.tiles },
+  });
 }
 
 /** The resource a growth block is about, if any. */
@@ -446,7 +601,7 @@ function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
         severity: off.count > 0 ? 'warning' : 'info',
         tally,
         actions: [{ kind: 'build', target: PRODUCER[r] }],
-        detail: { without: off.count, waiting: wait.count, denser: dense.count, lots: lots.count, supply, demand },
+        detail: { without: off.count, waiting: wait.count, denser: dense.count, lots: lots.count, supply, demand, blackout: r === 'power' && supply > 0 && demand > supply ? 1 : 0 },
       }),
     );
   }
@@ -559,6 +714,9 @@ function codeRank(code: CityProblemCode): number {
   const order: readonly CityProblemCode[] = [
     'funds_negative',
     'forecast_deficit',
+    'loan_unaffordable',
+    'department_strike',
+    'fire_hotspot',
     'facility_not_working',
     'utility_not_working',
     'power_shortage',
@@ -594,11 +752,16 @@ const STREET_WASTE_CODES: readonly CityProblemCode[] = ['waste_unfunded', 'waste
  * Which cause an entry is, across rankings of a changing city (City issues follows a fix, UX review
  * Low 1): its code, service and reason, except that the codes of one cause's phases share a key —
  * `service_missing` turns into `service_out_of_range` once the city has a facility of the service (built
- * or being built), and the street waste codes replace each other as funding, landfills and plants
- * change. A ranking has at most one entry per key.
+ * or being built), the street waste codes replace each other as funding, landfills and plants
+ * change, and a forecast below zero is `loan_unaffordable` while the loan payments are what take it there
+ * (P3-14). A ranking has at most one entry per key.
  */
 export function causeKey(p: Pick<CityProblem, 'code' | 'service' | 'reason'>): string {
-  const code = p.code === 'service_missing' ? 'service_out_of_range' : STREET_WASTE_CODES.includes(p.code) ? 'street_waste' : p.code;
+  const code =
+    p.code === 'service_missing' ? 'service_out_of_range'
+    : STREET_WASTE_CODES.includes(p.code) ? 'street_waste'
+    : p.code === 'loan_unaffordable' ? 'forecast_deficit'
+    : p.code;
   return `${code}:${p.service ?? '-'}:${p.reason ?? '-'}`;
 }
 
@@ -624,6 +787,7 @@ export function cityProblems(state: GameState, ctx: DiagnosticsContext): CityPro
   const byReason = new Map<StoppedReason, Tally>(STOPPED_REASONS.map((r) => [r, new Tally()]));
   const holds = growthHolds(state);
   const districts = [
+    ...strikeProblems(state, ctx),
     ...serviceProblems(state, ctx, stopped, byReason),
     ...stoppedProblems(state, stopped, byReason),
     ...utilityProblems(state, holds),
@@ -633,6 +797,8 @@ export function cityProblems(state: GameState, ctx: DiagnosticsContext): CityPro
   if (density) districts.push(density);
   const road = noRoadProblem(state);
   if (road) districts.push(road);
+  const hot = hotspotProblem(state, ctx);
+  if (hot) districts.push(hot);
   districts.sort(
     (a, b) =>
       tierOf(a) - tierOf(b) ||

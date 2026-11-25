@@ -522,6 +522,9 @@ export class UiBridge {
       else if (e.kind === 'monthStarted') monthClosed = true;
       else if (e.kind === 'localFire') alerts.push(this.#alerts.fire(state, e.fire));
       if (e.kind !== 'notification') continue;
+      // The core repeats `fire_hotspot` on its cooldown while a hotspot lasts; the session announces a hotspot
+      // when it appears (`hotspot_appeared`, city-alerts.ts, P3-14): one cause, one toast.
+      if (e.key === 'fire_hotspot') continue;
       this.#notifications.push({
         id: this.#nextId++,
         key: e.key,

@@ -1,10 +1,8 @@
 <script lang="ts">
-  import { producesFor } from '../../core/config/civic.ts';
   import { onMount, untrack } from 'svelte';
   import type { CityProblem, ProblemAction } from '../../core/contracts.ts';
   import { causeKey, isServiceNote } from '../../core/sim/problems.ts';
-  import type { OverlayMode } from '../../render/overlay-modes.ts';
-  import { BUILD_TOOL, pickTool } from '../actions.ts';
+  import { issueFix, pickTool } from '../actions.ts';
   import type { BudgetTab } from '../i18n/management.ts';
   import { en } from '../i18n/en.ts';
   import { causeIn, fixProgress, groupOf, resolvedAt, startFix, type IssueFix, type IssueGroup } from '../issue-fix.ts';
@@ -70,28 +68,14 @@
 
   const SEVERITY_ICON: Record<CityProblem['severity'], IconName> = { critical: 'critical', warning: 'warning', info: 'info' };
 
-  /**
-   * The map that shows what the fix is about: the road network for a road, power or water for a plant or
-   * a pump (a landfill without a road opens the road map too), else a service's coverage or waste.
-   */
-  function mapOf(p: CityProblem, a: ProblemAction): OverlayMode | null {
-    if (a.kind !== 'build') return null;
-    if (a.target === 'road') return 'access';
-    const makes = a.target === 'landfill' || a.target === 'density' ? null : producesFor(a.target);
-    if (makes) return makes;
-    if (p.service) return p.service;
-    if (p.code.startsWith('waste_') || p.code === 'landfill_filling') return 'waste';
-    return null;
-  }
-
   function act(p: CityProblem, a: ProblemAction) {
-    if (a.kind === 'build') {
+    const f = issueFix(p, a);
+    if (f.kind === 'tool') {
       // The bar follows the cause while the tool is in hand; the list comes back where it was.
       const picked = startFix(p, problems, scroller?.scrollTop ?? 0, snap.cityKey);
-      pickTool({ bridge, tools }, BUILD_TOOL[a.target], mapOf(p, a), p.service !== null);
+      pickTool({ bridge, tools }, f.tool, f.map, f.view);
       onfix(picked);
-    } else if (a.kind === 'funding') onBudget('funding');
-    else onBudget(a.tab);
+    } else onBudget(f.tab);
   }
 
   function show(p: CityProblem) {

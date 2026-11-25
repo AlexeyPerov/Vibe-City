@@ -64,14 +64,24 @@ describe('diagnostics texts (P2-11)', () => {
       detail: {},
     };
     expect(t.problemTitle(base)).toBe('Police: no police station yet');
-    expect(t.problemBody(base)).toBe('450 people need a police station, and the city has none yet. Build the first one among them.');
-    const range = { ...base, code: 'service_out_of_range' as const };
+    // P3-14: police and fire name the homes first (they breed crime) and what the gap costs.
+    const homes = { ...base, detail: { homes: 6, residents: 400 } };
+    expect(t.problemBody(homes)).toBe(
+      '6 homes (400 residents) and 4 workplaces get no police strength: crime there is not held down, and the city has no police station yet. Build the first one among them.',
+    );
+    expect(t.problemBody(base)).toBe('10 workplaces get no police strength: crime there is not held down, and the city has no police station yet. Build the first one among them.');
+    const range = { ...homes, code: 'service_out_of_range' as const };
     expect(t.problemTitle(range)).toBe('Police: out of reach');
-    expect(t.problemBody(range)).toContain('police stations elsewhere do not help them. Build one closer.');
+    expect(t.problemBody(range)).toContain('police stations elsewhere do not reach them. Build one closer.');
+    expect(t.problemBody({ ...range, service: 'fire' })).toBe(
+      '6 homes (400 residents) and 4 workplaces get no fire cover: a fire there burns the building out — fire stations elsewhere do not reach them. Build one closer.',
+    );
     expect(t.problemBody(base)).not.toContain('elsewhere');
 
     const power = { ...base, code: 'power_shortage' as const, service: null, detail: { without: 3, waiting: 12, supply: 500, demand: 520 } };
     expect(t.problemTitle(power)).toBe('Buildings without power');
+    // Working plants short of the demand: a rolling blackout is the title (P3-14).
+    expect(t.problemTitle({ ...power, detail: { ...power.detail, blackout: 1 } })).toBe('Rolling blackout');
     expect(t.problemBody(power)).toBe('3 buildings have no power for their stage and will lose it; 12 buildings would grow but wait for power. Plants supply 500 MWh a month; buildings use 520. A rolling blackout darkens another part of the city every month.');
     const waiting = { ...power, detail: { without: 0, waiting: 1, supply: 0, demand: 0 } };
     expect(t.problemTitle(waiting)).toBe('Growth waits for power');

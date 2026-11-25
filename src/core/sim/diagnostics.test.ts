@@ -18,7 +18,7 @@ import { civic, troubleTown } from './diagnostics-fixtures.ts';
 import { lot, roadColumn } from './growth-fixtures.ts';
 import { withinRadius } from './service-allocation.ts';
 import { allocateServices, servicePlaces } from './services.ts';
-import { cityRisks, educationTarget } from './social.ts';
+import { cityRisks, criminality, educationTarget, suppression, unemploymentCrime } from './social.ts';
 import { decomposeLandfills } from './waste.ts';
 import { desirabilityTermsAt } from './fields.ts';
 import { effectiveCapacity } from './finance.ts';
@@ -111,6 +111,43 @@ describe('zoneDiagnostics (P2-11)', () => {
     const state = blankGame();
     state.stats.population = 3000;
     expect(shortageView(state)).toEqual({ factor: 0.5, ramp: 0.5 });
+  });
+});
+
+describe('crime and flammability breakdowns (P3-14)', () => {
+  it('the terms add up to what the city reads: crime after the police, flammability of the hazard', () => {
+    const { state, near, far } = troubleTown();
+    state.stats.unemployment = 0.12;
+    civic(state, 'police_station', near[0]!.x + 1, near[0]!.y + 2);
+    const ctx = diagnosticsContext(state);
+    let homes = 0;
+    let workplaces = 0;
+    for (const b of [...near, ...far]) {
+      const d = zoneDiagnostics(state, ctx, b);
+      const c = d.crimeParts!;
+      expect(c.crime).toBe(ctx.crime.byId.get(b.id));
+      expect(c.strength).toBe(ctx.crime.strength.get(b.id));
+      expect(c.prevented).toBeCloseTo(suppression(c.strength), 12);
+      if (b.kind === 'R') {
+        homes += 1;
+        expect(c.source).toBe('home');
+        expect(c.criminality).toBeCloseTo(criminality(b.education), 12);
+        expect(c.unemployment).toBeCloseTo(unemploymentCrime(0.12), 12);
+        // The home's index: (criminality + unemployment) × ordinances on the scale fullScale % = 100.
+        expect(c.raw).toBeCloseTo((((c.criminality ?? 0) + (c.unemployment ?? 0)) * c.ordinance * 100) / BALANCE.crime.fullScale, 9);
+      } else {
+        workplaces += 1;
+        expect(c).toMatchObject({ source: 'district', criminality: null, unemployment: null });
+      }
+      expect(Math.min(100, Math.max(0, Math.round(c.raw * (1 - c.prevented))))).toBe(c.crime);
+      if (c.strength > 0) expect(c.prevented).toBeGreaterThan(0);
+      const f = d.fireParts!;
+      expect(f.total).toBe(d.flammability);
+      const factor = (f.noWater ? BALANCE.fire.noWater : 1) * (f.abandoned ? BALANCE.fire.abandoned : 1) * f.ordinance;
+      expect(Math.round(Math.min(BALANCE.fire.max, (f.base + f.waste) * factor))).toBe(f.total);
+    }
+    expect(homes).toBeGreaterThan(0);
+    expect(workplaces + homes).toBe(near.length + far.length);
   });
 });
 

@@ -351,6 +351,7 @@ export const en = {
       overview: 'Open the budget',
       forecast: 'Open the forecast',
       funding: 'Open funding',
+      loan: 'Open the loans',
       housing: 'Zone housing',
       bulldoze: 'Bulldoze it',
     },

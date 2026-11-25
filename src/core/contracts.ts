@@ -421,11 +421,32 @@ export type CityProblemCode =
   | 'funds_negative'
   /** The conditional forecast goes below zero (`detail.month`: 1..12, `detail.funds`). */
   | 'forecast_deficit'
+  /**
+   * The forecast goes below zero because of the loan payments (P3-14): without what the loans take until that
+   * month it would not (`detail.month`, `detail.funds`, `detail.loans`: loans, `detail.payment`: the payments of the
+   * open month, `detail.payments`: what they take until the first month below zero). Replaces `forecast_deficit`.
+   */
+  | 'loan_unaffordable'
+  /**
+   * A department of `service` on strike (P3-02, P3-14): its buildings work at 20 %. `count`: its finished
+   * buildings; `affected`: residents and jobs it serves — police and fire: in its field without the strike,
+   * schools and health: the residents of the homes that need it; `detail.months` left at most,
+   * `detail.funding` the mean funding of its buildings, `detail.grade` (schools and health) the places grade × 10.
+   */
+  | 'department_strike'
+  /**
+   * Fire hotspots (P3-06) with buildings no fire station reaches (fire strength 0: a fire there burns the
+   * building out, P3-14). `count`, `affected`: those buildings and their residents and jobs; `amount`: such
+   * hotspots; `detail.hotspots` all hotspots, `detail.chance` the largest monthly chance among them (percent),
+   * `detail.tiles` its hot tiles. Only with local fires on.
+   */
+  | 'fire_hotspot'
   /** Consumers in reach of a working facility of `service` that has no places left (`amount`: unserved units). */
   | 'service_over_capacity'
   /**
    * Consumers with no facility of `service` within its radius while the city has some (`amount`: unserved
-   * units); police (P3-05): R/C/I the police field does not reach (`amount`: their residents and jobs).
+   * units); police (P3-05): R/C/I the police field does not reach (`amount`: their residents and jobs); police
+   * and fire (P3-14): `detail.homes` homes among them, `detail.residents` their residents.
    */
   | 'service_out_of_range'
   /** Consumers of `service` while the city has no facility of it at all, built or being built (`amount`: unserved units; police: people). */
@@ -438,7 +459,8 @@ export type CityProblemCode =
    * R/C/I in the network left without power for their stage (`detail.without`; every stage needs it since
    * proto-3 P3-08), 1×1 buildings that would grow now but for power (`detail.waiting`), buildings on low lots
    * whose next stage needs power and then denser zoning (`detail.denser`, P2-D51), zoned lots with road access
-   * whose first building waits for power alone (`detail.lots`, P3-08); `detail.supply`, `detail.demand`.
+   * whose first building waits for power alone (`detail.lots`, P3-08); `detail.supply`, `detail.demand`;
+   * `detail.blackout` 1 while working plants supply less than the demand (a rolling blackout, P3-10, P3-14).
    */
   | 'power_shortage'
   /** The same for water: stage-2 and up and 2×2 R/C/I without water, stage 1 waiting for it, stage 1 on low lots (P3-08). */
@@ -472,6 +494,9 @@ export type CityProblemCode =
 export const CITY_PROBLEM_CODES: readonly CityProblemCode[] = [
   'funds_negative',
   'forecast_deficit',
+  'loan_unaffordable',
+  'department_strike',
+  'fire_hotspot',
   'service_over_capacity',
   'service_out_of_range',
   'service_missing',
@@ -497,7 +522,7 @@ export type BuildTarget = PlaceableKind | 'landfill' | 'road' | 'density';
 export type ProblemAction =
   | { kind: 'build'; target: BuildTarget }
   | { kind: 'funding'; department: Department }
-  | { kind: 'budget'; tab: 'overview' | 'forecast' };
+  | { kind: 'budget'; tab: 'overview' | 'forecast' | 'loan' };
 
 /** Why a built facility does not work (its `FacilityStatus` other than working and construction). */
 export type StoppedReason = Exclude<FacilityStatus, 'working' | 'construction'>;
