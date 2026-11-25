@@ -413,10 +413,10 @@
   }
 
   /*
-   * Narrow windows (1024–1200 px): the centred toolbar (~575 px with the P2-09 tools) would reach under
-   * the info panel, so the panel stands above the toolbar's row instead.
+   * Narrower windows (up to `INFO_BESIDE_TOOLBAR_MIN_WIDTH`, hud-layout.ts): the centred toolbar (~700 px with
+   * the eight P3-13 families) would reach under the info panel, so the panel stands above the toolbar's row.
    */
-  @media (max-width: 1200px) {
+  @media (max-width: 1399.98px) {
     .hud {
       --info-bottom: calc(var(--hud-edge) + 62px);
     }

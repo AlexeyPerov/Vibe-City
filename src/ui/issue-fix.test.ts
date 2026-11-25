@@ -99,7 +99,7 @@ describe('City issues follows a fix (UX review Low 1)', () => {
     const bar = issuesStep(open, { type: 'fix', fix });
     expect(bar).toEqual({ open: false, fix });
     // Other tools — a road to the new station, the bulldozer — keep the bar.
-    for (const tool of ['place-fire', 'road', 'bulldoze', 'zone-r'] as const) expect(issuesStep(bar, { type: 'tool', tool })).toBe(bar);
+    for (const tool of ['place-fire_station', 'road', 'bulldoze', 'zone-r'] as const) expect(issuesStep(bar, { type: 'tool', tool })).toBe(bar);
     // Back to Inspect (Esc, right click, Q): the list with the fix marked.
     const back = issuesStep(bar, { type: 'tool', tool: 'inspect' });
     expect(back).toEqual({ open: true, fix });

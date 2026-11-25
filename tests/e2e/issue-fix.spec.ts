@@ -108,7 +108,7 @@ test.describe('at 1280×800', () => {
     await expect(bar.getByTestId('issue-fix-title')).toHaveText('Fire protection: out of reach');
     await expect(bar.getByTestId('issue-fix-now')).toHaveText(`${fmt(before.affected)} residents and jobs · ${fmt(before.count)} buildings`);
     await expect(bar.getByTestId('issue-fix-was')).toHaveCount(0);
-    expect(await snapshot(page)).toMatchObject({ tool: 'place-fire', overlay: 'fire', overlayView: 'coverage' });
+    expect(await snapshot(page)).toMatchObject({ tool: 'place-fire_station', overlay: 'fire', overlayView: 'coverage' });
 
     // A station where the map shows the most houses out of reach: placed through the bar-free map.
     // Fire is a field since P3-06: 24 tiles from the centre, like the police station below.
@@ -124,7 +124,7 @@ test.describe('at 1280×800', () => {
     if (now) await expect(bar.getByTestId('issue-fix-now')).toHaveText(`${fmt(now.affected)} residents and jobs · ${fmt(now.count)} buildings`);
     else await expect(bar.getByTestId('issue-fix-now')).toHaveText('Resolved');
     // The tool stays in hand for another station.
-    expect((await snapshot(page)).tool).toBe('place-fire');
+    expect((await snapshot(page)).tool).toBe('place-fire_station');
 
     // Esc: back to Inspect, and the list comes back by itself with the cause marked and in view.
     await page.keyboard.press('Escape');
@@ -198,7 +198,7 @@ test.describe('at 1280×800', () => {
     await bar.getByTestId('issue-fix-back').click();
     await expect(list).toBeVisible();
     await expect(bar).toHaveCount(0);
-    expect((await snapshot(page)).tool).toBe('place-police'); // the tool stays
+    expect((await snapshot(page)).tool).toBe('place-police_station'); // the tool stays
     await expect(later).toHaveAttribute('open', '');
     const resolved = later.getByTestId('issue-resolved');
     await expect(resolved).toContainText('Police: no police station yet');
@@ -255,14 +255,14 @@ for (const size of [
     await page.locator('[data-testid="issue"][data-code="service_out_of_range"][data-service="fire"]').getByRole('button', { name: 'Build a fire station' }).click();
     await expect(page.getByTestId('issue-fix')).toBeVisible();
     await expect(page.getByTestId('overlay-legend')).toHaveAttribute('data-mode', 'fire');
-    await panels(['issue-fix', 'overlay-legend', 'overlay-toggle', 'demand-bars', 'toolbar', 'tool-palette-services']);
+    await panels(['issue-fix', 'overlay-legend', 'overlay-toggle', 'demand-bars', 'toolbar', 'tool-palette-fire']);
     await roomy('the fix bar, the palette and the fire map', size.bar);
     // The bar is as high as a toast or two, not a list.
     expect((await page.getByTestId('issue-fix').boundingBox())!.height).toBeLessThan(120);
     // The budget beside it (the bar keeps left of the panel, like the toasts).
     await page.getByTestId('open-budget').click();
     await expect(page.getByTestId('budget-panel')).toBeVisible();
-    await panels(['issue-fix', 'budget-panel', 'overlay-legend', 'overlay-toggle', 'demand-bars', 'toolbar', 'tool-palette-services']);
+    await panels(['issue-fix', 'budget-panel', 'overlay-legend', 'overlay-toggle', 'demand-bars', 'toolbar', 'tool-palette-fire']);
     await roomy('the fix bar and the budget', size.budget);
     await page.screenshot({ path: `test-results/shots/issue-fix-${size.width}x${size.height}.png` });
     // Esc closes the budget first, then leaves the tool: the list is back.

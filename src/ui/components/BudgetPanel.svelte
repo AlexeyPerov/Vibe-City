@@ -12,7 +12,9 @@
   import BudgetFunding from './BudgetFunding.svelte';
   import BudgetHistory from './BudgetHistory.svelte';
   import BudgetLoan from './BudgetLoan.svelte';
+  import BudgetOrdinances from './BudgetOrdinances.svelte';
   import BudgetStatement from './BudgetStatement.svelte';
+  import MarkedRange from './MarkedRange.svelte';
   import SidePanel from './SidePanel.svelte';
 
   /**
@@ -112,19 +114,22 @@
           {@const why = snap.demandWhy.zones[zone]}
           <div class="tax" style:--zone={`var(--zone-${zone.toLowerCase()})`}>
             <label for={`tax-${zone}`}><span class="dot"></span>{en.zones[zone]}</label>
-            <input
-              id={`tax-${zone}`}
-              type="range"
-              {min}
-              {max}
-              {step}
-              value={rate}
-              aria-label={t.taxSlider(en.zones[zone])}
-              aria-valuetext={`${rate}%`}
-              data-testid={`tax-${zone}`}
-              oninput={(e) => onInput(zone, e)}
-              onchange={(e) => onChange(zone, e)}
-            />
+            <span class="slider">
+              <MarkedRange
+                id={`tax-${zone}`}
+                {min}
+                {max}
+                {step}
+                value={rate}
+                mark={BALANCE.taxes.neutral}
+                label={t.taxSlider(en.zones[zone])}
+                valuetext={`${rate}%`}
+                testid={`tax-${zone}`}
+                accent={`var(--zone-${zone.toLowerCase()})`}
+                oninput={(e) => onInput(zone, e)}
+                onchange={(e) => onChange(zone, e)}
+              />
+            </span>
             <output class="rate num" for={`tax-${zone}`} data-testid={`tax-rate-${zone}`}>{rate}%</output>
             <span class="notes">
               <span class="effective num" data-tip={t.demandRateHint} data-testid={`tax-demand-${zone}`}>
@@ -137,6 +142,7 @@
           </div>
         {/each}
         <p class="hint">{t.taxHint}</p>
+        <p class="hint" data-testid="tax-memory-hint">{t.taxMemoryHint}</p>
       </section>
       {#if budget}
         <BudgetStatement open={budget.openMonth} last={snap.lastMonth} lastChange={snap.fundsChange} forecast={budget.forecast} onForecast={() => showTab('forecast')} />
@@ -144,6 +150,8 @@
     {:else if budget}
       {#if tab === 'funding'}
         <BudgetFunding departments={budget.departments} open={budget.openMonth} last={snap.lastMonth} />
+      {:else if tab === 'ordinances'}
+        <BudgetOrdinances ordinances={budget.ordinances} />
       {:else if tab === 'loan'}
         <BudgetLoan loan={budget.loan} />
       {:else if tab === 'forecast'}
@@ -172,7 +180,17 @@
     outline: none;
   }
 
-  /* Five tabs share the panel's width by their labels (the narrowest panel has ~290 px for them). */
+  /*
+   * Six tabs share the panel's width by their labels; the narrowest panel (~290 px for them, 1024 px windows)
+   * puts them in two rows of three.
+   */
+  @container side-panel (max-width: 360px) {
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
   .tab {
     flex: 1 1 auto;
     min-width: 0;
@@ -244,8 +262,9 @@
     grid-area: label;
   }
 
-  .tax input {
+  .tax .slider {
     grid-area: slider;
+    min-width: 0;
   }
 
   .tax .rate {
@@ -271,13 +290,6 @@
     height: 9px;
     border-radius: 3px;
     background: var(--zone);
-  }
-
-  input[type='range'] {
-    width: 100%;
-    margin: 0;
-    accent-color: var(--zone);
-    cursor: pointer;
   }
 
   .rate {

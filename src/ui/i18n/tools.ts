@@ -1,18 +1,17 @@
-// Build tools of proto-2 (P2-09): names, prices and hints of the density brush, parks, services and
-// waste tools, their families and palettes, and the lines the cursor tooltip adds to the price —
+// Build tools (P2-09, P3-13): names, prices and hints of the density brush, landfill and the placement tool
+// of every catalog kind, their eight families and palettes, and the lines the cursor tooltip adds to the price —
 // upkeep at the current funding, capacity, reach, warnings and the density hint. Numbers of the rules
 // come from BALANCE and the catalog; the figures of a preview come from the core (`ToolPreview.info`).
 
 import { BALANCE } from '../../core/config/balance.ts';
-import { placeableSpec, type KindRole } from '../../core/config/civic.ts';
+import { kindsOfRole, PLACEABLE_KINDS, placeableSpec, type KindRole } from '../../core/config/civic.ts';
 import type { PlacementClearance } from '../../core/rules/cmd-place.ts';
 import type { DesirabilityHarm, FireGain, IndustryHarm, ParkLift, PlacementEffect, PoliceGain, ServiceGain } from '../../core/sim/placement-effects.ts';
 import type { LandfillOutlook, LandfillTerms, PlaceableTerms, PlacementGap, ZoneOutlook } from '../../core/sim/placement.ts';
 import type { AllocatedService, Department, PlaceableKind, ZoneDensity } from '../../core/types.ts';
-import type { DensityChange, ToolFamily, ToolId } from '../../game/tools/index.ts';
-import { PLACED_KIND } from '../../game/tools/place.ts';
+import { placeToolOf, type DensityChange, type PlaceToolId, type ToolFamily } from '../../game/tools/index.ts';
 import { formatCount, formatMoney, formatSigned } from '../format.ts';
-import { kindTitle } from './kinds.ts';
+import { kindName, kindTitle } from './kinds.ts';
 
 const RADIUS = BALANCE.roads.accessRadius;
 const landfill = { ...BALANCE.sanitation.landfill, ...BALANCE.money.landfill };
@@ -21,47 +20,13 @@ const { zoneCost } = BALANCE.money;
 const { maxStage } = BALANCE.density;
 const plural = (n: number, one: string, many: string): string => `${formatCount(n)} ${n === 1 ? one : many}`;
 const tiles = (n: number): string => plural(n, 'tile', 'tiles');
-
-/** The kind a placement tool places (until P3-13's palettes: the successor of its proto-2 building). */
-function placed(tool: ToolId): PlaceableKind {
-  const kind = PLACED_KIND[tool];
-  if (!kind) throw new RangeError(`${tool} places nothing`);
-  return kind;
-}
-
-/** Names of the new tools (the older ones are in en.ts): the names of the kinds they place. */
-export const newToolNames = {
-  density: 'Density brush',
-  'place-park': kindTitle(placed('place-park')),
-  'place-plaza': kindTitle(placed('place-plaza')),
-  'place-police': kindTitle(placed('place-police')),
-  'place-fire': kindTitle(placed('place-fire')),
-  'place-school': kindTitle(placed('place-school')),
-  'place-hospital': kindTitle(placed('place-hospital')),
-  landfill: 'Landfill',
-  'place-recycling': kindTitle(placed('place-recycling')),
-  'place-incinerator': kindTitle(placed('place-incinerator')),
-} as const satisfies Partial<Record<ToolId, string>>;
+const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** `$2,500 + $200/month`: price and full upkeep (at 100% funding) of a placeable kind. */
 export function placeablePrice(kind: PlaceableKind): string {
   const { cost, upkeep } = placeableSpec(kind);
   return `${formatMoney(cost)} + ${formatMoney(upkeep)}/month`;
 }
-
-/** Toolbar tip price lines of the new tools. */
-export const newToolCosts = {
-  density: `Low ${formatMoney(zoneCost.low)}, medium ${formatMoney(zoneCost.medium)}, high ${formatMoney(zoneCost.high)} per changed tile`,
-  'place-park': placeablePrice(placed('place-park')),
-  'place-plaza': placeablePrice(placed('place-plaza')),
-  'place-police': placeablePrice(placed('place-police')),
-  'place-fire': placeablePrice(placed('place-fire')),
-  'place-school': placeablePrice(placed('place-school')),
-  'place-hospital': placeablePrice(placed('place-hospital')),
-  landfill: `${formatMoney(landfill.zoneCost)} + ${formatMoney(landfill.upkeepPerTile)}/month per tile`,
-  'place-recycling': placeablePrice(placed('place-recycling')),
-  'place-incinerator': placeablePrice(placed('place-incinerator')),
-} as const satisfies Partial<Record<ToolId, string>>;
 
 const spec = placeableSpec;
 const NEEDS_ROAD_POWER = 'needs a road and power';
@@ -80,43 +45,107 @@ function parkLine(kind: PlaceableKind): string {
   return `Lifts ${parts.join(', ')} (all parks together: homes +${BALANCE.parks.cap.R}, shops +${BALANCE.parks.cap.C} at most)`;
 }
 
-/** The toolbar hint of a park tool: what it lifts, that it cleans the air, that it needs a road. */
+/**
+ * Its own air (P3-08, SC4 strength on the footprint and radius from its edge): "Air pollution +200 on its
+ * tiles, fading out at 16 tiles" or, for a park, "Cleans the air: −7 …"; `null` without air.
+ */
+export function airLine(kind: PlaceableKind): string | null {
+  const air = spec(kind).air;
+  if (!air || air.strength === 0) return null;
+  const fade = `on its tiles, fading out at ${formatCount(air.radius)} ${air.radius === 1 ? 'tile' : 'tiles'}`;
+  return air.strength > 0
+    ? `Air pollution +${formatCount(air.strength)} ${fade}`
+    : `Cleans the air: ${formatSigned(air.strength)} ${fade}`;
+}
+
+/** The toolbar hint of a park: what it lifts, that it cleans the air, that it needs a road. */
 function parkHint(kind: PlaceableKind): string {
   const air = spec(kind).air;
   return `${parkLine(kind)}${air && air.strength < 0 ? '; cleans the air' : ''}; needs a road`;
 }
 
-/** Toolbar tip hint lines of the new tools: what it does and needs. */
-export const newToolHints = {
+/** What a kind does and needs, one line (the palette's tip and the Controls window). */
+function kindHint(kind: PlaceableKind): string {
+  const k = spec(kind);
+  switch (k.role) {
+    case 'police':
+      return `Cuts crime: strength ${formatCount(k.strength)} at its centre, fading out at ${k.radius} tiles; ${WORKS_WITHOUT}`;
+    case 'fire':
+      return `Puts out fires: strength ${formatCount(k.strength)} at its centre, ${formatCount(k.strengthEdge)} at ${k.radius} tiles; works without power or water, without a road at 80%`;
+    case 'education':
+      return `Teaches ${formatCount(k.places)} pupils from homes within ${k.radius} tiles of its centre; ${WORKS_WITHOUT}`;
+    case 'health':
+      return `Treats ${formatCount(k.places)} patients (one in ${PER_PATIENT} residents) within ${k.radius} tiles of its centre; ${WORKS_WITHOUT}`;
+    case 'parks':
+      return parkHint(kind);
+    case 'power': {
+      const air = airLine(kind);
+      return `${formatCount(k.capacity)} MWh a month for buildings along connected roads; ${air ? lowerFirst(air) : 'no air pollution'}`;
+    }
+    case 'water':
+      return `${formatCount(k.capacity)} m³ of water a month; needs ${formatCount(k.powerUse)} MWh of power itself`;
+    case 'waste':
+      return k.output === null
+        ? `Takes ${Math.round(S.recycling.share * 100)}% off the whole city's waste while there are at most ${formatCount(k.capacity)} residents a centre; ${NEEDS_ROAD_POWER}`
+        : `Burns up to ${formatCount(k.capacity)} units of waste a month for the whole road network and pollutes; the next month gives ${formatCount(S.burning.mwhPerUnit)} MWh for every unit burnt, up to ${formatCount(k.output.amount)}; needs a road`;
+  }
+}
+
+const placeTools = (make: (kind: PlaceableKind) => string): Record<PlaceToolId, string> =>
+  Object.fromEntries(PLACEABLE_KINDS.map((k) => [placeToolOf(k), make(k)])) as Record<PlaceToolId, string>;
+
+/** Names of the tools without one in en.ts: the density brush, landfill and one per placeable kind (P3-13). */
+export const newToolNames: Record<'density' | 'landfill' | PlaceToolId, string> = {
+  density: 'Density brush',
+  landfill: 'Landfill',
+  ...placeTools(kindTitle),
+};
+
+/** Toolbar and palette tip price lines of those tools. */
+export const newToolCosts: Record<'density' | 'landfill' | PlaceToolId, string> = {
+  density: `Low ${formatMoney(zoneCost.low)}, medium ${formatMoney(zoneCost.medium)}, high ${formatMoney(zoneCost.high)} per changed tile`,
+  landfill: `${formatMoney(landfill.zoneCost)} + ${formatMoney(landfill.upkeepPerTile)}/month per tile`,
+  ...placeTools(placeablePrice),
+};
+
+/** Tip hint lines of those tools: what it does and needs. */
+export const newToolHints: Record<'density' | 'landfill' | PlaceToolId, string> = {
   density:
     'Drag over zoned lots to change their density, built or not. Buildings stay; one above the new limit stops growing',
-  'place-park': parkHint(placed('place-park')),
-  'place-plaza': parkHint(placed('place-plaza')),
-  'place-police': `Cuts crime: strength ${formatCount(spec(placed('place-police')).strength)} at its centre, fading out at ${spec(placed('place-police')).radius} tiles; works without a road, power or water`,
-  'place-fire': `Puts out fires: strength ${formatCount(spec(placed('place-fire')).strength)} at its centre, ${formatCount(spec(placed('place-fire')).strengthEdge)} at ${spec(placed('place-fire')).radius} tiles; works without power or water, without a road at 80%`,
-  'place-school': `Teaches ${formatCount(spec(placed('place-school')).places)} pupils from homes within ${spec(placed('place-school')).radius} tiles of its centre; ${WORKS_WITHOUT}`,
-  'place-hospital': `Treats ${formatCount(spec(placed('place-hospital')).places)} patients (one in ${PER_PATIENT} residents) within ${spec(placed('place-hospital')).radius} tiles of its centre; ${WORKS_WITHOUT}`,
   landfill: `Drag a block of ${landfill.minBlock}×${landfill.minBlock} tiles or more. A tile holds ${formatCount(landfill.capacityPerTile)} units of waste and takes ${formatCount(landfill.intakePerTile)} a month; needs a road. Homes and shops within ${landfill.nimby.radius} tiles dislike it. It cannot be cleared while it holds waste`,
-  'place-recycling': `Takes ${Math.round(S.recycling.share * 100)}% off the whole city's waste while there are at most ${formatCount(spec(placed('place-recycling')).capacity)} residents a centre; ${NEEDS_ROAD_POWER}`,
-  'place-incinerator': `Burns up to ${formatCount(spec(placed('place-incinerator')).capacity)} units of waste a month for the whole road network and pollutes; the next month gives ${formatCount(S.burning.mwhPerUnit)} MWh for every unit burnt, up to ${formatCount(spec(placed('place-incinerator')).output?.amount ?? 0)}; needs a road`,
-} as const satisfies Partial<Record<ToolId, string>>;
+  ...placeTools(kindHint),
+};
 
-const familyNames: Record<ToolFamily, string> = { parks: 'Parks', services: 'Services', waste: 'Waste' };
+const familyNames: Record<ToolFamily, string> = {
+  police: 'Police',
+  fire: 'Fire',
+  education: 'Education',
+  health: 'Health',
+  parks: 'Parks',
+  power: 'Power',
+  water: 'Water',
+  waste: 'Waste',
+};
 const range = (kinds: readonly PlaceableKind[]): string => {
   const costs = kinds.map((k) => spec(k).cost);
-  return `${formatMoney(Math.min(...costs))}–${formatMoney(Math.max(...costs))}`;
+  const lo = Math.min(...costs);
+  const hi = Math.max(...costs);
+  return lo === hi ? formatMoney(lo) : `${formatMoney(lo)}–${formatMoney(hi)}`;
 };
+const joinOr = (parts: readonly string[]): string =>
+  parts.length <= 1 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} or ${parts.at(-1)!}`;
+const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+const FAMILY_ROLES = ['police', 'fire', 'education', 'health', 'parks', 'power', 'water'] as const;
+
 /** Toolbar tip price line of a family. */
-const SERVICE_TOOLS: readonly ToolId[] = ['place-police', 'place-fire', 'place-school', 'place-hospital'];
 const familyCosts: Record<ToolFamily, string> = {
-  parks: `${kindTitle(placed('place-park'))} ${formatMoney(spec(placed('place-park')).cost)}, ${kindTitle(placed('place-plaza')).toLowerCase()} ${formatMoney(spec(placed('place-plaza')).cost)}, plus upkeep`,
-  services: `${range(SERVICE_TOOLS.map(placed))} each, plus upkeep`,
-  waste: `Landfill ${formatMoney(landfill.zoneCost)} a tile; plants ${range([placed('place-recycling'), placed('place-incinerator')])}, plus upkeep`,
+  ...(Object.fromEntries(FAMILY_ROLES.map((r) => [r, `${range(kindsOfRole(r))}, plus upkeep`])) as Record<(typeof FAMILY_ROLES)[number], string>),
+  waste: `Landfill ${formatMoney(landfill.zoneCost)} a tile; plants ${range(kindsOfRole('waste'))}, plus upkeep`,
 };
+/** Toolbar tip line of a family: its kinds. */
 const familyHints: Record<ToolFamily, string> = {
-  parks: `${kindTitle(placed('place-park'))} or ${kindTitle(placed('place-plaza')).toLowerCase()}`,
-  services: SERVICE_TOOLS.map((t) => kindTitle(placed(t)).toLowerCase()).join(', ').replace(/^./, (c) => c.toUpperCase()).replace(/, ([^,]*)$/, ' or $1'),
-  waste: `Landfill, ${kindTitle(placed('place-recycling')).toLowerCase()} or ${kindTitle(placed('place-incinerator')).toLowerCase()}`,
+  ...(Object.fromEntries(FAMILY_ROLES.map((r) => [r, upperFirst(joinOr(kindsOfRole(r).map(kindName)))])) as Record<(typeof FAMILY_ROLES)[number], string>),
+  waste: `Landfill, ${joinOr(kindsOfRole('waste').map(kindName))}`,
 };
 
 /** What a placeable kind's capacity counts, after the number, by its role (parks have their own line). */
@@ -188,8 +217,6 @@ const serviceLacks: Record<AllocatedService, { without: string; needs: string; h
   health: { without: 'without health care', needs: 'needs a clinic', has: 'has health care' },
 };
 
-const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
-
 /** Gaps that keep a placed building from working (funding aside: a 0% department gives no capacity at all). */
 const STOPS: readonly PlacementGap[] = ['no_road', 'no_power', 'no_water'];
 
@@ -215,6 +242,8 @@ export const toolTexts = {
     const text = line(formatCount(t.capacity), t.radius, t.kind);
     return t.capacity < t.nominal ? `${text} (${formatCount(t.nominal)} at 100%)` : text;
   },
+  /** Placement preview and palette: its own air pollution (or cleaning) by the catalog (P3-08). */
+  placementAir: (kind: PlaceableKind): string | null => airLine(kind),
   buildTime: (days: number): string | null => (days > 0 ? `Ready ${plural(days, 'day', 'days')} after placing` : null),
   /** Placement over zoned land (P2-D53): the empty lots whose zone it removes and the empty landfill it takes, free. */
   clears: (c: Pick<PlacementClearance, 'lots' | 'landfill'>): string | null => {
@@ -235,8 +264,10 @@ export const toolTexts = {
   balance: (before: string, after: string): string => `Monthly result ${before} → ${after}`,
   /** Palette button: price, then upkeep at the current funding. */
   paletteUpkeep: (upkeep: number): string => `+${formatMoney(upkeep)}/mo`,
-  paletteLabel: (name: string, t: PlaceableTerms, effect: string | null): string =>
-    `${name}: ${formatMoney(t.cost)}, ${upkeepLine(t.upkeep, t.funding, spec(t.kind).department)}` + (effect ? `. ${effect}` : ''),
+  paletteLabel: (name: string, t: PlaceableTerms, effect: string | null, air: string | null = null): string =>
+    `${name} (${spec(t.kind).w}×${spec(t.kind).h}): ${formatMoney(t.cost)}, ${upkeepLine(t.upkeep, t.funding, spec(t.kind).department)}` +
+    (effect ? `. ${effect}` : '') +
+    (air ? `. ${air}` : ''),
   landfillPaletteLabel: (l: LandfillTerms): string =>
     `Landfill: ${formatMoney(l.cost)} a tile, ${upkeepLine(l.upkeep, l.funding, 'waste')} a tile. ` +
     `A tile holds ${formatCount(l.storage)} units and takes ${formatCount(l.intake)} a month`,

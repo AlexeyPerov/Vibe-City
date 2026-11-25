@@ -173,7 +173,7 @@ test('not enough money: red tooltip while dragging, nothing applied, the reason 
   const errors = await boot(page);
   // The city spends most of its start money first, like a player: a waste-to-energy plant ($25,000) from
   // the waste palette. High-density zoning of the whole map ($20 a tile) is then more than is left.
-  await selectFamilyTool(page, 'waste', 'place-incinerator');
+  await selectFamilyTool(page, 'waste', 'place-waste_to_energy');
   // Clear of the highway and of the waste map's legend (it covers the map's west corner).
   const plant = (await highwayFrame(page))(40, 3);
   await hoverTile(page, plant);

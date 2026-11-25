@@ -128,6 +128,8 @@
       </span>
     </label>
 
+    <p class="start" data-testid="new-city-start">{t.start}</p>
+
     {#if keepFailed}
       <p class="warning error" role="alert" data-testid="new-city-note">{keepFailed}</p>
     {:else}
@@ -144,6 +146,12 @@
 </Modal>
 
 <style>
+  .start {
+    margin: 0;
+    color: var(--hud-muted);
+    font-size: 12px;
+  }
+
   form {
     display: flex;
     flex-direction: column;

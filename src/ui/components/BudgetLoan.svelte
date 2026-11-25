@@ -7,6 +7,7 @@
   import { formatMoney, formatMonthYear } from '../format.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
+  import LoanChart from './LoanChart.svelte';
 
   let { loan }: { loan: LoanView } = $props();
 
@@ -29,11 +30,19 @@
   /** The amount fits what may be borrowed now (count and total debt). */
   const fits = $derived(loan.largest >= amount);
   const note = [t.loanHow, t.loanFirst, t.loanNegative].join(' ');
+  /** Amounts to pick with one click (P3-13): the bounds and a few between, up to what may be borrowed now. */
+  const PRESETS = [5_000, 10_000, 25_000, 50_000, 100_000, 200_000];
+  const top = $derived(loan.largest >= L.min ? loan.largest : L.max);
+  const presets = PRESETS.filter((p) => p >= L.min && p <= L.max);
+
+  function pick(value: number) {
+    amount = value;
+    refused = null;
+  }
 
   /** Rounds what was typed to a step and keeps it within 5 000..200 000 (and what may be borrowed now). */
   function onAmount(event: Event & { currentTarget: HTMLInputElement }) {
     const typed = event.currentTarget.valueAsNumber;
-    const top = loan.largest >= L.min ? loan.largest : L.max;
     const stepped = Number.isFinite(typed) ? Math.round(typed / L.step) * L.step : LOAN_OFFER;
     amount = Math.min(top, Math.max(L.min, stepped));
     event.currentTarget.value = String(amount);
@@ -67,7 +76,7 @@
         <small>{month(loan.monthStartTick)}</small>
       </dd>
       <dt>{t.remainingCost}</dt>
-      <dd class="num">{t.cost(formatMoney(plan.totalPrincipal), formatMoney(plan.totalInterest), formatMoney(plan.totalPaid))}</dd>
+      <dd class="num" data-testid="loan-remaining">{t.cost(formatMoney(plan.totalPrincipal), formatMoney(plan.totalInterest), formatMoney(plan.totalPaid))}</dd>
     </dl>
     <div class="scroll loans">
       <table data-testid="loan-active">
@@ -95,6 +104,20 @@
     </div>
   {/if}
 
+  <div class="presets" role="group" aria-label={t.presetsLabel} data-testid="loan-presets">
+    {#each presets as p (p)}
+      <button
+        type="button"
+        class={['hud-button', 'outlined', 'preset', 'num', { active: amount === p }]}
+        aria-pressed={amount === p}
+        disabled={p > top}
+        data-testid={`loan-preset-${p}`}
+        onclick={() => pick(p)}
+      >
+        {t.presetLabel(p)}
+      </button>
+    {/each}
+  </div>
   <div class="amount">
     <label for="loan-amount">{t.amount}</label>
     <input
@@ -121,6 +144,8 @@
     </dd>
     <dt>{t.totalCost}</dt>
     <dd class="num" data-testid="loan-total">{t.cost(formatMoney(offer.totalPrincipal), formatMoney(offer.totalInterest), formatMoney(offer.totalPaid))}</dd>
+    <dt data-tip={t.overpaymentHint}>{t.overpayment}</dt>
+    <dd class="num" data-testid="loan-overpayment">{t.overpaymentValue(formatMoney(offer.totalInterest), offer.principal > 0 ? offer.totalInterest / offer.principal : 0)}</dd>
   </dl>
   <p class="hint">{note}</p>
 
@@ -148,6 +173,7 @@
 
 <section aria-labelledby="budget-schedule">
   <h3 id="budget-schedule">{repaying ? t.scheduleAll : t.scheduleOffer}</h3>
+  <LoanChart {plan} />
   <div class="scroll">
     <table data-testid="loan-schedule">
       <thead>
@@ -198,6 +224,25 @@
     margin-left: 6px;
     color: var(--hud-faint);
     font-size: 11px;
+  }
+
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 12px 0 0;
+  }
+
+  .preset {
+    height: 26px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .preset.active {
+    background: rgb(90 169 255 / 0.22);
+    box-shadow: inset 0 0 0 1.5px var(--hud-active);
+    color: var(--hud-text);
   }
 
   .amount {

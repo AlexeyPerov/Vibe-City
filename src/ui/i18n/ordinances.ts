@@ -45,6 +45,17 @@ const effects: Readonly<Record<OrdinanceId, string>> = {
   youth_sports: 'Crime −5%; costs more as park funding grows',
 };
 
+/** The groups of the budget window's list (P3-13), each in its order. */
+export type OrdinanceGroup = 'safety' | 'health' | 'environment' | 'waste' | 'utilities' | 'income';
+export const ORDINANCE_GROUPS: readonly { id: OrdinanceGroup; title: string; ids: readonly OrdinanceId[] }[] = [
+  { id: 'safety', title: 'Safety', ids: ['neighborhood_watch', 'curfew', 'youth_sports', 'smoke_detectors'] },
+  { id: 'health', title: 'Health', ids: ['cpr_training', 'free_clinics'] },
+  { id: 'environment', title: 'Clean air', ids: ['emission_checks', 'clean_air', 'landfill_gas'] },
+  { id: 'waste', title: 'Less waste', ids: ['paper_reduction', 'tire_recycling', 'trash_presort'] },
+  { id: 'utilities', title: 'Power and water', ids: ['power_saving', 'water_saving'] },
+  { id: 'income', title: 'Income', ids: ['gambling'] },
+];
+
 /** A building an ordinance requires, as the object of "Needs …". */
 const requirements: Readonly<Record<OrdinanceRequirement, string>> = {
   police: 'a police building',
@@ -82,3 +93,8 @@ export const ordinanceTexts = {
   price: (enact: number, repeal: number, monthly: number): string =>
     `${formatMoney(enact)} to enact, ${formatMoney(repeal)} to repeal, ${formatMoney(monthly)} a month`,
 };
+
+// Every ordinance is in exactly one group.
+for (const id of Object.keys(names) as OrdinanceId[]) {
+  if (ORDINANCE_GROUPS.filter((g) => g.ids.includes(id)).length !== 1) throw new Error(`ordinances.ts: ${id} must be in one group`);
+}

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { placeableTerms } from '../../core/sim/placement.ts';
 import { TOOL_FAMILY_IDS, TOOL_IDS, type DensityChange } from '../../game/tools/index.ts';
+import { PLACEABLE_KINDS } from '../../core/config/civic.ts';
 import { en } from './en.ts';
+import { kindShort } from './kinds.ts';
 
 const full = { police: 100, fire: 100, education: 100, health: 100, parks: 100, waste: 100 };
 
@@ -17,6 +19,19 @@ describe('build tool texts (P2-09)', () => {
       expect(en.tools.familyCosts[f]).toMatch(/\$/);
       expect(en.tools.familyHints[f]).toBeTruthy();
     }
+  });
+
+  it('P3-13: every kind has a palette label; its own air (SC4 strength and radius) is a line of its own', () => {
+    for (const kind of PLACEABLE_KINDS) expect(kindShort(kind), kind).toBeTruthy();
+    expect(en.tools.placementAir('coal_plant')).toBe('Air pollution +200 on its tiles, fading out at 16 tiles');
+    expect(en.tools.placementAir('large_park')).toBe('Cleans the air: -15 on its tiles, fading out at 6 tiles');
+    expect(en.tools.placementAir('wind_turbine')).toBeNull();
+    expect(en.tools.placementAir('police_station')).toBeNull();
+    expect(en.tools.familyHints.power).toBe('Wind turbine, gas power plant, coal power plant or oil power plant');
+    expect(en.tools.familyCosts.police).toBe('$80–$800, plus upkeep');
+    expect(en.tools.paletteLabel('Coal power plant', placeableTerms('coal_plant', full), null, en.tools.placementAir('coal_plant'))).toBe(
+      'Coal power plant (4×4): $10,000, +$250/month upkeep at 100% funding. Air pollution +200 on its tiles, fading out at 16 tiles',
+    );
   });
 
   it('the placement lines name the upkeep at the funding and the capacity at it', () => {

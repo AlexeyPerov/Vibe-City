@@ -30,9 +30,11 @@ test('top bar, toolbar and speed buttons show and drive the real game', async ({
   await page.keyboard.press('3'); // the button did not keep the focus: hotkeys still reach the game
   await expect(page.getByTestId('tool-zone-i')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('tool-road')).toHaveAttribute('aria-pressed', 'false');
-  await page.getByTestId('tool-place-power').hover();
-  await expect(page.locator('#tool-tip-place-power')).toBeVisible();
-  await expect(page.locator('#tool-tip-place-power')).toContainText('$10,000 + $250/month');
+  // A family button (P3-13): its tip names the kinds and their price range.
+  await page.getByTestId('tool-family-power').hover();
+  await expect(page.locator('#tool-tip-power')).toBeVisible();
+  await expect(page.locator('#tool-tip-power')).toContainText('$500–$17,000, plus upkeep');
+  await expect(page.locator('#tool-tip-power')).toContainText('Wind turbine, gas power plant, coal power plant or oil power plant');
 
   // A command from a tool shows in the top bar right away.
   await page.evaluate(() => window.__city!.dispatch({ type: 'zone', rect: { x: 2, y: 2, w: 2, h: 2 }, zone: 'R' }));

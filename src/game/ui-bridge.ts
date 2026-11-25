@@ -6,13 +6,13 @@
 import type { CityProblem, WasteMassReport } from '../core/contracts.ts';
 import type { SimEvent } from '../core/events.ts';
 import type { Command, ValidationResult } from '../core/rules/commands.ts';
-import { departmentEffect, type DepartmentEffect } from '../core/sim/departments.ts';
+import { buildingFundingEffect, departmentEffect, type BuildingFundingEffect, type DepartmentEffect } from '../core/sim/departments.ts';
 import type { DiagnosticsContext } from '../core/sim/diagnostics.ts';
 import { fundingKey } from '../core/sim/funding.ts';
 import type { MapView } from '../core/sim/maps.ts';
 import { cityProblems } from '../core/sim/problems.ts';
 import { createNewGame } from '../core/state.ts';
-import type { Department, MapSize, TileCoord, ZoneKey } from '../core/types.ts';
+import type { Department, MapSize, OrdinanceId, TileCoord, ZoneKey } from '../core/types.ts';
 import { xy } from '../core/world/world.ts';
 import type { SaveMeta } from '../persistence/slots.ts';
 import type { OverlayMode } from '../render/overlay-modes.ts';
@@ -24,7 +24,8 @@ import type { GameSession, UndoOutcome, Unsubscribe } from './session.ts';
 import type { ToolId, ToolStateStore } from './tools/index.ts';
 import { buildUiSnapshot, snapshotDetails, type SnapshotDetails, type SnapshotViews, type UiNotification, type UiSnapshot } from './ui-snapshot.ts';
 
-export type { DepartmentEffect } from '../core/sim/departments.ts';
+export type { BuildingFundingEffect, DepartmentEffect } from '../core/sim/departments.ts';
+export type { OrdinancePreview } from '../core/sim/ordinances.ts';
 export type { BuildingDetails, DesirabilityBreakdown, TileDetails, TileGrowth, UtilityOutput } from './tile-details.ts';
 export type * from './ui-management.ts';
 export type { UndoOutcome } from './session.ts';
@@ -322,6 +323,33 @@ export class UiBridge {
   }
 
   /**
+   * One building's own funding (P3-02 `setBuildingFunding`, the building window P3-13): staff and, for schools
+   * and health, buses or ambulances, 0–120 % in steps of 5; it holds until the department's slider moves.
+   * Free, so it works with negative funds too.
+   */
+  setBuildingFunding(id: number, funding: { funding?: number; fleetFunding?: number }): ValidationResult {
+    return this.dispatch({ type: 'setBuildingFunding', id, ...funding });
+  }
+
+  /**
+   * What building `id` would cost and give with that funding (the building window's slider being moved):
+   * the command's own validation and the functions the systems run, on the current state, untouched.
+   */
+  buildingFundingPreview(id: number, funding: { funding?: number; fleetFunding?: number }): BuildingFundingEffect | ValidationResult {
+    return buildingFundingEffect(this.#session.state, { type: 'setBuildingFunding', id, ...funding });
+  }
+
+  /** Enacts an ordinance (P3-04 `enactOrdinance`): its one-off price now, its monthly price from this month's close. */
+  enactOrdinance(id: OrdinanceId): ValidationResult {
+    return this.dispatch({ type: 'enactOrdinance', id });
+  }
+
+  /** Repeals an ordinance (P3-04 `repealOrdinance`): its one-off repeal price now; no monthly price from this close. */
+  repealOrdinance(id: OrdinanceId): ValidationResult {
+    return this.dispatch({ type: 'repealOrdinance', id });
+  }
+
+  /**
    * What `department` would cost and do at `level` (a funding slider being moved): the same functions
    * the city uses after `setFunding`, on the current state, which stays untouched.
    */
@@ -464,7 +492,8 @@ export class UiBridge {
     const w = this.#watching;
     const sel = selectedTile ? `${selectedTile.x},${selectedTile.y}` : '-';
     const t = state.economy.taxRates;
-    return `${sel}|${w.budget},${w.services},${w.issues}|${this.#tool}|${overlayView}|${fundingKey(state)}|${t.R},${t.C},${t.I}|${state.economy.loans.map((l) => l.outstanding).join(',')}`;
+    const e = state.economy;
+    return `${sel}|${w.budget},${w.services},${w.issues}|${this.#tool}|${overlayView}|${fundingKey(state)}|${t.R},${t.C},${t.I}|${e.loans.map((l) => l.outstanding).join(',')}|${e.ordinances.join(',')}`;
   }
 
   /** A cheap fingerprint of what the HUD shows and can change without a world change or an event. */
@@ -473,7 +502,7 @@ export class UiBridge {
     const { economy, meta, tick } = state;
     const t = economy.taxRates;
     const sel = selectedTile ? `${selectedTile.x},${selectedTile.y}` : '-';
-    const money = `${economy.funds}|${t.R},${t.C},${t.I}|${fundingKey(state)}|${economy.loans.map((l) => l.outstanding).join(',')}`;
+    const money = `${economy.funds}|${t.R},${t.C},${t.I}|${fundingKey(state)}|${economy.loans.map((l) => l.outstanding).join(',')}|${economy.ordinances.join(',')}`;
     return `${tick}|${speed}|${money}|${meta.name}|${sel}|${pendingCommands.length}`;
   }
 

@@ -1,5 +1,5 @@
 // HUD icons (D-22: no icon library). Existing controls use 24×24 currentColor paths;
-// proto-2 uses the approved v4 colour SVG assets. Rendered by Icon.svelte.
+// proto-2 uses the approved v4 colour SVG assets, proto-3 (P3-13) six more drawn in their palette. Rendered by Icon.svelte.
 
 import police from '../assets/icons/proto-2/police.svg';
 import fire from '../assets/icons/proto-2/fire.svg';
@@ -14,6 +14,12 @@ import incinerator from '../assets/icons/proto-2/incinerator.svg';
 import densityLow from '../assets/icons/proto-2/densityLow.svg';
 import densityMedium from '../assets/icons/proto-2/densityMedium.svg';
 import densityHigh from '../assets/icons/proto-2/densityHigh.svg';
+import windTurbine from '../assets/icons/proto-3/windTurbine.svg';
+import gasPlant from '../assets/icons/proto-3/gasPlant.svg';
+import coalPlant from '../assets/icons/proto-3/coalPlant.svg';
+import oilPlant from '../assets/icons/proto-3/oilPlant.svg';
+import waterTower from '../assets/icons/proto-3/waterTower.svg';
+import waterPump from '../assets/icons/proto-3/waterPump.svg';
 
 export interface IconDef {
   /** A bundled, self-coloured SVG on the same 24×24 grid. */
@@ -106,6 +112,13 @@ export const ICONS = {
   densityLow: { src: densityLow },
   densityMedium: { src: densityMedium },
   densityHigh: { src: densityHigh },
+  // Proto-3 palettes (P3-13): the power plants and water buildings, drawn in the proto-2 set's palette.
+  windTurbine: { src: windTurbine },
+  gasPlant: { src: gasPlant },
+  coalPlant: { src: coalPlant },
+  oilPlant: { src: oilPlant },
+  waterTower: { src: waterTower },
+  waterPump: { src: waterPump },
   // Graphics settings (T18).
   sliders: {
     stroke: ['M4 7h9', 'M17 7h3', 'M15 5a2 2 0 1 0 0 4a2 2 0 1 0 0-4z', 'M4 17h3', 'M11 17h9', 'M9 15a2 2 0 1 0 0 4a2 2 0 1 0 0-4z'],

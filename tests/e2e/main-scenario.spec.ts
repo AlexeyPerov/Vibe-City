@@ -189,7 +189,7 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
       expect(before - (await funds(page))).toBe(cost);
       for (const t of tiles) expect(await tileInfo(page, t)).toMatchObject({ zone: code, density: 3 });
     }
-    for (const [tool, site, kind] of [['place-power', plantSite, 'coal_plant'], ['place-water', pumpSite, 'water_pump']] as const) {
+    for (const [tool, site, kind] of [['place-coal_plant', plantSite, 'coal_plant'], ['place-water_pump', pumpSite, 'water_pump']] as const) {
       await selectTool(page, tool);
       const before = await funds(page);
       await hoverTile(page, site);

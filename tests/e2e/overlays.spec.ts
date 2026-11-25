@@ -226,7 +226,7 @@ test('a low-density house without water: the checklist names water and density, 
   await selectTool(page, 'zone-i');
   await dragTiles(page, at(27, 1), at(29, 6));
   // A coal plant by the highway, far beyond its 16 tiles of smoke from the homes.
-  await selectTool(page, 'place-power');
+  await selectTool(page, 'place-coal_plant');
   await clickAt(page, at(50, -4));
   expect((await tileInfo(page, at(50, -4))).buildingInfo).toMatchObject({ kind: 'coal_plant', state: 'active' });
   await page.keyboard.press('Escape');
@@ -265,7 +265,7 @@ test('a low-density house without water: the checklist names water and density, 
   await expect(water.getByTestId('issue-action')).toHaveText(['Build a water pump']);
   await water.getByTestId('issue-action').click();
   await expect(panel).toHaveCount(0);
-  expect(await snapshot(page)).toMatchObject({ tool: 'place-water', overlay: 'water' });
+  expect(await snapshot(page)).toMatchObject({ tool: 'place-water_pump', overlay: 'water' });
 
   // A pump by the highway: water is there, and now the density is what the summary and the inspector name.
   // The fix bar says so at once; leaving the tool brings the list back by itself (UX review Low 1).

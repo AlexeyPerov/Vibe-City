@@ -6,12 +6,19 @@ import {
   DOCK_STACK_QUERY,
   columnBesidePanelFits,
   dockShares,
+  infoBesideToolbarFits,
+  INFO_BESIDE_TOOLBAR_MIN_WIDTH,
   inspectorSectionsOpen,
   sidePanelWidth,
   TOP_BAR_ICONS_WIDTH,
 } from './hud-layout.ts';
 
 describe('compact HUD rules (UX review Medium 7)', () => {
+  it('P3-13: the info panel stands beside the wider toolbar only where it fits', () => {
+    for (let w = INFO_BESIDE_TOOLBAR_MIN_WIDTH; w < 2560; w++) expect(infoBesideToolbarFits(w), `${w} px`).toBe(true);
+    for (const w of [1024, 1280]) expect(infoBesideToolbarFits(w), `${w} px`).toBe(false);
+  });
+
   it('the side panel is as wide as the CSS clamp says', () => {
     expect(sidePanelWidth(1024)).toBe(344);
     expect(sidePanelWidth(1280)).toBe(384);

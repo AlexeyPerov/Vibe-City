@@ -54,8 +54,8 @@ Builders come when there is demand, shown as bars in the bottom-left corner:
 **Click a bar** to open the demand panel. It lists every part of that zone's target with its figures:
 - jobs against workers, shoppers against shops, buyers against industry;
 - the tax rate in effect;
-- ordinances that slow a zone: Clean Air and Power and Water Conservation hold industry back a little,
-  Paper Reduction commerce (each takes under 1 % of the zone's balance);
+- ordinances that slow a zone: Factory Smoke Limits, Power Saving and Water Saving hold industry back a little,
+  Less Paper commerce (each takes under 1 % of the zone's balance);
 - how attractive homes are;
 - a power or water shortage.
 
@@ -65,13 +65,15 @@ offers a fix for the biggest problem.
 ## Power and water
 
 Build a **power plant** (`P`) and a **water pump** (`U`) next to a connected road. Power and water travel
-along the road network. Power is counted in MWh a month and water in m³ a month.
+along the road network. Power is counted in MWh a month and water in m³ a month. The power palette offers
+a wind turbine, gas, coal and oil plants; the water palette a water tower and a pump
+([City services](services.md#building-public-buildings) explains the palettes).
 
 - An empty lot is built on only with power, a road, demand and desirability of at least 50.
 - Buildings need power from stage 1 and water from stage 2. A 2×2 building needs both.
 - What a building draws grows with its stage. A small house takes 1 MWh, a 2×2 tower 12 MWh and 24 m³.
   Industry is the thirstiest: a stage-3 factory takes 6 MWh and 80 m³. A city of ~30,000 people needs
-  about one coal plant and two pumps. The Power and Water Conservation ordinances cut use by 10 %.
+  about one coal plant and two pumps. The Power Saving and Water Saving ordinances cut use by 10 %.
 - A water pump or tower runs on power: 3 MWh for a pump, 1 for a tower. Without power it pumps nothing.
 - **Power short of demand: a rolling blackout.** For a month, enough of the city goes dark to bring use
   under what the plants make, and the next month another part does. At 90 % of the power it needs, no
@@ -118,23 +120,37 @@ The inspector's *"Why isn't it growing?"* checklist shows which condition stops 
 
 ## Budget
 
-**Budget** in the top bar opens a panel at the right edge with these tabs:
+**Budget** in the top bar opens a panel at the right edge with these tabs (on a narrow window they stand
+in two rows):
 
 - **Overview** — taxes and the month statement. It shows the operating result (taxes minus upkeep and
-  interest) separately from loan money, building costs and loan repayments.
+  interest) separately from loan money, building costs and loan repayments. Under *Upkeep and interest*
+  every expense line is listed: roads, power plants, water, police, fire, education, health, parks, waste
+  (with the collection fee), ordinances and loan interest — this month's expected figure and last month's.
 - **Funding** — police, fire, education, health, parks and waste, from 0 to 120 % in steps of 5 (parks go
-  up to 100 %). Upkeep scales with funding. Below 100 % buildings lose strength, places or reach; above
-  100 % they gain a little. At 0 % they stop. Funding is free to change, even when you are in debt.
-- **Loan** — loans of $5,000–$200,000 in steps of $5,000. You can have up to 10 at once and owe up to
-  $2,000,000. Each loan is repaid over 120 months at 8.5 % a year in equal payments: $123 a month per
-  $10,000.
+  up to 100 %); a mark under each slider shows 100 %. While you drag, the row shows the upkeep and the
+  capacity after the change. Upkeep scales with funding. Below 100 % buildings lose strength, places or
+  reach; above 100 % they gain a little. At 0 % they stop. Funding is free to change, even when you are in
+  debt. A department on strike says until when, and parks below 60 % say they look run down. One building's
+  own funding is set in its [building window](services.md#the-building-window).
+- **Ordinances** — the 15 ordinances in groups (safety, health, clean air, less waste, power and water,
+  income). Each shows whether it is in force, available or why not (none in a city's first month; some
+  need a building, such as police for Street Watch Groups), its one-off prices to enact and to repeal, its
+  monthly price now, and what it does. **Enact** and **Repeal** charge the one-off price at once; the
+  monthly price and the effect count at each month's end while it is in force.
+- **Loans** — loans of $5,000–$200,000 in steps of $5,000: pick an amount with a button ($5k–$200k) or
+  type it. You can have up to 10 at once and owe up to $2,000,000. Each loan is repaid over 120 months at
+  8.5 % a year in equal payments: $123 a month per $10,000. Before you take it the tab shows the payment,
+  the total cost and the **overpayment** (all the interest, about half the amount), a chart of the
+  payments by year (interest and principal) and the whole schedule. Loans being repaid are listed with
+  what is still owed.
 - **Forecast** — a 12-month forecast assuming no growth and the current taxes and funding, plus the month
   your funds would go below zero.
 - **History** — charts and a table of up to 120 closed months.
 
 **Taxes**:
 - The residential, commercial and industrial rates each run from 0 to 20 %. A new city starts at 9 %,
-  which is neutral for demand.
+  which is neutral for demand; a mark under each slider shows it.
 - Income follows the rate at once.
 - Demand reads the highest rate of the last 90 days. So a raise hurts demand at once, and a cut helps
   only after three months.
@@ -144,20 +160,34 @@ Running out of money does not end the game. You just can't build until the balan
 
 ## Prices and upkeep
 
-The city starts with $100,000. Upkeep is per month at 100 % funding.
+Every city starts with $100,000 and 9 % taxes; there is no difficulty to choose. Upkeep is per month at
+100 % funding.
 
 | What | Price | Upkeep / month | Does |
 |---|---|---|---|
 | Road | $10 a tile | $0.10 a tile | Connects lots within 3 tiles to the highway |
 | Zoning low / medium / high | $10 / $20 / $50 a tile | — | Lots grow up to stage 1 / 2 / 3 and 2×2 |
-| Coal power plant (4×4) | $10,000 | $250 | 6,000 MWh a month along connected roads |
+| Wind turbine (2×1) | $500 | $50 | 200 MWh a month; no pollution |
+| Gas power plant (4×4) | $9,000 | $400 | 3,000 MWh a month; air +60 within 12 tiles |
+| Coal power plant (4×4) | $10,000 | $250 | 6,000 MWh a month; air +200 within 16 tiles |
+| Oil power plant (4×4) | $17,000 | $600 | 7,000 MWh a month; air +150 within 14 tiles |
+| Water tower | $150 | $50 | 2,400 m³ a month; needs 1 MWh of power |
 | Water pump | $1,400 | $350 | 20,000 m³ a month; needs 3 MWh of power |
-| Small park | $40 | $5 | Lifts homes and shops nearby; cleans the air |
+| Lawn, small park | $40 | $5 | Lift homes and shops nearby; clean the air |
+| Playground, square | $90 | $10 | Lift homes (the playground, which also cleans the air) or shops (the square) |
+| Park green (2×2) | $160 | $15 | Lifts homes; cleans the air |
 | Plaza (2×2) | $210 | $25 | Lifts shops more than homes |
+| Large park (3×3) | $320 | $25 | Lifts homes most; cleans the air |
+| Large plaza (3×3) | $400 | $35 | Lifts shops most |
+| Police post | $80 | $40 | Strength 100 at its centre, fading out at 12 tiles |
 | Police station (3×2) | $250 | $125 | Strength 200 at its centre, fading out at 24 tiles |
+| Police headquarters (3×3) | $800 | $250 | Strength 300 at its centre, fading out at 37 tiles |
 | Fire station (1×2) | $250 | $125 | Strength 200 at its centre, 50 at 24 tiles |
-| Primary school (2×2) | $300 | $400 + $100 buses | 500 pupils within 24 tiles |
-| Clinic (2×2) | $400 | $400 + $100 ambulances | 500 patients within 24 tiles |
+| Fire headquarters (3×2) | $800 | $250 | Strength 200 at its centre, 50 at 37 tiles |
+| Primary school (2×2) | $300 | $400, $100 of it buses | 500 pupils within 24 tiles |
+| Secondary school (4×4) | $1,050 | $750, $100 of it buses | 750 pupils within 32 tiles |
+| Clinic (2×2) | $400 | $400, $100 of it ambulances | 500 patients within 24 tiles |
+| Medical center (3×3) | $1,100 | $1,200, $100 of it ambulances | 3,000 patients within 37 tiles |
 | Landfill (2×2 or more) | $50 a tile | $10 a tile | Holds 300 units a tile, takes 50 a month; homes and shops within 32 tiles dislike it |
 | Recycling center (3×2) | $5,000 | $350 | −20 % of the city's waste for up to 25,000 residents |
 | Waste-to-energy plant (4×4) | $25,000 | $1,000 | Burns 500 units a month, gives 10 MWh a unit the next month (up to 5,000); pollutes |

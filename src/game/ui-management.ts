@@ -11,7 +11,7 @@ import { COVERAGE_GAPS, type CoverageGap, type FacilityStatus, type Forecast, ty
 import type { IssueCode } from '../core/rules/commands.ts';
 import { validateCommand } from '../core/rules/validate.ts';
 import { dateOf, monthIndexOf, type GameDate } from '../core/sim/clock.ts';
-import { departmentEffect, type DepartmentEffect } from '../core/sim/departments.ts';
+import { buildingFundingEffect, departmentEffect, type BuildingFundingEffect, type DepartmentEffect } from '../core/sim/departments.ts';
 import { computeBudget, computeStats } from '../core/sim/economy.ts';
 import {
   largestLoan,
@@ -27,14 +27,26 @@ import {
   type LoanScheduleRow,
 } from '../core/sim/finance.ts';
 import { forecast } from '../core/sim/forecast.ts';
+import { departmentLevel, hasOwnFunding } from '../core/sim/funding.ts';
+import { ordinancePreview, type OrdinancePreview } from '../core/sim/ordinances.ts';
 import { isParkBuilding, parkCap, parkFields, parkTermOf, parksNeglected } from '../core/sim/parks.ts';
 import { coverageSources } from '../core/sim/coverage-field.ts';
 import { allocationGrade } from '../core/sim/service-allocation.ts';
 import { allocateServices, cityCoverage, facilityStatus, fireCoverage, fireShare, policeCoverage, policeShare, type CityServices } from '../core/sim/services.ts';
 import { catalogSpec } from '../core/config/civic.ts';
 import { cityGenerationMilli, generationFactors, streetWaste, wasteCapacities, wastePlants, type WasteCapacities } from '../core/sim/waste.ts';
-import type { GameState, PerZone } from '../core/state.ts';
-import { DEPARTMENTS, isFieldService, SERVICE_KINDS, ZoneType, type FieldService, type ServiceKind } from '../core/types.ts';
+import type { GameState, PerZone, StrikeState } from '../core/state.ts';
+import {
+  DEPARTMENTS,
+  isFieldService,
+  ORDINANCE_IDS,
+  SERVICE_KINDS,
+  ZoneType,
+  type Department,
+  type FieldService,
+  type PlaceableKind,
+  type ServiceKind,
+} from '../core/types.ts';
 import type { Building } from '../core/world/buildings.ts';
 
 const DAYS = BALANCE.time.daysPerMonth;
@@ -126,10 +138,27 @@ export interface LoanView {
   reason: IssueCode | null;
 }
 
+/**
+ * The ordinances tab (P3-13, GAME_DESIGN proto-3 §6): every ordinance with what the core would do on
+ * `enactOrdinance` / `repealOrdinance` now (`ordinancePreview`: availability and why not, one-off prices,
+ * its monthly price and the change of the rounded `ordinances` line).
+ */
+export interface OrdinancesView {
+  /** Every ordinance, in `ORDINANCE_IDS` order (the window groups them). */
+  items: OrdinancePreview[];
+  /** How many are in force. */
+  inForce: number;
+  /** The `ordinances` line this month would book now (= `openMonth.expenses.ordinances`). */
+  monthly: number;
+  /** What the in-force ones bring a month (gambling), the `gambling` income line. */
+  income: number;
+}
+
 export interface BudgetView {
   /** Departments in `DEPARTMENTS` order. */
   departments: DepartmentView[];
   openMonth: OpenMonthView;
+  ordinances: OrdinancesView;
   loan: LoanView;
   /** The conditional 12 months (`forecast`), the open month first. */
   forecast: Forecast;
@@ -211,8 +240,61 @@ export function departmentViews(state: GameState): DepartmentView[] {
   });
 }
 
+export function ordinancesView(state: GameState, open: OpenMonthView = openMonthView(state)): OrdinancesView {
+  const items = ORDINANCE_IDS.map((id) => {
+    const preview = ordinancePreview(state, id);
+    return { ...preview, missing: [...preview.missing] };
+  });
+  return { items, inForce: state.economy.ordinances.length, monthly: open.expenses.ordinances, income: open.gambling };
+}
+
 export function budgetView(state: GameState): BudgetView {
-  return { departments: departmentViews(state), openMonth: openMonthView(state), loan: loanView(state), forecast: forecast(state) };
+  const openMonth = openMonthView(state);
+  return {
+    departments: departmentViews(state),
+    openMonth,
+    ordinances: ordinancesView(state, openMonth),
+    loan: loanView(state),
+    forecast: forecast(state),
+  };
+}
+
+// ---------------------------------------------------------------- building window (P3-13)
+
+/**
+ * A building with funding of its own as the building window shows it (GAME_DESIGN proto-3 §3, §16): police,
+ * fire, schools, health, power plants and the waste-to-energy plant. Its staff funding and, for schools and
+ * health, its bus or ambulance funding, with what they give now — `buildingFundingEffect` of its current
+ * values, the same function the window's sliders preview another value with.
+ */
+export interface BuildingFundingView extends BuildingFundingEffect {
+  kind: PlaceableKind;
+  /** Its department (`null` for a power plant: it belongs to the power line, not a department). */
+  department: Department | null;
+  /** The level its department's slider shows (`departmentLevel`): the slider there resets this building. */
+  departmentLevel: number | null;
+  /** Upkeep at 100 % (the catalog). */
+  upkeepFull: number;
+  /** The department's strike now (police, fire, schools, health), `null` without one (`strike` is its factor). */
+  strikeState: StrikeState | null;
+}
+
+/** The funding part of the building window for building `id`; `null` for a kind without funding of its own. */
+export function buildingFundingView(state: GameState, id: number): BuildingFundingView | null {
+  const b = state.buildingIndex.get(id);
+  if (!b || !hasOwnFunding(b.kind)) return null;
+  const effect = buildingFundingEffect(state, { type: 'setBuildingFunding', id, funding: b.funding });
+  if (!('id' in effect)) return null;
+  const spec = catalogSpec(b.kind)!;
+  const service = spec.service;
+  return {
+    ...effect,
+    kind: spec.kind,
+    department: spec.department,
+    departmentLevel: spec.department ? departmentLevel(state, spec.department) : null,
+    upkeepFull: spec.upkeep,
+    strikeState: service && state.economy.strikes[service] ? { ...state.economy.strikes[service] } : null,
+  };
 }
 
 // ---------------------------------------------------------------- services window

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { EXPENSE_LINES } from '../../core/config/civic.ts';
   import type { Forecast } from '../../core/contracts.ts';
   import { dateOf } from '../../core/sim/clock.ts';
   import { totalExpenses, totalIncome } from '../../core/sim/economy.ts';
@@ -71,6 +72,14 @@
           {@render money(open.expensesTotal, 'out', true)}
           {@render money(lastExpenses, 'out', false)}
         </tr>
+        <!-- The proto-3 expense lines (GAME_DESIGN §3) that make up the upkeep and interest. -->
+        {#each EXPENSE_LINES as line (line)}
+          <tr class="line" data-testid={`statement-line-${line}`}>
+            <th scope="row" data-tip={t.expenseLineHints[line]}>{t.expenseLines[line]}</th>
+            {@render money(open.expenses[line], 'out', true)}
+            {@render money(last?.expenses[line], 'out', false)}
+          </tr>
+        {/each}
         <tr class="total" data-testid="statement-operating">
           <th scope="row" data-tip={t.operatingNetHint}>{t.operatingNet}</th>
           {@render money(open.operatingNet, 'net', true)}
@@ -155,6 +164,19 @@
 
   td.expected {
     font-style: italic;
+  }
+
+  /* The expense lines under their total: indented, smaller. */
+  tr.line th,
+  tr.line td {
+    padding-top: 0;
+    padding-bottom: 0;
+    font-size: 11px;
+    color: var(--hud-faint);
+  }
+
+  tr.line th {
+    padding-left: 12px;
   }
 
   .total th,

@@ -43,9 +43,12 @@ export {
 export {
   DEFAULT_TOOL_OPTIONS,
   isToolId,
+  kindOfTool,
+  placeToolOf,
   TOOL_IDS,
   type DensityChange,
   type PreviewInfo,
+  type PlaceToolId,
   type PreviewMemo,
   type Tool,
   type ToolId,
@@ -84,7 +87,7 @@ export interface ToolUiState {
   tool: ToolId;
   /** Density the zone tools zone at and the density brush paints (P2-09); kept while other tools are in use. */
   zoneDensity: ZoneDensity;
-  /** The tool each family's toolbar button picks: the last one used, at first its first (P2-09). */
+  /** The tool each family's toolbar button picks: the last one used, at first the family's `first` (P2-09). */
   families: Readonly<Record<ToolFamily, ToolId>>;
   /** An LMB gesture is in progress. */
   dragging: boolean;
@@ -118,7 +121,7 @@ export function showsZoningView(id: ToolId): boolean {
 }
 
 function firstTools(): Record<ToolFamily, ToolId> {
-  return Object.fromEntries(TOOL_FAMILIES.map((f) => [f.id, f.tools[0]!])) as Record<ToolFamily, ToolId>;
+  return Object.fromEntries(TOOL_FAMILIES.map((f) => [f.id, f.first])) as Record<ToolFamily, ToolId>;
 }
 
 export type ToolInput = Pick<GameInput, 'on' | 'bindKey'>;

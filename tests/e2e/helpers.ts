@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DebugSnapshot, ViewInfo } from '../../src/game/debug-api.ts';
 import type { ToolId, ToolPreview } from '../../src/game/tools/index.ts';
+import { familyOf, type ToolFamily } from '../../src/game/tools/registry.ts';
 
 // Shared e2e helpers (T17). Tests act like a player — the mouse on the canvas, clicks on the HUD — and
 // use `window.__city` only to aim the mouse (tile → screen), to fast-forward time and to read state.
@@ -136,8 +137,13 @@ export async function dragTiles(page: Page, from: Tile, to: Tile, steps = 8): Pr
   await page.mouse.up();
 }
 
-/** Picks a tool with its toolbar button (not the API) and checks the button lights up. */
+/**
+ * Picks a tool with its toolbar button (not the API) and checks the button lights up; a tool of a family
+ * (P3-13: every placement tool and landfill) with its family's button and then its palette tile.
+ */
 export async function selectTool(page: Page, id: ToolId): Promise<void> {
+  const family = familyOf(id);
+  if (family) return selectFamilyTool(page, family, id);
   const button = page.getByTestId(`tool-${id}`);
   await button.click();
   await expect(button).toHaveAttribute('aria-pressed', 'true');
@@ -145,10 +151,10 @@ export async function selectTool(page: Page, id: ToolId): Promise<void> {
 }
 
 /**
- * Picks a tool of a family (P2-09: parks, services, waste) like a player: the family's toolbar button,
- * then the kind in the palette above the toolbar.
+ * Picks a tool of a family (P2-09, P3-13: police, fire, education, health, parks, power, water, waste) like a
+ * player: the family's toolbar button, then the kind in the palette above the toolbar.
  */
-export async function selectFamilyTool(page: Page, family: 'parks' | 'services' | 'waste', id: ToolId): Promise<void> {
+export async function selectFamilyTool(page: Page, family: ToolFamily, id: ToolId): Promise<void> {
   const familyButton = page.getByTestId(`tool-family-${family}`);
   await familyButton.click();
   await expect(familyButton).toHaveAttribute('aria-pressed', 'true');

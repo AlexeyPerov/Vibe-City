@@ -10,7 +10,7 @@ import { saveMetaOf } from '../persistence/slots.ts';
 import type { SaveStore } from '../persistence/store.ts';
 import { SaveManager } from './saves.ts';
 import { GameSession } from './session.ts';
-import type { ToolId, ToolUiState } from './tools/index.ts';
+import { TOOL_FAMILIES, type ToolFamily, type ToolId, type ToolUiState } from './tools/index.ts';
 import type { MapView, OverlayMode } from '../render/overlay-modes.ts';
 import { DETAILS_INTERVAL_MS, NOTIFICATION_LOG_SIZE, randomSeed, RANDOM_SEED_MAX, UiBridge, type UiSnapshot } from './ui-bridge.ts';
 
@@ -31,7 +31,7 @@ function setup(speed: Speed = 1) {
 /** A tool store whose active tool the test switches. */
 function fakeTools() {
   let listener: ((s: ToolUiState) => void) | null = null;
-  const families = { parks: 'place-park', services: 'place-police', waste: 'landfill' } as const;
+  const families = Object.fromEntries(TOOL_FAMILIES.map((f) => [f.id, f.first])) as Record<ToolFamily, ToolId>;
   const state = (tool: ToolId): ToolUiState => ({ tool, zoneDensity: 'low', families, dragging: false, preview: null, cursor: null, notice: null });
   return {
     store: {

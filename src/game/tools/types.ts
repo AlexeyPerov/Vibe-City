@@ -4,33 +4,34 @@ import type { Command, ValidationResult } from '../../core/rules/commands.ts';
 import type { DesirabilityHarm, IndustryHarm, PlacementEffect } from '../../core/sim/placement-effects.ts';
 import type { LandfillOutlook, PlacementGap, PlacementOutlook, ZoneOutlook } from '../../core/sim/placement.ts';
 import type { GameState } from '../../core/state.ts';
-import type { TileCoord, TileRect, ZoneDensity } from '../../core/types.ts';
+import { PLACEABLE_KINDS } from '../../core/config/civic.ts';
+import { isPlaceableKind, type PlaceableKind, type TileCoord, type TileRect, type ZoneDensity } from '../../core/types.ts';
 import { DEFAULT_ZONE_DENSITY } from '../../core/world/density.ts';
 
-export const TOOL_IDS = [
-  'inspect',
-  'road',
-  'zone-r',
-  'zone-c',
-  'zone-i',
-  'dezone',
-  'bulldoze',
-  'place-power',
-  'place-water',
-  // P2-09: the density brush, parks, services and waste.
-  'density',
-  'place-park',
-  'place-plaza',
-  'place-police',
-  'place-fire',
-  'place-school',
-  'place-hospital',
-  'landfill',
-  'place-recycling',
-  'place-incinerator',
-] as const;
+/** Tools other than the placement of a catalog kind. */
+const BASE_TOOL_IDS = ['inspect', 'road', 'zone-r', 'zone-c', 'zone-i', 'dezone', 'bulldoze', 'density', 'landfill'] as const;
 
-export type ToolId = (typeof TOOL_IDS)[number];
+/**
+ * One placement tool per catalog kind (P3-13): `place-police_post`, `place-coal_plant`… The toolbar groups
+ * them into family palettes (`TOOL_FAMILIES`, registry.ts).
+ */
+export type PlaceToolId = `place-${PlaceableKind}`;
+
+export type ToolId = (typeof BASE_TOOL_IDS)[number] | PlaceToolId;
+
+/** The tool that places `kind`. */
+export function placeToolOf(kind: PlaceableKind): PlaceToolId {
+  return `place-${kind}`;
+}
+
+/** The kind a placement tool places; `null` for the other tools. */
+export function kindOfTool(id: ToolId): PlaceableKind | null {
+  if (!id.startsWith('place-')) return null;
+  const kind = id.slice('place-'.length);
+  return isPlaceableKind(kind) ? kind : null;
+}
+
+export const TOOL_IDS: readonly ToolId[] = [...BASE_TOOL_IDS, ...PLACEABLE_KINDS.map(placeToolOf)];
 
 export function isToolId(value: unknown): value is ToolId {
   return typeof value === 'string' && (TOOL_IDS as readonly string[]).includes(value);

@@ -6,7 +6,8 @@
 // (a grown save) is left alone.
 
 import { allStepsDone, cityStepsDone, type FirstStepId, type FirstStepsProgress } from '../game/first-steps.ts';
-import type { ToolId } from '../game/tools/index.ts';
+import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND } from '../core/config/civic.ts';
+import { placeToolOf, type ToolId } from '../game/tools/index.ts';
 
 /** How long the "all set" panel stays (while the pointer is not over it), ms of real time. */
 export const FIRST_STEPS_DONE_MS = 12_000;
@@ -82,7 +83,7 @@ export const FIRST_STEP_ACTIONS: Record<FirstStepId, readonly FirstStepAction[]>
     { kind: 'tool', tool: 'zone-c' },
     { kind: 'tool', tool: 'zone-i' },
   ],
-  power: [{ kind: 'tool', tool: 'place-power' }],
-  water: [{ kind: 'tool', tool: 'place-water' }],
+  power: [{ kind: 'tool', tool: placeToolOf(DEFAULT_POWER_KIND) }],
+  water: [{ kind: 'tool', tool: placeToolOf(DEFAULT_WATER_KIND) }],
   clock: [{ kind: 'play' }],
 };

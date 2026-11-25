@@ -76,7 +76,7 @@ test.describe('at 1280×800', () => {
     await dragTiles(page, at(11, 1), at(13, 8));
     await dragTiles(page, at(15, 1), at(17, 8));
     // Nothing is built without power (P3-08): a coal plant across the highway, far beyond its 16 tiles of smoke.
-    await selectTool(page, 'place-power');
+    await selectTool(page, 'place-coal_plant');
     const plant = at(45, -4);
     await hoverTile(page, plant);
     await expect.poll(async () => (await preview(page))?.cmd).toMatchObject({ type: 'placeBuilding', kind: 'coal_plant', x: plant.x, y: plant.y });
@@ -242,7 +242,7 @@ test.describe('layout', () => {
       await roomy('the demand panel, a map and the info panel');
       // The palettes and the density picker above the toolbar: the panel rises above them. Each family
       // opens its map; the legend keeps under the top bar (it scrolls if it must, UX review Medium 7).
-      for (const family of ['services', 'parks', 'waste'] as const) {
+      for (const family of ['police', 'parks', 'power', 'waste'] as const) {
         await page.getByTestId(`tool-family-${family}`).click();
         await check(['toolbar', `tool-palette-${family}`, 'demand-bars', 'overlay-toggle', 'overlay-legend']);
         await roomy(`the demand panel and the ${family} palette`);

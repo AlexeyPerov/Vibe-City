@@ -131,7 +131,7 @@ test('resource outage: bulldozed water pumps leave homes, schools and clinics dr
   expect(now.issues!.some((p) => p.code === 'facility_not_working' && p.reason === 'no_water')).toBe(false);
   await shortage.getByTestId('issue-action').click();
   await expect(page.getByTestId('city-issues')).toHaveCount(0);
-  expect(await snapshot(page)).toMatchObject({ tool: 'place-water', overlay: 'water' });
+  expect(await snapshot(page)).toMatchObject({ tool: 'place-water_pump', overlay: 'water' });
 
   // Four pumps cost more than the town has left: a loan from the budget first (P3-03), then the pump tool again.
   const short = await funds(page);
@@ -142,7 +142,7 @@ test('resource outage: bulldozed water pumps leave homes, schools and clinics dr
   await expect.poll(() => funds(page)).toBeGreaterThan(short);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('budget-panel')).toHaveCount(0);
-  if ((await snapshot(page)).tool !== 'place-water') await selectTool(page, 'place-water');
+  if ((await snapshot(page)).tool !== 'place-water_pump') await selectTool(page, 'place-water_pump');
 
   // New pumps where the old ones stood, for the previewed price: the buildings have water again.
   for (const pump of removed) {
@@ -218,7 +218,7 @@ test('service overload: clinics cut to 70% funding run out of places; full fundi
   expect(calm, `a calm clinic short of places at ${CUT} %`).not.toBeNull();
   await inspect(page, calm!);
   await expect(page.getByTestId('info-overloaded')).toBeVisible();
-  await expect(page.getByTestId('info-funding')).toHaveText(`${CUT}%`);
+  await expect(page.getByTestId('building-funding-staff-level')).toHaveText(`${CUT}%`); // the building window's slider (P3-13)
 
   // The month close announces the overload once, with the service and its unserved residents.
   await advance(page, 30);

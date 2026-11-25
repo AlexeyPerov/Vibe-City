@@ -34,18 +34,18 @@ describe('notificationFix', () => {
 
   it('a missing thing picks its build tool with the map that shows it', () => {
     expect(notificationFix(n('no_access'))).toEqual({ kind: 'tool', tool: 'road', map: 'access', label: 'Build a road' });
-    expect(notificationFix(n('power_needed'))).toMatchObject({ tool: 'place-power', map: 'power' });
-    expect(notificationFix(n('water_shortage'))).toMatchObject({ tool: 'place-water', map: 'water' });
-    expect(notificationFix(n('service_overloaded', { service: 'education' }))).toMatchObject({ tool: 'place-school', map: 'education', label: 'Build a primary school' });
-    expect(notificationFix(n('facilities_stopped', { reason: 'no_water' }))).toMatchObject({ tool: 'place-water' });
+    expect(notificationFix(n('power_needed'))).toMatchObject({ tool: 'place-coal_plant', map: 'power' });
+    expect(notificationFix(n('water_shortage'))).toMatchObject({ tool: 'place-water_pump', map: 'water' });
+    expect(notificationFix(n('service_overloaded', { service: 'education' }))).toMatchObject({ tool: 'place-primary_school', map: 'education', label: 'Build a primary school' });
+    expect(notificationFix(n('facilities_stopped', { reason: 'no_water' }))).toMatchObject({ tool: 'place-water_pump' });
     expect(notificationFix(n('street_waste', { cause: 'waste_no_handling' }))).toMatchObject({ tool: 'landfill', map: 'waste', label: 'Zone a landfill' });
-    expect(notificationFix(n('high_risk', { risk: 'fire' }))).toMatchObject({ tool: 'place-fire', map: 'fire' });
-    expect(notificationFix(n('high_risk', { risk: 'crime' }))).toMatchObject({ tool: 'place-police', map: 'police' });
+    expect(notificationFix(n('high_risk', { risk: 'fire' }))).toMatchObject({ tool: 'place-fire_station', map: 'fire' });
+    expect(notificationFix(n('high_risk', { risk: 'crime' }))).toMatchObject({ tool: 'place-police_station', map: 'police' });
     expect(notificationFix(n('fire_damaged', { kind: 'R' }))).toMatchObject({ tool: 'bulldoze', map: null });
     // P3-11: a hotspot wants fire cover; a strike over funding the funding tab, one over places more of them.
-    expect(notificationFix(n('fire_hotspot', { hotspots: 1 }))).toMatchObject({ tool: 'place-fire', map: 'fire' });
+    expect(notificationFix(n('fire_hotspot', { hotspots: 1 }))).toMatchObject({ tool: 'place-fire_station', map: 'fire' });
     expect(notificationFix(n('strike_started', { service: 'police' }))).toMatchObject({ kind: 'budget', tab: 'funding' });
-    expect(notificationFix(n('strike_started', { service: 'health' }))).toMatchObject({ tool: 'place-hospital' });
+    expect(notificationFix(n('strike_started', { service: 'health' }))).toMatchObject({ tool: 'place-clinic' });
     expect(notificationFix(n('strike_ended', { service: 'police' }))).toBeNull();
     expect(notificationFix(n('loan_repaid', { count: 1 }))).toBeNull();
   });

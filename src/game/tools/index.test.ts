@@ -89,7 +89,7 @@ describe('ToolController', () => {
     t.press('KeyR');
     expect(t.view.zoning).toBe(false);
     t.press('Numpad3');
-    for (const [code, id] of [['Digit4', 'dezone'], ['KeyX', 'bulldoze'], ['KeyP', 'place-power'], ['KeyU', 'place-water'], ['Digit1', 'zone-r']] as const) {
+    for (const [code, id] of [['Digit4', 'dezone'], ['KeyX', 'bulldoze'], ['KeyP', 'place-coal_plant'], ['KeyU', 'place-water_pump'], ['Digit1', 'zone-r']] as const) {
       t.press(code);
       expect(t.tools.tool).toBe(id);
     }
@@ -153,11 +153,11 @@ describe('ToolController', () => {
     t.dragTo(6, 12, 3, 9);
     t.frame();
     expect(t.view.hoverFrame).toEqual({ x: 3, y: 9, w: 4, h: 4 });
-    t.tools.select('place-power');
+    t.tools.select('place-coal_plant');
     t.emit('tileHover', pointer(8, 8));
     t.frame();
     expect(t.view.hoverFrame).toBeNull(); // the yellow footprint outline replaces it
-    const plant = placeableSpec(PLACED_KIND['place-power']!);
+    const plant = placeableSpec(PLACED_KIND['place-coal_plant']!);
     expect(t.view.shown?.outline).toEqual({ x: 8, y: 8, w: plant.w, h: plant.h });
     expect(plant).toMatchObject({ kind: 'coal_plant', w: 4, h: 4 });
   });
@@ -264,7 +264,7 @@ describe('ToolController', () => {
     t.emit('tileDown', pointer(4, 4));
     t.emit('tileUp', pointer(4, 4));
     expect(t.session.selectedTile).toEqual({ x: 4, y: 4 });
-    t.tools.select('place-power');
+    t.tools.select('place-coal_plant');
     t.emit('rightClick', pointer(8, 10));
     expect(t.tools.tool).toBe('inspect');
     t.emit('rightClick', pointer(8, 10)); // in inspect: nothing more
@@ -361,29 +361,36 @@ describe('ToolController', () => {
     expect(t.tools.state.cursor).toBeNull();
   });
 
-  it('families (P2-09): K, E and B pick the last tool of their family, pressed again the next one', () => {
+  it('families (P2-09, P3-13): a family key picks its last tool, pressed again the next one', () => {
     const t = setup();
-    t.press('KeyE');
-    expect(t.tools.tool).toBe('place-police');
+    t.press('KeyC');
+    expect(t.tools.tool).toBe('place-police_station'); // the police family starts on the station
     expect(t.view.grid).toBe(true);
-    t.press('KeyE');
-    expect(t.tools.tool).toBe('place-fire');
-    t.press('KeyE');
-    t.press('KeyE');
-    expect(t.tools.tool).toBe('place-hospital');
-    t.press('KeyE');
-    expect(t.tools.tool).toBe('place-police'); // round
-    t.tools.select('place-school');
+    t.press('KeyC');
+    expect(t.tools.tool).toBe('place-police_headquarters');
+    t.press('KeyC');
+    expect(t.tools.tool).toBe('place-police_post'); // round
+    t.press('KeyP');
+    expect(t.tools.tool).toBe('place-coal_plant');
+    t.press('KeyP');
+    expect(t.tools.tool).toBe('place-oil_plant');
+    t.tools.select('place-secondary_school');
     t.press('KeyK');
     expect(t.tools.tool).toBe('place-park');
     t.press('KeyE'); // back to the family: its last tool, not the next one
-    expect(t.tools.tool).toBe('place-school');
-    expect(t.states.at(-1)?.families).toEqual({ parks: 'place-park', services: 'place-school', waste: 'landfill' });
+    expect(t.tools.tool).toBe('place-secondary_school');
+    expect(t.states.at(-1)?.families).toMatchObject({ police: 'place-police_post', power: 'place-oil_plant', parks: 'place-park', education: 'place-secondary_school', waste: 'landfill' });
+    t.press('KeyF');
+    expect(t.tools.tool).toBe('place-fire_station');
+    t.press('KeyH');
+    expect(t.tools.tool).toBe('place-clinic');
+    t.press('KeyU');
+    expect(t.tools.tool).toBe('place-water_pump');
     t.tools.selectFamily('waste');
     expect(t.tools.tool).toBe('landfill');
     expect(t.view.zoning).toBe(true); // landfill zoning shows the zoning view
     t.press('KeyB');
-    expect(t.tools.tool).toBe('place-recycling');
+    expect(t.tools.tool).toBe('place-recycling_center');
     expect(t.view.zoning).toBe(false);
     expect(() => t.tools.selectFamily('nope' as never)).toThrow(RangeError);
   });
@@ -411,8 +418,7 @@ describe('ToolController', () => {
 
   it('a civic building: the preview carries the outlook and the reach, the click pays what it showed', () => {
     const t = setup();
-    t.tools.selectFamily('services');
-    t.press('KeyE'); // fire station
+    t.tools.selectFamily('fire'); // its first: the fire station
     t.emit('tileHover', pointer(10, HIGHWAY_ROW + 1));
     t.frame();
     const p = t.tools.state.preview!;
@@ -440,10 +446,8 @@ describe('ToolController', () => {
     t.session.dispatch({ type: 'zone', rect: { x: 10, y: 10, w: 2, h: 2 }, zone: 'R' });
     stampBuilding(state, { x: 10, y: 10 });
     stampBuilding(state, { x: 11, y: 11, level: 2 });
-    t.tools.selectFamily('services');
-    t.press('KeyE'); // fire station
-    t.press('KeyE'); // primary school: 2×2 over the four lots
-    expect(t.tools.tool).toBe('place-school');
+    t.press('KeyE'); // education: the primary school, 2×2 over the four lots
+    expect(t.tools.tool).toBe('place-primary_school');
     t.emit('tileHover', pointer(10, 10));
     t.frame();
     expect(t.tools.state.preview).toMatchObject({ issue: 'buildings_in_way', severity: 'blocked', demolishTiles: [] });
@@ -476,11 +480,8 @@ describe('ToolController', () => {
     vi.useFakeTimers();
     const funds = placeableSpec('clinic').cost - 1; // short of the clinic, enough for the landfill drag
     const t = setup(funds);
-    t.tools.selectFamily('services');
-    t.press('KeyE');
-    t.press('KeyE');
-    t.press('KeyE');
-    expect(t.tools.tool).toBe('place-hospital'); // choosing is free
+    t.press('KeyH');
+    expect(t.tools.tool).toBe('place-clinic'); // choosing is free
     t.emit('tileHover', pointer(10, HIGHWAY_ROW + 1));
     t.frame();
     t.frame();
@@ -540,7 +541,7 @@ describe('ToolController memo of the moment (P2-D55)', () => {
     const t = setup(100_000);
     t.session.dispatch({ type: 'zone', zone: 'R', rect: { x: 2, y: HIGHWAY_ROW + 1, w: 12, h: 1 }, density: 'low' });
     for (let x = 2; x < 14; x += 2) stampBuilding(t.session.state, { x, y: HIGHWAY_ROW + 1 });
-    t.tools.select('place-police');
+    t.tools.select('place-police_station');
     return t;
   }
   const effectAt = (t: ReturnType<typeof setup>, x: number, y: number) => {

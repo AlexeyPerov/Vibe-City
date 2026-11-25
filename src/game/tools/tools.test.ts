@@ -22,6 +22,8 @@ describe('tool registry', () => {
   it('has every tool once, with the GAME_DESIGN §12 hotkeys and the P2-09 families', () => {
     expect(TOOL_DEFS.map((d) => d.tool.id).sort()).toEqual([...TOOL_IDS].sort());
     const keys = Object.fromEntries(TOOL_DEFS.map((d) => [d.tool.id, d.hotkey]));
+    // P3-13: one placement tool per catalog kind, with its family's key.
+    const ROLE_KEY = { police: 'C', fire: 'F', education: 'E', health: 'H', parks: 'K', power: 'P', water: 'U', waste: 'B' } as const;
     expect(keys).toEqual({
       inspect: 'Q',
       road: 'R',
@@ -31,17 +33,8 @@ describe('tool registry', () => {
       dezone: '4',
       density: '5',
       bulldoze: 'X',
-      'place-power': 'P',
-      'place-water': 'U',
-      'place-park': 'K',
-      'place-plaza': 'K',
-      'place-police': 'E',
-      'place-fire': 'E',
-      'place-school': 'E',
-      'place-hospital': 'E',
       landfill: 'B',
-      'place-recycling': 'B',
-      'place-incinerator': 'B',
+      ...Object.fromEntries(PLACEABLE_KINDS.map((k) => [`place-${k}`, ROLE_KEY[placeableSpec(k).role]])),
     });
     // Every family tool is in exactly one family and has no key of its own; the family's key is its tools' label.
     const inFamilies = TOOL_FAMILIES.flatMap((f) => f.tools);
@@ -64,23 +57,26 @@ describe('tool registry', () => {
     expect(TOOL_IDS.filter((id) => TOOLS[id].build)).toHaveLength(TOOL_IDS.length - 1);
   });
 
-  it('each placement tool places the successor of its proto-2 building; every role of the catalog has a tool (until P3-13)', () => {
-    expect(PLACED_KIND).toEqual({
-      'place-power': DEFAULT_POWER_KIND,
-      'place-water': DEFAULT_WATER_KIND,
-      'place-park': 'park',
-      'place-plaza': 'plaza',
-      'place-police': defaultKindOf('police'),
-      'place-fire': defaultKindOf('fire'),
-      'place-school': defaultKindOf('education'),
-      'place-hospital': defaultKindOf('health'),
-      'place-recycling': 'recycling_center',
-      'place-incinerator': 'waste_to_energy',
+  it('one placement tool per catalog kind (P3-13); the eight families cover every role, each in catalog order, and start on the proto-2 successor', () => {
+    expect(PLACED_KIND).toEqual(Object.fromEntries(PLACEABLE_KINDS.map((k) => [`place-${k}`, k])));
+    expect(TOOL_FAMILIES.map((f) => f.id)).toEqual(KIND_ROLES);
+    for (const f of TOOL_FAMILIES) {
+      const kinds = PLACEABLE_KINDS.filter((k) => placeableSpec(k).role === f.id).map((k) => `place-${k}`);
+      expect(f.tools, f.id).toEqual(f.id === 'waste' ? ['landfill', ...kinds] : kinds);
+      expect(f.tools).toContain(f.first);
+      expect(f.codes).toEqual([`Key${f.hotkey}`]);
+    }
+    const first = Object.fromEntries(TOOL_FAMILIES.map((f) => [f.id, f.first]));
+    expect(first).toEqual({
+      police: `place-${defaultKindOf('police')}`,
+      fire: `place-${defaultKindOf('fire')}`,
+      education: `place-${defaultKindOf('education')}`,
+      health: `place-${defaultKindOf('health')}`,
+      parks: 'place-park',
+      power: `place-${DEFAULT_POWER_KIND}`,
+      water: `place-${DEFAULT_WATER_KIND}`,
+      waste: 'landfill',
     });
-    const kinds = Object.values(PLACED_KIND);
-    expect(new Set(kinds).size).toBe(kinds.length);
-    for (const kind of kinds) expect(PLACEABLE_KINDS, kind).toContain(kind);
-    expect(new Set(kinds.map((k) => placeableSpec(k).role))).toEqual(new Set(KIND_ROLES));
   });
 });
 
@@ -125,24 +121,24 @@ describe('tool commands', () => {
 
   it('place: footprint anchored at the cursor tile; free footprint green, a road under it red', () => {
     const plant = placeableSpec(DEFAULT_POWER_KIND);
-    const power = TOOLS['place-power'].target(state, drag(1, 1, 10, 12));
+    const power = TOOLS['place-coal_plant'].target(state, drag(1, 1, 10, 12));
     expect(power.cmd).toEqual({ type: 'placeBuilding', kind: 'coal_plant', x: 10, y: 12 });
     expect(power.outline).toEqual({ x: 10, y: 12, w: plant.w, h: plant.h });
-    const water = TOOLS['place-water'].target(state, drag(10, 12, 10, 12));
+    const water = TOOLS['place-water_pump'].target(state, drag(10, 12, 10, 12));
     expect(water.outline).toEqual({ x: 10, y: 12, w: 1, h: 1 });
 
     // The 4×4 coal plant: rows 12..15, columns 10..13.
     const footprint = [12, 13, 14, 15].flatMap((y) => [10, 11, 12, 13].map((x) => y * 32 + x));
     const result = validateCommand(state, power.cmd!);
-    const preview = describePreview(state.world, 'place-power', 'hover', { ...power, cmd: power.cmd! }, result);
+    const preview = describePreview(state.world, 'place-coal_plant', 'hover', { ...power, cmd: power.cmd! }, result);
     expect(preview.issue).toBeNull();
     expect(preview.severity).toBe('ok');
     expect(preview.okTiles).toEqual(footprint);
     expect(preview.badTiles).toEqual([]);
     expect(preview.outline).toEqual(power.outline);
 
-    const onHighway = TOOLS['place-power'].target(state, drag(10, HIGHWAY_ROW, 10, HIGHWAY_ROW));
-    const blocked = describePreview(state.world, 'place-power', 'hover', { ...onHighway, cmd: onHighway.cmd! }, validateCommand(state, onHighway.cmd!));
+    const onHighway = TOOLS['place-coal_plant'].target(state, drag(10, HIGHWAY_ROW, 10, HIGHWAY_ROW));
+    const blocked = describePreview(state.world, 'place-coal_plant', 'hover', { ...onHighway, cmd: onHighway.cmd! }, validateCommand(state, onHighway.cmd!));
     expect(blocked.issue).toBe('occupied');
     expect(blocked.severity).toBe('blocked');
     expect(blocked.okTiles).toEqual([]);
@@ -151,8 +147,8 @@ describe('tool commands', () => {
 
   it('place: warns (without blocking) when the footprint is out of reach of the road network', () => {
     const preview = (x: number, y: number, s = state) => {
-      const target = TOOLS['place-power'].target(s, drag(x, y, x, y));
-      return describePreview(s.world, 'place-power', 'hover', { ...target, cmd: target.cmd! }, validateCommand(s, target.cmd!));
+      const target = TOOLS['place-coal_plant'].target(s, drag(x, y, x, y));
+      return describePreview(s.world, 'place-coal_plant', 'hover', { ...target, cmd: target.cmd! }, validateCommand(s, target.cmd!));
     };
     // The highway is a connected road: within the access radius of it the plant works.
     const radius = BALANCE.roads.accessRadius;
@@ -163,7 +159,7 @@ describe('tool commands', () => {
     const plant = placeableSpec(DEFAULT_POWER_KIND);
     expect(preview(10, 25).okTiles).toHaveLength(plant.w * plant.h); // still placeable: the warning is advice
     // A pump needs power too (and there is no plant on the blank map).
-    expect(TOOLS['place-water'].target(state, drag(10, 25, 10, 25)).warnings).toEqual(['no_road', 'no_power']);
+    expect(TOOLS['place-water_pump'].target(state, drag(10, 25, 10, 25)).warnings).toEqual(['no_road', 'no_power']);
     // A road connected to the highway brings it into reach; a blocked footprint shows its issue only.
     const s = blankGame();
     s.world.road[22 * s.world.width + 9] = RoadType.Road; // a road on its own, not connected
@@ -176,7 +172,7 @@ describe('tool commands', () => {
     expect(preview(10, 24, withRoad).warnings).toEqual([]); // 3 tiles from the road's end
     expect(preview(10, 25, withRoad).warnings).toEqual(['no_road']); // 4
     expect(preview(9, 22, withRoad)).toMatchObject({ issue: 'occupied', warnings: [] });
-    expect(TOOLS['place-power'].target(state, drag(31, 25, 31, 25)).warnings).toBeUndefined(); // off the map: out_of_bounds instead
+    expect(TOOLS['place-coal_plant'].target(state, drag(31, 25, 31, 25)).warnings).toBeUndefined(); // off the map: out_of_bounds instead
   });
 
   it('bulldoze: one tile of a 2×2 building previews and outlines the whole building', () => {

@@ -28,11 +28,17 @@
   const mac = isMacPlatform(typeof navigator === 'undefined' ? undefined : navigator);
   const mouse = [r.left, r.pan, r.right, r.wheel, r.demand];
   const camera = [r.keys, r.space, r.speed, r.escape, r.grid, r.maps, r.perf, r.help, en.saves.quick.controls(en.saves.quick.shortcut(mac))];
-  /** Tools with a key of their own: short names, two to a row (the window fits 1024×640, UX review Medium 7). */
-  const keys: (readonly [string, string])[] = TOOL_DEFS.filter((d) => d.codes.length > 0).map((d) => [d.hotkey, en.tools.names[d.tool.id]] as const);
-  /** Then the families (one key, the next kind on every press) and the modifiers. */
+  /**
+   * Tools with a key of their own, then the eight families (P3-13): short names, two to a row (the window fits
+   * 1024×640, UX review Medium 7); a family's kinds are in its palette and in the key's tip.
+   */
+  const keys: (readonly [string, string])[] = [
+    ...TOOL_DEFS.filter((d) => d.codes.length > 0).map((d) => [d.hotkey, en.tools.names[d.tool.id]] as const),
+    ...TOOL_FAMILIES.map((f) => [f.hotkey, en.tools.families[f.id]] as const),
+  ];
+  /** What a family key does, and the modifiers. */
   const tools: (readonly [string, string])[] = [
-    ...TOOL_FAMILIES.map((f) => [f.hotkey, `${en.tools.families[f.id]}: ${t.family(en.tools.familyHints[f.id].toLowerCase())}`] as const),
+    t.familyKeys,
     r.density,
     r.shift,
     r.replace,

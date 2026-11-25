@@ -69,7 +69,7 @@ test('a park on an empty zoned lot, a school over houses: refused without Shift,
   expect(park.buildingInfo).toMatchObject({ kind: 'park', state: 'construction' });
 
   // A primary school over four houses: red, the reason says how to replace them and what it adds.
-  await selectFamilyTool(page, 'services', 'place-school');
+  await selectFamilyTool(page, 'education', 'place-primary_school');
   await aimAt(page, block);
   await hoverTile(page, block);
   await expect.poll(async () => (await preview(page))?.issue).toBe('buildings_in_way');

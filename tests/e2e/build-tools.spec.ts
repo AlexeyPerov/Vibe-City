@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { TOOL_FAMILY_IDS } from '../../src/game/tools/registry.ts';
 import {
   aimAt,
   clickTile,
@@ -20,8 +21,8 @@ import {
   type Tile,
 } from './helpers.ts';
 
-// Build tools of proto-2 (P2-09): the density picker keys and the density brush, the parks, services
-// and waste families, landfill zoning, a landfill that still holds waste, the New City fires option and
+// Build tools of proto-2 (P2-09) and the family palettes of proto-3 (P3-13): the density picker keys and
+// the density brush, the education, parks and waste families, landfill zoning, a landfill that still holds waste, the New City fires option and
 // the toolbar layout. Like a player: the toolbar, the palettes, the keys and the mouse on the map; the
 // debug API only aims, reads state and places the camera. Paused games: a release applies at once.
 
@@ -40,11 +41,11 @@ test('services, parks and waste plants: palettes and keys, the preview at the cu
   await gotoGame(page, { seed: 7, speed: 0, autosave: 0 });
   const at = await highwayFrame(page);
 
-  // The services family: one toolbar button, its kinds with price and upkeep in a palette above.
-  await expect(page.getByTestId('tool-palette-services')).toHaveCount(0);
-  await selectFamilyTool(page, 'services', 'place-school');
-  await expect(page.getByTestId('tool-place-school')).toContainText('$300');
-  await expect(page.getByTestId('tool-place-school')).toContainText('+$400/mo');
+  // The education family (P3-13): one toolbar button, its kinds with price and upkeep in a palette above.
+  await expect(page.getByTestId('tool-palette-education')).toHaveCount(0);
+  await selectFamilyTool(page, 'education', 'place-primary_school');
+  await expect(page.getByTestId('tool-place-primary_school')).toContainText('$300');
+  await expect(page.getByTestId('tool-place-primary_school')).toContainText('+$400/mo');
   const school = at(12, 2);
   await hoverTile(page, school);
   await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'primary_school', x: school.x, y: school.y });
@@ -71,8 +72,9 @@ test('services, parks and waste plants: palettes and keys, the preview at the cu
   expect((await snapshot(page)).tool).toBe('place-park');
   await expect(page.getByTestId('tool-palette-parks')).toBeVisible();
   await page.keyboard.press('k');
-  expect((await snapshot(page)).tool).toBe('place-plaza');
-  await expect(page.getByTestId('tool-place-plaza')).toHaveAttribute('aria-pressed', 'true');
+  expect((await snapshot(page)).tool).toBe('place-playground'); // the next park of the palette (P3-13)
+  await expect(page.getByTestId('tool-place-playground')).toHaveAttribute('aria-pressed', 'true');
+  await selectFamilyTool(page, 'parks', 'place-plaza');
   const plaza = at(20, 2);
   await hoverTile(page, plaza);
   await expect.poll(async () => (await preview(page))?.cmd).toMatchObject({ kind: 'plaza', x: plaza.x, y: plaza.y });
@@ -86,16 +88,16 @@ test('services, parks and waste plants: palettes and keys, the preview at the cu
   expect(beforePlaza - (await funds(page))).toBe(plazaCost);
   expect(plazaCost).toBe(210);
 
-  // Waste by key: B — landfill first, then the recycling center; the services family remembers the school.
+  // Waste by key: B — landfill first, then the recycling center; the education family remembers the school.
   await page.keyboard.press('b');
   expect((await snapshot(page)).tool).toBe('landfill');
   await page.keyboard.press('b');
-  expect((await snapshot(page)).tool).toBe('place-recycling');
+  expect((await snapshot(page)).tool).toBe('place-recycling_center');
   await hoverTile(page, at(26, 2));
   await expect.poll(async () => (await preview(page))?.cmd).toMatchObject({ kind: 'recycling_center' });
   await expect(tooltip).toContainText("Takes 20% off the whole city's waste while there are at most 25,000 residents a centre");
   await page.keyboard.press('e');
-  expect((await snapshot(page)).tool).toBe('place-school');
+  expect((await snapshot(page)).tool).toBe('place-primary_school');
 
   // Zoning density by key while a zone tool is active: = raises, - lowers.
   await selectTool(page, 'zone-r');
@@ -150,7 +152,7 @@ test('a building dearer than the funds: the price in red at the cursor, the clic
     }
     return out;
   });
-  await selectFamilyTool(page, 'waste', 'place-incinerator');
+  await selectFamilyTool(page, 'waste', 'place-waste_to_energy');
   let k = 0;
   while ((await funds(page)) >= 25_000) {
     expect(k, 'a free 4×4 in e2e-start').toBeLessThan(sites.length - 1);
@@ -239,8 +241,8 @@ test('a landfill holding waste: bulldoze, dezone, road, zones, buildings and the
     ['dezone', () => selectTool(page, 'dezone'), 'landfill_not_empty'],
     ['road', () => selectTool(page, 'road'), 'landfill_not_empty'],
     ['zone-r', () => selectTool(page, 'zone-r'), 'landfill_not_empty'],
-    ['police', () => selectFamilyTool(page, 'services', 'place-police'), 'landfill_not_empty'],
-    ['power', () => selectTool(page, 'place-power'), 'landfill_not_empty'],
+    ['police', () => selectFamilyTool(page, 'police', 'place-police_station'), 'landfill_not_empty'],
+    ['power', () => selectTool(page, 'place-coal_plant'), 'landfill_not_empty'],
     ['density', () => selectTool(page, 'density'), 'special_zone'],
   ];
   for (const [what, pick, issue] of tries) {
@@ -401,7 +403,7 @@ test.describe('layout', () => {
       await expect(page.getByTestId('first-steps')).toHaveAttribute('data-compact', 'true');
       await check(await boxes(['toolbar', 'demand-bars', 'overlay-toggle', 'info-panel', 'first-steps']));
       // Each palette and the density picker above the toolbar; the whole checklist again (no selection).
-      for (const family of ['services', 'parks', 'waste'] as const) {
+      for (const family of TOOL_FAMILY_IDS) {
         await page.getByTestId(`tool-family-${family}`).click();
         await expect(page.getByTestId('first-steps')).toHaveAttribute('data-compact', 'false');
         await check(await boxes(['toolbar', `tool-palette-${family}`, 'demand-bars', 'overlay-toggle', 'overlay-legend', 'first-steps']));

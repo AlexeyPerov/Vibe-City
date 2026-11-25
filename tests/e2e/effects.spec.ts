@@ -107,7 +107,7 @@ test('a power plant: its smoke over the homes nearby, counted in the tooltip; a 
   await expect(page.getByTestId('services-panel')).not.toBeVisible();
 
   // A power plant next to homes: the smoke line in the harm colour, the count the preview computed.
-  await selectTool(page, 'place-power');
+  await selectTool(page, 'place-coal_plant');
   await aimAt(page, smoky);
   await waitForCameraIdle(page);
   await hoverTile(page, smoky);
@@ -124,7 +124,7 @@ test('a power plant: its smoke over the homes nearby, counted in the tooltip; a 
   expect(harm!.tiles.length).toBeGreaterThan(homes); // the footprint is drawn around the plant
 
   // A police station by the district with weak police: the homes whose crime it would cut, in green.
-  await selectFamilyTool(page, 'services', 'place-police');
+  await selectFamilyTool(page, 'police', 'place-police_station');
   await aimAt(page, uncovered);
   await waitForCameraIdle(page);
   await hoverTile(page, uncovered);
@@ -144,7 +144,7 @@ test('a power plant: its smoke over the homes nearby, counted in the tooltip; a 
   await gotoGame(page, { seed: 7, speed: 0, autosave: 0 });
   const at = await highwayFrame(page);
   const clean = at(30, 8);
-  await selectTool(page, 'place-power');
+  await selectTool(page, 'place-coal_plant');
   await hoverTile(page, clean);
   await expect.poll(async () => (await preview(page))?.cmd).toEqual({ type: 'placeBuilding', kind: 'coal_plant', ...clean });
   await expect(page.getByTestId('tool-tooltip')).toBeVisible();

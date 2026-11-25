@@ -2,46 +2,40 @@
 // build tool that fixes something together with the map that shows it, or just show a map. One table
 // of build targets → tools, and one of tools → the map that goes with them (the context map).
 
-import { PLACEABLE_KINDS, placeableSpec, type KindRole } from '../core/config/civic.ts';
+import { defaultKindOf, PLACEABLE_KINDS, placeableSpec, type KindRole } from '../core/config/civic.ts';
 import type { BuildTarget } from '../core/contracts.ts';
 import type { ServiceKind } from '../core/types.ts';
-import type { ToolId } from '../game/tools/index.ts';
+import { placeToolOf, type ToolId } from '../game/tools/index.ts';
 import type { UiBridge } from '../game/ui-bridge.ts';
 import type { OverlayMode } from '../render/overlay-modes.ts';
 import type { HudContext } from './session-context.ts';
 
-/** The toolbar tool of each role until P3-13's palettes offer every kind (parks: by size, see below). */
-const ROLE_TOOL: Record<Exclude<KindRole, 'parks' | 'waste'>, ToolId> = {
-  police: 'place-police',
-  fire: 'place-fire',
-  education: 'place-school',
-  health: 'place-hospital',
-  power: 'place-power',
-  water: 'place-water',
-};
-
-/** The tool that places a kind or, until P3-13, the one that places another kind of the same role. */
-function toolOfKind(kind: (typeof PLACEABLE_KINDS)[number]): ToolId {
-  const spec = placeableSpec(kind);
-  if (spec.role === 'parks') return spec.w * spec.h === 1 ? 'place-park' : 'place-plaza';
-  if (spec.role === 'waste') return spec.output === null ? 'place-recycling' : 'place-incinerator';
-  return ROLE_TOOL[spec.role];
-}
-
-/** The tool that builds a fix (`ProblemAction.target`). */
+/** The tool that builds a fix (`ProblemAction.target`): each kind its own tool (P3-13). */
 export const BUILD_TOOL: Record<BuildTarget, ToolId> = {
-  ...(Object.fromEntries(PLACEABLE_KINDS.map((k) => [k, toolOfKind(k)])) as Record<(typeof PLACEABLE_KINDS)[number], ToolId>),
+  ...(Object.fromEntries(PLACEABLE_KINDS.map((k) => [k, placeToolOf(k)])) as Record<(typeof PLACEABLE_KINDS)[number], ToolId>),
   landfill: 'landfill',
   road: 'road',
   density: 'density',
 };
 
-/** The building tool of each service. */
+/** The building tool of each service: the kind its family starts with (`defaultKindOf`). */
 export const SERVICE_TOOL: Record<ServiceKind, ToolId> = {
-  police: 'place-police',
-  fire: 'place-fire',
-  education: 'place-school',
-  health: 'place-hospital',
+  police: placeToolOf(defaultKindOf('police')),
+  fire: placeToolOf(defaultKindOf('fire')),
+  education: placeToolOf(defaultKindOf('education')),
+  health: placeToolOf(defaultKindOf('health')),
+};
+
+/** The map of what each role builds: where it spreads or what it covers. */
+const ROLE_MAP: Record<KindRole, OverlayMode> = {
+  police: 'police',
+  fire: 'fire',
+  education: 'education',
+  health: 'health',
+  parks: 'parks',
+  power: 'power',
+  water: 'water',
+  waste: 'waste',
 };
 
 /**
@@ -50,17 +44,8 @@ export const SERVICE_TOOL: Record<ServiceKind, ToolId> = {
  */
 export const CONTEXT_MAP: Partial<Record<ToolId, OverlayMode>> = {
   road: 'access',
-  'place-power': 'power',
-  'place-water': 'water',
-  'place-police': 'police',
-  'place-fire': 'fire',
-  'place-school': 'education',
-  'place-hospital': 'health',
-  'place-park': 'parks',
-  'place-plaza': 'parks',
   landfill: 'waste',
-  'place-recycling': 'waste',
-  'place-incinerator': 'waste',
+  ...Object.fromEntries(PLACEABLE_KINDS.map((k) => [placeToolOf(k), ROLE_MAP[placeableSpec(k).role]])),
 };
 
 /** Service maps open on their coverage view: what each building really gets. */

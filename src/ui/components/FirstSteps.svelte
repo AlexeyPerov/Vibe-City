@@ -1,6 +1,7 @@
 <script lang="ts">
   import { FIRST_STEP_IDS, nextStep } from '../../game/first-steps.ts';
-  import { TOOL_DEFS, type ToolId } from '../../game/tools/index.ts';
+  import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND } from '../../core/config/civic.ts';
+  import { placeToolOf, TOOL_DEFS, type ToolId } from '../../game/tools/index.ts';
   import { CONTEXT_MAP, pickTool } from '../actions.ts';
   import { FIRST_STEP_ACTIONS, FIRST_STEPS_DONE_MS, type FirstStepAction } from '../first-steps.ts';
   import type { FirstStepsState } from '../first-steps.svelte.ts';
@@ -38,7 +39,7 @@
     return () => clearTimeout(timer);
   });
 
-  const TOOL_ICON: Partial<Record<ToolId, IconName>> = { road: 'road', 'place-power': 'power', 'place-water': 'water' };
+  const TOOL_ICON: Partial<Record<ToolId, IconName>> = { road: 'road', [placeToolOf(DEFAULT_POWER_KIND)]: 'power', [placeToolOf(DEFAULT_WATER_KIND)]: 'water' };
   const ZONE_COLOR: Partial<Record<ToolId, string>> = { 'zone-r': 'var(--zone-r)', 'zone-c': 'var(--zone-c)', 'zone-i': 'var(--zone-i)' };
 
   function keyOf(a: FirstStepAction): string {

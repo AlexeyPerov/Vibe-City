@@ -7,17 +7,19 @@
 // the city has after the command. Pure and read-only: the state, its objects and the RNG stay exactly as
 // they were.
 
-import { catalogSpec } from '../config/civic.ts';
+import { BALANCE } from '../config/balance.ts';
+import { catalogSpec, placeableSpec } from '../config/civic.ts';
 import { buildingFundingIssue, departmentBuildingsAt } from '../rules/cmd-finance.ts';
 import type { CommandOf, ValidationResult } from '../rules/commands.ts';
 import { isFundingLevel, type GameState, type StrikeState } from '../state.ts';
 import { isFieldService, SERVICE_KINDS, type Department, type PlaceableKind, type ServiceKind } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
-import { buildingUpkeepOf, operatingExpenses, roundMoney } from './finance.ts';
-import { departmentLevel, fundingEffect, hasFleet, strikeFactor } from './funding.ts';
-import { coverageSources } from './coverage-field.ts';
+import { buildingUpkeepOf, effectiveCapacity, operatingExpenses, roundMoney } from './finance.ts';
+import { departmentLevel, fundingEffect, hasFleet, strikeFactor, wholeUnits } from './funding.ts';
+import { coverageSources, stationFactor } from './coverage-field.ts';
+import { hasRoadAccess } from './growth-rules.ts';
 import { isParkBuilding, workingParks } from './parks.ts';
-import { facilityStatus, serviceFacilities } from './services.ts';
+import { facilityStatus, serviceFacilities, servicePlaces, serviceRadius } from './services.ts';
 import { wasteCapacities, wastePlants } from './waste.ts';
 
 /** One department at one funding level. */
@@ -132,6 +134,18 @@ export interface BuildingFundingEffect {
   staff: number;
   fleet: number | null;
   strike: number;
+  /**
+   * What it gives at these values while it works, by the functions its system runs (the building window's
+   * figures, P3-13): police and fire — strength at the centre of its field (`stationFactor`: curve, strike and,
+   * for fire, the road), rounded; schools and health — places this month (`servicePlaces`, strike included);
+   * a power plant — MWh a month (the `output` curve); the waste-to-energy plant — units a month it can burn.
+   */
+  capacity: number;
+  /**
+   * Police and fire: the radius of the field; schools and health: the radius of buses or ambulances
+   * (`serviceRadius`) — tiles from the centre, one decimal. `null` for the plants.
+   */
+  radius: number | null;
 }
 
 /**
@@ -145,7 +159,24 @@ export function buildingFundingEffect(state: GameState, cmd: CommandOf<'setBuild
   const b = state.buildingIndex.get(cmd.id)!;
   const kind = b.kind as PlaceableKind;
   const after = { kind: b.kind, funding: cmd.funding ?? b.funding, fleetFunding: cmd.fleetFunding ?? b.fleetFunding };
-  const service = catalogSpec(kind)?.service ?? null;
+  const spec = placeableSpec(kind);
+  const service = spec.service;
+  const strike = service ? strikeFactor(state, service) : 1;
+  let capacity: number;
+  let radius: number | null = null;
+  if (service === 'police' || service === 'fire') {
+    const road = BALANCE.coverage.noRoad[service] === 1 || hasRoadAccess(state, b);
+    const factor = stationFactor(kind, after.funding, strike, road);
+    capacity = Math.round(spec.strength * factor);
+    radius = Math.round(spec.radius * factor * 10) / 10;
+  } else if (service) {
+    capacity = servicePlaces(kind, after.funding, strike);
+    radius = Math.round(serviceRadius(kind, after.fleetFunding) * 10) / 10;
+  } else if (spec.class === 'utility' && spec.output) {
+    capacity = wholeUnits(spec.output.amount, fundingEffect(kind, after.funding));
+  } else {
+    capacity = effectiveCapacity(spec.capacity, after.funding);
+  }
   return {
     id: b.id,
     funding: after.funding,
@@ -153,6 +184,8 @@ export function buildingFundingEffect(state: GameState, cmd: CommandOf<'setBuild
     upkeep: roundMoney(buildingUpkeepOf(state, after)),
     staff: fundingEffect(kind, after.funding),
     fleet: hasFleet(kind) ? fundingEffect(kind, after.fleetFunding, 'fleet') : null,
-    strike: service ? strikeFactor(state, service) : 1,
+    strike,
+    capacity,
+    radius,
   };
 }

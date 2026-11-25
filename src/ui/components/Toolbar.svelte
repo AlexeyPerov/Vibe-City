@@ -23,15 +23,16 @@
 
   /**
    * Toolbar groups: Inspect | Road, Bulldoze | Zones R/C/I, density brush, Dezone | Power, Water |
-   * Parks, Services, Waste. A family (P2-09) is one button: it picks the family's last tool, and a
-   * palette of its kinds shows above the toolbar while one of them is active.
+   * Police, Fire, Education, Health | Parks, Waste. A family (P2-09, P3-13) is one button: it picks the
+   * family's last tool, and a palette of its kinds shows above the toolbar while one of them is active.
    */
   const GROUPS: readonly (readonly (ToolId | ToolFamily)[])[] = [
     ['inspect'],
     ['road', 'bulldoze'],
     ['zone-r', 'zone-c', 'zone-i', 'density', 'dezone'],
-    ['place-power', 'place-water'],
-    ['parks', 'services', 'waste'],
+    ['power', 'water'],
+    ['police', 'fire', 'education', 'health'],
+    ['parks', 'waste'],
   ];
 
   type Item = { type: 'tool'; def: ToolDef } | { type: 'family'; def: ToolFamilyDef };
@@ -181,6 +182,21 @@
     height: 40px;
     padding: 0;
     color: var(--hud-muted);
+  }
+
+  /*
+   * Up to `TOP_BAR_ICONS_WIDTH` (1 260 px, hud-layout.ts): narrower buttons, so the toolbar with the eight
+   * families of P3-13 (~620 px instead of ~700) leaves room for the Undo button beside it, right of the demand
+   * bars, on a 1 024 px window.
+   */
+  @media (max-width: 1260px) {
+    .tool {
+      width: 34px;
+    }
+
+    .separator {
+      margin: 0 3px;
+    }
   }
 
   .tool.active {

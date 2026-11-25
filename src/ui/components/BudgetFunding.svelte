@@ -4,11 +4,13 @@
   import { fundingMax, type MonthReport } from '../../core/state.ts';
   import type { Department } from '../../core/types.ts';
   import type { DepartmentEffect, DepartmentView, OpenMonthView } from '../../game/ui-bridge.ts';
-  import { formatCount, formatMoney } from '../format.ts';
+  import { dateOf } from '../../core/sim/clock.ts';
+  import { formatCount, formatMoney, formatMonthYear } from '../format.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons.ts';
+  import MarkedRange from './MarkedRange.svelte';
 
   interface Props {
     /** At the current funding, in `DEPARTMENTS` order. */
@@ -76,39 +78,51 @@
     {@const name = t.departments[d.department]}
     <div class="dept" data-testid={`funding-row-${d.department}`}>
       <label for={`funding-${d.department}`}><Icon name={ICONS[d.department]} size={20} />{name}</label>
-      <input
-        id={`funding-${d.department}`}
-        type="range"
-        {min}
-        max={fundingMax(d.department)}
-        {step}
-        value={level}
-        aria-label={t.fundingSlider(name)}
-        aria-valuetext={`${level}%`}
-        data-testid={`funding-${d.department}`}
-        oninput={(e) => onInput(d.department, e)}
-        onchange={(e) => onChange(d.department, e)}
-      />
+      <span class="slider">
+        <MarkedRange
+          id={`funding-${d.department}`}
+          {min}
+          max={fundingMax(d.department)}
+          {step}
+          value={level}
+          mark={BALANCE.funding.default}
+          label={t.fundingSlider(name)}
+          valuetext={`${level}%`}
+          testid={`funding-${d.department}`}
+          oninput={(e) => onInput(d.department, e)}
+          onchange={(e) => onChange(d.department, e)}
+        />
+      </span>
       <output class="level num" for={`funding-${d.department}`} data-testid={`funding-level-${d.department}`}>{level}%</output>
       <span class="upkeep num" data-testid={`funding-upkeep-${d.department}`}>
         {t.perMonth(formatMoney(d.upkeep))}
         {#if preview}<span class="arrow" data-tip={t.previewHint}>→ {t.perMonth(formatMoney(preview.upkeep))}</span>{/if}
       </span>
-      <p class="detail" data-tip={t.capacityHints[d.department]} data-testid={`funding-capacity-${d.department}`}>
-        {#if d.buildings === 0 && !d.capacityAtFull}
-          <span class="muted">{t.noBuildings}</span>
-        {:else}
-          {#if d.capacity === null}
-            {t.effect} <span class="num">{d.level}%</span>
-            {#if preview}<span class="arrow num">→ {preview.level}%</span>{/if}
+      <div class="detail">
+        <p data-tip={t.capacityHints[d.department]} data-testid={`funding-capacity-${d.department}`}>
+          {#if d.buildings === 0 && !d.capacityAtFull}
+            <span class="muted">{t.noBuildings}</span>
           {:else}
-            {t.capacity} <span class="num">{capacityText(d.capacity, d.department)}</span>
-            {#if preview}<span class="arrow num">→ {capacityText(preview.capacity, d.department)}</span>{/if}
-            {#if d.capacityAtFull !== d.capacity}<span class="muted">({t.ofFull(formatCount(d.capacityAtFull ?? 0))})</span>{/if}
+            {#if d.capacity === null}
+              {t.effect} <span class="num">{d.level}%</span>
+              {#if preview}<span class="arrow num">→ {preview.level}%</span>{/if}
+            {:else}
+              {t.capacity} <span class="num">{capacityText(d.capacity, d.department)}</span>
+              {#if preview}<span class="arrow num">→ {capacityText(preview.capacity, d.department)}</span>{/if}
+              {#if d.capacityAtFull !== d.capacity}<span class="muted">({t.ofFull(formatCount(d.capacityAtFull ?? 0))})</span>{/if}
+            {/if}
+            <span class="muted">· {d.buildings > 0 ? t.working(preview ? preview.working : d.working, d.buildings) : t.landfillOnly}</span>
           {/if}
-          <span class="muted">· {d.buildings > 0 ? t.working(preview ? preview.working : d.working, d.buildings) : t.landfillOnly}</span>
+        </p>
+        {#if d.strike}
+          <p class="bad" data-tip={t.strikeHint(d.department)} data-testid={`funding-strike-${d.department}`}>
+            {t.strikeUntil(formatMonthYear(dateOf(d.strike.untilTick)))}
+          </p>
         {/if}
-      </p>
+        {#if d.department === 'parks' && d.buildings > 0 && level < BALANCE.parks.neglectedBelow}
+          <p class="warn" data-testid="funding-run-down">{t.runDown}</p>
+        {/if}
+      </div>
     </div>
   {/each}
   <p class="hint">{t.fundingHint}</p>
@@ -153,12 +167,9 @@
     font-weight: 600;
   }
 
-  input[type='range'] {
+  .slider {
     grid-area: slider;
-    width: 100%;
-    margin: 0;
-    accent-color: var(--hud-active);
-    cursor: pointer;
+    min-width: 0;
   }
 
   .level {
@@ -188,6 +199,18 @@
 
   .muted {
     color: var(--hud-muted);
+  }
+
+  .detail p {
+    margin: 0;
+  }
+
+  .detail .bad {
+    color: var(--hud-bad);
+  }
+
+  .detail .warn {
+    color: var(--hud-warn);
   }
 
   table {

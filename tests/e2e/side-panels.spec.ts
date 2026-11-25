@@ -166,7 +166,7 @@ test.describe('at 1280×800', () => {
     await page.getByTestId('open-services').click();
     await page.getByTestId('service-health-build').click();
     await expect(services).toHaveCount(0);
-    expect(await snapshot(page)).toMatchObject({ tool: 'place-hospital', overlay: 'health' });
+    expect(await snapshot(page)).toMatchObject({ tool: 'place-clinic', overlay: 'health' });
     await page.keyboard.press('Escape');
 
     // A fix opens the budget on its tab even while it is open on another one.
@@ -273,7 +273,7 @@ test.describe('layout', () => {
       await check(['toolbar', 'demand-bars', 'overlay-toggle', 'overlay-legend', 'info-panel']);
       await roomy('the panel, a map and the info panel');
       // The palettes and the density picker above the toolbar (a tool drops the selection): the panel ends above them.
-      for (const family of ['services', 'parks', 'waste'] as const) {
+      for (const family of ['police', 'parks', 'power', 'waste'] as const) {
         await page.getByTestId(`tool-family-${family}`).click();
         await check(['toolbar', `tool-palette-${family}`, 'demand-bars', 'overlay-toggle']);
       }

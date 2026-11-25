@@ -91,7 +91,7 @@ describe('describePreview', () => {
     const s = blankGame();
     const area = { x: 31, y: 30, w: 4, h: 4 }; // the 4×4 coal plant, mostly off the 32×32 map
     const cmd: Command = { type: 'placeBuilding', kind: 'coal_plant', x: 31, y: 30 };
-    const p = describePreview(s.world, 'place-power', 'hover', { cmd, area, outline: area }, validateCommand(s, cmd));
+    const p = describePreview(s.world, 'place-coal_plant', 'hover', { cmd, area, outline: area }, validateCommand(s, cmd));
     expect(p.badTiles.sort((a, b) => a - b)).toEqual([at(31, 30), at(31, 31)]);
     expect(p.issue).toBe('out_of_bounds');
     expect(p.severity).toBe('blocked');

@@ -61,7 +61,7 @@ test('a new city: the steps from the checklist in any order, the next one explai
   const at = await highwayFrame(page);
 
   // Power first: by the highway, which counts as a connected road. The next step is still the road.
-  await pick(page, 'place-power', 'place-power', 'power');
+  await pick(page, 'place-coal_plant', 'place-coal_plant', 'power');
   await placeAt(page, at(24, -4), 'coal_plant');
   await expectDone(page, ['power']);
   await expect(page.getByTestId('first-step-road')).toHaveClass(/next/);
@@ -83,7 +83,7 @@ test('a new city: the steps from the checklist in any order, the next one explai
   await dragTiles(page, at(15, 7), at(16, 12));
   await expectDone(page, ['road', 'homes', 'jobs', 'power']);
 
-  await pick(page, 'place-water', 'place-water', 'water');
+  await pick(page, 'place-water_pump', 'place-water_pump', 'water');
   await placeAt(page, at(14, -2), 'water_pump');
   await expectDone(page, ['road', 'homes', 'jobs', 'power', 'water']);
   await expect(page.getByTestId('first-steps-why')).toContainText('Space');

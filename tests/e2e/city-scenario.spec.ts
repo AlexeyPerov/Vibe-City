@@ -85,10 +85,11 @@ async function levelsOn(page: Page, tiles: Tile[]): Promise<number[]> {
 }
 
 /** The month statement's "last month" column, row by row, as the player reads it. */
-async function lastMonthColumn(page: Page): Promise<number[]> {
+/** The last month's column of the statement; `lines`: the expense lines under the upkeep (P3-13) instead of the totals. */
+async function lastMonthColumn(page: Page, lines = false): Promise<number[]> {
   const cells = await page
     .getByTestId('budget-report')
-    .locator('tbody tr')
+    .locator(lines ? 'tbody tr.line' : 'tbody tr:not(.line)')
     .evaluateAll((rows) => rows.map((r) => r.querySelectorAll('td')[1]?.textContent?.trim() ?? ''));
   return cells.map((c) => parseMoney(c));
 }
@@ -161,15 +162,14 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services and a lo
   });
 
   await test.step('a coal power plant and a water pump; a park and a plaza from the parks palette (K)', async () => {
-    await selectTool(page, 'place-power');
+    await selectTool(page, 'place-coal_plant');
     await placeAt(page, at(24, -4), 'coal_plant'); // 4×4, across the highway
-    await selectTool(page, 'place-water');
+    await selectTool(page, 'place-water_pump');
     await placeAt(page, at(14, -2), 'water_pump');
     await page.keyboard.press('k');
     expect((await snapshot(page)).tool).toBe('place-park');
     await placeAt(page, at(17, 1), 'park');
-    await page.keyboard.press('k');
-    expect((await snapshot(page)).tool).toBe('place-plaza');
+    await selectFamilyTool(page, 'parks', 'place-plaza');
     await placeAt(page, at(18, 2), 'plaza');
     const s = await snapshot(page);
     expect(s.power.supply).toBeGreaterThan(0);
@@ -194,15 +194,15 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services and a lo
     await page.evaluate((c) => window.__city!.setCamera(c), { zoom: camera.zoom, x: camera.target.x, y: camera.target.y });
   });
 
-  await test.step('police, fire, school and a clinic from the services palette, each for the price in the tooltip', async () => {
+  await test.step('police, fire, school and a clinic from their palettes, each for the price in the tooltip', async () => {
     // Side by side south of the second street: the police station 3×2, the fire station 1×2, the school 2×2.
     for (const [tool, site, kind] of [
-      ['place-police', at(21, 1), 'police_station'],
-      ['place-fire', at(21, 4), 'fire_station'],
-      ['place-school', at(21, 5), 'primary_school'],
-      ['place-hospital', clinicSite, 'clinic'],
+      ['place-police_station', at(21, 1), 'police_station'],
+      ['place-fire_station', at(21, 4), 'fire_station'],
+      ['place-primary_school', at(21, 5), 'primary_school'],
+      ['place-clinic', clinicSite, 'clinic'],
     ] as const) {
-      await selectFamilyTool(page, 'services', tool);
+      await selectTool(page, tool);
       await placeAt(page, site, kind);
     }
     await page.keyboard.press('Escape'); // back to inspect
@@ -311,6 +311,8 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services and a lo
       flow.openingFunds, flow.taxes, flow.operatingExpenses, flow.loanDraws, flow.capitalOutflows, flow.principalPaid, flow.closingFunds,
     ]);
     expect(operating).toBe(taxes! + expenses!);
+    // The expense lines under it (P3-13) add up to it.
+    expect((await lastMonthColumn(page, true)).reduce((sum, v) => sum + v, 0)).toBe(expenses);
     expect(opening! + taxes! + expenses! + draw! + capital! + principal!).toBe(closing);
     expect(change).toBe(closing! - opening!);
     expect(capital).toBeLessThan(0); // the clinic's demolition: a one-off, not an operating expense

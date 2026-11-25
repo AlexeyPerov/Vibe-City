@@ -5,21 +5,33 @@ the maps and the inspector that show how services work are in [Diagnostics](diag
 
 ## Building public buildings
 
-Public buildings are grouped on the toolbar, and each group shows a palette above the toolbar while it
-is in use:
+Power plants, water buildings and public buildings are grouped on the toolbar in eight families. Each
+family shows a palette of its kinds above the toolbar while one of them is in use:
 
-| Key | Group | Kinds |
+| Key | Family | Kinds (smallest first) |
 |---|---|---|
-| `K` | Parks | small park, plaza |
-| `E` | Services | police station, fire station, school, clinic |
+| `P` | Power | wind turbine, gas power plant, coal power plant, oil power plant |
+| `U` | Water | water tower, water pump |
+| `C` | Police | police post, police station, police headquarters |
+| `F` | Fire | fire station, fire headquarters |
+| `E` | Education | primary school, secondary school |
+| `H` | Health | clinic, medical center |
+| `K` | Parks | lawn, small park, playground, square, park green, plaza, large park, large plaza |
 | `B` | Waste | landfill, recycling center, waste-to-energy plant |
 
-The key picks the kind you used last. Press it again for the next kind, or click a kind in the palette.
-A building tool opens the map of what it builds, and leaving the tool closes it again.
+A palette tile shows the kind's icon, its name, its price and its upkeep at the current funding. Its tip
+adds the footprint, what it does at that funding (strength and radius, places and radius, output) and its
+own air pollution — or, for a park, how much it cleans the air. Prices and numbers of every kind are in
+[Gameplay](gameplay.md#prices-and-upkeep).
+
+The key picks the kind you used last (at first the station, school, clinic, small park, coal plant, pump
+or landfill). Press it again for the next kind, or click a kind in the palette. A building tool opens the
+map of what it builds, and leaving the tool closes it again.
 
 The tooltip at the cursor shows the price, the upkeep at current funding and the monthly result with
-the building, what it can do and how far it reaches (a dashed frame). It also warns, without blocking
-you, if the building would stand idle.
+the building, what it can do and how far it reaches (a dashed frame), and its own air pollution. It also
+warns, without blocking you, if the building would stand idle. The price and the upkeep are exactly what
+placing it charges and what the month's end books.
 
 It also predicts what the building would do around it:
 - **A power plant or waste plant** shades the tiles where homes and shops would lose desirability to
@@ -38,6 +50,26 @@ Service buildings take 45–60 days to build.
 A small town needs no services yet. Penalties for missing services start at 1,000 residents and reach
 full strength at 5,000.
 
+## The building window
+
+Click a police, fire, school or health building, a power plant or a waste-to-energy plant with the
+inspector to see its **funding** under its status:
+
+- **Funding** (schools and health: **Staff**) — 0 to 120 % in steps of 5, with a mark at 100 %. It sets
+  the strength and radius of police and fire, the places of schools and health, and the output of a
+  power plant (which never rises above its 100 % output).
+- **School buses** or **Ambulances** — schools and health only: the radius they take pupils or patients
+  from.
+- While you drag a slider the window shows the upkeep and what the building gives after the change; the
+  change applies when you let go. It costs nothing to change and works in debt.
+- A building keeps its own funding until the department's slider in the Budget moves; that slider sets
+  every building of the department again.
+- When the department is on strike, the window says until when; every building of the department then
+  works at 20 %.
+
+Parks, recycling centers and landfills follow their department's funding. A park's window says when the
+parks look run down (parks funding below 60 %).
+
 ## Parks
 
 Parks lift the desirability of nearby homes and shops. All parks together add at most +24 to a home lot
@@ -49,10 +81,11 @@ nothing from parks. Parks with trees also clean the air.
 Police and fire stations have no places. Each station gives a **strength** that fades with distance,
 and the strengths of nearby stations add up.
 
-- **Police station**: 200 at its centre, fading to nothing at 24 tiles. It works without a road, power
-  or water.
-- **Fire station**: 200 at its centre, falling to 50 at 24 tiles and nothing beyond. It works without
-  power or water. Without a road it gives 80 % of its strength and radius.
+- **Police**: a post 100 at its centre, fading to nothing at 12 tiles; a station 200 at 24 tiles; the
+  headquarters 300 at 37 tiles. Police works without a road, power or water.
+- **Fire**: a station 200 at its centre, falling to 50 at 24 tiles and nothing beyond; the headquarters
+  the same strength out to 37 tiles. Fire works without power or water. Without a road it gives 80 % of
+  its strength and radius.
 
 **Crime** is bred by homes: less with better education, more with unemployment. Shops and factories
 among the homes carry it. Police prevents up to half of it, and reaches that limit at strength 100.
@@ -78,8 +111,10 @@ Local fires are an option of **New City** and are on by default. They can start 
 
 Schools and clinics have **places** for the homes whose centre lies within their radius, nearest first:
 
-- **Primary school**: 500 pupils within 24 tiles. About one resident in five is a pupil.
-- **Clinic**: 500 patients within 24 tiles. One resident in eight is a patient.
+- **Primary school**: 500 pupils within 24 tiles; **secondary school**: 750 within 32. About one resident in
+  five is a pupil.
+- **Clinic**: 500 patients within 24 tiles; **medical center**: 3,000 within 37. One resident in eight is a
+  patient.
 
 Nobody is served twice:
 - a home out of every school's reach is *out of reach*, and spare places elsewhere do not help it;
@@ -104,7 +139,7 @@ people's health, and raises fire risk.
 - A **recycling center** takes 20 % off the waste of the whole city while there are at most 25,000
   residents per center; with more residents the cut shrinks in proportion. Several centers together never
   take more than 20 %. A center needs a road and power; waste funding scales the residents it serves.
-- The Paper Reduction, Tire Recycling and Trash Presort ordinances cut waste by 10 %, 3 % and 3 %.
+- The Less Paper, Used Tire Collection and Trash Sorting ordinances cut waste by 10 %, 3 % and 3 %.
 
 **Taking it away**, in this order (old backlog first, then the month's new waste):
 

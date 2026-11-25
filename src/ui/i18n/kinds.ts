@@ -12,34 +12,36 @@ interface KindName {
   many: string;
   /** Indefinite article: "a" or "an". */
   article: 'a' | 'an';
+  /** Its label in the family palette (P3-13), where the family says the rest: "Station" under Police. */
+  short: string;
 }
 
 const NAMES: Readonly<Record<PlaceableKind, KindName>> = {
-  police_post: { one: 'police post', many: 'police posts', article: 'a' },
-  police_station: { one: 'police station', many: 'police stations', article: 'a' },
-  police_headquarters: { one: 'police headquarters', many: 'police headquarters', article: 'a' },
-  fire_station: { one: 'fire station', many: 'fire stations', article: 'a' },
-  fire_headquarters: { one: 'fire headquarters', many: 'fire headquarters', article: 'a' },
-  primary_school: { one: 'primary school', many: 'primary schools', article: 'a' },
-  secondary_school: { one: 'secondary school', many: 'secondary schools', article: 'a' },
-  clinic: { one: 'clinic', many: 'clinics', article: 'a' },
-  medical_center: { one: 'medical center', many: 'medical centers', article: 'a' },
-  lawn: { one: 'lawn', many: 'lawns', article: 'a' },
-  park: { one: 'small park', many: 'small parks', article: 'a' },
-  playground: { one: 'playground', many: 'playgrounds', article: 'a' },
-  square: { one: 'square', many: 'squares', article: 'a' },
-  green: { one: 'park green', many: 'park greens', article: 'a' },
-  plaza: { one: 'plaza', many: 'plazas', article: 'a' },
-  large_park: { one: 'large park', many: 'large parks', article: 'a' },
-  large_plaza: { one: 'large plaza', many: 'large plazas', article: 'a' },
-  wind_turbine: { one: 'wind turbine', many: 'wind turbines', article: 'a' },
-  gas_plant: { one: 'gas power plant', many: 'gas power plants', article: 'a' },
-  coal_plant: { one: 'coal power plant', many: 'coal power plants', article: 'a' },
-  oil_plant: { one: 'oil power plant', many: 'oil power plants', article: 'an' },
-  water_tower: { one: 'water tower', many: 'water towers', article: 'a' },
-  water_pump: { one: 'water pump', many: 'water pumps', article: 'a' },
-  recycling_center: { one: 'recycling center', many: 'recycling centers', article: 'a' },
-  waste_to_energy: { one: 'waste-to-energy plant', many: 'waste-to-energy plants', article: 'a' },
+  police_post: { one: 'police post', many: 'police posts', article: 'a', short: 'Post' },
+  police_station: { one: 'police station', many: 'police stations', article: 'a', short: 'Station' },
+  police_headquarters: { one: 'police headquarters', many: 'police headquarters', article: 'a', short: 'Headquarters' },
+  fire_station: { one: 'fire station', many: 'fire stations', article: 'a', short: 'Station' },
+  fire_headquarters: { one: 'fire headquarters', many: 'fire headquarters', article: 'a', short: 'Headquarters' },
+  primary_school: { one: 'primary school', many: 'primary schools', article: 'a', short: 'Primary' },
+  secondary_school: { one: 'secondary school', many: 'secondary schools', article: 'a', short: 'Secondary' },
+  clinic: { one: 'clinic', many: 'clinics', article: 'a', short: 'Clinic' },
+  medical_center: { one: 'medical center', many: 'medical centers', article: 'a', short: 'Medical center' },
+  lawn: { one: 'lawn', many: 'lawns', article: 'a', short: 'Lawn' },
+  park: { one: 'small park', many: 'small parks', article: 'a', short: 'Small park' },
+  playground: { one: 'playground', many: 'playgrounds', article: 'a', short: 'Playground' },
+  square: { one: 'square', many: 'squares', article: 'a', short: 'Square' },
+  green: { one: 'park green', many: 'park greens', article: 'a', short: 'Park green' },
+  plaza: { one: 'plaza', many: 'plazas', article: 'a', short: 'Plaza' },
+  large_park: { one: 'large park', many: 'large parks', article: 'a', short: 'Large park' },
+  large_plaza: { one: 'large plaza', many: 'large plazas', article: 'a', short: 'Large plaza' },
+  wind_turbine: { one: 'wind turbine', many: 'wind turbines', article: 'a', short: 'Wind' },
+  gas_plant: { one: 'gas power plant', many: 'gas power plants', article: 'a', short: 'Gas' },
+  coal_plant: { one: 'coal power plant', many: 'coal power plants', article: 'a', short: 'Coal' },
+  oil_plant: { one: 'oil power plant', many: 'oil power plants', article: 'an', short: 'Oil' },
+  water_tower: { one: 'water tower', many: 'water towers', article: 'a', short: 'Tower' },
+  water_pump: { one: 'water pump', many: 'water pumps', article: 'a', short: 'Pump' },
+  recycling_center: { one: 'recycling center', many: 'recycling centers', article: 'a', short: 'Recycling' },
+  waste_to_energy: { one: 'waste-to-energy plant', many: 'waste-to-energy plants', article: 'a', short: 'Waste-to-energy' },
 };
 
 /** "police station". */
@@ -51,6 +53,11 @@ export function kindName(kind: PlaceableKind): string {
 export function kindTitle(kind: PlaceableKind): string {
   const one = NAMES[kind].one;
   return one.charAt(0).toUpperCase() + one.slice(1);
+}
+
+/** The palette label (P3-13): "Station" in the police palette, "Coal" in the power one. */
+export function kindShort(kind: PlaceableKind): string {
+  return NAMES[kind].short;
 }
 
 /** "a police station", "an oil power plant". */

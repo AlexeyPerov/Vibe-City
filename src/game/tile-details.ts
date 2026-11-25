@@ -57,6 +57,7 @@ import {
   type ZoneKey,
 } from '../core/types.ts';
 import { getBuildingAt, stageKeyOf, type Building } from '../core/world/buildings.ts';
+import { buildingFundingView, type BuildingFundingView } from './ui-management.ts';
 import { streetWasteAt } from '../core/world/waste-store.ts';
 import { idx, inBounds } from '../core/world/world.ts';
 
@@ -112,6 +113,12 @@ export interface BuildingDetails {
   facility: FacilityDiagnostics | null;
   /** Parks and plazas: what they add to the lots around them (P2-11). */
   park: ParkDiagnostics | null;
+  /**
+   * The building window's funding (P3-13): police, fire, schools, health, power plants and the waste-to-energy
+   * plant — its own staff (and bus or ambulance) funding, what it gives, its department's strike; `null` for
+   * kinds that follow their department or have no funding.
+   */
+  funding: BuildingFundingView | null;
 }
 
 /** "Why isn't it growing?" (T15; the checklist of the next step, P2-D51). */
@@ -251,6 +258,7 @@ function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsC
     zoneInfo,
     facility,
     park,
+    funding: isZoneKey(b.kind) ? null : buildingFundingView(state, b.id),
   };
 }
 

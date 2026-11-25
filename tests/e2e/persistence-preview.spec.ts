@@ -33,7 +33,7 @@ test('static build: no debug API without ?debug=1; a save in IndexedDB survives 
   await gotoGame(page, { seed: 11, size: 32, speed: 0, autosave: 0 });
   const at = await highwayFrame(page);
   // Nothing is built without power (P3-08): a coal plant across the highway, beyond its smoke from the zones.
-  await selectTool(page, 'place-power');
+  await selectTool(page, 'place-coal_plant');
   await clickTile(page, at(26, -4));
   expect((await tileInfo(page, at(26, -4))).buildingInfo).toMatchObject({ kind: 'coal_plant', state: 'active' });
   await selectTool(page, 'road');

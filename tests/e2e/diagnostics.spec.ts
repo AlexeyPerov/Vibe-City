@@ -120,13 +120,14 @@ test('the inspector of a fire station and of a landfill tile: status, field, upk
   await expect(info.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
   const details = (await snapshot(page)).selected!.building!;
   const f = details.facility!;
-  await expect(info.getByTestId('info-funding')).toHaveText(`${f.funding}%`);
+  await expect(info.getByTestId('building-funding-staff-level')).toHaveText(`${f.funding}%`); // the building window's slider (P3-13)
   // A field, no places (P3-06): the strength at its centre and how far it reaches, no load and no overload.
   expect(f).toMatchObject({ served: null, overloaded: false, nominal: 200, effective: 200, radius: 24 });
   await expect(info.getByTestId('info-facility-capacity')).toHaveText('200 strength');
   await expect(info.getByTestId('info-serves')).toHaveCount(0);
   await expect(info.getByTestId('info-facility')).toContainText('Strength falls to a quarter at 24 tiles from its centre');
-  await expect(info.getByTestId('info-upkeep')).toHaveText(`$${details.upkeep}/month`);
+  // A station's upkeep is by its funding slider in the building window (P3-13).
+  await expect(info.getByTestId('building-funding-upkeep')).toHaveText(`$${details.upkeep}/mo`);
   await expect(info.getByTestId('info-overloaded')).toHaveCount(0);
   // The primary school at (53, 35) gives all it has while homes in its reach go short: the overload marker's
   // rule (demo-64 as regrown by P3-10) — more users than places, its grade below 5.
@@ -191,7 +192,9 @@ test('the city summary ranks causes, jumps to the worst place and offers the fix
   await issue.getByTestId('issue-action').first().click();
   await expect(panel).toHaveCount(0);
   const after = await snapshot(page);
-  expect(after.tool).toBe(`place-${first.service === 'education' ? 'school' : first.service === 'health' ? 'hospital' : first.service}`);
+  // P3-13: the tool of the kind the fix builds (each kind has its own tool), the family's first.
+  const FIX_KIND: Record<string, string> = { police: 'police_station', fire: 'fire_station', education: 'primary_school', health: 'clinic' };
+  expect(after.tool).toBe(`place-${FIX_KIND[first.service!]}`);
   expect(after.overlay).toBe(first.service);
   expect(after.overlayView).toBe('coverage');
   expect(errors).toEqual([]);

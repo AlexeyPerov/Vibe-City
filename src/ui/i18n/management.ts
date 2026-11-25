@@ -5,7 +5,7 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import type { ExpenseLine } from '../../core/config/civic.ts';
 import type { FacilityStatus, ForecastAssumption } from '../../core/contracts.ts';
-import type { Department, ServiceKind } from '../../core/types.ts';
+import type { Department, PlaceableKind, ServiceKind } from '../../core/types.ts';
 import type { UnservedReason } from '../../game/ui-management.ts';
 import { formatCount, formatMoney } from '../format.ts';
 
@@ -14,8 +14,8 @@ const plural = (n: number, one: string, many: string): string => `${formatCount(
 const months = (n: number): string => plural(n, 'month', 'months');
 const percent = (bp: number): string => `${(bp / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
 
-export type BudgetTab = 'overview' | 'funding' | 'loan' | 'forecast' | 'history';
-export const BUDGET_TABS: readonly BudgetTab[] = ['overview', 'funding', 'loan', 'forecast', 'history'];
+export type BudgetTab = 'overview' | 'funding' | 'ordinances' | 'loan' | 'forecast' | 'history';
+export const BUDGET_TABS: readonly BudgetTab[] = ['overview', 'funding', 'ordinances', 'loan', 'forecast', 'history'];
 
 const departments: Record<Department, string> = {
   police: 'Police',
@@ -139,7 +139,7 @@ const serviceBuildings: Record<ServiceKind, [string, string]> = {
 const gradeText = (grade: number): string => `${(Math.floor(grade * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} of 5`;
 
 export const budgetTexts = {
-  tabs: { overview: 'Overview', funding: 'Funding', loan: 'Loan', forecast: 'Forecast', history: 'History' } as Record<BudgetTab, string>,
+  tabs: { overview: 'Overview', funding: 'Funding', ordinances: 'Ordinances', loan: 'Loans', forecast: 'Forecast', history: 'History' } as Record<BudgetTab, string>,
   tablist: 'Budget sections',
   departments,
   expenseLines,
@@ -166,6 +166,16 @@ export const budgetTexts = {
   fundsChange: 'Change of funds',
   closingFunds: 'Funds at the end',
   expected: 'expected',
+  /** The expense lines under "Upkeep and interest" (GAME_DESIGN proto-3 §3). */
+  expenseLinesTitle: 'By line',
+  expenseLineHints: {
+    roads: `Roads: ${formatMoney(BALANCE.money.road.upkeep)} a tile a month (the highway is free)`,
+    power: 'Power plants at their own funding',
+    water: 'Water towers and pumps',
+    waste: 'Recycling, waste-to-energy and landfills at the waste funding, and the collection fee',
+    ordinances: 'Ordinances in force',
+    loanInterest: 'Interest of every loan; the repaid principal is below',
+  } as Partial<Record<ExpenseLine, string>>,
   zoneTaxes: (r: string, c: string, i: string): string => `R ${r} · C ${c} · I ${i}`,
   forecastOk: 'Under the forecast’s assumptions funds stay above zero for 12 months.',
   forecastNegative: (month: string): string => `Under the forecast’s assumptions funds go below zero at the end of ${month}.`,
@@ -185,12 +195,36 @@ export const budgetTexts = {
   working: (working: number, total: number): string => `${formatCount(working)} of ${plural(total, 'building', 'buildings')} working`,
   landfillOnly: 'Landfills only',
   previewHint: 'After the change',
+  /** The mark under a funding slider. */
+  fullMark: '100%',
+  fullMarkHint: 'Full funding: everything works as built',
+  strikeUntil: (until: string): string => `On strike until ${until}: works at ${Math.round(BALANCE.strikes.efficiency * 100)}%`,
+  strikeHint: (service: Department): string =>
+    service === 'education' || service === 'health'
+      ? `Overcrowded: it ends once the grade is ${BALANCE.strikes.endGrade} of 5 again, or after ${BALANCE.strikes.months} months`
+      : `Underfunded: it ends once the funding is ${BALANCE.strikes.endFunding}% again, or after ${BALANCE.strikes.months} months`,
+  runDown: `Run down: parks below ${BALANCE.parks.neglectedBelow}% look neglected`,
   otherLines: 'Fixed upkeep',
   totalExpenses: 'Upkeep and interest this month',
   lastMonthTotal: (money: string): string => `last month ${money}`,
 
   // Loans (GAME_DESIGN proto-3 §4).
   loanTitle: 'Loans',
+  /** Amounts to pick at once (P3-13): the SC4 bounds and a few steps between them. */
+  presetsLabel: 'Amount to borrow',
+  /** "$25k": a preset amount on its button (the field below shows it in full). */
+  presetLabel: (amount: number): string => `$${formatCount(amount / 1000)}k`,
+  overpayment: 'Overpayment',
+  overpaymentValue: (interest: string, share: number): string =>
+    `${interest} interest in all, ${Math.round(share * 1000) / 10}% of the amount`,
+  overpaymentHint: 'What the loan costs beyond the borrowed money: the sum of its interest over the whole term',
+  chartTitle: 'Payments by year',
+  chartInterest: 'Interest',
+  chartPrincipal: 'Principal',
+  chartOwed: 'Owed at the end of the year',
+  chartYear: (n: number): string => `Year ${n}`,
+  chartLabel: (years: number, interest: string, principal: string): string =>
+    `Payments over ${years} years: ${interest} interest and ${principal} principal`,
   loanTerms: `Up to ${formatCount(loans.maxCount)} loans of ${formatMoney(loans.min)}–${formatMoney(loans.max)} each, ${formatMoney(loans.maxDebt)} owed at most. Each is paid out at once and repaid over ${months(loans.termMonths)} in equal monthly payments at ${percent(loans.annualRateBp)} a year; the last payment takes what is left.`,
   loanHow: 'Borrowed money is not income. Interest is an operating expense; repaid principal is a separate outflow.',
   loanFirst: 'The first payment is at the end of this month.',
@@ -221,6 +255,25 @@ export const budgetTexts = {
   schedulePrincipal: 'Principal',
   schedulePayment: 'Payment',
   scheduleOwed: 'Owed after',
+
+  // Ordinances (GAME_DESIGN proto-3 §6, P3-13).
+  ordinancesTitle: 'Ordinances',
+  ordinancesIntro:
+    'An ordinance costs once to enact and once to repeal, and every month while it is in force: its monthly price and its effect count at the end of each month. None can be enacted in a city’s first month.',
+  ordinancesSummary: (inForce: number, monthly: string): string =>
+    inForce === 0 ? 'None in force' : `${formatCount(inForce)} in force, ${monthly} a month`,
+  ordinanceIncome: (income: string): string => `bringing ${income} a month`,
+  enact: 'Enact',
+  repeal: 'Repeal',
+  enactFor: (name: string, cost: string): string => `Enact ${name} for ${cost}`,
+  repealFor: (name: string, cost: string): string => `Repeal ${name} for ${cost}`,
+  inForce: 'In force',
+  available: 'Available',
+  onceCost: (enact: string, repeal: string): string => `${enact} to enact, ${repeal} to repeal`,
+  monthlyCost: (money: string): string => `${money} a month now`,
+  lineChange: (change: string): string => `this month's line ${change}`,
+  lineChangeHint: 'How this month’s Ordinances line changes: the line is rounded once, so this is the honest change of the bill',
+  incomeOf: (money: string): string => `brings ${money} a month`,
 
   // Forecast.
   forecastTitle: 'Conditional 12-month forecast',
@@ -328,3 +381,43 @@ export const servicesTexts = {
     `All parks together add at most +${cap.R} to a home lot and +${cap.C} to a shop lot, scaled by funding${neglected ? '; below 60% they look run down' : ''}`,
 };
 
+
+/** The building window's funding (P3-13, GAME_DESIGN proto-3 §3, §16): one building's own funding. */
+export const buildingFundingTexts = {
+  title: 'Funding',
+  staff: (service: ServiceKind | null): string => (service === 'education' || service === 'health' ? 'Staff' : 'Funding'),
+  staffHint: (service: ServiceKind | null): string =>
+    service === 'education'
+      ? 'Teachers: the places of the school (half at 50%, +10% at 120%)'
+      : service === 'health'
+        ? 'Doctors and nurses: the places of the building (half at 50%, +10% at 120%)'
+        : service === 'police' || service === 'fire'
+          ? 'Strength and radius of its field (half at 50%, +10% at 120%)'
+          : 'Its output (half at 50%; above 100% no more)',
+  fleet: (service: ServiceKind | null): string => (service === 'health' ? 'Ambulances' : 'School buses'),
+  fleetHint: (service: ServiceKind | null): string =>
+    `How far ${service === 'health' ? 'ambulances' : 'school buses'} go: the radius it takes ${service === 'health' ? 'patients' : 'pupils'} from (half at 50%, +10% at 120%)`,
+  slider: (name: string, part: string): string => `${name}: ${part.toLowerCase()} funding`,
+  upkeep: 'Upkeep',
+  /** What it gives at its funding, by role. */
+  gives: (kind: PlaceableKind, service: ServiceKind | null): string =>
+    service === 'police' || service === 'fire' ? 'Strength'
+    : service ? 'Places'
+    : kind === 'waste_to_energy' ? 'Burns'
+    : 'Output',
+  givesValue: (kind: PlaceableKind, service: ServiceKind | null, capacity: number, radius: number | null): string => {
+    const r = radius === null ? '' : `, ${radius.toLocaleString('en-US', { maximumFractionDigits: 1 })} tiles`;
+    if (service === 'police' || service === 'fire') return `${formatCount(capacity)} at its centre${r}`;
+    if (service) return `${formatCount(capacity)} ${capacityUnits[service]}${r}`;
+    if (kind === 'waste_to_energy') return `up to ${formatCount(capacity)} units a month`;
+    return `${formatCount(capacity)} MWh a month`;
+  },
+  department: (department: string, level: number): string =>
+    `The ${department} slider of the budget (now ${formatCount(level)}%) sets every building of the department again`,
+  strike: (service: string, until: string): string =>
+    `${service} on strike until ${until}: every building of it works at ${Math.round(BALANCE.strikes.efficiency * 100)}%`,
+  plantNote: 'A power plant keeps its own funding; it is paid from the Power plants line',
+  hint: '0% stops it and costs nothing; above 100% adds a little for the full price.',
+  /** Power plants (AP-17): the output never rises above its 100 % value. */
+  plantHint: '0% stops it and costs nothing; above 100% it costs more but gives no more power.',
+};

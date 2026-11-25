@@ -31,7 +31,7 @@ test('a stray coal power plant and a road: the Undo button and Ctrl+Z take them 
   await expect(undoButton(page)).toHaveCount(0);
 
   // The plant (4×4, $10,000), then a second one by a stray click next to it: the tool stays active.
-  await selectTool(page, 'place-power');
+  await selectTool(page, 'place-coal_plant');
   const first = at(20, 1);
   const second = at(20, 5);
   await clickTile(page, first);
@@ -85,7 +85,7 @@ test('once a building appears on the zoned lots the undo is refused with the rea
   await gotoGame(page, { seed: 7, speed: 0, autosave: 0 });
   const at = await highwayFrame(page);
   // Nothing is built without power (P3-08): a coal plant by the highway, beyond its 16 tiles of smoke.
-  await selectTool(page, 'place-power');
+  await selectTool(page, 'place-coal_plant');
   await clickTile(page, at(50, -4));
   expect((await tileInfo(page, at(50, -4))).buildingInfo).toMatchObject({ kind: 'coal_plant', state: 'active' });
   await selectTool(page, 'road');

@@ -1,6 +1,8 @@
 // Texts of the "First steps" checklist of a new city (DECISIONS P2-D49). Numbers come from BALANCE.
 
 import { BALANCE } from '../../core/config/balance.ts';
+import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND } from '../../core/config/civic.ts';
+import { placeToolOf } from '../../game/tools/types.ts';
 import type { FirstStepId } from '../../game/first-steps.ts';
 import { formatCount } from '../format.ts';
 
@@ -43,8 +45,8 @@ export const firstStepsTexts = {
     'zone-r': 'R',
     'zone-c': 'C',
     'zone-i': 'I',
-    'place-power': 'Power plant',
-    'place-water': 'Water pump',
+    [placeToolOf(DEFAULT_POWER_KIND)]: 'Power plant',
+    [placeToolOf(DEFAULT_WATER_KIND)]: 'Water pump',
     play: 'Play',
   } as Record<string, string>,
   playHint: 'Start the clock at normal speed (1x)',

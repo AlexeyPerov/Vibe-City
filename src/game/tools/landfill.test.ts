@@ -98,7 +98,7 @@ describe('a landfill holding waste: no tool gets around it (A15)', () => {
       expect(state.world.building[at(10, Y)], id).toBe(0);
       // Tools that would change the tile name the reason; landfill zoning is a free repeat.
       const codes = p.result.issues.filter((i) => i.tiles?.includes(at(10, Y))).map((i) => i.code);
-      const expected = id === 'landfill' ? 'same_zone' : id === 'density' || id.startsWith('place-') && !['place-power', 'place-water'].includes(id) ? null : 'landfill_not_empty';
+      const expected = id === 'landfill' ? 'same_zone' : id === 'density' || id.startsWith('place-') && !['place-coal_plant', 'place-water_pump'].includes(id) ? null : 'landfill_not_empty';
       if (expected) expect(codes, id).toContain(expected);
       else expect(codes.length, id).toBeGreaterThan(0); // civic: landfill_not_empty, density: special_zone
     }

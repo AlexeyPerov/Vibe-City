@@ -52,6 +52,8 @@ test('budget: funding sliders preview and apply, the loan being repaid, forecast
   // Tabs follow the arrow keys.
   await page.getByTestId('budget-tab-funding').focus();
   await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('budget-tab-ordinances')).toHaveAttribute('aria-selected', 'true'); // P3-13
+  await page.keyboard.press('ArrowRight');
   await expect(page.getByTestId('budget-tab-loan')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('budget-tab-loan')).toBeFocused();
 

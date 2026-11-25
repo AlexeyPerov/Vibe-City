@@ -8,6 +8,7 @@
   import GrowthBlockers from './GrowthBlockers.svelte';
   import Icon from './Icon.svelte';
   import InfoFacility from './InfoFacility.svelte';
+  import InfoFunding from './InfoFunding.svelte';
   import InfoLandfill from './InfoLandfill.svelte';
   import InfoSection from './InfoSection.svelte';
   import InfoZone from './InfoZone.svelte';
@@ -92,7 +93,7 @@
             <span class={b.output.working ? 'good' : 'bad'}>{b.output.working ? t.working : t.notWorking}</span>
           </dd>
         {/if}
-        {#if b.class === 'utility'}
+        {#if b.class === 'utility' && !b.funding}
           <dt>{t.upkeep}</dt>
           <dd class="num">{t.perMonth(formatMoney(b.upkeep))}</dd>
         {/if}
@@ -109,6 +110,7 @@
         {/if}
       </dl>
       {#if b.class === 'civic'}<InfoFacility building={b} />{/if}
+      {#if b.funding}<InfoFunding building={{ ...b, funding: b.funding }} />{/if}
     </section>
   {/if}
 

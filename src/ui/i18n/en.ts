@@ -4,14 +4,12 @@ import { BALANCE } from '../../core/config/balance.ts';
 import type { NotificationSeverity } from '../../core/events.ts';
 import type { IssueCode } from '../../core/rules/commands.ts';
 import type { BuildingKind, BuildingState, StageKey, ZoneDensity, ZoneKey } from '../../core/types.ts';
-import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, placeableSpec } from '../../core/config/civic.ts';
-import { PLACED_KIND } from '../../game/tools/place.ts';
 import type { ToolId } from '../../game/tools/types.ts';
 import type { SaveErrorCode } from '../../persistence/errors.ts';
 import { formatAmount, formatCount, formatMoney, formatMoneyRate } from '../format.ts';
 import { firstStepsTexts } from './first-steps.ts';
 import { growthTexts, overlayTexts } from './growth.ts';
-import { budgetTexts, servicesTexts } from './management.ts';
+import { budgetTexts, buildingFundingTexts, servicesTexts } from './management.ts';
 import { demandTexts } from './demand.ts';
 import { alertTexts, inspectorTexts, mapTexts, problemTexts } from './diagnostics.ts';
 import { notificationTexts, type NotificationText } from './notifications.ts';
@@ -31,21 +29,15 @@ const toolNames: Record<ToolId, string> = {
   'zone-i': 'Industrial zone',
   dezone: 'Dezone',
   bulldoze: 'Bulldoze',
-  'place-power': kindTitle(PLACED_KIND['place-power'] ?? DEFAULT_POWER_KIND),
-  'place-water': kindTitle(PLACED_KIND['place-water'] ?? DEFAULT_WATER_KIND),
   ...newToolNames,
 };
 
 const { money } = BALANCE;
-const power = placeableSpec(PLACED_KIND['place-power'] ?? DEFAULT_POWER_KIND);
-const water = placeableSpec(PLACED_KIND['place-water'] ?? DEFAULT_WATER_KIND);
 const { zoneCost } = money;
 const { maxStage } = BALANCE.density;
 const perTile = (n: number): string => `${formatMoney(n)} per tile`;
 /** The zone tools are priced by the density chosen in the HUD (P2-09). */
 const zoneToolCost = `Low ${formatMoney(zoneCost.low)}, medium ${formatMoney(zoneCost.medium)}, high ${formatMoney(zoneCost.high)} per tile`;
-const utilityCost = (u: { cost: number; upkeep: number }): string =>
-  `${formatMoney(u.cost)} + ${formatMoney(u.upkeep)}/month`;
 
 /** Price line of each tool in its toolbar tooltip. */
 const toolCosts: Record<ToolId, string> = {
@@ -56,8 +48,6 @@ const toolCosts: Record<ToolId, string> = {
   'zone-c': zoneToolCost,
   'zone-i': zoneToolCost,
   dezone: perTile(money.dezone),
-  'place-power': utilityCost(power),
-  'place-water': utilityCost(water),
   ...newToolCosts,
 };
 
@@ -70,8 +60,6 @@ const toolHints: Record<ToolId, string> = {
   'zone-c': 'Shops and offices. Drag a rectangle near roads',
   'zone-i': 'Workshops and factories. Drag a rectangle near roads',
   dezone: 'Remove zoning from empty lots',
-  'place-power': `${formatCount(power.capacity)} MWh a month for buildings along connected roads`,
-  'place-water': `${formatCount(water.capacity)} m³ of water a month; needs ${formatCount(water.powerUse)} MWh of power itself`,
   ...newToolHints,
 };
 
@@ -246,6 +234,10 @@ export const en = {
     },
     taxEffectHint: `Share of the zone's demand from jobs and people that the rate adds or takes away: up to +${Math.round(BALANCE.taxes.demand.low * 100)}% at ${BALANCE.taxes.min}%, −${Math.round(BALANCE.taxes.demand.high * 100)}% at ${BALANCE.taxes.max}%`,
     taxHint: `Income follows the set rate right away. ${BALANCE.taxes.neutral}% is neutral for demand; above ${BALANCE.notifications.highTaxRate}% growth stops fast.`,
+    /** The 90-day memory (P3-03, BALANCE §9), shown under the rates (P3-13). */
+    taxMemoryHint: `Demand remembers the highest rate of the last ${BALANCE.taxes.memoryDays} days: a raise acts on demand at once, a cut only after ${BALANCE.taxes.memoryDays} days.`,
+    neutralMark: `${BALANCE.taxes.neutral}%`,
+    neutralMarkHint: 'Neutral: the rate neither draws nor drives off',
     lastMonth: 'Last month',
     noMonthYet: 'The first monthly report arrives at the end of this month.',
     income: 'Income',
@@ -261,6 +253,7 @@ export const en = {
     ...budgetTexts,
   },
   services: servicesTexts,
+  buildingFunding: buildingFundingTexts,
   info: {
     title: 'Tile',
     close: 'Close tile info',
@@ -341,6 +334,8 @@ export const en = {
       replace: ['Shift + click with a building', 'Replace the homes, shops and factories in the way (their demolition is added)'],
     } as const satisfies Record<string, readonly [string, string]>,
     family: (kinds: string): string => `${kinds}; press again for the next`,
+    /** P3-13: eight family keys, two to a row; one line says what a family key does. */
+    familyKeys: ['A family key', 'Picks the kind you used last and shows the palette of the family; press it again for the next kind'] as const,
   },
   notifications: {
     /** The simulation's notifications and the session's alerts (P2-11). */
@@ -418,6 +413,8 @@ export const en = {
     cancel: 'Cancel',
     invalidName: `Use 1–${BALANCE.city.nameMaxLength} characters`,
     invalidSeed: 'Use a whole number from 0 to 4294967295',
+    /** P3-13 (GAME_DESIGN proto-3 §1): one economy, no difficulty to choose. */
+    start: `Every city starts with ${formatMoney(BALANCE.economy.startingFunds)} and ${BALANCE.taxes.default}% taxes.`,
     ...newCityFireTexts,
     note: keepTexts.newCityNote,
     keepFailed: keepTexts.keepFailed,

@@ -57,7 +57,7 @@
       const o = info.outlook;
       // Zoned lots it clears, unless something no option clears is in the way (P2-D53).
       const clears = canReplace(o.clearance) ? t.clears(o.clearance) : null;
-      const lines = [clears, t.placementUpkeep(o), t.placementEffect(o), t.buildTime(o.buildDays)];
+      const lines = [clears, t.placementUpkeep(o), t.placementEffect(o), t.placementAir(o.kind), t.buildTime(o.buildDays)];
       const effect = info.effect ? t.effect(info.effect, o.gaps) : null;
       return { lines: lines.filter((l): l is string => l !== null), effects: effect ? [effect] : [], warnings: [] };
     }

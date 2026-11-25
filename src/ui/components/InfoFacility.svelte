@@ -25,7 +25,7 @@
   </p>
   {#if fix}<p class="fix" data-testid="info-fix">{fix}</p>{/if}
   <dl>
-    {#if department}
+    {#if department && !building.funding}
       <dt>{t.funding}</dt>
       <dd class="num" data-testid="info-funding">{f?.funding ?? park?.funding}%</dd>
     {/if}
@@ -45,8 +45,11 @@
       <dt>{t.grade}</dt>
       <dd class="num" data-testid="info-grade">{t.gradeValue(f.grade, f.places, f.users, unit)}</dd>
     {/if}
-    <dt>{en.info.upkeep}</dt>
-    <dd class="num" data-testid="info-upkeep">{t.upkeep(building.upkeep, building.upkeepFull)}</dd>
+    <!-- A building with funding of its own shows its upkeep by its funding sliders (InfoFunding, P3-13). -->
+    {#if !building.funding}
+      <dt>{en.info.upkeep}</dt>
+      <dd class="num" data-testid="info-upkeep">{t.upkeep(building.upkeep, building.upkeepFull)}</dd>
+    {/if}
   </dl>
   {#if f && f.radius > 0}
     <p class="small">
@@ -66,6 +69,7 @@
   {/if}
   {#if park}
     <div class="park" data-testid="info-park">
+      {#if park.neglected}<p class="warn" data-testid="info-run-down">{en.budget.runDown}</p>{/if}
       {#if status === 'working'}
         <p>{t.parkWorking(park)}</p>
         <p class="small">{t.parkRule(park)}</p>
