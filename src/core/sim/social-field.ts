@@ -122,7 +122,7 @@ export function socialInputs(state: GameState): SocialInputs {
   let homes: Tables | null = null;
   let crime: Tables | null = null;
   let waste: Float64Array | null = null;
-  const crimes = cityCrime(state).byId;
+  const crimes = cityCrime(state, undefined, false).byId;
   for (const b of state.buildings) {
     if (!isZoneKey(b.kind)) continue;
     const excess = streetWastePressure(b.waste).excess;

@@ -7,8 +7,8 @@ import type { SimMapSize } from '../src/core/state.ts';
 import type { StrategyName } from './strategies/index.ts';
 
 /** Load put on a fixture city before it is timed (P2-13): what the month close must still afford. */
-export type Pressure = 'overload' | 'backlog' | 'landfill-full';
-export const PRESSURES: readonly Pressure[] = ['overload', 'backlog', 'landfill-full'];
+export type Pressure = 'overload' | 'backlog' | 'landfill-full' | 'blackout' | 'ordinances';
+export const PRESSURES: readonly Pressure[] = ['overload', 'backlog', 'landfill-full', 'blackout', 'ordinances'];
 
 /**
  * A city to time: grown by the autoplayer until it saturates (`strategy`), or a save fixture
@@ -222,7 +222,9 @@ export interface Check {
  * layer and building columns (P2-D12) and a 120-month budget history (P2-D18, provisionally 320–340 KB).
  * The v2 format writes the history as a column table (P2-07): the stress 64×64 save is ~210 KB, the
  * synthetic dense city of `format.test.ts` ~206 KB; 240 KB is the final v2 budget (DECISIONS P2-D22,
- * proto-2 PLAN §7). `format.test.ts` checks the synthetic city against the same number.
+ * proto-2 PLAN §7). `format.test.ts` checks the synthetic city against the same number. Proto-3 (P3-16): PLAN §8
+ * allowed 260 KB for the v3 fields; the v3 files stay within 240 — the densest 64×64 is demo-64 at 213 KB (loans,
+ * ordinances, strikes and building funding add a few KB), the bench cities 188–207 KB —, so the budget stays 240.
  */
 export const SAVE_BUDGET_KB_64 = 240;
 

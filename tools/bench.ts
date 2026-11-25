@@ -5,8 +5,10 @@
 // - fixtures: a save of `fixtures/saves/` (demo-64 has all five proto-2 systems, stress-64 and
 //   stress-128 are the dense worst cases with services, waste plants and loaded landfills), optionally
 //   under pressure (P2-13): `overload` — the four service departments at 25 % funding, every facility
-//   at its limit; `backlog` — waste collection unfunded, street backlogs grow everywhere;
-//   `landfill-full` — every landfill tile full, nothing is accepted beyond what decomposes (P3-09: no landfill air).
+//   at its limit (and on strike sooner or later, P3-02); `backlog` — waste collection unfunded, street backlogs
+//   grow everywhere; `landfill-full` — every landfill tile full, nothing is accepted beyond what decomposes
+//   (P3-09: no landfill air); P3-16: `blackout` — the power plants funded to ~80 % of the demand, a rolling
+//   blackout every month (P3-10); `ordinances` — every ordinance the city may enact in force (P3-04).
 // Then `--warmup` untimed days (JIT, caches), then `--ticks` days with every system timed: the whole
 // tick, ordinary ticks apart from month ends (PLAN §7 budgets p95 of both), each daily system and each
 // monthly step. Then the service allocation of the city (facilities, admissible pairs against
@@ -26,11 +28,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { kindsOf, placeableSpec } from '../src/core/config/civic.ts';
+import { kindsOf, placeableSpec, producesFor } from '../src/core/config/civic.ts';
 import { BALANCE } from '../src/core/config/balance.ts';
 import { hashState } from '../src/core/hash.ts';
 import type { Command } from '../src/core/rules/commands.ts';
 import { computeStats } from '../src/core/sim/economy.ts';
+import { hasFleet, hasOwnFunding } from '../src/core/sim/funding.ts';
 import { hasRoadAccess } from '../src/core/sim/growth-rules.ts';
 import { allocate, withinRadius, type AllocationConsumer, type AllocationFacility } from '../src/core/sim/service-allocation.ts';
 import { buildField, COVERAGE_SERVICES, coverageSources } from '../src/core/sim/coverage-field.ts';
@@ -38,7 +41,7 @@ import { findHotspots, fireHazard } from '../src/core/sim/fires.ts';
 import { serviceDemandOf, serviceFacilities } from '../src/core/sim/services.ts';
 import { stepTick, SYSTEMS, type MonthlyStep, type SimSystem } from '../src/core/sim/tick.ts';
 import { isSimMapSize, SIM_MAP_SIZES, type GameState, type SimMapSize } from '../src/core/state.ts';
-import { ALLOCATED_SERVICES, isZoneKey, SERVICE_KINDS, ZoneType } from '../src/core/types.ts';
+import { ALLOCATED_SERVICES, isZoneKey, ORDINANCE_IDS, SERVICE_KINDS, ZoneType, type OrdinanceId, type PlaceableKind } from '../src/core/types.ts';
 import { GameSession } from '../src/game/session.ts';
 import { deserialize, parseSaveText, saveFileText, serialize } from '../src/persistence/format.ts';
 import { decodeHistory, encodeHistory } from '../src/persistence/history-table.ts';
@@ -154,6 +157,20 @@ function applyPressure(state: GameState, pressure: Pressure): void {
   };
   if (pressure === 'overload') for (const d of ['police', 'fire', 'education', 'health'] as const) fund(d, 25);
   if (pressure === 'backlog') fund('waste', 0);
+  if (pressure === 'blackout') {
+    const plants = state.buildings.filter((b) => b.state === 'active' && producesFor(b.kind) === 'power');
+    const full = plants.reduce((a, b) => a + (placeableSpec(b.kind as PlaceableKind).output?.amount ?? 0), 0);
+    if (full === 0) throw new Error('blackout: the city has no power plant');
+    const level = Math.max(0, Math.floor(((0.8 * computeStats(state).powerDemand) / full) * 20) * 5);
+    for (const b of plants) {
+      if (!session.dispatch({ type: 'setBuildingFunding', id: b.id, funding: level }).ok) throw new Error(`setBuildingFunding ${b.id} refused`);
+    }
+  }
+  if (pressure === 'ordinances') {
+    // From the second month (an ordinance waits for the city's first month to pass): every one it may enact.
+    for (const id of ORDINANCE_IDS) if (!state.economy.ordinances.includes(id)) session.dispatch({ type: 'enactOrdinance', id });
+    if (state.economy.ordinances.length < ORDINANCE_IDS.length - 2) throw new Error(`ordinances: only ${state.economy.ordinances.length} in force`);
+  }
   if (pressure === 'landfill-full') {
     // No command fills a landfill: the store is set directly (a bench-only city). Every landfill tile
     // holds its capacity, so nothing is accepted and every tile pollutes at full strength.
@@ -347,6 +364,36 @@ function runEdits(state: GameState): EditResult[] {
         make(() => {
           const out: Command[] = [];
           for (const level of [50, 100, 75, 0, 100]) for (const department of ['police', 'parks', 'waste', 'education'] as const) out.push({ type: 'setFunding', department, level });
+          return out;
+        }),
+      ),
+    },
+    // Proto-3 (P3-16): the commands of the new systems, each a field, network or price recompute at most.
+    {
+      name: 'building funding',
+      ms: stats(
+        make((s) => {
+          const out: Command[] = [];
+          const own = s.buildings.filter((b) => b.state === 'active' && hasOwnFunding(b.kind)).slice(0, 10);
+          for (const level of [50, 120]) for (const b of own) out.push({ type: 'setBuildingFunding', id: b.id, funding: level, ...(hasFleet(b.kind) ? { fleetFunding: level } : {}) });
+          return out;
+        }),
+      ),
+    },
+    {
+      name: 'police kiosk',
+      ms: stats(make(() => tiles((i) => world.road[i] === 0 && world.building[i] === 0 && world.access[i] === 1).map((t) => ({ type: 'placeBuilding', kind: 'police_post', x: t.x, y: t.y }) as Command))),
+    },
+    { name: 'loan', ms: stats(make(() => Array.from({ length: 10 }, () => ({ type: 'takeLoan', amount: 5000 }) as Command))) },
+    {
+      name: 'ordinance',
+      ms: stats(
+        make((s) => {
+          const out: Command[] = [];
+          const ids: OrdinanceId[] = ['curfew', 'clean_air', 'smoke_detectors', 'power_saving', 'water_saving', 'paper_reduction', 'cpr_training', 'emission_checks', 'tire_recycling', 'gambling'];
+          const toggle = (id: OrdinanceId, enact: boolean): Command => (enact ? { type: 'enactOrdinance', id } : { type: 'repealOrdinance', id });
+          for (const id of ids) out.push(toggle(id, !s.economy.ordinances.includes(id)));
+          for (const id of ids) out.push(toggle(id, s.economy.ordinances.includes(id)));
           return out;
         }),
       ),

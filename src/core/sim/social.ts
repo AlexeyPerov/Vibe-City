@@ -157,8 +157,10 @@ export interface CityCrime {
  * homes' (before the police) within `crime.district` tiles of its footprint, weighted by residents, 0
  * without homes there; each then × (1 − `suppression`) of the police strength on its own footprint.
  * `field`: the police field to read (the moment's by default; a preview passes one with a new station).
+ * `details: false` leaves `raw` and `strength` empty — the desirability recompute reads `byId` only (P3-16: two maps
+ * fewer to fill every month close).
  */
-export function cityCrime(state: GameState, field: CoverageField = coverageField(state, 'police')): CityCrime {
+export function cityCrime(state: GameState, field: CoverageField = coverageField(state, 'police'), details = true): CityCrime {
   const ordinance = ordinanceFactor(state, 'crime');
   const { unemployment } = state.stats;
   const { width, height } = state.world;
@@ -175,8 +177,10 @@ export function cityCrime(state: GameState, field: CoverageField = coverageField
     }
     const raw = homeCrime(b.education, unemployment, ordinance);
     const s = footprintStrength(field, b);
-    out.raw.set(b.id, raw);
-    out.strength.set(b.id, s);
+    if (details) {
+      out.raw.set(b.id, raw);
+      out.strength.set(b.id, s);
+    }
     out.byId.set(b.id, suppressedCrime(raw, s));
     const perTile = capacityOf('R', stageKeyOf(b)) / (b.w * b.h);
     weights ??= new Float64Array(width * height);
@@ -202,8 +206,10 @@ export function cityCrime(state: GameState, field: CoverageField = coverageField
       if (n > 1e-9) raw = areaSum(bred, x0, y0, x1, y1) / n;
     }
     const s = footprintStrength(field, b);
-    out.raw.set(b.id, raw);
-    out.strength.set(b.id, s);
+    if (details) {
+      out.raw.set(b.id, raw);
+      out.strength.set(b.id, s);
+    }
     out.byId.set(b.id, suppressedCrime(raw, s));
   }
   return out;

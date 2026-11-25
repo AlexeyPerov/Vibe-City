@@ -204,9 +204,22 @@ export function ordinanceCost(state: GameState, id: OrdinanceId): number {
   return roundMoney(exactOrdinanceCost(state, id));
 }
 
-/** Upkeep source of finance.ts: each ordinance in force, at its exact monthly price, on the `ordinances` line. */
+/**
+ * Upkeep source of finance.ts: each ordinance in force, at its exact monthly price, on the `ordinances` line.
+ * Each base is counted once for all of them (P3-16: a base walks every building) — the same numbers as
+ * `exactOrdinanceCost` one by one.
+ */
 export function ordinanceUpkeep(state: GameState, add: (item: UpkeepItem) => void): void {
-  for (const id of state.economy.ordinances) add({ line: 'ordinances', amount: exactOrdinanceCost(state, id) });
+  const bases = new Map<OrdinanceBase, number>();
+  for (const id of state.economy.ordinances) {
+    const n = NUMBERS[id];
+    let base = 0;
+    if (n.rate !== 0) {
+      base = bases.get(n.base) ?? ordinanceBaseOf(state, n.base);
+      bases.set(n.base, base);
+    }
+    add({ line: 'ordinances', amount: n.constant + (n.rate === 0 ? 0 : n.rate * base) });
+  }
 }
 
 /** What the ordinances in force bring a month (gambling: 100), whole dollars: the `gambling` income line. */
