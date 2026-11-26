@@ -84,18 +84,21 @@ test('budget: the tax slider sets the rate, the next month earns at it, Esc clos
   expect((await snapshot(page)).taxRates.R).toBe(15);
   await expect(panel).toContainText('Demand -104%'); // −3.5 · (6 / 11)² of the balance (AP-03)
 
-  // Keys inside the panel stay there: arrows move the focused slider, letters select no tool.
+  // A focused slider keeps the keys that move it; the others are the game's (P3-D31): a letter picks its
+  // tool and the panel stays.
   await page.getByTestId('tax-I').focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('x');
   const s = await snapshot(page);
   expect(s.taxRates.I).toBe(11);
-  expect(s.tool).toBe('road');
+  expect(s.tool).toBe('bulldoze');
+  await expect(panel).toBeVisible();
 
+  // Esc closes the panel and only it.
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
-  expect((await snapshot(page)).tool).toBe('road');
+  expect((await snapshot(page)).tool).toBe('bulldoze');
 
   await page.evaluate(() => window.__city!.step(30));
   const after = await snapshot(page);

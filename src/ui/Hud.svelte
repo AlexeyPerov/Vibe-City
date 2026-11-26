@@ -2,6 +2,7 @@
   import { onDestroy, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import type { ZoneKey } from '../core/types.ts';
+  import { isFieldKey } from '../game/input.ts';
   import { familyOf, usesZoneDensity } from '../game/tools/index.ts';
   import type { UiBridge } from '../game/ui-bridge.ts';
   import BudgetPanel from './components/BudgetPanel.svelte';
@@ -169,12 +170,11 @@
     if (event.target instanceof Element && event.target.closest('button')) event.preventDefault();
   }
 
-  /** `?` or F1 opens the controls (not while typing, and not over another window). */
+  /** `?` or F1 opens the controls (not while typing — a focused slider does not count — nor over another window). */
   function helpKey(event: KeyboardEvent) {
     if (event.key !== '?' && event.key !== 'F1' && event.code !== 'F1') return;
     if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
-    const target = event.target;
-    if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select'))) return;
+    if (isFieldKey(event.target, event)) return;
     if (document.querySelector('dialog[open]')) return;
     event.preventDefault(); // F1 is the browser's help otherwise
     controlsOpen = true;

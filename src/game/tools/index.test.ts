@@ -5,6 +5,7 @@ import { blankGame, HIGHWAY_ROW, stampBuilding } from '../../core/rules/test-hel
 import { DensityCode, RoadType, ZoneType, type TileRect } from '../../core/types.ts';
 import { createEmitter, type InputEvents, type TilePointerEvent } from '../input-events.ts';
 import { GameSession } from '../session.ts';
+import { openMonthNet, openMonthView } from '../ui-management.ts';
 import { MEMO_MAX_AGE_MS, NOTICE_MS, ToolController, type ToolUiState, type ToolView } from './index.ts';
 import { PLACED_KIND } from './place.ts';
 import type { PreviewTiles } from './preview-model.ts';
@@ -334,6 +335,26 @@ describe('ToolController', () => {
     t.session.dispatch({ type: 'zone', zone: 'R', rect: { x: 0, y: 20, w: 10, h: 1 } });
     t.frame();
     expect(t.tools.state.preview?.issue).toBe('insufficient_funds');
+  });
+
+  it("the tooltip's month result counts this month's builds: a second clinic starts from the first one's upkeep (P3-18 observation 2)", () => {
+    const t = setup(50_000);
+    const upkeep = placeableSpec('clinic').upkeep;
+    t.tools.select('place-clinic');
+    t.emit('tileHover', pointer(2, HIGHWAY_ROW - 2));
+    t.frame();
+    const first = t.tools.state.preview!;
+    expect(first.severity).not.toBe('blocked');
+    expect(first.monthNet).toBe(openMonthNet(t.session.state));
+    expect(first.monthNet).toBe(openMonthView(t.session.state).operatingNet);
+    t.emit('tileDown', pointer(2, HIGHWAY_ROW - 2));
+    t.emit('tileUp', pointer(2, HIGHWAY_ROW - 2));
+    expect(t.session.state.buildings.some((b) => b.kind === 'clinic')).toBe(true);
+    t.emit('tileHover', pointer(8, HIGHWAY_ROW - 2));
+    t.frame();
+    const second = t.tools.state.preview!;
+    expect(second.monthNet).toBe(first.monthNet! - upkeep);
+    expect(second.monthNet).toBe(openMonthNet(t.session.state));
   });
 
   it('a new game drops the gesture', () => {

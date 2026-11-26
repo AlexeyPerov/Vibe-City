@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { isTypingTarget } from '../../game/input.ts';
+  import { isFieldKey } from '../../game/input.ts';
   import { en } from '../i18n/en.ts';
-  import { focusBack, panelKeyRoute } from '../side-panel.ts';
+  import { focusBack, panelKeepsKey, panelKeyRoute } from '../side-panel.ts';
   import Icon from './Icon.svelte';
 
   // The Budget and Services windows (P2-D54): a panel docked at the right edge under the top bar, not a
@@ -38,9 +38,12 @@
     };
   }
 
-  /** Keys pressed inside the panel are not game hotkeys: the window's listeners never see them. */
+  /**
+   * Keys the focused control in the panel uses (a slider's arrows, a button's Space, typing in a field) are
+   * not game hotkeys: the window's listeners never see them. The rest reach the game (P3-D31).
+   */
   function keepKeys(event: KeyboardEvent) {
-    event.stopPropagation();
+    if (panelKeepsKey(event.target, event)) event.stopPropagation();
   }
 
   function within(target: EventTarget | null): boolean {
@@ -63,7 +66,7 @@
       key: event.key,
       modal: document.querySelector('dialog[open]') !== null,
       inside: within(target),
-      typing: isTypingTarget(target),
+      typing: isFieldKey(target, event),
       stray: target === document.body || target === document.documentElement,
       owns,
     });

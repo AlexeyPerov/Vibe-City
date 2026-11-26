@@ -28,8 +28,8 @@ The key picks the kind you used last (at first the station, school, clinic, smal
 or landfill). Press it again for the next kind, or click a kind in the palette. A building tool opens the
 map of what it builds, and leaving the tool closes it again.
 
-The tooltip at the cursor shows the price, the upkeep at current funding and the monthly result with
-the building, what it can do and how far it reaches (a dashed frame), and its own air pollution. It also
+The tooltip at the cursor shows the price, the upkeep at current funding and this month's result with
+the building (counting what you have built this month, as the budget's *This month* column does), what it can do and how far it reaches (a dashed frame), and its own air pollution. It also
 warns, without blocking you, if the building would stand idle. The price and the upkeep are exactly what
 placing it charges and what the month's end books.
 

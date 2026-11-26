@@ -38,6 +38,11 @@ Press `?` or `F1` in the game for the same list.
 | `Ctrl+S` / `⌘S` | Quick save |
 | Click a demand bar | Why that zone's demand is what it is |
 
+Keys go to the game unless a field takes them. Typing into a text field (the city name, a loan amount)
+is never a hotkey, and inside the Budget and Services panels the buttons and tabs keep their keys. A
+funding or tax slider you have just dragged keeps only the arrow keys, `Home`, `End` and the page keys,
+which move it; `Space`, `Esc`, the tool keys and `Ctrl+Z` still work.
+
 ## Dragging
 
 How the tools respond to a drag:

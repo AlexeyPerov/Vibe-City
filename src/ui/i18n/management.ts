@@ -397,7 +397,8 @@ export const buildingFundingTexts = {
   fleet: (service: ServiceKind | null): string => (service === 'health' ? 'Ambulances' : 'School buses'),
   fleetHint: (service: ServiceKind | null): string =>
     `How far ${service === 'health' ? 'ambulances' : 'school buses'} go: the radius it takes ${service === 'health' ? 'patients' : 'pupils'} from (half at 50%, +10% at 120%)`,
-  slider: (name: string, part: string): string => `${name}: ${part.toLowerCase()} funding`,
+  /** A slider's accessible name: "Clinic: staff funding"; a building with one slider, just "Wind turbine: funding". */
+  slider: (name: string, part: string): string => (part.toLowerCase() === 'funding' ? `${name}: funding` : `${name}: ${part.toLowerCase()} funding`),
   upkeep: 'Upkeep',
   /** What it gives at its funding, by role. */
   gives: (kind: PlaceableKind, service: ServiceKind | null): string =>

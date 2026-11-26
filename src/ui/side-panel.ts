@@ -2,6 +2,8 @@
 // dialogs, so the city stays visible and alive around them. Pure rules of the dock: which panel a top
 // bar button leaves open, when the panel takes Esc, where the focus goes back as it closes.
 
+import { isFieldKey, isTextField } from '../game/input.ts';
+
 export type SidePanelId = 'budget' | 'services';
 
 /**
@@ -23,7 +25,10 @@ export interface KeyContext {
   modal: boolean;
   /** The key was pressed inside the panel (its own controls get it; the game does not). */
   inside: boolean;
-  /** The key went into a form field (outside the panel: the city name, whose Esc cancels the rename). */
+  /**
+   * The key is a form field's own (`isFieldKey`; outside the panel: the city name, whose Esc cancels the
+   * rename). Esc on a focused slider is not: it closes the panel.
+   */
   typing: boolean;
   /** The focus is nowhere — on the page body: its element was removed or disabled, or the player clicked an empty spot. */
   stray: boolean;
@@ -60,4 +65,18 @@ export function focusBack<T extends Focusable>(
 ): T | null {
   if (opener === null || opener === body || !opener.isConnected || inPanel(opener)) return null;
   return active === null || active === body || inPanel(active) ? opener : null;
+}
+
+/**
+ * A key pressed inside the panel that the panel keeps from the game (P3-D31, narrowing P2-D54 for sliders and
+ * check boxes): a focused slider keeps only the keys that move it (`isFieldKey`) — Space, Esc, the tool keys,
+ * `?` and Ctrl+Z go on to the game, as after a click on the map; a funding or tax slider keeps the focus after
+ * a drag, and the HUD buttons do not take it. Anything else in the panel — a text field, a button, a tab, the
+ * panel itself — keeps every key, as before.
+ */
+export function panelKeepsKey(target: EventTarget | null, e: { key: string }): boolean {
+  const el = target as unknown as { tagName?: unknown } | null;
+  const tag = typeof el?.tagName === 'string' ? el.tagName.toUpperCase() : '';
+  if (tag === 'INPUT' && !isTextField(target)) return isFieldKey(target, e);
+  return true;
 }

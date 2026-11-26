@@ -133,6 +133,29 @@ export function isTextField(target: EventTarget | null): boolean {
   return tag === 'INPUT' && TEXT_INPUT_TYPES.includes(typeof el.type === 'string' ? el.type.toLowerCase() : '');
 }
 
+/** Keys a focused slider takes itself: they move it. */
+const SLIDER_KEYS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+/** Keys a focused check box, radio button or input button takes itself: they press or pick it. */
+const PRESS_KEYS: ReadonlySet<string> = new Set([' ', 'Spacebar', 'Enter']);
+
+/**
+ * The key is the focused field's own, not a game hotkey (P3-18 playtest observation 1). A text field, a
+ * select or editable content takes every key; a slider only the keys that move it — a funding or tax slider
+ * keeps the focus after a drag (HUD buttons do not take it), and Space, Esc, the tool keys and Ctrl+Z must
+ * still reach the game; a check box, radio button or input button only Space and Enter (a radio group also
+ * the arrows).
+ */
+export function isFieldKey(target: EventTarget | null, e: { key: string }): boolean {
+  if (isTextField(target)) return true;
+  if (!isTypingTarget(target)) return false;
+  const el = target as unknown as { tagName: string; type?: unknown };
+  if (el.tagName.toUpperCase() !== 'INPUT') return true; // a select
+  const type = typeof el.type === 'string' ? el.type.toLowerCase() : '';
+  if (type === 'range') return SLIDER_KEYS.has(e.key);
+  if (type === 'radio') return PRESS_KEYS.has(e.key) || SLIDER_KEYS.has(e.key);
+  return PRESS_KEYS.has(e.key);
+}
+
 export function createInput(canvas: HTMLCanvasElement, session: GameSession, renderer: Renderer): GameInput {
   const { camera } = renderer;
   const { on, emit, clear } = createEmitter();
@@ -298,7 +321,7 @@ export function createInput(canvas: HTMLCanvasElement, session: GameSession, ren
   }
 
   const onKeyDown = (e: KeyboardEvent): void => {
-    if (isTypingTarget(e.target)) return;
+    if (isFieldKey(e.target, e)) return;
     if (syncMods(e)) modsChanged();
     if (e.metaKey || e.ctrlKey || e.altKey) return; // browser shortcuts stay the browser's
     const code = keyCodeOf(e);

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { isTypingTarget, isUndoShortcut } from '../../game/input.ts';
+  import { isFieldKey, isUndoShortcut } from '../../game/input.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
   import { isMacPlatform, UNDO_FLASH_MS, undoButtonModel, undoFlash, type UndoFlash } from '../undo.ts';
@@ -28,9 +28,9 @@
     timer = setTimeout(() => (flash = null), UNDO_FLASH_MS);
   }
 
-  /** Ctrl+Z / ⌘Z: not while typing, and not over a window (the city is not what the player looks at then). */
+  /** Ctrl+Z / ⌘Z: not while typing (a focused slider does not count), and not over a window (the city is not what the player looks at then). */
   function key(event: KeyboardEvent) {
-    if (!isUndoShortcut(event) || event.repeat || isTypingTarget(event.target)) return;
+    if (!isUndoShortcut(event) || event.repeat || isFieldKey(event.target, event)) return;
     if (document.querySelector('dialog[open]')) return;
     event.preventDefault();
     press();

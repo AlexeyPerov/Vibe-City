@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { focusBack, panelKeyRoute, togglePanel } from './side-panel.ts';
+import { focusBack, panelKeepsKey, panelKeyRoute, togglePanel } from './side-panel.ts';
 
 describe('togglePanel', () => {
   it('opens a closed panel, swaps the other one for it, closes it when it is open', () => {
@@ -41,6 +41,28 @@ describe('panelKeyRoute', () => {
     // Inside: the slider or tab gets it, the panel stops it on the way out.
     expect(panelKeyRoute({ ...key, key: 'ArrowLeft', inside: true, owns: true })).toBe('pass');
     expect(panelKeyRoute({ ...key, key: 'Esc' })).toBe('pass');
+  });
+});
+
+describe('panelKeepsKey: a focused slider keeps only its own keys (P3-D31)', () => {
+  const el = (tagName: string, extra: Record<string, unknown> = {}) => ({ tagName, ...extra }) as unknown as EventTarget;
+  const k = (key: string) => ({ key });
+
+  it('a funding slider keeps its arrows; Space, Esc, the tool keys, ? and Ctrl+Z go on to the game', () => {
+    const slider = el('INPUT', { type: 'range' });
+    for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']) expect(panelKeepsKey(slider, k(key)), key).toBe(true);
+    for (const key of [' ', 'Escape', 'x', '1', '?', 'z', '[']) expect(panelKeepsKey(slider, k(key)), key).toBe(false);
+  });
+
+  it('a check box keeps Space and Enter only', () => {
+    expect(panelKeepsKey(el('INPUT', { type: 'checkbox' }), k(' '))).toBe(true);
+    expect(panelKeepsKey(el('INPUT', { type: 'checkbox' }), k('x'))).toBe(false);
+  });
+
+  it('a text field, a button, a tab and the panel itself keep every key, as before (P2-D54)', () => {
+    for (const target of [el('INPUT', { type: 'text' }), el('BUTTON'), el('DIV')]) {
+      for (const key of [' ', 'x', 'ArrowLeft', 'Enter']) expect(panelKeepsKey(target, k(key)), key).toBe(true);
+    }
   });
 });
 

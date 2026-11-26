@@ -260,8 +260,11 @@ export const toolTexts = {
   /** With Shift: what the placement takes down, its demolition (part of the price above) and who loses what. */
   replaces: (c: Pick<PlacementClearance, 'buildings' | 'demolition' | 'residents' | 'jobs'>): string =>
     `Demolishes ${plural(c.buildings.length, 'building', 'buildings')} (+${formatMoney(c.demolition)}): ${displaced(c)}`,
-  /** Last month's operating result (taxes minus upkeep and interest), and the same with the upkeep this adds. */
-  balance: (before: string, after: string): string => `Monthly result ${before} → ${after}`,
+  /**
+   * This month's operating result (taxes minus upkeep and interest) as it would close now, with this month's
+   * builds — the budget's "This month" column — and the same with the upkeep this adds.
+   */
+  balance: (before: string, after: string): string => `This month's result ${before} → ${after}`,
   /** Palette button: price, then upkeep at the current funding. */
   paletteUpkeep: (upkeep: number): string => `+${formatMoney(upkeep)}/mo`,
   paletteLabel: (name: string, t: PlaceableTerms, effect: string | null, air: string | null = null): string =>

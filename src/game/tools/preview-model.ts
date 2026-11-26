@@ -69,6 +69,12 @@ export interface ToolPreview {
   /** Upkeep, capacity and effects for the tooltip (P2-09), from the core; `null` for the older tools. */
   info: PreviewInfo | null;
   severity: PreviewSeverity;
+  /**
+   * The open month's operating result as the city stands now (`openMonthNet`, with what was built this
+   * month): the base the tooltip's "this month" line adds the upkeep to. `null` until the tool controller
+   * fills it in.
+   */
+  monthNet: number | null;
 }
 
 /** What the renderer draws: tile indices are decoded with `width`. */
@@ -148,6 +154,7 @@ export function describePreview(
     warnings: result.affected.length > 0 ? [...(target.warnings ?? [])] : [],
     info,
     severity,
+    monthNet: null,
   };
 }
 

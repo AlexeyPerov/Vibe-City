@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Renderer } from '../render/renderer.ts';
-import { createInput, isQuickSaveShortcut, isTextField, isTypingTarget, isUndoShortcut, keyCodeOf, stepSpeed, type TilePointerEvent } from './input.ts';
+import { createInput, isFieldKey, isQuickSaveShortcut, isTextField, isTypingTarget, isUndoShortcut, keyCodeOf, stepSpeed, type TilePointerEvent } from './input.ts';
 import type { GameSession } from './session.ts';
 import { DENSITY_DOWN_CODES, DENSITY_UP_CODES, ESCAPE_CODE, TOOL_DEFS, TOOL_FAMILIES } from './tools/registry.ts';
 
@@ -158,6 +158,40 @@ describe('isQuickSaveShortcut: Ctrl+S / ⌘S (P2-D62)', () => {
   });
 });
 
+describe('isFieldKey: what a focused field keeps from the game (P3-18 playtest observation 1)', () => {
+  const el = (tagName: string, extra: Record<string, unknown> = {}) => ({ tagName, ...extra }) as unknown as EventTarget;
+  const k = (key: string) => ({ key });
+
+  it('a text field, a text area, a select and editable content keep every key', () => {
+    for (const target of [el('INPUT', { type: 'text' }), el('INPUT'), el('TEXTAREA'), el('SELECT'), el('DIV', { isContentEditable: true })]) {
+      for (const key of [' ', 'Escape', 'r', 'ArrowLeft', 'z']) expect(isFieldKey(target, k(key)), key).toBe(true);
+    }
+  });
+
+  it('a focused slider keeps only the keys that move it: Space, Esc, letters and Ctrl+Z reach the game', () => {
+    const slider = el('INPUT', { type: 'range' });
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']) {
+      expect(isFieldKey(slider, k(key)), key).toBe(true);
+    }
+    for (const key of [' ', 'Escape', 'q', '1', '[', 'z', '?', 'F1']) expect(isFieldKey(slider, k(key)), key).toBe(false);
+  });
+
+  it('a check box or input button keeps Space and Enter; a radio button also the arrows', () => {
+    for (const type of ['checkbox', 'button', 'submit']) {
+      const target = el('INPUT', { type });
+      expect(isFieldKey(target, k(' '))).toBe(true);
+      expect(isFieldKey(target, k('Enter'))).toBe(true);
+      expect(isFieldKey(target, k('Escape'))).toBe(false);
+      expect(isFieldKey(target, k('r'))).toBe(false);
+    }
+    expect(isFieldKey(el('INPUT', { type: 'radio' }), k('ArrowDown'))).toBe(true);
+  });
+
+  it('the canvas, a button element, the page and no target keep nothing', () => {
+    for (const target of [el('CANVAS'), el('BUTTON'), el('BODY'), null]) expect(isFieldKey(target, k(' '))).toBe(false);
+  });
+});
+
 describe('createInput: a modifier under a still pointer (P2-D53)', () => {
   /** An event of `type` with the given fields (Node has `Event`, not `PointerEvent` or `KeyboardEvent`). */
   function event(type: string, fields: Record<string, unknown>): Event {
@@ -182,7 +216,13 @@ describe('createInput: a modifier under a still pointer (P2-D53)', () => {
       hover: { show: () => {}, hide: () => {} },
       onBeforeFrame: () => () => {},
     };
-    const session = { speed: 0, setSpeed: () => {}, state: { world: { width: 32, height: 32 } } };
+    const session = {
+      speed: 0,
+      setSpeed(speed: number) {
+        session.speed = speed;
+      },
+      state: { world: { width: 32, height: 32 } },
+    };
     const input = createInput(canvas as unknown as HTMLCanvasElement, session as unknown as GameSession, renderer as unknown as Renderer);
     const hovers: TilePointerEvent[] = [];
     input.on('tileHover', (e) => {
@@ -190,7 +230,7 @@ describe('createInput: a modifier under a still pointer (P2-D53)', () => {
     });
     const mods = (shiftKey: boolean) => ({ shiftKey, ctrlKey: false, altKey: false, metaKey: false });
     canvas.dispatchEvent(event('pointermove', { clientX: 55, clientY: 72, buttons: 0, ...mods(false) }));
-    return { win, input, hovers, mods };
+    return { win, input, hovers, mods, session };
   }
 
   afterEach(() => vi.unstubAllGlobals());
@@ -211,6 +251,26 @@ describe('createInput: a modifier under a still pointer (P2-D53)', () => {
     win.dispatchEvent(event('keydown', { key: 'Shift', code: 'ShiftLeft', location: 1, repeat: false, target: null, ...mods(true) }));
     win.dispatchEvent(new Event('blur'));
     expect(hovers.at(-1)).toMatchObject({ x: 5, y: 7, shift: false });
+    input.dispose();
+  });
+
+  it('Space pauses and resumes with a funding slider in focus; the arrows stay with the slider (P3-18 observation 1)', () => {
+    const { win, input, mods, session } = setup();
+    const slider = { tagName: 'INPUT', type: 'range' };
+    let pressed = 0;
+    input.bindKey('KeyR', () => (pressed += 1));
+    win.dispatchEvent(event('keydown', { key: ' ', code: 'Space', location: 0, repeat: false, target: slider, ...mods(false) }));
+    expect(session.speed).toBe(1);
+    win.dispatchEvent(event('keydown', { key: ' ', code: 'Space', location: 0, repeat: false, target: slider, ...mods(false) }));
+    expect(session.speed).toBe(0);
+    win.dispatchEvent(event('keydown', { key: 'r', code: 'KeyR', location: 0, repeat: false, target: slider, ...mods(false) }));
+    expect(pressed).toBe(1);
+    // In a text field the same keys are the field's.
+    const text = { tagName: 'INPUT', type: 'text' };
+    win.dispatchEvent(event('keydown', { key: ' ', code: 'Space', location: 0, repeat: false, target: text, ...mods(false) }));
+    win.dispatchEvent(event('keydown', { key: 'r', code: 'KeyR', location: 0, repeat: false, target: text, ...mods(false) }));
+    expect(session.speed).toBe(0);
+    expect(pressed).toBe(1);
     input.dispose();
   });
 });

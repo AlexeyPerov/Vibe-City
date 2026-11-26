@@ -12,6 +12,7 @@ import type { GameInput, TilePointerEvent } from '../input-events.ts';
 import type { GameSession, Unsubscribe } from '../session.ts';
 import { tileRect } from './geometry.ts';
 import { selectionOutline } from './inspect.ts';
+import { openMonthNet } from '../ui-management.ts';
 import { describePreview, previewTiles, type PreviewTiles, type ToolPreview } from './preview-model.ts';
 import {
   DENSITY_DOWN_CODES,
@@ -397,8 +398,11 @@ export class ToolController implements ToolStateStore {
         const phase = gesture.dragging ? 'drag' : 'hover';
         const withCmd = { ...target, cmd: target.cmd };
         const result = this.#session.preview(withCmd.cmd);
-        const info = tool.inform?.(state, withCmd, result, this.#memoOfMoment()) ?? null;
+        const memo = this.#memoOfMoment();
+        const info = tool.inform?.(state, withCmd, result, memo) ?? null;
         preview = describePreview(state.world, tool.id, phase, withCmd, result, info);
+        // The month as it would close now, with this month's builds (the city of this moment, memoised).
+        preview.monthNet = memo.get('openMonthNet', () => openMonthNet(state));
         tiles = previewTiles(state.world, preview);
       } else if (target.outline) {
         tiles = { width, height, ok: [], bad: [], outline: target.outline };

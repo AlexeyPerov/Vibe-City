@@ -232,6 +232,16 @@ export function openMonthView(state: GameState): OpenMonthView {
   };
 }
 
+/**
+ * The operating result the open month would close with as the city stands now — `openMonthView`'s
+ * `operatingNet`, the statement's "This month" figure: it already counts what was built this month (its
+ * upkeep is booked in full at the close). The base a build tool's tooltip adds the new upkeep to.
+ */
+export function openMonthNet(state: GameState): number {
+  const { income, gambling, expenses } = computeBudget(state, computeStats(state));
+  return income.R + income.C + income.I + gambling - sumExpenses(expenses);
+}
+
 export function departmentViews(state: GameState): DepartmentView[] {
   return DEPARTMENTS.map((d) => {
     const now = departmentEffect(state, d);
