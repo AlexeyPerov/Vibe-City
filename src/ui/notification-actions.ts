@@ -78,6 +78,7 @@ const STOPPED_FIX: Record<StoppedReason, () => NotificationFix> = {
   no_water: () => build(DEFAULT_WATER_KIND),
   unfunded: () => budget('funding'),
   worn_out: () => ({ kind: 'tool', tool: 'bulldoze', map: null, label: t.bulldoze }),
+  polluted: () => build('water_treatment'),
 };
 
 /** The most direct fix of a notification, `null` for news that asks for nothing. */

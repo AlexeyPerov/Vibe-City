@@ -1,7 +1,7 @@
 <script lang="ts">
+  import { MAP_KINDS } from '../../core/sim/maps.ts';
   import { tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { MAP_KINDS } from '../../core/sim/maps.ts';
   import { OVERLAY_KINDS, type OverlayKind } from '../../render/overlay-modes.ts';
   import { COMPACT_HEIGHT_QUERY } from '../hud-layout.ts';
   import { en } from '../i18n/en.ts';
@@ -18,6 +18,7 @@
     water: 'water',
     underground: 'pipe',
     pollution: 'smoke',
+    water_pollution: 'waterPollution',
     desirability: 'heart',
     density: 'densityHigh',
     parks: 'park',
@@ -28,15 +29,20 @@
     waste: 'waste',
   };
 
-  /** Two rows: the maps of the first prototype and density, then the city maps of P2-11. */
+  /**
+   * Two rows of seven: the maps of the land — access, the networks, air pollution, desirability, density — then the
+   * maps drawn from the whole city: water pollution (P4-04) first, then those of P2-11. The `O` key keeps water
+   * pollution right after air pollution (`OVERLAY_KINDS`); the rows keep the panel as wide as it was.
+   */
+  const isData = (k: OverlayKind): boolean => (MAP_KINDS as readonly string[]).includes(k);
   const ROWS: readonly (readonly OverlayKind[])[] = [
-    OVERLAY_KINDS.filter((k) => !(MAP_KINDS as readonly string[]).includes(k)),
-    MAP_KINDS,
+    OVERLAY_KINDS.filter((k) => !isData(k)),
+    ['water_pollution', ...OVERLAY_KINDS.filter((k) => isData(k) && k !== 'water_pollution')],
   ];
 
   const mode = $derived(snapshot.current.overlay);
   /**
-   * A short window (UX review Medium 7): one Maps button showing the map that is on, and the thirteen maps,
+   * A short window (UX review Medium 7): one Maps button showing the map that is on, and the fourteen maps,
    * named, in a popover beside it — the legend above and the demand bars below keep under the top bar.
    */
   const compact = new MediaQuery(COMPACT_HEIGHT_QUERY);

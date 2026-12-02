@@ -236,8 +236,8 @@ export const overlayTexts = {
   hotkey: 'O',
   cycleHint: 'O switches overlays',
   close: 'Hide the overlay',
-  /** The Maps button of a short window (UX review Medium 7): the thirteen maps open in a popover. */
+  /** The Maps button of a short window (UX review Medium 7): the fourteen maps open in a popover. */
   menu: 'Maps',
   menuLabel: (shown: string | null): string => (shown === null ? 'Maps' : `Maps: ${shown}`),
-  menuHint: 'Click for all thirteen maps; O cycles them',
+  menuHint: 'Click for all fourteen maps; O cycles them',
 };

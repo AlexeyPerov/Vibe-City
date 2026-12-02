@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { TileDetails } from '../../game/ui-bridge.ts';
-  import { cssColor, LANDFILL_COLOR, POLLUTION_FULL } from '../../render/overlay-modes.ts';
+  import { cssColor, LANDFILL_COLOR, POLLUTION_FULL, WATER_POLLUTION_FULL } from '../../render/overlay-modes.ts';
   import { formatCount, formatMoney } from '../format.ts';
   import { en } from '../i18n/en.ts';
   import { getHud } from '../session-context.ts';
@@ -94,6 +94,7 @@
           <dd class="num" data-testid="info-output">
             {t.outputValue(b.output.resource, b.output.capacity, b.output.nominal)}
             <span class={b.output.working ? 'good' : 'bad'}>{b.output.working ? t.working : t.notWorking}</span>
+            {#if b.output.polluted}<span class="sub bad" data-testid="info-polluted">{t.pumpPolluted}</span>{/if}
           </dd>
         {/if}
         {#if b.wear && b.state === 'active'}
@@ -162,6 +163,11 @@
       <span>{t.pollution}</span>
       <span class="track"><span class="fill bad-fill" style:width={`${Math.min(100, (tile.pollution * 100) / POLLUTION_FULL)}%`}></span></span>
       <span class="num value">{tile.pollution}</span>
+    </div>
+    <div class="meter" data-testid="info-water-pollution">
+      <span>{t.waterPollution}</span>
+      <span class="track"><span class={['fill', tile.waterPollution < 0 ? 'good-fill' : 'bad-fill']} style:width={`${Math.min(100, (Math.abs(tile.waterPollution) * 100) / WATER_POLLUTION_FULL)}%`}></span></span>
+      <span class="num value">{tile.waterPollution}</span>
     </div>
   </InfoSection>
 </aside>

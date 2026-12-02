@@ -23,6 +23,7 @@ import type { Building } from '../world/buildings.ts';
 import { PipeCode, type World } from '../world/world.ts';
 import { dilate } from './power-grid.ts';
 import { consumptionFactor, consumptionOf, producerSupply, type ResourceFlow } from './resources.ts';
+import { pumpPolluted, waterPollutionField } from './water-pollution.ts';
 
 /** How far a network waters from its pipes and water buildings (BALANCE §15 P, X31 → 6; Chebyshev, AP-25). */
 export const WATER_REACH = BALANCE.networks.pipe.reach;
@@ -256,9 +257,10 @@ function hasAccess(world: World, b: Footprint): boolean {
 
 /**
  * Distributes water network by network (GAME_DESIGN proto-4 §3). `powered`: by position, whether a building gets
- * power (a pump or tower pumps only then). Pure: the caller commits the layer and the stats.
+ * power (a pump or tower pumps only then); `pollution`: the water pollution field (P4-04) — a pump or tower with more
+ * than 512 under it pumps nothing. Pure: the caller commits the layer and the stats.
  */
-export function distributeWater(state: GameState, powered: Int8Array): WaterDistribution {
+export function distributeWater(state: GameState, powered: Int8Array, pollution: Float64Array = waterPollutionField(state)): WaterDistribution {
   const { world, buildings } = state;
   const { width, height } = world;
   const field = waterField(state);
@@ -276,7 +278,8 @@ export function distributeWater(state: GameState, powered: Int8Array): WaterDist
     const b = buildings[k]!;
     if (isWaterProducer(b)) {
       const flow = networks[producerNetwork[k]! - 1];
-      if (flow && b.state === 'active' && powered[k] === 1 && hasAccess(world, b)) {
+      // Water too dirty under it stops a pump or tower (> 512, BALANCE §17 P, P4-04).
+      if (flow && b.state === 'active' && powered[k] === 1 && hasAccess(world, b) && !pumpPolluted(pollution, width, b)) {
         const supply = producerSupply(state, b, 'water');
         if (supply > 0) {
           working[k] = 1;

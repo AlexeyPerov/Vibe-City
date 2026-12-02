@@ -24,17 +24,17 @@
 // Pure and read-only: no state, layer or RNG changes.
 
 import { BALANCE } from '../config/balance.ts';
-import { burnsWaste, placeableSpec } from '../config/civic.ts';
+import { burnsWaste, placeableSpec, producesFor } from '../config/civic.ts';
 import type { ServiceAllocation } from '../contracts.ts';
 import type { PlacementClearance } from '../rules/cmd-place.ts';
 import type { GameState } from '../state.ts';
 import { isAllocatedService, isZoneKey, ZoneType, zoneKeyOf, type AllocatedService, type PlaceableKind, type TileIndex, type ZoneDensity } from '../types.ts';
-import { footprintTiles, stageKeyOf } from '../world/buildings.ts';
+import { footprintTiles, stageKeyOf, type Building } from '../world/buildings.ts';
 import { coverageField, footprintStrength, plannedSource, sourceBox, sourceStrengthAt, type CoverageSource } from './coverage-field.ts';
 import { peopleOf } from './diagnostics.ts';
 import { capacityOf } from './economy.ts';
 import { airFactors, airField, buildingAirOf, zoneAirOf } from './air.ts';
-import { edgeDistance, edgeSourceBox, stampEdgeSource } from './edge-field.ts';
+import { edgeDistance, edgeSourceBox, edgeSourceBoxTo, stampEdgeSource } from './edge-field.ts';
 import { extinguishChance } from './fires.ts';
 import { airTerm, weightsKeyOf } from './fields.ts';
 import { isParkKind, landfillTerm, parkEffectAt, parkFields, parkSums, parkTerm, parkTermOf, workingParks, type ParkFields, type ParkKind } from './parks.ts';
@@ -44,6 +44,7 @@ import { homeCrime, suppressedCrime } from './social.ts';
 import { initialFunding, strikeFactor } from './funding.ts';
 import { ordinanceFactor } from './ordinances.ts';
 import { BURNER_POLLUTION, landfillNimby, landfillNimbySums } from './waste-effects.ts';
+import { pumpPolluted, treatmentFactor, waterHealthTerm, waterPollutionField, withWaterSources, type WaterPollutionSource } from './water-pollution.ts';
 
 /**
  * Desirability losses that count, in points of the tile's own weights: a tile is drawn and its lot
@@ -534,10 +535,65 @@ export function parkLift(state: GameState, kind: ParkKind, x: number, y: number,
 
 // ---------------------------------------------------------------- placements
 
+/**
+ * What a placed plant would do to the water (P4-04): its water pollution (`withWaterSources`) — a power plant's and the
+ * waste-to-energy plant's while they work, the treatment plant's cleaning at today's water funding as new — on the
+ * homes and the water pumps and towers it reaches.
+ */
+export interface WaterEffect {
+  /** Its strength on the footprint (negative: it cleans). */
+  strength: number;
+  /** Finished homes whose health target it moves by half a point or more, and the largest move (signed: + better). */
+  homes: number;
+  health: number;
+  /** Water pumps and towers it would push above `pumpStopsAbove` (512), and stopped ones it would bring back. */
+  stops: number;
+  restores: number;
+}
+
+/** What `source` at its footprint would do to the water of the city now (`WaterEffect`). */
+export function waterEffect(state: GameState, source: WaterPollutionSource): WaterEffect {
+  const { width, height } = state.world;
+  const now = waterPollutionField(state);
+  const after = withWaterSources(state, [source]);
+  const box = edgeSourceBoxTo(source, source.edge, source.radius, width, height);
+  const inBox = (b: Pick<Building, 'x' | 'y' | 'w' | 'h'>): boolean => b.x + b.w - 1 >= box.x0 && b.x <= box.x1 && b.y + b.h - 1 >= box.y0 && b.y <= box.y1;
+  const out: WaterEffect = { strength: source.strength, homes: 0, health: 0, stops: 0, restores: 0 };
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || !inBox(b)) continue;
+    if (b.kind === 'R') {
+      const i = b.y * width + b.x;
+      const move = waterHealthTerm(after[i] ?? 0) - waterHealthTerm(now[i] ?? 0);
+      if (Math.abs(move) < 0.5) continue;
+      out.homes += 1;
+      if (Math.abs(move) > Math.abs(out.health)) out.health = move;
+    } else if (producesFor(b.kind) === 'water') {
+      const was = pumpPolluted(now, width, b);
+      const will = pumpPolluted(after, width, b);
+      if (!was && will) out.stops += 1;
+      if (was && !will) out.restores += 1;
+    }
+  }
+  return out;
+}
+
+/** The water pollution a kind placed at (x, y) would add once it works (the treatment plant at today's funding, new). */
+export function placedWaterSource(state: GameState, kind: PlaceableKind, x: number, y: number): WaterPollutionSource | null {
+  const spec = placeableSpec(kind);
+  const w = spec.waterPollution;
+  if (!w) return null;
+  const k = w.strength < 0 ? treatmentFactor(state, { kind, wear: 0 }) : 1;
+  if (k <= 0) return null;
+  return { x, y, w: spec.w, h: spec.h, strength: w.strength * k, edge: w.edge * k, radius: w.radius };
+}
+
 /** What a placed building would do to the city around it (the tool preview's effect line). */
 export type PlacementEffect =
-  /** A power plant, the pump or a waste plant; `whileWorking`: it pollutes only while it works (waste plants). */
-  | { type: 'pollution'; harm: DesirabilityHarm; whileWorking: boolean }
+  /**
+   * A power plant, the pump, a waste plant or the treatment plant (its air); `whileWorking`: it pollutes only while it
+   * works (waste plants); `water`: what it does to the water (P4-04), `null` for kinds without water pollution.
+   */
+  | { type: 'pollution'; harm: DesirabilityHarm; whileWorking: boolean; water: WaterEffect | null }
   | { type: 'service'; gain: ServiceGain }
   | { type: 'police'; gain: PoliceGain }
   | { type: 'fire'; gain: FireGain }
@@ -559,7 +615,8 @@ export function placementEffect(state: GameState, kind: PlaceableKind, x: number
   if (source) {
     const skip = [...footprintTiles(state.world, { x, y, w: spec.w, h: spec.h }), ...(ctx.replaced?.demolished ?? [])];
     const harm = pollutionHarm(state, [{ x, y, w: spec.w, h: spec.h, ...source }], skip, spec.role === 'waste');
-    return { type: 'pollution', harm, whileWorking: pollutesWhileWorking(kind) };
+    const water = placedWaterSource(state, kind, x, y);
+    return { type: 'pollution', harm, whileWorking: pollutesWhileWorking(kind), water: water ? waterEffect(state, water) : null };
   }
   if (spec.service === 'police') return { type: 'police', gain: policeGain(state, kind, x, y, ctx.replaced?.buildings ?? []) };
   if (spec.service === 'fire') return { type: 'fire', gain: fireGain(state, kind, x, y, ctx.replaced?.buildings ?? []) };

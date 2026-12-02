@@ -95,7 +95,8 @@ test('a power plant: its smoke over the homes nearby, counted in the tooltip; a 
   const errors = collectConsoleErrors(page);
   await gotoGame(page, { load: 'fixture:demo-64', speed: 0, autosave: 0 });
   const { smoky, uncovered } = await sites(page);
-  const effect = page.getByTestId('tool-effect');
+  // The first effect line; a plant has a second, its water (P4-04).
+  const effect = page.getByTestId('tool-effect').first();
 
   // The city's police shortfall now, as the Services panel shows it: residents without full police (P3-05).
   await page.getByTestId('open-services').click();
@@ -120,6 +121,10 @@ test('a power plant: its smoke over the homes nearby, counted in the tooltip; a 
   const homes = countAfter(await effect.textContent(), 'Pollutes');
   expect(homes).toBeGreaterThan(0);
   expect(homes).toBe(harm!.homes);
+  // Its water pollution (P4-04): the homes on its dirty water and the health it takes, in the harm colour too.
+  const water = page.getByTestId('tool-effect').nth(1);
+  await expect(water).toHaveText(/^Fouls the water of \d+ homes?: up to -\d+ health/);
+  await expect(water).toHaveAttribute('data-effect', 'harm');
   expect(await effect.textContent()).toContain(`up to -${harm!.most} desirability`);
   expect(harm!.tiles.length).toBeGreaterThan(homes); // the footprint is drawn around the plant
 

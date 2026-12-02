@@ -18,9 +18,14 @@ import { fieldOf, type DiagnosticsContext } from './diagnostics.ts';
 import { inHotspot } from './fires.ts';
 import { isParkBuilding, parkFields, parkTermOf, parkZoneOf } from './parks.ts';
 import { facilityStatus } from './services.ts';
+import { producerSupply } from './resources.ts';
+import { pumpPolluted, treatmentWorks, waterPollutionField } from './water-pollution.ts';
 
-/** Maps of P2-11 in the order of the overlay buttons (after the first prototype's and density). */
-export const MAP_KINDS = ['parks', 'police', 'fire', 'education', 'health', 'waste'] as const;
+/**
+ * Maps drawn from derived data of the whole city: those of P2-11 in the order of the overlay buttons (after the first
+ * prototype's and density), and water pollution (P4-04), whose button stands next to the air's.
+ */
+export const MAP_KINDS = ['parks', 'police', 'fire', 'education', 'health', 'waste', 'water_pollution'] as const;
 export type MapKind = (typeof MAP_KINDS)[number];
 
 export function isMapKind(value: unknown): value is MapKind {
@@ -94,8 +99,8 @@ export interface MapData {
   /**
    * Per tile, for `value` cells: parks — the park term (desirability points); police and fire coverage —
    * the field's strength; crime and fire risk 0..100; education and health 0..100; waste — street units above the
-   * harmless backlog; fire hazard — flammability 0..255 (`hotspot` cells: the hotspot's fire chance, %). Landfill
-   * cells: fill %.
+   * harmless backlog; fire hazard — flammability 0..255 (`hotspot` cells: the hotspot's fire chance, %); water
+   * pollution — the signed SC4 value (negative: cleaned). Landfill cells: fill %.
    */
   values: Float32Array;
   /** Fire hazard only: 1 on every tile inside a hotspot's disc (buildings in it included), else 0. */
@@ -237,6 +242,29 @@ function wasteMap(state: GameState, data: MapData): void {
 }
 
 /**
+ * Water pollution (P4-04): the signed field on every tile where it is a unit or more either way, then the water
+ * pumps and towers (working, or stopped — polluted water among the reasons) and the treatment plants (cleaning or not).
+ */
+function waterPollutionMap(state: GameState, data: MapData): void {
+  const field = waterPollutionField(state);
+  for (let i = 0; i < field.length; i++) {
+    const v = field[i] ?? 0;
+    if (Math.abs(v) < 0.5) continue;
+    data.cells[i] = MapCell.value;
+    data.values[i] = v;
+  }
+  const { width } = state.world;
+  for (const b of state.buildings) {
+    if (catalogSpec(b.kind)?.role !== 'water') continue;
+    const works =
+      b.kind === 'water_treatment'
+        ? treatmentWorks(state, b)
+        : b.state === 'active' && !pumpPolluted(field, width, b) && state.world.power[b.y * width + b.x] === 1 && producerSupply(state, b, 'water') > 0;
+    stamp(state, data, b, works ? MapCell.facility : MapCell.facility_down);
+  }
+}
+
+/**
  * The map `kind` of the city now. Service maps need the allocation and the risks (`ctx`); `view` is
  * read only by them (`viewOf`: a view the map lacks falls back to coverage; the other maps have one view,
  * reported as `result`).
@@ -248,6 +276,7 @@ export function mapData(state: GameState, kind: MapKind, view: MapView, ctx: Dia
     if (!ctx) throw new Error(`mapData: the ${kind} map needs the service allocation`);
     serviceMap(state, ctx, kind, data);
   } else if (kind === 'parks') parksMap(state, data);
+  else if (kind === 'water_pollution') waterPollutionMap(state, data);
   else wasteMap(state, data);
   return data;
 }

@@ -50,6 +50,10 @@ export const ICONS = {
   },
   power: { fill: ['M13.5 2L4.5 13.5h6.5L9.5 22l10-12.5h-6.5z'] },
   water: { fill: ['M12 2.5c-3.8 4.8-6.5 8.4-6.5 11.7a6.5 6.5 0 0 0 13 0c0-3.3-2.7-6.9-6.5-11.7z'] },
+  /** A drop with a smudge of dirt in it: the water pollution map (P4-04). */
+  waterPollution: {
+    stroke: ['M12 2.5c-3.8 4.8-6.5 8.4-6.5 11.7a6.5 6.5 0 0 0 13 0c0-3.3-2.7-6.9-6.5-11.7z', 'M8.5 14.5c1.2-1 2.3 1 3.5 0s2.3 1 3.5 0', 'M9.5 17.5c.8-.7 1.7.7 2.5 0s1.7.7 2.5 0'],
+  },
   pause: { fill: ['M6.5 5h3.5v14H6.5z', 'M14 5h3.5v14H14z'] },
   play: { fill: ['M7 4.5l12.5 7.5L7 19.5z'] },
   /** UX review Medium 7: the Maps button of a short window — stacked map sheets. */

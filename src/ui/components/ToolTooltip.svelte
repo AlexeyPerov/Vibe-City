@@ -56,7 +56,10 @@
       const clears = canReplace(o.clearance) ? t.clears(o.clearance) : null;
       const lines = [clears, t.placementUpkeep(o), t.placementEffect(o), t.placementAir(o.kind), t.buildTime(o.buildDays)];
       const effect = info.effect ? t.effect(info.effect, o.gaps) : null;
-      return { lines: lines.filter((l): l is string => l !== null), effects: effect ? [effect] : [], warnings: [] };
+      // What it does to the water (P4-04): a plant's pollution or the treatment plant's cleaning.
+      const water = info.effect?.type === 'pollution' && info.effect.water ? t.waterEffect(info.effect.water) : null;
+      const effects = [effect, water].filter((e): e is Effect => e !== null);
+      return { lines: lines.filter((l): l is string => l !== null), effects, warnings: [] };
     }
     if (info.type === 'landfill') {
       const o = info.outlook;

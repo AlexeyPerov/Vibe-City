@@ -73,6 +73,7 @@ const statuses: Record<FacilityStatus, string> = {
   no_water: 'no water',
   unfunded: 'no funding',
   worn_out: 'worn out',
+  polluted: 'polluted water',
 };
 
 const unserved: Record<UnservedReason, string> = {

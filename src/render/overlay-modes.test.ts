@@ -59,6 +59,9 @@ import {
   overlayTileColor,
   POLLUTION_FULL,
   POLLUTION_RAMP,
+  WATER_POLLUTION_CLEAN,
+  WATER_POLLUTION_FULL,
+  WATER_POLLUTION_RAMP,
   rampColor,
   tileCategory,
   type OverlayMode,
@@ -231,6 +234,22 @@ describe('P2-11 maps', () => {
   function data(kind: MapKind, view: MapView, cells: number[], values: number[]): MapData {
     return { kind, view, cells: Uint8Array.from(cells), values: Float32Array.from(values) };
   }
+
+  it('water pollution (P4-04): a signed scale with 0 in the middle, −300 to 512+; the water buildings; 0 untinted', () => {
+    const legend = overlayLegend('water_pollution');
+    const scale = legend.sections[0]!;
+    expect(scale).toMatchObject({ kind: 'scale', key: 'waterPollution', min: -300, max: 512, ticks: [-300, 0, 512], open: true });
+    if (scale.kind !== 'scale') throw new Error('no scale');
+    expect(scale.stops[0]!.at).toBe(0);
+    expect(scale.stops.at(-1)!.at).toBe(100);
+    expect(scale.stops.find((s) => s.color === cssColor(0xfff3b0))?.at).toBeCloseTo(50 + 50 / 512, 10);
+    expect(legend.sections[1]).toMatchObject({ kind: 'categories', items: [{ key: 'facility' }, { key: 'facility_down' }] });
+    const out = new Float32Array(4);
+    rampColor(WATER_POLLUTION_RAMP, 0, out, 0);
+    expect(out[3]).toBe(0);
+    rampColor(WATER_POLLUTION_RAMP, -300, out, 0);
+    expect(out[3]).toBeGreaterThan(0.7);
+  });
 
   it('legends: coverage categories or a result scale with units; parks and waste scales', () => {
     const coverage = overlayLegend('education', 'coverage').sections;
@@ -449,6 +468,16 @@ describe('colour vision (P2-D59)', () => {
           for (let j = i + 1; j < ticks.length; j++) {
             expect(visionDistance(ticks[i]!, ticks[j]!, vision), `${name} ${vision} ticks ${i}/${j}`).toBeGreaterThanOrEqual(MIN_RAMP_DISTANCE);
           }
+        }
+      }
+    }
+    // Water pollution (P4-04) is signed: clean water from the treatment plant (−300) and dirty water up to the pumps'
+    // limit (512) stay apart at every tick on both sides of 0, which is untinted.
+    const water = [WATER_POLLUTION_CLEAN, WATER_POLLUTION_CLEAN / 2, 100, 300, WATER_POLLUTION_FULL].map((v) => rampRgb(WATER_POLLUTION_RAMP, v));
+    for (const vision of VISIONS) {
+      for (let i = 0; i < water.length; i++) {
+        for (let j = i + 1; j < water.length; j++) {
+          expect(visionDistance(water[i]!, water[j]!, vision), `water ${vision} ticks ${i}/${j}`).toBeGreaterThanOrEqual(MIN_RAMP_DISTANCE);
         }
       }
     }

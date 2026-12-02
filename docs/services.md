@@ -11,7 +11,7 @@ family shows a palette of its kinds above the toolbar while one of them is in us
 | Key | Family | Kinds (smallest first) |
 |---|---|---|
 | `P` | Power | power line, wind turbine, gas power plant, coal power plant, oil power plant |
-| `U` | Water | water pipe, water tower, water pump |
+| `U` | Water | water pipe, water tower, water pump, water treatment plant |
 | `C` | Police | police post, police station, police headquarters |
 | `F` | Fire | fire station, fire headquarters |
 | `E` | Education | primary school, secondary school |

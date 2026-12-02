@@ -41,6 +41,7 @@ import { coverageMap } from './service-allocation.ts';
 import { allocateServices, type CityServices } from './services.ts';
 import type { SimSystem } from './tick.ts';
 import { streetWastePressure } from './waste-effects.ts';
+import { waterHealthTerm, waterPollutionField } from './water-pollution.ts';
 
 const S = BALANCE.social;
 
@@ -73,13 +74,15 @@ export function educationTarget(coverage: number): number {
  * The health an R building tends to (GAME_DESIGN proto-3 §12, AP-15): from `places.target.health.unserved`
  * to `served` by health coverage, times the health ordinances (`ordinance`: `ordinanceFactor(state,
  * 'healthTarget')`, ×1.10 each), plus `air.healthPer` (≤ 0) per point of the pollution layer on its tile (SC4
- * scale, P3-08, AP-12), plus `extra` (≤ 0: street waste, P2-05/P2-06); never below `social.target.health.min`,
+ * scale, P3-08, AP-12), plus `extra` (≤ 0: street waste, P2-05/P2-06), plus `waterPollution.healthPer` (−0.1) per
+ * unit of the positive water pollution on its tile (`water`, P4-04, AP-32); never below `social.target.health.min`,
  * whole points.
  */
-export function healthTarget(coverage: number, pollution: number, extra = 0, ordinance = 1): number {
+export function healthTarget(coverage: number, pollution: number, extra = 0, ordinance = 1, water = 0): number {
   const { unserved, served } = TARGET.health;
   const { min } = S.target.health;
-  const value = (unserved + (served - unserved) * clamp(coverage, 0, 1)) * ordinance + BALANCE.air.healthPer * pollution + extra;
+  const value =
+    (unserved + (served - unserved) * clamp(coverage, 0, 1)) * ordinance + BALANCE.air.healthPer * pollution + extra + waterHealthTerm(water);
   return points(Math.max(min, value));
 }
 
@@ -273,17 +276,19 @@ export function wasteHealthExtra(b: Building): number {
 
 /**
  * One monthly step of health of every active R building towards its target: health coverage, the health
- * ordinances in force (`ordinanceFactor(state, 'healthTarget')`), the pollution of its anchor tile and
+ * ordinances in force (`ordinanceFactor(state, 'healthTarget')`), the air and water pollution of its anchor tile and
  * `extra(b)` (≤ 0) — by default the penalty of its street backlog.
  */
 export function updateHealth(state: GameState, services: CityServices, extra: (b: Building) => number = wasteHealthExtra): void {
   const coverage = coverageMap(services.health);
   const ordinance = ordinanceFactor(state, 'healthTarget');
   const { world } = state;
+  const water = waterPollutionField(state);
   for (const b of state.buildings) {
     if (!hasIndicators(b)) continue;
-    const pollution = world.pollution[b.y * world.width + b.x] ?? 0;
-    b.health = stepIndicator(b.health, healthTarget(coverage.get(b.id) ?? 0, pollution, extra(b), ordinance), S.rate.health);
+    const anchor = b.y * world.width + b.x;
+    const pollution = world.pollution[anchor] ?? 0;
+    b.health = stepIndicator(b.health, healthTarget(coverage.get(b.id) ?? 0, pollution, extra(b), ordinance, water[anchor] ?? 0), S.rate.health);
   }
 }
 

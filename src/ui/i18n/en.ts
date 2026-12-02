@@ -310,6 +310,9 @@ export const en = {
     water: 'Water',
     desirability: 'Desirability',
     pollution: 'Pollution',
+    waterPollution: 'Water pollution',
+    /** A pump or tower over water polluted above the SC4 limit (P4-04). */
+    pumpPolluted: `The water under it is polluted above ${BALANCE.waterPollution.pumpStopsAbove}: it pumps nothing until a water treatment plant cleans it`,
   },
   growth: growthTexts,
   overlays: overlayTexts,

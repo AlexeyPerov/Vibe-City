@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
   "version": 4,
-  "savedAt": "2026-12-02T17:15:22.188Z",
+  "savedAt": "2026-12-02T18:16:47.496Z",
   "name": "Starter Town",
   "summary": {
     "tick": 240,
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Starter Town",
       "seed": 2026,
-      "createdAt": "2026-12-02T17:15:22.121Z"
+      "createdAt": "2026-12-02T18:16:47.429Z"
     },
     "tick": 240,
     "rng": [
@@ -372,7 +372,7 @@
         },
         "health": {
           "type": "Uint8Array",
-          "base64": "MjItMi0yLTItLzIyMjIyLS0yMi0yLS0yLS0tLS0tMjIyMi0tLS4uMjIuMjIuLjIyLi8yMi8vLzIyMjIyMjAwMDIyMjIyMjIyMjIyMjIyMjIyMjI="
+          "base64": "MjIsMiwyLDIsLzIyMjIyLCwyMiwyLC0yLC0sLSwsMjIyMi0tLS0uMjItMjIuLjIyLS4yMi4uLjIyMjIyMi8vLzIyMjIyMjIyMjIyMjIyMjIyMjI="
         },
         "waste": {
           "type": "Uint8Array",

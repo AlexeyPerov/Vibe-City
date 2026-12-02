@@ -111,6 +111,13 @@ then a water tower and a pump
 - A building that loses what its stage needs is abandoned or drops a stage. That happens after
   **6 months** without power or water, or **2 months** without a road.
 - Keep the coal plant away from homes: its smoke reaches 16 tiles.
+- **Water pollution.** Gas, coal and oil plants and the waste-to-energy plant foul the ground water while they
+  work (a coal plant 150 on its own tiles, fading out over 14 tiles); homes, shops and factories add a little,
+  industry most. Homes on dirty water lose health: 1 point of their target for every 10 units. A water pump or
+  tower over water dirtier than **512** pumps nothing — keep pumps away from plants and heavy industry. The
+  **water treatment plant** (7×6, $15,000, $350 a month, needs a road and power) cleans −300 on its own tiles and
+  still −250 at 48 tiles; it follows the water department's funding and its own age. The **Water pollution** map
+  shows it all; desirability does not read the water.
 - **Plants and water buildings age.** Each has a life in years (wind turbine and water tower 100, gas, coal and
   oil plants, the water pump and the treatment plant 75, the waste-to-energy plant 80). At full funding and a
   load of about 80 % a year of play uses about a year of life; a busier grid ages it faster (up to twice as

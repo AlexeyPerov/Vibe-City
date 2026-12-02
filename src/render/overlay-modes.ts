@@ -30,9 +30,25 @@ export type { MapKind, MapView } from '../core/sim/maps.ts';
  * Overlay modes in the order the `O` key cycles through them (after `none`). `density` (P2-08): the
  * zone's colour, stronger the denser the zone, landfill brown; then the maps of P2-11 (`MAP_KINDS`).
  * `underground` (P4-02, answer B5 "b"): the view under the ground — the pipes over the watered tiles, the surface
- * dimmed (`UNDERGROUND_DIM`); proto-6 lays the subway there too.
+ * dimmed (`UNDERGROUND_DIM`); proto-6 lays the subway there too. `water_pollution` (P4-04) is a data map like
+ * those of P2-11 (`MAP_KINDS`), its button next to the air's.
  */
-export const OVERLAY_KINDS = ['access', 'power', 'water', 'underground', 'pollution', 'desirability', 'density', ...MAP_KINDS] as const;
+export const OVERLAY_KINDS = [
+  'access',
+  'power',
+  'water',
+  'underground',
+  'pollution',
+  'water_pollution',
+  'desirability',
+  'density',
+  'parks',
+  'police',
+  'fire',
+  'education',
+  'health',
+  'waste',
+] as const satisfies readonly (string | MapKind)[];
 export type OverlayKind = (typeof OVERLAY_KINDS)[number];
 export type OverlayMode = 'none' | OverlayKind;
 
@@ -142,6 +158,25 @@ export const POLLUTION_RAMP: readonly RampStop[] = [
   { at: 55, color: 0xf07028, alpha: 0.68 },
   { at: 110, color: 0xc22f45, alpha: 0.78 },
   { at: POLLUTION_FULL, color: 0x5e1660, alpha: 0.86 },
+];
+
+/**
+ * Water pollution (P4-04), signed: the treatment plant's clean water (down to −300 on its footprint) in blues, 0
+ * untinted, then the air's yellow → vermilion → plum of dirty water up to the pumps' limit (`pumpStopsAbove`, 512),
+ * where a pump stops; open above. Darker with every step either way (P2-D59).
+ */
+export const WATER_POLLUTION_FULL = BALANCE.waterPollution.pumpStopsAbove;
+export const WATER_POLLUTION_CLEAN = BALANCE.stations.water.water_treatment.strength;
+export const WATER_POLLUTION_RAMP: readonly RampStop[] = [
+  { at: WATER_POLLUTION_CLEAN, color: 0x1b4f9c, alpha: 0.78 },
+  { at: WATER_POLLUTION_CLEAN / 2, color: 0x4f8fe0, alpha: 0.62 },
+  { at: -1, color: 0xb9dcff, alpha: 0.32 },
+  { at: 0, color: 0xfff3b0, alpha: 0 },
+  { at: 1, color: 0xfff3b0, alpha: 0.3 },
+  { at: 50, color: 0xffd23f, alpha: 0.52 },
+  { at: 150, color: 0xf07028, alpha: 0.66 },
+  { at: 300, color: 0xc22f45, alpha: 0.76 },
+  { at: WATER_POLLUTION_FULL, color: 0x5e1660, alpha: 0.86 },
 ];
 
 /** Bad → good: vermilion, orange, pale yellow, light teal, teal-blue (not red → green, P2-D59). */
@@ -368,7 +403,8 @@ export type ScaleKey =
   | 'education'
   | 'health'
   | 'waste'
-  | 'landfill';
+  | 'landfill'
+  | 'waterPollution';
 
 export interface LegendScale {
   kind: 'scale';
@@ -404,6 +440,16 @@ function scale(key: ScaleKey, ramp: readonly RampStop[], max: number, open = fal
   return { kind: 'scale', key, stops, min: 0, max, ticks: [0, middle, max], open };
 }
 
+/**
+ * A legend scale over a signed range (water pollution: cleaned below 0, polluted above), 0 in the middle of the bar:
+ * `min`..0 on its left half, 0..`max` on its right one, so the three ticks `min`, 0, `max` stand where they read.
+ */
+function signedScale(key: ScaleKey, ramp: readonly RampStop[], min: number, max: number): LegendScale {
+  const at = (v: number): number => (v < 0 ? 50 * (1 - v / min) : 50 + (50 * v) / max);
+  const stops = ramp.filter((s) => s.alpha > 0).map((s) => ({ at: at(s.at), color: cssColor(s.color) }));
+  return { kind: 'scale', key, stops, min, max, ticks: [min, 0, max], open: true };
+}
+
 function items(keys: readonly MapLegendKey[]): LegendCategories {
   return { kind: 'categories', items: keys.map((key) => ({ key, color: cssColor(MAP_CELL_COLORS[key]), pattern: MAP_CELL_PATTERNS[key] })) };
 }
@@ -423,6 +469,8 @@ function mapRamp(kind: MapKind, view: MapView): readonly RampStop[] {
       return PARKS_RAMP;
     case 'waste':
       return WASTE_RAMP;
+    case 'water_pollution':
+      return WATER_POLLUTION_RAMP;
   }
 }
 
@@ -469,6 +517,14 @@ export function overlayLegend(mode: OverlayKind, chosen: MapView = 'coverage'): 
       return { sections: [scale(key, mapRamp(mode, view), 100), items(['facility', 'facility_down'])] };
     }
     if (mode === 'parks') return { sections: [scale('parks', PARKS_RAMP, PARKS_FULL), items(['facility', 'facility_down'])] };
+    if (mode === 'water_pollution') {
+      return {
+        sections: [
+          signedScale('waterPollution', WATER_POLLUTION_RAMP, WATER_POLLUTION_CLEAN, WATER_POLLUTION_FULL),
+          items(['facility', 'facility_down']),
+        ],
+      };
+    }
     return {
       sections: [scale('waste', WASTE_RAMP, WASTE_FULL_EXCESS, true), items(['clean']), scale('landfill', LANDFILL_RAMP, 100), items(['facility', 'facility_down'])],
     };

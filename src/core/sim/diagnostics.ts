@@ -43,6 +43,7 @@ import { strikeFactor } from './funding.ts';
 import { penaltyRamp } from './social-field.ts';
 import { streetWastePressure } from './waste-effects.ts';
 import { landfillDecay, landfillIntakePerTile, recyclingEffect } from './waste.ts';
+import { waterPollutionAt } from './water-pollution.ts';
 
 const L = BALANCE.sanitation.landfill;
 /** `monthsToEmpty` gives up past this (a full tile empties in ~10 years: `landfillDecay`). */
@@ -350,7 +351,7 @@ export function zoneDiagnostics(state: GameState, ctx: DiagnosticsContext, b: Bu
     crimeParts: active ? crimeBreakdown(state, ctx, b) : null,
     fireParts: flammabilityBreakdown(state, ctx, b),
     education: home ? { value: b.education, target: educationTarget(cover('education')) } : null,
-    health: home ? { value: b.health, target: healthTarget(cover('health'), pollution, wasteHealthExtra(b), ordinanceFactor(state, 'healthTarget')) } : null,
+    health: home ? { value: b.health, target: healthTarget(cover('health'), pollution, wasteHealthExtra(b), ordinanceFactor(state, 'healthTarget'), waterPollutionAt(state, b.x, b.y)) } : null,
     backlog: backlogOf(state, b),
     density: densityLimit(state, b, b),
   };

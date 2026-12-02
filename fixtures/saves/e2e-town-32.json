@@ -366,7 +366,7 @@
         },
         "health": {
           "type": "Uint8Array",
-          "base64": "MjIrMioyMi8pMi0sMiwyMjIyLCwyMjIsMjItLS4yLCsyLDIrLDIyLDIsMjIsLDIsLTIsLC8yMiwrMiwsMi0tLDIyMiwsLCwsLCwyMiwsKywsMiwyMi0sLCwyMjIyLCwtMi0sMjIyLTItMi8vLjIvMjAyMjI="
+          "base64": "MjIpMikyMi8pMiwrMisyMjIyKyoyMjIrMjIsLC4yKyoyKjIrKzIyKzIqMjIrKzIrLTIsKy4yMisqMisrMiwsKzIyMisrKysrKysyMisrKSsrMisyMiwrKysyMjIyKyssMiwrMjIyLDItMi4uLjIvMjAyMjI="
         },
         "waste": {
           "type": "Uint8Array",

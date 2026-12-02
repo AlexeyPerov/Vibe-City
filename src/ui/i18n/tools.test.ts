@@ -134,12 +134,22 @@ describe('placement effects (UX review, Medium 2, P2-D55)', () => {
     expect(en.tools.pollutes({ ...harm, shops: 0, lots: 0, homes: 1 })).toBe('Pollutes 1 home nearby: up to -20 desirability');
     expect(en.tools.pollutes({ ...harm, homes: 0, lots: 0 })).toBe('Pollutes 5 shops nearby: up to -20 desirability');
     expect(en.tools.pollutes({ ...harm, homes: 0, shops: 0, lots: 0 })).toBeNull();
-    const plant = { type: 'pollution', harm, whileWorking: false } as const;
+    const plant = { type: 'pollution', harm, whileWorking: false, water: null } as const;
     expect(en.tools.effect(plant, [])).toEqual({ text: en.tools.pollutes(harm), tone: 'harm' });
     expect(en.tools.effect({ ...plant, whileWorking: true }, ['no_power'])?.text).toBe(
       'While it works: pollutes 9 homes, 5 shops and 12 empty lots nearby: up to -20 desirability',
     );
     expect(en.tools.effect({ ...plant, harm: { ...harm, homes: 0, shops: 0, lots: 0 } }, [])).toBeNull();
+    // Water (P4-04): a plant fouls homes' water and may stop pumps; a treatment plant cleans and brings them back.
+    const water = { strength: 150, homes: 12, health: -10.7, stops: 1, restores: 0 };
+    expect(en.tools.waterEffect(water)).toEqual({ text: 'Fouls the water of 12 homes: up to -11 health; stops 1 water pump or tower', tone: 'harm' });
+    expect(en.tools.waterEffect({ ...water, stops: 0 })).toEqual({ text: 'Fouls the water of 12 homes: up to -11 health', tone: 'harm' });
+    expect(en.tools.waterEffect({ strength: -300, homes: 40, health: 9.6, stops: 0, restores: 2 })).toEqual({
+      text: 'Cleans the water of 40 homes: up to +10 health; brings 2 stopped water pumps or towers back',
+      tone: 'gain',
+    });
+    expect(en.tools.waterEffect({ strength: -300, homes: 0, health: 0, stops: 0, restores: 0 })).toEqual({ text: 'No polluted water in its reach to clean now', tone: 'muted' });
+    expect(en.tools.waterEffect({ ...water, homes: 0, health: 0, stops: 0 })).toBeNull();
     expect(en.tools.industryPollutes({ ...harm, most: 8, stage: 3 })).toBe(
       'Its industry will pollute 9 homes, 5 shops and 12 empty lots: up to -8 desirability at stage 3',
     );

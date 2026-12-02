@@ -13,10 +13,10 @@ it, content our own). Player and contributor docs: [`README.md`](README.md) and 
   `specs/proto-3/tasks/P3-18-acceptance.md`, with two points open for the user (a human playtest, FPS on
   the target hardware class). Its `README.md`, `PLAN.md`, `ARCHITECTURE.md`, `GAME_DESIGN.md` and
   `DECISIONS.md` describe the rules the code follows now.
-- **Proto-4 (utility networks) is in progress: P4-00…P4-03 are done** (the v4 save format, the power and
+- **Proto-4 (utility networks) is in progress: P4-00…P4-04 are done** (the v4 save format, the power and
   water departments, the catalog with the water treatment plant; power grids — power lines, buildings and
   zones conduct, roads do not; water only through underground pipes, the Underground view; wear of plants and
-  water buildings, explosion into a ruin). The set is in
+  water buildings, explosion into a ruin; water pollution, the treatment plant, pumps stopped by dirty water). The set is in
   `specs/proto-4/`: `README.md`, `PLAN.md`, `ARCHITECTURE.md`, `GAME_DESIGN.md`, `DECISIONS.md`,
   `JOURNAL.md` and tasks P4-00…P4-09 in `specs/proto-4/tasks/`. The user's answers to its five questions are
   in DECISIONS P4-D02.

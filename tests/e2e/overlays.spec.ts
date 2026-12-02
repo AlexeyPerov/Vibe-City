@@ -102,14 +102,14 @@ test('overlay buttons and the O key switch modes with a legend, without new mesh
   // O walks through the rest — the density map (P2-08), then the city maps of P2-11 — and back to none;
   // switching only recolours (no meshes, < a frame; the P2-11 maps also compute their data once).
   const maps = ['parks', 'police', 'fire', 'education', 'health', 'waste'] as const;
-  // P4-02: the Underground view after the water map.
-  for (const mode of ['power', 'water', 'underground', 'pollution', 'desirability', 'density', ...maps] as const) {
+  // P4-02: the Underground view after the water map; P4-04: water pollution after the air's (a data map).
+  for (const mode of ['power', 'water', 'underground', 'pollution', 'water_pollution', 'desirability', 'density', ...maps] as const) {
     await page.keyboard.press('o');
     await expect(legend).toHaveAttribute('data-mode', mode);
     await expect(page.getByTestId(`overlay-${mode}`)).toHaveAttribute('aria-pressed', 'true');
     const v = await view(page);
     expect(v.overlay.mode).toBe(mode);
-    expect(v.overlay.lastMs).toBeLessThan((maps as readonly string[]).includes(mode) ? 40 : 16);
+    expect(v.overlay.lastMs).toBeLessThan((maps as readonly string[]).includes(mode) || mode === 'water_pollution' ? 40 : 16);
     expect((await perf(page)).meshes).toBe(meshes);
     if (mode === 'desirability') await expect(legend.getByTestId('legend-scale')).toBeVisible();
     // No clinic in the town: every home is out of reach — striped, as its swatch; ramps draw no stripes.
@@ -124,6 +124,11 @@ test('overlay buttons and the O key switch modes with a legend, without new mesh
       expect(v.overlay.patterned).toBe(0);
     }
     if (mode === 'pollution' || mode === 'desirability') expect(v.overlay.patterned).toBe(0);
+    // Water pollution (P4-04): a signed scale, cleaned to polluted, and the water buildings.
+    if (mode === 'water_pollution') {
+      await expect(legend.locator('[data-testid="legend-scale"][data-key="waterPollution"]')).toContainText('-300');
+      await expect(legend.locator('[data-key="facility_down"]')).toBeVisible();
+    }
     // Underground: the pipes, their broken ones and what they water.
     if (mode === 'underground') await expect(legend.locator('[data-key="pipe"]')).toBeVisible();
     // Density: low, medium, high and landfill.

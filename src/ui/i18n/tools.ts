@@ -6,7 +6,7 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import { kindsOfRole, PLACEABLE_KINDS, placeableSpec, type KindRole } from '../../core/config/civic.ts';
 import type { PlacementClearance } from '../../core/rules/cmd-place.ts';
-import type { DesirabilityHarm, FireGain, IndustryHarm, ParkLift, PlacementEffect, PoliceGain, ServiceGain } from '../../core/sim/placement-effects.ts';
+import type { DesirabilityHarm, FireGain, IndustryHarm, ParkLift, PlacementEffect, PoliceGain, ServiceGain, WaterEffect } from '../../core/sim/placement-effects.ts';
 import type { LandfillOutlook, LandfillTerms, LineOutlook, LineTerms, PipeOutlook, PlaceableTerms, PlacementGap, ZoneOutlook } from '../../core/sim/placement.ts';
 import type { AllocatedService, Department, PlaceableKind, ZoneDensity } from '../../core/types.ts';
 import { placeToolOf, type DensityChange, type PlaceToolId, type ToolFamily } from '../../game/tools/index.ts';
@@ -23,6 +23,7 @@ const { maxStage } = BALANCE.density;
 const plural = (n: number, one: string, many: string): string => `${formatCount(n)} ${n === 1 ? one : many}`;
 const tiles = (n: number): string => plural(n, 'tile', 'tiles');
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+const capitalFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** `$2,500 + $200/month`: price and full upkeep (at 100% funding) of a placeable kind. */
 export function placeablePrice(kind: PlaceableKind): string {
@@ -374,6 +375,21 @@ export const toolTexts = {
       : toolTexts.lifts(e.lift);
     if (!line) return null;
     return { text: stopped && line.tone === 'gain' ? `Once it works: ${lowerFirst(line.text)}` : line.text, tone: line.tone };
+  },
+  /**
+   * What a plant does to the water (P4-04): a polluter fouls homes' water (their health) and may stop pumps and towers;
+   * the treatment plant cleans it and brings stopped ones back. `null`: a polluter that reaches nothing.
+   */
+  waterEffect: (w: WaterEffect): { text: string; tone: 'harm' | 'gain' | 'muted' } | null => {
+    const pumps = (n: number): string => plural(n, 'water pump or tower', 'water pumps or towers');
+    const health = `up to ${formatSigned(Math.round(w.health))} health`;
+    if (w.strength < 0) {
+      const parts = [w.homes > 0 ? `Cleans the water of ${plural(w.homes, 'home', 'homes')}: ${health}` : '', w.restores > 0 ? `brings ${w.restores === 1 ? '1 stopped water pump or tower' : `${formatCount(w.restores)} stopped water pumps or towers`} back` : ''].filter(Boolean);
+      if (parts.length === 0) return { text: 'No polluted water in its reach to clean now', tone: 'muted' };
+      return { text: capitalFirst(parts.join('; ')), tone: 'gain' };
+    }
+    const parts = [w.homes > 0 ? `Fouls the water of ${plural(w.homes, 'home', 'homes')}: ${health}` : '', w.stops > 0 ? `stops ${pumps(w.stops)}` : ''].filter(Boolean);
+    return parts.length === 0 ? null : { text: capitalFirst(parts.join('; ')), tone: 'harm' };
   },
   /** A polluter's footprint: "Pollutes 9 homes, 5 shops and 12 empty lots nearby: up to -20 desirability". */
   pollutes: (h: DesirabilityHarm): string | null => {

@@ -23,6 +23,7 @@ import { commitGrids, distributePower, joinedGrid, reserveGridCapacity, sourceGr
 import { commitWater, distributeWater, reserveWater, waterNetworkOf, waterSpare, type WaterNetworkFlow } from './water-grid.ts';
 import type { Resource, ResourceFlow } from './resources.ts';
 import type { SimSystem } from './tick.ts';
+import { waterPollutionField } from './water-pollution.ts';
 
 export {
   blackoutMonth,
@@ -94,9 +95,11 @@ function commitLayer(world: World, layer: Uint8Array, next: Uint8Array, dirty: D
 export function recomputeUtilities(state: GameState, dirty?: DirtySet): UtilityReport {
   const { world } = state;
   const power = distributePower(state);
-  // A water building is a power consumer of its grid: it pumps while it gets power (P3-D22).
-  const water = distributeWater(state, power.served);
+  // The power layer first: the treatment plant cleans the water only with power (P4-04), and the water pollution it
+  // leaves stops the pumps under too dirty water.
   commitLayer(world, world.power, power.layer, dirty);
+  // A water building is a power consumer of its grid: it pumps while it gets power (P3-D22).
+  const water = distributeWater(state, power.served, waterPollutionField(state));
   commitLayer(world, world.water, water.layer, dirty);
   commitGrids(state, power);
   commitWater(state, water);

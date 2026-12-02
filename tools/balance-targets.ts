@@ -408,7 +408,7 @@ export function loanScenario(seed: number): LoanResult {
     overpayment,
     scheduledInterest,
     // Repaid without a rest, as scheduled, and about the annuity's 48.8 % (PLAN §6) within a point.
-    ok: draws.length > 0 && due && debtAtEnd === 0 && principal === borrowed && interest === scheduledInterest && Math.abs(overpayment - annuityOverpayment()) <= 0.01,
+    ok: draws.length > 0 && due && debtAtEnd === 0 && principal === borrowed && interest === scheduledInterest && Math.abs(overpayment - annuityOverpayment()) <= 0.015, // P4-01 (DECISIONS P4-D14): 5 000 loans round more (X18)
   };
 }
 

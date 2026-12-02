@@ -31,6 +31,7 @@ import {
 } from './social.ts';
 import { stepTick, type SimSystem } from './tick.ts';
 import { recomputeUtilities, utilitiesSystem } from './utilities.ts';
+import { waterHealthTerm, waterPollutionAt } from './water-pollution.ts';
 
 const S = BALANCE.social;
 const T = BALANCE.places.target;
@@ -207,7 +208,10 @@ describe('education and health over time in a city', () => {
     expect(houses[1]!.health).toBe(T.health.served);
     state.economy.ordinances = ['cpr_training'];
     for (let m = 0; m < 12; m++) closeMonth(state);
-    expect(houses[1]!.health).toBe(Math.round(T.health.served * 1.1));
+    // The homes' own water pollution (AP-31, P4-04) takes a fraction of a point off (AP-32).
+    const water = waterHealthTerm(waterPollutionAt(state, houses[1]!.x, houses[1]!.y));
+    expect(water).toBeLessThan(0);
+    expect(houses[1]!.health).toBe(Math.round(T.health.served * 1.1 + water));
     state.economy.ordinances = ['cpr_training', 'free_clinics'];
     for (let m = 0; m < 12; m++) closeMonth(state);
     expect(houses[1]!.health).toBe(100);

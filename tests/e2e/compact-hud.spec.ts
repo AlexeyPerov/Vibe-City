@@ -74,7 +74,7 @@ test.describe('at 1024×640', () => {
     expect(errors).toEqual([]);
   });
 
-  test('the Maps button: the thirteen maps, named, in a popover by mouse and by keyboard; Esc closes only it', async ({ page }) => {
+  test('the Maps button: the fourteen maps, named, in a popover by mouse and by keyboard; Esc closes only it', async ({ page }) => {
     test.slow(); // ~25 s alone; under a full run demo-64 boots in ~30 s and every click waits seconds for a SwiftShader frame
     const errors = collectConsoleErrors(page);
     await gotoGame(page, DEMO);
@@ -88,7 +88,7 @@ test.describe('at 1024×640', () => {
     await menu.click();
     await expect(popover).toBeVisible();
     await expect(menu).toHaveAttribute('aria-expanded', 'true');
-    await expect(popover.getByRole('button')).toHaveCount(13); // P4-02: Underground
+    await expect(popover.getByRole('button')).toHaveCount(14); // P4-02: Underground; P4-04: water pollution
     await expect(popover.getByTestId('overlay-police')).toHaveText('Police and crime');
     await popover.getByTestId('overlay-police').click();
     await expect(popover).toHaveCount(0);
@@ -141,7 +141,7 @@ test.describe('at 1024×640', () => {
     await expect(popover).toHaveCount(0);
     await expect(menu).toBeFocused();
 
-    // A taller window has the room: the panel of thirteen buttons is back.
+    // A taller window has the room: the panel of fourteen buttons is back.
     // The media query's change comes with the next frame, and the first frame of the larger canvas is the slowest:
     // under a full run each click here already waits 4–8 s for a SwiftShader frame of demo-64 (P3-17 trace).
     await page.setViewportSize({ width: 1280, height: 800 });

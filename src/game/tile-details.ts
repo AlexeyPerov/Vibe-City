@@ -42,6 +42,7 @@ import { isParkBuilding } from '../core/sim/parks.ts';
 import { facilityStatus } from '../core/sim/services.ts';
 import { consumptionFactor, consumptionOf, producerSupply } from '../core/sim/utilities.ts';
 import { wearInfo, type WearInfo } from '../core/sim/wear.ts';
+import { pumpPolluted, waterPollutionField } from '../core/sim/water-pollution.ts';
 import type { GameState } from '../core/state.ts';
 import {
   buildingClassOf,
@@ -72,6 +73,8 @@ export interface UtilityOutput {
   asNew: number;
   /** Producing now (a plant: road access and output, P4-01; a pump: on the road network with power from its grid). */
   working: boolean;
+  /** A water pump or tower standing in water polluted above 512 (P4-04): it pumps nothing. */
+  polluted: boolean;
 }
 
 export interface BuildingDetails {
@@ -174,6 +177,8 @@ export interface TileDetails {
   water: boolean;
   /** Air pollution of the pollution layer, SC4 scale 0..255, as of the last recompute (P3-08). */
   pollution: number;
+  /** Water pollution of the tile, signed SC4 scale (negative: a treatment plant cleans it), whole units (P4-04). */
+  waterPollution: number;
   desirability: number;
   /** R/C/I lot or building: its density and the stage it allows (the building's footprint for a building). */
   density: DensityLimit | null;
@@ -238,7 +243,8 @@ function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsC
         const i = idx(world, b.x, b.y);
         const capacity = producerSupply(state, b, resource);
         const asNew = producerSupply(state, { ...b, wear: 0 }, resource);
-        output = { resource, capacity, nominal: spec.capacity, asNew, working: active && capacity > 0 && world[resource][i] === 1 };
+        const polluted = resource === 'water' && pumpPolluted(waterPollutionField(state), world.width, b);
+        output = { resource, capacity, nominal: spec.capacity, asNew, polluted, working: active && !polluted && capacity > 0 && world[resource][i] === 1 };
       }
     } else if (isParkBuilding(b)) {
       park = parkDiagnostics(state, b);
@@ -304,6 +310,7 @@ export function describeTile(state: GameState, x: number, y: number, context: De
     power: world.power[i] === 1,
     water: world.water[i] === 1,
     pollution: world.pollution[i] ?? 0,
+    waterPollution: Math.round(waterPollutionField(state)[i] ?? 0),
     desirability: world.desirability[i] ?? 0,
     density: rci ? densityLimit(state, building ?? { x, y, w: 1, h: 1 }, building) : null,
     breakdown,

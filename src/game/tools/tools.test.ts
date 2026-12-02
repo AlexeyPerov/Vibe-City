@@ -64,8 +64,8 @@ describe('tool registry', () => {
     expect(PLACED_KIND).toEqual(Object.fromEntries(PLACEABLE_KINDS.map((k) => [`place-${k}`, k])));
     expect(TOOL_FAMILIES.map((f) => f.id)).toEqual(KIND_ROLES);
     for (const f of TOOL_FAMILIES) {
-      // The water treatment plant is not in a palette until it cleans water (P4-04).
-      const kinds = PLACEABLE_KINDS.filter((k) => placeableSpec(k).role === f.id && k !== 'water_treatment').map((k) => `place-${k}`);
+      // Every kind is in its palette: the water treatment plant joined Water when it began to clean water (P4-04).
+      const kinds = PLACEABLE_KINDS.filter((k) => placeableSpec(k).role === f.id).map((k) => `place-${k}`);
       // Waste starts with the landfill, power with the power line (P4-01).
       const lead = f.id === 'waste' ? ['landfill'] : f.id === 'power' ? ['power-line'] : f.id === 'water' ? ['pipe'] : [];
       expect(f.tools, f.id).toEqual([...lead, ...kinds]);

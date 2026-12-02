@@ -66,6 +66,7 @@ const mapNames: Record<MapKind, string> = {
   education: 'Schools and education',
   health: 'Clinics and health',
   waste: 'Waste',
+  water_pollution: 'Water pollution',
 };
 
 const mapHints: Record<MapKind, string> = {
@@ -75,6 +76,7 @@ const mapHints: Record<MapKind, string> = {
   education: `Coverage: who has a school place. Result: education 0–100 of homes (new homes start at ${BALANCE.social.neutral.education})`,
   health: `Coverage: who a clinic or medical center treats. Result: health 0–100 of homes (new homes start at ${BALANCE.social.neutral.health})`,
   waste: `Street waste above ${FREE} units a building lowers the desirability of its own lot and the health of its people; landfills by fill`,
+  water_pollution: `Power plants and industry foul the ground water; homes on it lose health, and a pump or tower over more than ${BALANCE.waterPollution.pumpStopsAbove} stops. A water treatment plant cleans it far around`,
 };
 
 const facilityWords: Record<MapKind, string> = {
@@ -84,6 +86,7 @@ const facilityWords: Record<MapKind, string> = {
   education: 'School',
   health: 'Clinic',
   waste: 'Recycling center or waste-to-energy plant',
+  water_pollution: 'Water pump, tower or treatment plant',
 };
 
 const coverageLabels: Record<Exclude<MapLegendKey, 'facility' | 'facility_down' | 'clean'>, string> = {
@@ -115,6 +118,7 @@ const scales: Record<ScaleKey, ScaleText> = {
   health: { title: `Health, 0–100 (new homes ${BALANCE.social.neutral.health})`, ends: ['Poor', 'Good'] },
   waste: { title: `Street waste, units above ${FREE}`, ends: ['A little', 'Full penalty'] },
   landfill: { title: 'Landfill fill, %', ends: ['Empty', 'Full'] },
+  waterPollution: { title: `Water pollution (a pump stops above ${BALANCE.waterPollution.pumpStopsAbove})`, ends: ['Cleaned', 'Pumps stop'] },
 };
 
 export const mapTexts = {
@@ -171,6 +175,7 @@ const stopReasons: Record<StoppedReason, string> = {
   no_water: `no water — it needs a pipe within ${BALANCE.networks.pipe.reach} tiles from a working water pump`,
   unfunded: 'its department is funded at 0%',
   worn_out: 'it reached the end of its life — bulldoze it and build a new one',
+  polluted: `the water under it is polluted above ${BALANCE.waterPollution.pumpStopsAbove} — move it away from plants and industry or build a water treatment plant`,
 };
 
 /** Police strength as a whole number ("strength 142"). */
@@ -455,6 +460,7 @@ const stoppedTitles: Record<StoppedReason, string> = {
   no_water: 'Civic buildings without water',
   unfunded: 'Civic buildings unfunded',
   worn_out: 'Worn-out buildings',
+  polluted: 'Pumps in polluted water',
 };
 
 /** "A power plant", "Water pumps", "Power plants and water pumps": what `utility_not_working` is about. */
@@ -590,6 +596,7 @@ function problemTitle(p: CityProblem): string {
     case 'utility_not_working':
       return p.reason === 'unfunded' ? `${utilityNames(d)} at 0% funding`
         : p.reason === 'worn_out' ? `${utilityNames(d)} worn out`
+        : p.reason === 'polluted' ? `${utilityNames(d)} in polluted water`
         : `${utilityNames(d)} without ${p.reason === 'no_power' ? 'power' : 'a road'}`;
     case 'waste_unfunded':
       return 'Waste not collected: no funding';
@@ -746,6 +753,7 @@ const stoppedRecovered: Record<StoppedReason, string> = {
   no_water: 'water for civic buildings',
   unfunded: 'funding of civic buildings',
   worn_out: 'worn-out buildings',
+  polluted: 'clean water for pumps',
 };
 
 /** What came back to normal, by the alert slot (`city-alerts.ts`). */

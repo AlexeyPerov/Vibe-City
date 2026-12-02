@@ -1,7 +1,7 @@
 {
   "format": "city-builder-save",
   "version": 4,
-  "savedAt": "2026-12-02T17:15:22.290Z",
+  "savedAt": "2026-12-02T18:16:47.540Z",
   "name": "Fire Town",
   "summary": {
     "tick": 450,
@@ -16,7 +16,7 @@
     "meta": {
       "name": "Fire Town",
       "seed": 2033,
-      "createdAt": "2026-12-02T17:15:22.155Z"
+      "createdAt": "2026-12-02T18:16:47.424Z"
     },
     "tick": 450,
     "rng": [
@@ -376,7 +376,7 @@
         },
         "health": {
           "type": "Uint8Array",
-          "base64": "MjItLSwtLTItLSwsLTItLTIyMjIyMjItLC0tMiwsLCwyMi0tMjIyLS0tMi0tLCwyLTIyMjIyMjIyMjIyMjIyLC0tMi0sLTIsLDItMi0tMjIyLTIyMjIuMjItMjIyLTIsMjItMjItMi0tMi4yLC0tLjIsLTIsMi0tMi0sMiwtLC0tMi0yLi4uMi8vMi8wMDAyMDAyMjEwMjIxMTEyMjExMjIyMjEyMTIyMjI="
+          "base64": "MjIsLCssLDIsLCssLDIsLDIyMjIyMjIsKywsMisrKywyMiwsMjIyLCwsMiwsKysyLDIyMjIyMjIyMjIyMjIyLCwsMiwrLDIrKzIsMissMjIyLDIyMjIuMjIsMjIyLDIsMjIsMjIsMiwsMi4yKywsLjIsLDIrMiwsMiwrMissLCwsMiwyLS0tMi8vMi8vMDAyMC8yMjAwMjIwMTEyMjAxMjIyMjAyMDIyMjI="
         },
         "waste": {
           "type": "Uint8Array",
