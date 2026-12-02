@@ -93,6 +93,8 @@ export interface CityDebugApi {
    * `debugSpawn({ kind: 'R', x: 3, y: 4, level: 2 })`. Never used by the main e2e scenario or the autoplayer.
    */
   debugSpawn(spec: Omit<CommandOf<'debugSpawnBuilding'>, 'type'>): ValidationResult;
+  /** Debug-only `debugSetWear` (P4-03): the share of life of a plant or water building, in millionths. */
+  debugSetWear(id: number, wear: number): ValidationResult;
   step(ticks?: number): DebugSnapshot;
   setSpeed(speed: Speed): void;
   hash(): string;
@@ -230,6 +232,7 @@ export function createDebugApi(
     },
     dispatch: (cmd) => session.dispatch(cmd),
     debugSpawn: (spec) => session.dispatch({ ...spec, type: 'debugSpawnBuilding' }),
+    debugSetWear: (id, wear) => session.dispatch({ type: 'debugSetWear', id, wear }),
     step(ticks = 1) {
       session.step(ticks);
       return getSnapshot();

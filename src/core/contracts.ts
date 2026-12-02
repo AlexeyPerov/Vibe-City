@@ -232,9 +232,10 @@ export interface Forecast {
 
 /**
  * Why a facility serves nobody, or `working` (GAME_DESIGN §3.1); the first reason wins in this order:
- * construction, no road, no power, no water, unfunded. Upkeep is paid in every status.
+ * construction, no road, no power, no water, unfunded. Upkeep is paid in every status. `worn_out`: a plant or water
+ * building at the end of its life that stopped (P4-03) — only utilities have it.
  */
-export type FacilityStatus = 'working' | 'construction' | 'no_road' | 'no_power' | 'no_water' | 'unfunded';
+export type FacilityStatus = 'working' | 'construction' | 'no_road' | 'no_power' | 'no_water' | 'unfunded' | 'worn_out';
 
 export interface FacilityLoad {
   id: number;

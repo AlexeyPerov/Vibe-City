@@ -156,7 +156,8 @@ test('resource outage: bulldozed water buildings leave homes, schools and clinic
     expect(await applyAt(page, pump)).toBe(pumpCost);
     expect((await tileInfo(page, pump)).buildingInfo).toMatchObject({ kind: pump.kind, state: 'active' });
   }
-  expect((await snapshot(page)).water.supply).toBe(before.water.supply);
+  // New ones start without wear (P4-03): at least the water the aged ones gave.
+  expect((await snapshot(page)).water.supply).toBeGreaterThanOrEqual(before.water.supply);
   expect(await dry()).toEqual([]);
   await inspect(page, victim);
   await expect(page.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
@@ -450,5 +451,55 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   await expect(info).toContainText('Burnt out in a local fire');
   await expect(info).toContainText('Abandoned');
   await expect(page.getByTestId('info-capacity')).toHaveText('0');
+  expect(errors).toEqual([]);
+});
+
+test('a plant at the end of its life (P4-03): the inspector shows its condition, it explodes at the close, the ruin is bulldozed and a new plant built', async ({ page }) => {
+  const errors = await boot(page, 'e2e-town-32');
+  const site: Tile = { x: 21, y: 24 }; // the town's coal plant, across the highway (fixtures/saves/README.md)
+  const [plant] = await buildingsOfKind(page, 'coal_plant');
+  expect(plant).toMatchObject({ x: site.x, y: site.y });
+  const [house] = await buildingsOfKind(page, 'R');
+  expect((await tileInfo(page, house!)).power).toBe(1);
+
+  // A year old at a light load: nearly as new.
+  await inspect(page, site);
+  await expect(page.getByTestId('info-condition')).toContainText(/^(99|100)%/);
+  await page.keyboard.press('Escape');
+
+  // Set to the last hundredth of its life (a dev command, as fixture recipes do): it gives almost nothing and costs
+  // almost three times its upkeep; the inspector says so.
+  expect(await page.evaluate((id) => window.__city!.debugSetWear(id, 999_900).ok, plant!.id)).toBe(true);
+  await inspect(page, site);
+  await expect(page.getByTestId('info-condition')).toContainText('0% — less than a year left');
+  await expect(page.getByTestId('info-condition')).toContainText('upkeep 300% of a new one');
+  await page.keyboard.press('Escape');
+
+  // The month closes: it explodes into a ruin, the town goes dark, the news says what to do.
+  await advance(page, 30);
+  const news = await notificationsOf(page, 'plant_exploded');
+  expect(news).toHaveLength(1);
+  expect(news[0]).toMatchObject({ params: { kind: 'coal_plant' }, tile: site });
+  expect((await tileInfo(page, site)).buildingInfo).toMatchObject({ id: plant!.id, state: 'abandoned', abandonCause: 'explosion' });
+  expect((await tileInfo(page, house!)).power).not.toBe(1);
+  expect((await snapshot(page)).power.supply).toBe(0);
+  await inspect(page, site);
+  await expect(page.getByTestId('info-ruin')).toHaveText('Ruin: exploded at the end of its life. Bulldoze it and build a new one');
+  await expect(page.getByTestId('info-condition')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // Bulldozed at the coal plant's demolition price (450), then a new plant on the same site: as new.
+  await selectTool(page, 'bulldoze');
+  expect(await applyAt(page, { x: site.x + 1, y: site.y + 1 })).toBe(450);
+  expect((await tileInfo(page, site)).buildingInfo).toBeNull();
+  await selectTool(page, 'place-coal_plant');
+  await hoverTile(page, site);
+  await expect.poll(async () => (await preview(page))?.cmd).toMatchObject({ type: 'placeBuilding', kind: 'coal_plant', x: site.x, y: site.y });
+  await page.mouse.down();
+  await page.mouse.up();
+  expect((await tileInfo(page, site)).buildingInfo).toMatchObject({ kind: 'coal_plant', state: 'active' });
+  expect((await tileInfo(page, house!)).power).toBe(1);
+  await inspect(page, site);
+  await expect(page.getByTestId('info-condition')).toContainText('100%');
   expect(errors).toEqual([]);
 });

@@ -4,7 +4,9 @@
 
 import { BALANCE } from '../../core/config/balance.ts';
 import type { NotificationKey, NotificationParams } from '../../core/sim/notifications.ts';
+import { isPlaceableKind } from '../../core/types.ts';
 import { formatCount, formatMoney } from '../format.ts';
+import { kindTitle } from './kinds.ts';
 
 export interface NotificationText {
   title: string;
@@ -30,6 +32,12 @@ const STRIKE_END: Record<string, string> = {
   recovered: 'the cause is gone',
   expired: 'the strike ran its course',
   no_buildings: 'no building of the department is left',
+};
+
+/** "Coal power plant" of a `kind` param, a neutral word for anything else. */
+const plant = (p: NotificationParams): string => {
+  const kind = str(p, 'kind');
+  return isPlaceableKind(kind) ? kindTitle(kind) : 'A utility';
 };
 
 const firstBuilding: Record<string, NotificationText> = {
@@ -125,4 +133,16 @@ export const notificationTexts: Record<NotificationKey, (p: NotificationParams) 
     num(p, 'count') > 1
       ? { title: 'Loans repaid', body: `${formatCount(num(p, 'count'))} loans (${formatMoney(num(p, 'amount'))}) are paid off.` }
       : { title: 'Loan repaid', body: `The loan of ${formatMoney(num(p, 'amount'))} is paid off; a new one can be taken.` },
+  plant_exploded: (p) => ({
+    title: `${plant(p)} exploded`,
+    body: 'It reached the end of its life. Its grid lost its power: bulldoze the ruin and build a new plant.',
+  }),
+  utility_worn_out: (p) => ({
+    title: `${plant(p)} worn out`,
+    body: 'It reached the end of its life and stopped. Bulldoze it and build a new one.',
+  }),
+  utility_aging: (p) => ({
+    title: `${plant(p)} at ${formatCount(num(p, 'condition'))}% condition`,
+    body: 'It gives less and costs more as it ages. Plan its replacement; less load and more funding slow the wear.',
+  }),
 };

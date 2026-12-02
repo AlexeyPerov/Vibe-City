@@ -81,6 +81,9 @@
         <span class={['badge', b.state]}>{t.states[b.state]}</span>
       </div>
       {#if b.abandonCause === 'fire'}<p class="note bad">{d.abandonedFire}</p>{/if}
+      {#if b.abandonCause === 'explosion'}<p class="note bad" data-testid="info-ruin">{d.ruinExploded}</p>{/if}
+      {#if b.abandonCause === 'sinkhole'}<p class="note bad" data-testid="info-ruin">{d.ruinSinkhole}</p>{/if}
+      {#if b.state === 'active' && b.wear?.ended}<p class="note bad" data-testid="info-worn-out">{d.wornOut}</p>{/if}
       <dl>
         {#if b.capacityUnit}
           <dt>{b.capacityUnit === 'residents' ? t.residents : t.jobs}</dt>
@@ -93,7 +96,14 @@
             <span class={b.output.working ? 'good' : 'bad'}>{b.output.working ? t.working : t.notWorking}</span>
           </dd>
         {/if}
-        {#if b.class === 'utility' && !b.funding}
+        {#if b.wear && b.state === 'active'}
+          <dt>{t.condition}</dt>
+          <dd class="num" data-testid="info-condition">
+            <span class={b.wear.condition <= 10 ? 'bad' : b.wear.condition <= 25 ? 'warn' : ''}>{t.conditionValue(b.wear.condition, b.wear.yearsLeft, b.wear.ended)}</span>
+            {#if b.wear.output < 1 || b.wear.upkeep > 1}<span class="sub">{t.wearEffect(b.wear.output, b.wear.upkeep)}</span>{/if}
+          </dd>
+        {/if}
+        {#if b.class === 'utility' && !b.funding && b.state !== 'abandoned'}
           <dt>{t.upkeep}</dt>
           <dd class="num">{t.perMonth(formatMoney(b.upkeep))}</dd>
         {/if}
@@ -109,8 +119,9 @@
           <dd class="num bad">{t.months(b.troubleMonths)}</dd>
         {/if}
       </dl>
-      {#if b.class === 'civic'}<InfoFacility building={b} />{/if}
-      {#if b.funding}<InfoFunding building={{ ...b, funding: b.funding }} />{/if}
+      <!-- A ruin (P4-03) does not work, take funding or cost upkeep: only its note says what to do. -->
+      {#if b.class === 'civic' && b.state !== 'abandoned'}<InfoFacility building={b} />{/if}
+      {#if b.funding && b.state !== 'abandoned'}<InfoFunding building={{ ...b, funding: b.funding }} />{/if}
     </section>
   {/if}
 
@@ -173,6 +184,12 @@
 
   .warn {
     color: var(--hud-warn);
+  }
+
+  .sub {
+    display: block;
+    color: var(--hud-muted);
+    font-size: 11px;
   }
 
   header {

@@ -13,6 +13,7 @@ import type { Building } from '../world/buildings.ts';
 import { PipeCode, PowerLineCode } from '../world/world.ts';
 import { fundingOf } from './funding.ts';
 import { ordinanceUpkeep } from './ordinances.ts';
+import { wearUpkeepFactor } from './wear.ts';
 import { collectionFeeUpkeep } from './waste.ts';
 
 // ---------------------------------------------------------------- funding
@@ -45,11 +46,13 @@ export function kindUpkeepAt(kind: BuildingKind, staff: number, fleet: number = 
 }
 
 /**
- * Exact monthly upkeep of a placed building at the funding it has (`fundingOf`: its own, its
- * department's, or 100 % for a water building), its fleet at `fleetFunding`.
+ * Exact monthly upkeep of a placed building at the funding it has (`fundingOf`: its own or its department's), its
+ * fleet at `fleetFunding`, × the growth of upkeep by its share of life (`wearUpkeepFactor`, P4-03); a ruin costs
+ * nothing (AP-30).
  */
-export function buildingUpkeepOf(state: GameState, b: Pick<Building, 'kind' | 'funding' | 'fleetFunding'>): number {
-  return kindUpkeepAt(b.kind, fundingOf(state, b), b.fleetFunding);
+export function buildingUpkeepOf(state: GameState, b: Pick<Building, 'kind' | 'funding' | 'fleetFunding' | 'wear' | 'state'>): number {
+  if (b.state === 'abandoned') return 0;
+  return kindUpkeepAt(b.kind, fundingOf(state, b), b.fleetFunding) * wearUpkeepFactor(b);
 }
 
 /**

@@ -9,6 +9,8 @@ import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
 import { nextInt, nextU32 } from '../rng.ts';
 import { initialFunding } from '../sim/funding.ts';
+import { recomputeUtilities } from '../sim/utilities.ts';
+import { wearEnd, wearTableOf } from '../sim/wear.ts';
 import {
   isCivicKind,
   isUtilityKind,
@@ -133,5 +135,32 @@ export const debugSpawnBuilding: CommandHandler<CommandOf<'debugSpawnBuilding'>>
     });
     ctx.changes.buildingsAdded.push(building.id);
     afterMapEdit(state, ctx, { tiles, roads: false, buildings: true });
+  },
+};
+
+/**
+ * debugSetWear (P4-03): the share of life of one plant or water building, in millionths, 0..the end of its kind
+ * (`wearEnd`). Its output and upkeep follow at once (the networks are recomputed); a power plant set to its end
+ * explodes at the next month close (`wearMonthly`). Debug only, like `debugSpawnBuilding`.
+ */
+export const debugSetWear: CommandHandler<CommandOf<'debugSetWear'>> = {
+  devOnly: true,
+
+  validate(state, cmd) {
+    const b = state.buildingIndex.get(cmd.id);
+    if (!b) return rejected('invalid_value', `no building ${cmd.id}`);
+    if (wearTableOf(b.kind) === null) return rejected('invalid_value', `a ${b.kind} does not wear`);
+    if (b.state !== 'active') return rejected('invalid_value', 'only an active building wears');
+    const end = wearEnd(b.kind);
+    if (!Number.isInteger(cmd.wear) || cmd.wear < 0 || cmd.wear > end) return rejected('invalid_value', `wear must be an integer in [0, ${end}]`);
+    return accepted(0, footprintTiles(state.world, b));
+  },
+
+  apply(state, cmd, validation, ctx) {
+    const b = state.buildingIndex.get(cmd.id)!;
+    b.wear = cmd.wear;
+    for (const i of validation.affected) markTileDirty(ctx.changes.dirty, state.world, 'buildings', i);
+    ctx.changes.buildingsChanged.push(b.id);
+    recomputeUtilities(state, ctx.changes.dirty);
   },
 };

@@ -90,11 +90,12 @@ test('budget: ordinances enacted and repealed with their buttons, a loan from th
   await expect(page.getByTestId('ordinance-state-landfill_gas')).toContainText('Needs');
   await expect(page.getByTestId('ordinance-toggle-landfill_gas')).toBeDisabled();
   // The month close books its monthly price on the Ordinances line. The price is per resident, and the
-  // city grows during the month: compare with the price the tab shows on the month's last day.
+  // city grows during the month: compare with the price the tab shows on the month's last day. Prices that follow
+  // a department's upkeep move by the wear the close adds first (P4-03): a dollar at most.
   await page.evaluate(() => window.__city!.step(29));
   const monthly = (await snapshot(page)).budget!.ordinances.monthly;
   await page.evaluate(() => window.__city!.step(1));
-  expect((await snapshot(page)).lastMonth!.expenses.ordinances).toBe(monthly);
+  expect(Math.abs((await snapshot(page)).lastMonth!.expenses.ordinances - monthly)).toBeLessThanOrEqual(1);
   before = await funds(page);
   await page.getByTestId('ordinance-toggle-neighborhood_watch').click();
   await expect(watch).toHaveAttribute('data-state', 'available');

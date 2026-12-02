@@ -34,15 +34,16 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * same recipes: the proto-3 rules, the same cities, new hashes (the new zero fields are hashed). P4-01 (power by lines,
  * buildings and zones, never along roads; the planner lays lines) regrew them: other cities, `e2e-fire` from a new
  * search (seed 2033, 15 months), `e2e-town-32` with a power line from its plant to the town. P4-02 (water only
- * through pipes; the planner lays them) regrew them again, `e2e-town-32` with pipes in its recipe.
+ * through pipes; the planner lays them) regrew them again, `e2e-town-32` with pipes in its recipe. P4-03 (wear of
+ * plants and water buildings: their output falls and upkeep grows with age) regrew them by the same recipes.
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: '7d65dec9033687ca' },
-  'stress-64': { hash: '8bdbdfba81b844df' },
-  'stress-128': { hash: '1f860cc9a1f9a246' },
-  'e2e-start': { hash: '3ee51f0c84746102' },
-  'e2e-fire': { hash: '5d605c6b556f7082' },
-  'e2e-town-32': { hash: 'e611be3b3ef57695' },
+  'demo-64': { hash: 'e646d9ec577799f4' },
+  'stress-64': { hash: '94523aad3397dba5' },
+  'stress-128': { hash: '5443182d04c57e60' },
+  'e2e-start': { hash: 'ae5d4ca0ca91efa9' },
+  'e2e-fire': { hash: '3831ed9c492e4d6a' },
+  'e2e-town-32': { hash: 'cabf429a585afe32' },
 };
 
 /** The README recipes that take a second or two (stress-128 takes ~5 s and is left to the CLI). */
@@ -124,8 +125,8 @@ describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
   it('the stress cities carry many services, landfills and a recycling center', () => {
     // stress-128: since P3-05 its player reaches its police target with fewer stations (a field, not 2 500
     // places each) and spends on the dearer schools and clinics sooner: a smaller city; since P4-01 (power lines)
-    // 49 service buildings.
-    for (const [name, services, landfillCells] of [['stress-64', 15, 20], ['stress-128', 45, 60]] as const) {
+    // 49 service buildings, since P4-03 (wear) 43.
+    for (const [name, services, landfillCells] of [['stress-64', 15, 20], ['stress-128', 40, 60]] as const) {
       const state = load(name);
       const count = (kinds: readonly string[]): number => state.buildings.filter((b) => kinds.includes(b.kind)).length;
       const services4 = [...kindsOf('police'), ...kindsOf('fire'), ...kindsOf('education'), ...kindsOf('health')];

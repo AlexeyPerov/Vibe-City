@@ -46,7 +46,12 @@ export interface NotificationDef {
  * - `strike_ended` { service, reason: recovered | expired | no_buildings } — event;
  * - `fire_hotspot` { hotspots, tiles, chance } + tile — the city has hotspots (P3-06, P3-11): how many, the hot
  *   tiles and the monthly fire chance (percent) of the largest, its centre as the tile; on the cooldown;
- * - `loan_repaid` { count, amount } — event: this close paid off `count` loans of `amount` together (P3-03, P3-11).
+ * - `loan_repaid` { count, amount } — event: this close paid off `count` loans of `amount` together (P3-03, P3-11);
+ * - `plant_exploded` { kind } + tile — event: a power plant (or the waste-to-energy plant) reached the end of its life
+ *   and exploded into a ruin (P4-03, AP-30);
+ * - `utility_worn_out` { kind } + tile — event: the wind turbine or a water building reached the end of its life and
+ *   stopped (P4-03);
+ * - `utility_aging` { kind, condition } + tile — event: its condition fell to `condition` % (25, 10: `wear.warnConditions`).
  */
 export const NOTIFICATIONS = {
   milestone_population: { severity: 'info', once: true },
@@ -68,6 +73,9 @@ export const NOTIFICATIONS = {
   strike_ended: { severity: 'info', event: true },
   fire_hotspot: { severity: 'warning' },
   loan_repaid: { severity: 'info', event: true },
+  plant_exploded: { severity: 'critical', event: true },
+  utility_worn_out: { severity: 'warning', event: true },
+  utility_aging: { severity: 'warning', event: true },
 } as const satisfies Record<string, NotificationDef>;
 
 export type NotificationKey = keyof typeof NOTIFICATIONS;

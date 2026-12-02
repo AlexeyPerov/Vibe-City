@@ -2,7 +2,9 @@
 // run forward through the same money functions as the month close (taxIncome, ordinanceIncome, operatingExpenses —
 // upkeep at department and building funding, the ordinances in force, the collection fee) and the schedule of every
 // loan (`loansSchedule`, which the budget window shows too); for an unchanged city it equals the next 12 closes
-// (P3-11). It assumes no growth, no demolition and no new loan, the current taxes and funding;
+// (P3-11). Plants and water buildings age month by month as the closes will age them (`projectWear`, P4-03): their
+// upkeep grows, and one that explodes costs nothing from that close on. It assumes no growth, no demolition and no
+// new loan, the current taxes and funding;
 // buildings under construction already cost upkeep, unfinished housing pays no tax; the collection fee of every
 // month is what the coming close would collect now (`plannedCollection`, P3-09). Read-only: the
 // state and the RNG are left exactly as they were.
@@ -14,6 +16,7 @@ import { monthIndexOf } from './clock.ts';
 import { computeStats } from './economy.ts';
 import { loansSchedule, operatingExpenses, sumExpenses, taxIncome } from './finance.ts';
 import { ordinanceIncome } from './ordinances.ts';
+import { projectWear } from './wear.ts';
 
 export const FORECAST_ASSUMPTIONS: readonly ForecastAssumption[] = [
   'no_growth',
@@ -33,14 +36,24 @@ export function forecast(state: GameState, months: number = BALANCE.finance.fore
   const income = taxIncome(computeStats(state), economy.taxRates);
   const taxes = income.R + income.C + income.I;
   const gambling = ordinanceIncome(state);
-  const upkeep = sumExpenses(operatingExpenses(state));
+  const aging = projectWear(state, months);
+  const base = sumExpenses(operatingExpenses(state));
+  const upkeepOf = (k: number): number => {
+    const wear = aging[k];
+    if (!wear || wear.size === 0) return base;
+    const buildings = state.buildings.map((b, at) => {
+      const p = wear.get(at);
+      return p ? { ...b, wear: p.wear, ...(p.ruin ? { state: 'abandoned' as const, abandonCause: 'explosion' as const } : {}) } : b;
+    });
+    return sumExpenses(operatingExpenses({ ...state, buildings }));
+  };
   const start = monthIndexOf(state.tick) * BALANCE.time.daysPerMonth;
   const rows: ForecastMonth[] = [];
   let funds = economy.funds;
   const loans = loansSchedule(economy.loans, months).rows;
   for (let k = 0; k < months; k++) {
     const { interest, principal } = loans[k] ?? { interest: 0, principal: 0 };
-    const operatingExpensesTotal = upkeep + interest;
+    const operatingExpensesTotal = upkeepOf(k) + interest;
     funds += taxes + gambling - operatingExpensesTotal - principal;
     rows.push({
       monthStartTick: start + k * BALANCE.time.daysPerMonth,

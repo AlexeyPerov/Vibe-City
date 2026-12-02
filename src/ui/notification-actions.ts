@@ -23,7 +23,7 @@ export type NotificationFix =
 /** Params that tell one cause of a key from another (a service, a stop reason, a waste cause, …). */
 const SUBJECT_PARAMS = ['service', 'reason', 'cause', 'risk', 'zone', 'items'] as const;
 /** One-off events: two of them are two pieces of news, never one cause. */
-const EVENT_KEYS: ReadonlySet<UiNotification['key']> = new Set(['fire_damaged', 'fire_extinguished', 'loan_repaid']);
+const EVENT_KEYS: ReadonlySet<UiNotification['key']> = new Set(['fire_damaged', 'fire_extinguished', 'loan_repaid', 'plant_exploded', 'utility_worn_out', 'utility_aging']);
 
 /**
  * Keys that are phases of one cause (P3-14): a strike that started and the same department back at work; the power
@@ -77,6 +77,7 @@ const STOPPED_FIX: Record<StoppedReason, () => NotificationFix> = {
   no_power: () => build(DEFAULT_POWER_KIND),
   no_water: () => build(DEFAULT_WATER_KIND),
   unfunded: () => budget('funding'),
+  worn_out: () => ({ kind: 'tool', tool: 'bulldoze', map: null, label: t.bulldoze }),
 };
 
 /** The most direct fix of a notification, `null` for news that asks for nothing. */
@@ -117,6 +118,9 @@ export function notificationFix(n: Pick<UiNotification, 'key' | 'params'>): Noti
     case 'high_risk':
       return build(p.risk === 'fire' ? 'fire_station' : 'police_station');
     case 'fire_damaged':
+    case 'plant_exploded':
+    case 'utility_worn_out':
+      // A ruin or a stopped plant is replaced by hand (P4-03, В2 «б»): bulldoze it, then build a new one.
       return { kind: 'tool', tool: 'bulldoze', map: null, label: t.bulldoze };
     case 'strike_started':
       // Police and fire strike over funding; schools and clinics over a shortage of places (P3-02).

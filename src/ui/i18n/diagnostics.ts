@@ -170,6 +170,7 @@ const stopReasons: Record<StoppedReason, string> = {
   no_power: `no power — its grid needs a working power plant with power to spare (a power line within ${BALANCE.networks.powerLine.reach} tiles connects one)`,
   no_water: `no water — it needs a pipe within ${BALANCE.networks.pipe.reach} tiles from a working water pump`,
   unfunded: 'its department is funded at 0%',
+  worn_out: 'it reached the end of its life — bulldoze it and build a new one',
 };
 
 /** Police strength as a whole number ("strength 142"). */
@@ -433,6 +434,10 @@ export const inspectorTexts = {
   shortage: (s: ShortageView): string =>
     `Shortage penalties at ${formatShare(s.factor)}: ${formatShare(s.ramp)} by population (0 below ${formatCount(RAMP.from)}, full from ${formatCount(RAMP.to)})`,
   abandonedFire: 'Burnt out in a local fire',
+  /** A ruin (P4-03, AP-30): no work, output or upkeep; it still conducts power. */
+  ruinExploded: 'Ruin: exploded at the end of its life. Bulldoze it and build a new one',
+  ruinSinkhole: 'Ruin: wrecked by a sinkhole. Bulldoze it and build a new one',
+  wornOut: 'Worn out: it reached the end of its life and stopped. Bulldoze it and build a new one',
 };
 
 // ---------------------------------------------------------------- city summary
@@ -449,6 +454,7 @@ const stoppedTitles: Record<StoppedReason, string> = {
   no_power: 'Civic buildings without power',
   no_water: 'Civic buildings without water',
   unfunded: 'Civic buildings unfunded',
+  worn_out: 'Worn-out buildings',
 };
 
 /** "A power plant", "Water pumps", "Power plants and water pumps": what `utility_not_working` is about. */
@@ -582,7 +588,9 @@ function problemTitle(p: CityProblem): string {
     case 'water_shortage':
       return (d.without ?? 0) > 0 ? 'Buildings without water' : 'Growth waits for water';
     case 'utility_not_working':
-      return p.reason === 'unfunded' ? `${utilityNames(d)} at 0% funding` : `${utilityNames(d)} without ${p.reason === 'no_power' ? 'power' : 'a road'}`;
+      return p.reason === 'unfunded' ? `${utilityNames(d)} at 0% funding`
+        : p.reason === 'worn_out' ? `${utilityNames(d)} worn out`
+        : `${utilityNames(d)} without ${p.reason === 'no_power' ? 'power' : 'a road'}`;
     case 'waste_unfunded':
       return 'Waste not collected: no funding';
     case 'waste_no_handling':
@@ -737,6 +745,7 @@ const stoppedRecovered: Record<StoppedReason, string> = {
   no_power: 'power for civic buildings',
   no_water: 'water for civic buildings',
   unfunded: 'funding of civic buildings',
+  worn_out: 'worn-out buildings',
 };
 
 /** What came back to normal, by the alert slot (`city-alerts.ts`). */

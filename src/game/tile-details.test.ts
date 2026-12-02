@@ -77,6 +77,13 @@ describe('describeTile', () => {
     expect(plant?.output?.capacity).toBe(6000);
     run(state, { type: 'setBuildingFunding', id: state.buildings.find((b) => b.kind === 'coal_plant')!.id, funding: 50 });
     expect(describeTile(state, 4, HIGHWAY_ROW + 2)?.building?.output).toMatchObject({ capacity: 3000, nominal: 6000, working: true });
+    // Halfway through its life (P4-03): 92 % of its output, as new 3 000 at this funding; condition and upkeep follow.
+    state.buildings.find((b) => b.kind === 'coal_plant')!.wear = 500_000;
+    const aged = describeTile(state, 4, HIGHWAY_ROW + 2)?.building;
+    expect(aged?.output).toMatchObject({ capacity: 2760, asNew: 3000, nominal: 6000 });
+    expect(aged?.wear).toMatchObject({ condition: 50, share: 0.5, output: 0.92, upkeep: 1.05, ended: false });
+    expect(aged?.upkeep).toBe(Math.round(COAL.upkeep * 0.5 * 1.05));
+    state.buildings.find((b) => b.kind === 'coal_plant')!.wear = 0;
 
     place(state, 'water_pump', 20, 20); // far from roads: no access, no power
     expect(describeTile(state, 20, 20)?.building).toMatchObject({

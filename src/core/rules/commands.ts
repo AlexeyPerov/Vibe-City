@@ -106,7 +106,13 @@ export type Command =
       w?: number;
       state?: BuildingState;
       variant?: number;
-    };
+    }
+  /**
+   * Debug only (P4-03, `cmd-debug.ts`): sets the share of life a plant or water building has used, in millionths
+   * (0..its end: 1 000 000 for a power plant, 1 100 000 for a water building) — for e2e, screenshots and fixture
+   * recipes. A power plant set to its end explodes at the next month close.
+   */
+  | { type: 'debugSetWear'; id: number; wear: number };
 
 export type CommandType = Command['type'];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;
@@ -132,6 +138,7 @@ const COMMAND_TYPES: Record<CommandType, true> = {
   repealOrdinance: true,
   undo: true,
   debugSpawnBuilding: true,
+  debugSetWear: true,
 };
 
 /**

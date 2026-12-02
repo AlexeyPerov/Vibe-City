@@ -81,6 +81,9 @@ For other tiles the panel shows:
 - **a public building**: whether it works and why not, its funding, its capacity, how much of the need
   in its reach it serves, and its upkeep; police, fire, schools, health and power plants have their own
   funding sliders here, and the strike of their department in words;
+- **a power plant or water building**: its output now and at 100 %, and its **condition** — the share of its
+  life left, the years left at today's load and funding, and what age has done to its output and upkeep;
+  a ruin says it exploded and how to replace it;
 - **a park**: how much it adds to the lots around it;
 - **a landfill tile**: how much it holds and when its zone can be removed.
 
@@ -126,7 +129,8 @@ notifications have a fix button that picks the tool and its map.
 
 Changes in the city are announced once per cause, not once per house. Examples: a service running out
 of places, buildings stopping, waste piling up, a fire, a deficit ahead. The month's end also reports a
-department going on strike and back to work, a rolling blackout and a loan paid off. A **new fire
+department going on strike and back to work, a rolling blackout, a loan paid off, a plant or water building
+at 25 % and 10 % condition, and one at the end of its life — exploded or stopped, with the bulldozer as its fix. A **new fire
 hotspot** is announced when it appears, not again while it lasts or when it comes back to the same place
 within six months. Other causes are not repeated while they last unless the number doubles, and their end
 is summed up in one "Back to normal".

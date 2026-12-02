@@ -111,6 +111,17 @@ then a water tower and a pump
 - A building that loses what its stage needs is abandoned or drops a stage. That happens after
   **6 months** without power or water, or **2 months** without a road.
 - Keep the coal plant away from homes: its smoke reaches 16 tiles.
+- **Plants and water buildings age.** Each has a life in years (wind turbine and water tower 100, gas, coal and
+  oil plants, the water pump and the treatment plant 75, the waste-to-energy plant 80). At full funding and a
+  load of about 80 % a year of play uses about a year of life; a busier grid ages it faster (up to twice as
+  fast at 110 % of its output), a quiet one much slower, and funding at 0 % ages it 10 % faster, 120 % 10 %
+  slower. As it ages its output falls and its upkeep grows: a coal plant at half its life gives 92 % for
+  105 % of the upkeep, at 90 % of its life 35 % for 185 %. The inspector shows its **condition** and the years
+  left; the city warns at 25 % and 10 % condition.
+- **At the end of its life** a gas, coal or oil plant or the waste-to-energy plant **explodes**: a ruin that gives
+  and costs nothing but still carries power. The wind turbine stops. A water building stops at 110 % of its life
+  (from 100 % it pumps 30 %). Replace it yourself: bulldoze the ruin or the old building (its usual demolition
+  price) and build a new one, which starts as new.
 
 | Plant | Price | Upkeep / month | Output a month | Air pollution |
 |---|---|---|---|---|

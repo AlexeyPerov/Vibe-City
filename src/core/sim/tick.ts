@@ -18,6 +18,7 @@ import { servicesSystem, socialSystem } from './social.ts';
 import { strikesSystem, type StrikeChange } from './strikes.ts';
 import { utilitiesSystem } from './utilities.ts';
 import { wasteSystem } from './waste.ts';
+import { wearSystem } from './wear.ts';
 
 /**
  * What the steps of one month close hand to each other (ARCHITECTURE proto-3 §5). Created by `stepTick` on
@@ -68,7 +69,9 @@ export interface SimSystem {
 /**
  * Fixed order of systems; a new system is one line here. Monthly, ARCHITECTURE proto-3 §5 (P3-11):
  * 1. growth — the month's summary (the snapshot is taken by `stepTick` before it);
- * 2. utilities — plants at their funding, the waste-to-energy plant at the `output` of last month's burning,
+ * 1b. wear — plants and water buildings age by their funding and the load of the last recompute (P4-03, DECISIONS
+ *    P4-D16); one at the end of its life explodes or stops; step 2 then shares the networks out at the new wear;
+ * 2. utilities — plants at their funding and wear, the waste-to-energy plant at the `output` of last month's burning,
  *    the rolling blackout of this month's number; its own shortage notifications;
  * 3. services — allocation of schools and health, education; then strikes start and end by this month's
  *    funding and load (P3-02, DECISIONS P3-D14): a strike scales the police and fire fields at once (crime and
@@ -86,6 +89,7 @@ export interface SimSystem {
  */
 export const SYSTEMS: readonly SimSystem[] = [
   growthSystem,
+  wearSystem,
   utilitiesSystem,
   servicesSystem,
   strikesSystem,

@@ -34,7 +34,8 @@ export function markerOf(
   shortages: readonly FacilityShortage[] = [],
   striking = false,
 ): MarkerKind | null {
-  if (status === 'construction') return null;
+  // A worn-out utility (P4-03) is no civic building: its look of age is P4-06's.
+  if (status === 'construction' || status === 'worn_out') return null;
   if (status !== 'working') return status;
   if (striking) return 'strike';
   if (shortages.length > 0) return shortages[0]!;

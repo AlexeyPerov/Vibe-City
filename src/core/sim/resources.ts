@@ -11,6 +11,7 @@ import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { monthIndexOf } from './clock.ts';
 import { fundingEffect, fundingOf, wholeUnits } from './funding.ts';
 import { ordinanceFactor } from './ordinances.ts';
+import { agedUnits, wearOutputFactor } from './wear.ts';
 
 export type Resource = 'power' | 'water';
 
@@ -53,15 +54,16 @@ export function producedBy(b: Pick<Building, 'kind'>): Resource | null {
  * What a producer gives its network of `resource` a month while it works (P3-10): a power plant its catalog output
  * (MWh) × the `output` curve of its own funding (AP-17: 50 % gives half, nothing above 100 %), whole MWh; the water
  * tower and pump their output (m³) × the same curve of the water department's level (AP-37); the waste-to-energy
- * plant its `output` MWh of this month — what it burnt last month (AP-16), its funding already in it. 0 for anything
- * else.
+ * plant its `output` MWh of this month — what it burnt last month (AP-16), its funding already in it. Each × its output
+ * by share of life (`wearOutputFactor`, `agedUnits`, P4-03). 0 for anything else.
  */
-export function producerSupply(state: GameState, b: Pick<Building, 'kind' | 'output' | 'funding'>, resource: Resource): number {
+export function producerSupply(state: GameState, b: Pick<Building, 'kind' | 'output' | 'funding' | 'wear'>, resource: Resource): number {
   if (producedBy(b) !== resource) return 0;
-  if (burnsWaste(b.kind)) return b.output;
+  const age = wearOutputFactor(b);
+  if (burnsWaste(b.kind)) return agedUnits(b.output, age);
   const spec = catalogSpec(b.kind);
   if (!spec?.output) return 0;
-  return wholeUnits(spec.output.amount, fundingEffect(spec.kind, fundingOf(state, b)));
+  return agedUnits(wholeUnits(spec.output.amount, fundingEffect(spec.kind, fundingOf(state, b))), age);
 }
 
 /** What the ordinances do to every consumer's use of `resource` now: Power / Water Conservation × 0.9 (P3-10). */

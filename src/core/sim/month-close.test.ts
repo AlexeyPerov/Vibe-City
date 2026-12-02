@@ -128,9 +128,10 @@ function spied(hooks: { before?: (name: string, state: GameState, month: MonthCl
 }
 
 describe('the order of the proto-3 close (ARCHITECTURE proto-3 §5, P3-11)', () => {
-  it('runs growth, utilities, services, strikes, waste, social, incidents, fields, economy, notifications', () => {
+  it('runs growth, wear (P4-03), utilities, services, strikes, waste, social, incidents, fields, economy, notifications', () => {
     expect(SYSTEMS.map((s) => s.name)).toEqual([
       'growth',
+      'wear',
       'utilities',
       'services',
       'strikes',

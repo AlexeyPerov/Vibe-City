@@ -72,6 +72,7 @@ const statuses: Record<FacilityStatus, string> = {
   no_power: 'no power',
   no_water: 'no water',
   unfunded: 'no funding',
+  worn_out: 'worn out',
 };
 
 const unserved: Record<UnservedReason, string> = {

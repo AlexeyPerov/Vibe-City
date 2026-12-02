@@ -21,6 +21,7 @@ import { hasRoadAccess } from './growth-rules.ts';
 import { isParkBuilding, workingParks } from './parks.ts';
 import { facilityStatus, serviceFacilities, servicePlaces, serviceRadius } from './services.ts';
 import { producerSupply } from './utilities.ts';
+import { agedUnits, wearOutputFactor } from './wear.ts';
 import { wasteCapacities, wastePlants } from './waste.ts';
 
 /** One department at one funding level. */
@@ -178,7 +179,7 @@ export function buildingFundingEffect(state: GameState, cmd: CommandOf<'setBuild
   if (issue) return issue;
   const b = state.buildingIndex.get(cmd.id)!;
   const kind = b.kind as PlaceableKind;
-  const after = { kind: b.kind, funding: cmd.funding ?? b.funding, fleetFunding: cmd.fleetFunding ?? b.fleetFunding };
+  const after = { ...b, funding: cmd.funding ?? b.funding, fleetFunding: cmd.fleetFunding ?? b.fleetFunding };
   const spec = placeableSpec(kind);
   const service = spec.service;
   const strike = service ? strikeFactor(state, service) : 1;
@@ -193,7 +194,7 @@ export function buildingFundingEffect(state: GameState, cmd: CommandOf<'setBuild
     capacity = servicePlaces(kind, after.funding, strike);
     radius = Math.round(serviceRadius(kind, after.fleetFunding) * 10) / 10;
   } else if (spec.class === 'utility' && spec.output) {
-    capacity = wholeUnits(spec.output.amount, fundingEffect(kind, after.funding));
+    capacity = agedUnits(wholeUnits(spec.output.amount, fundingEffect(kind, after.funding)), wearOutputFactor(b));
   } else {
     capacity = effectiveCapacity(spec.capacity, after.funding);
   }

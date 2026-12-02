@@ -38,8 +38,8 @@ npm run sim -- --strategy starter --seed 2026 --size 32 --years 0 --months 8 --n
 npm run sim -- --strategy starter --seed 2033 --size 32 --years 1 --months 3 --name "Fire Town" --save fixtures/saves/e2e-fire.json
 ```
 
-State hashes (P4-02): `demo-64` `7d65dec9033687ca`, `stress-64` `8bdbdfba81b844df`, `stress-128` `1f860cc9a1f9a246`,
-`e2e-start` `3ee51f0c84746102`, `e2e-fire` `5d605c6b556f7082`, `e2e-town-32` `e611be3b3ef57695`. Hashes of earlier
+State hashes (P4-03): `demo-64` `e646d9ec577799f4`, `stress-64` `94523aad3397dba5`, `stress-128` `5443182d04c57e60`,
+`e2e-start` `ae5d4ca0ca91efa9`, `e2e-fire` `3831ed9c492e4d6a`, `e2e-town-32` `cabf429a585afe32`. Hashes of earlier
 files are in the git history of this file.
 
 History of the recipes. P2-12 gave the planner the proto-2 player; `demo-64` is grown by the `demo` strategy so
@@ -89,7 +89,11 @@ below): the same town, 120 buildings, 600 residents. **P4-02** (water only throu
 water building, a shrinking radius when short; the planner lays pipes under its streets and joins every network to
 the main one) regrew every city by the same recipes: `demo-64` 23 795 residents and 2 103 buildings (222 KB),
 `stress-64` ~36 000, `stress-128` ~50 600; `e2e-fire` still burns house 153 at (25, 24). `e2e-town-32` gets pipes in
-its recipe, from the pump along its middle street and down the cross street (116 buildings, 624 residents).
+its recipe, from the pump along its middle street and down the cross street (116 buildings, 624 residents). **P4-03**
+(wear: plants and water buildings age by funding and load, their output falls and their upkeep grows; a plant at the end
+of its life explodes) regrew every city by the same recipes: `demo-64` 23 343 residents and 2 082 buildings,
+`stress-64` ~36 400, `stress-128` ~51 500 (2 981 buildings, 43 service buildings); no plant of any fixture is near its
+end. `e2e-fire` still burns house 153 at (25, 24); `e2e-town-32` is the same town (116 buildings, 624 residents).
 
 ## Recreating `e2e-town-32.json`
 

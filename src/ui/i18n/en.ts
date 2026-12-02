@@ -284,6 +284,17 @@ export const en = {
       `${formatCount(amount)} ${resource === 'power' ? 'MWh' : 'm³'}/month` + (amount < nominal ? ` (${formatCount(nominal)} at 100%)` : ''),
     working: 'Working',
     notWorking: 'Not working',
+    /** Wear of a plant or water building (P4-03): condition, years left at today's load and funding. */
+    condition: 'Condition',
+    conditionValue: (condition: number, yearsLeft: number | null, ended: boolean): string =>
+      `${formatCount(condition)}%` +
+      (ended ? ' — end of its life'
+      : yearsLeft === null ? ''
+      : yearsLeft < 1 ? ' — less than a year left'
+      : ` — about ${plural(Math.round(yearsLeft), 'year', 'years')} left`),
+    /** What age has done to its output and upkeep (P4-03), when it has done anything. */
+    wearEffect: (output: number, upkeep: number): string =>
+      `Output ${formatCount(Math.round(output * 100))}%, upkeep ${formatCount(Math.round(upkeep * 100))}% of a new one`,
     upkeep: 'Upkeep',
     perMonth: (money: string): string => `${money}/month`,
     uses: 'Uses',

@@ -16,9 +16,10 @@ import { notificationsSystem } from './notifications.ts';
 import { stepTick, SYSTEMS, type SimSystem } from './tick.ts';
 import { utilitiesSystem } from './utilities.ts';
 import { plannedCollection } from './waste.ts';
+import { wearSystem } from './wear.ts';
 
 /** The month close without growth: the city stays as it is, the money moves for real. */
-const FROZEN: readonly SimSystem[] = [utilitiesSystem, fieldsSystem, economySystem, notificationsSystem];
+const FROZEN: readonly SimSystem[] = [wearSystem, utilitiesSystem, fieldsSystem, economySystem, notificationsSystem];
 
 /** Houses, shops and industry next to the highway, utilities, a school, a park site and roads. */
 function town(): GameState {

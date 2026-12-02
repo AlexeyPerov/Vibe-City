@@ -73,7 +73,10 @@ dark in a blackout, the smoke of the working plants and parks kept and run-down;
 shows the parks below 60 % funding.
 
 The debug-only command `debugSpawnBuilding` (`__city.debugSpawn`) places any kind, civic buildings
-included, on free tiles for free: `npm run shots` uses it for its showcases.
+included, on free tiles for free: `npm run shots` uses it for its showcases. `debugSetWear`
+(`__city.debugSetWear(id, wear)`) sets how much of its life a plant or water building has used, in millionths
+(1,000,000 is the end of a power plant's life, 1,100,000 of a water building's); a power plant set to its end
+explodes at the next month close. Both are refused outside dev and `?debug=1`.
 
 ## Debug API
 

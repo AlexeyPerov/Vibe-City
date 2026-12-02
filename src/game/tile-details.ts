@@ -41,6 +41,7 @@ import { buildingUpkeepOf, roundMoney } from '../core/sim/finance.ts';
 import { isParkBuilding } from '../core/sim/parks.ts';
 import { facilityStatus } from '../core/sim/services.ts';
 import { consumptionFactor, consumptionOf, producerSupply } from '../core/sim/utilities.ts';
+import { wearInfo, type WearInfo } from '../core/sim/wear.ts';
 import type { GameState } from '../core/state.ts';
 import {
   buildingClassOf,
@@ -67,6 +68,8 @@ export interface UtilityOutput {
   capacity: number;
   /** Output a month at 100 % funding (the catalog's). */
   nominal: number;
+  /** Output a month at its funding if it were new (`wear` 0, P4-03): `capacity` over this is what age took. */
+  asNew: number;
   /** Producing now (a plant: road access and output, P4-01; a pump: on the road network with power from its grid). */
   working: boolean;
 }
@@ -105,8 +108,13 @@ export interface BuildingDetails {
   readyInDays: number | null;
   /** Months in a row without the requirements of its stage. */
   troubleMonths: number;
-  /** Abandoned by decline or by a local fire (P2-06); `none` otherwise. */
+  /** Abandoned by decline or by a local fire (P2-06), a ruin by an explosion (P4-03) or a sinkhole (P4-05); `none` otherwise. */
   abandonCause: Building['abandonCause'];
+  /**
+   * Plants and water buildings (P4-03): condition, output and upkeep factors by share of life, the load of its
+   * network, aging speed and years left; `null` for kinds without a life.
+   */
+  wear: WearInfo | null;
   /** R/C/I: services, indicators, backlog and density (P2-11); `null` for other kinds. */
   zoneInfo: ZoneDiagnostics | null;
   /** Service buildings and waste plants: status, funding, capacity and load (P2-11). */
@@ -229,7 +237,8 @@ function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsC
         const resource = spec.output.resource;
         const i = idx(world, b.x, b.y);
         const capacity = producerSupply(state, b, resource);
-        output = { resource, capacity, nominal: spec.capacity, working: active && capacity > 0 && world[resource][i] === 1 };
+        const asNew = producerSupply(state, { ...b, wear: 0 }, resource);
+        output = { resource, capacity, nominal: spec.capacity, asNew, working: active && capacity > 0 && world[resource][i] === 1 };
       }
     } else if (isParkBuilding(b)) {
       park = parkDiagnostics(state, b);
@@ -258,6 +267,7 @@ function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsC
     readyInDays: b.state === 'construction' ? Math.max(0, b.readyAt - state.tick) : null,
     troubleMonths: b.troubleMonths,
     abandonCause: b.abandonCause,
+    wear: wearInfo(state, b),
     zoneInfo,
     facility,
     park,
