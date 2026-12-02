@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { placeableSpec } from './config/civic.ts';
 import { cloneRng, fork, seedRng } from './rng.ts';
 import { demolitionCost } from './rules/cmd-bulldoze.ts';
-import { blankGame, HIGHWAY_ROW, newContext, stampBuilding, stampPlaceable } from './rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, newContext, stampBuilding, stampPlaceable, wire } from './rules/test-helpers.ts';
 import { getDevelopmentBlockers, growthChance } from './sim/blockers.ts';
 import { computeBudget, computeStats } from './sim/economy.ts';
 import { recomputeFields } from './sim/fields.ts';
@@ -24,7 +24,7 @@ describe('a 2×2 civic building is not a zone building (P2-00)', () => {
     stampBuilding(state, { kind: 'R', x: 11, y: HIGHWAY_ROW + 1, w: 2, h: 2, level: 3 });
     stampPlaceable(state, 'coal_plant', 5, HIGHWAY_ROW + 2);
     const school = withSchool ? stampPlaceable(state, 'primary_school', 11, HIGHWAY_ROW + 4) : null;
-    recomputeUtilities(state);
+    wire(state); // P4-01, P4-02: power lines and pipes, not the roads
     recomputeFields(state);
     return { state, school };
   }

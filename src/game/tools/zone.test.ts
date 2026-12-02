@@ -22,7 +22,7 @@ const drag = (sx: number, sy: number, ex: number, ey: number): ToolGesture => ({
   dragging: true,
 });
 
-function preview(state: GameState, id: ToolId, g: ToolGesture, options: ToolOptions = { zoneDensity: 'low' }) {
+function preview(state: GameState, id: ToolId, g: ToolGesture, options: ToolOptions = { zoneDensity: 'low', underground: false }) {
   const tool = TOOLS[id];
   const target = tool.target(state, g, options);
   const withCmd = { ...target, cmd: target.cmd! };
@@ -108,7 +108,7 @@ describe('industrial zoning: the pollution of its industry (UX review, Medium 2,
     run(state, { type: 'zone', zone: 'R', rect: { x: 2, y: HIGHWAY_ROW + 1, w: 6, h: 2 }, density: 'low' });
     for (const x of [2, 4, 6]) stampBuilding(state, { x, y: HIGHWAY_ROW + 1 });
     // High density: stage-3 industry (SC4 air 8 / 8, P3-08); stage 1 (2 / 4) would cost the homes under a point.
-    const p = preview(state, 'zone-i', drag(9, HIGHWAY_ROW + 1, 11, HIGHWAY_ROW + 2), { zoneDensity: 'high' });
+    const p = preview(state, 'zone-i', drag(9, HIGHWAY_ROW + 1, 11, HIGHWAY_ROW + 2), { zoneDensity: 'high', underground: false });
     const harm = p.info?.type === 'zone' ? p.info.harm : null;
     expect(harm).toEqual(industryHarm(state, p.result.affected, 'high'));
     expect(harm!.stage).toBe(3);
@@ -119,7 +119,7 @@ describe('industrial zoning: the pollution of its industry (UX review, Medium 2,
     expect(bands.flat().length).toBe(harm!.tiles.length);
     // Over existing industrial lots of another density: nothing new pollutes.
     run(state, { type: 'zone', zone: 'I', rect: { x: 9, y: HIGHWAY_ROW + 1, w: 3, h: 2 }, density: 'low' });
-    const denser = TOOLS['zone-i'].target(state, drag(9, HIGHWAY_ROW + 1, 11, HIGHWAY_ROW + 2), { zoneDensity: 'high' });
+    const denser = TOOLS['zone-i'].target(state, drag(9, HIGHWAY_ROW + 1, 11, HIGHWAY_ROW + 2), { zoneDensity: 'high', underground: false });
     const result = validateCommand(state, denser.cmd!);
     expect(result.affected.length).toBe(6);
     expect(TOOLS['zone-i'].inform!(state, { ...denser, cmd: denser.cmd! }, result)).toMatchObject({ harm: { tiles: [], homes: 0 } });

@@ -102,7 +102,8 @@ test('overlay buttons and the O key switch modes with a legend, without new mesh
   // O walks through the rest — the density map (P2-08), then the city maps of P2-11 — and back to none;
   // switching only recolours (no meshes, < a frame; the P2-11 maps also compute their data once).
   const maps = ['parks', 'police', 'fire', 'education', 'health', 'waste'] as const;
-  for (const mode of ['power', 'water', 'pollution', 'desirability', 'density', ...maps] as const) {
+  // P4-02: the Underground view after the water map.
+  for (const mode of ['power', 'water', 'underground', 'pollution', 'desirability', 'density', ...maps] as const) {
     await page.keyboard.press('o');
     await expect(legend).toHaveAttribute('data-mode', mode);
     await expect(page.getByTestId(`overlay-${mode}`)).toHaveAttribute('aria-pressed', 'true');
@@ -123,6 +124,8 @@ test('overlay buttons and the O key switch modes with a legend, without new mesh
       expect(v.overlay.patterned).toBe(0);
     }
     if (mode === 'pollution' || mode === 'desirability') expect(v.overlay.patterned).toBe(0);
+    // Underground: the pipes, their broken ones and what they water.
+    if (mode === 'underground') await expect(legend.locator('[data-key="pipe"]')).toBeVisible();
     // Density: low, medium, high and landfill.
     if (mode === 'density') await expect(legend.getByTestId('legend-item')).toHaveCount(4);
     await page.screenshot({ path: `test-results/shots/overlay-${mode}.png` });
@@ -231,6 +234,10 @@ test('a low-density house without water: the checklist names water and density, 
   await dragTiles(page, at(31, 1), at(33, 10));
   await selectTool(page, 'zone-i');
   await dragTiles(page, at(27, 1), at(29, 6));
+  // A pipe under the street (P4-02: water goes only through pipes); no pump on it yet.
+  await selectFamilyTool(page, 'water', 'pipe');
+  await dragTiles(page, at(30, 1), at(30, 11));
+  expect((await tileInfo(page, at(30, 5))).pipe).toBe(1);
   // A coal plant by the highway, far beyond its 16 tiles of smoke from the homes.
   await selectTool(page, 'place-coal_plant');
   await clickAt(page, at(50, -4));
@@ -257,7 +264,7 @@ test('a low-density house without water: the checklist names water and density, 
   expect(lines.slice(0, 4)).toEqual(['road:ok', 'power:ok', 'water:no_water', 'density:density_limit']);
   const checks = (await snapshot(page)).selected!.growth!.checks;
   expect(lines).toEqual(checks.map((c) => `${c.code}:${c.blocker?.code ?? 'ok'}`));
-  await expect(list.locator('[data-check="water"]')).toContainText('No water: no working water pump on its roads');
+  await expect(list.locator('[data-check="water"]')).toContainText('No water: no pipe from a working water pump within 6 tiles');
   await expect(list.locator('[data-check="density"]')).toContainText('Low density: stage 2 needs medium or high density');
   await expect(page.getByTestId('growth-missing')).toHaveText(`${checks.filter((c) => c.blocker).length} missing`);
   await page.getByTestId('info-panel').screenshot({ path: 'test-results/shots/inspector-checklist.png' });
@@ -277,10 +284,10 @@ test('a low-density house without water: the checklist names water and density, 
   await expect(panel).toHaveCount(0);
   expect(await snapshot(page)).toMatchObject({ tool: 'place-water_pump', overlay: 'water' });
 
-  // A pump by the highway, 3 tiles from the factories (P4-01: it pumps with power from their grid): water is there,
-  // and now the density is what the summary and the inspector name. The fix bar says so at once; leaving the tool
-  // brings the list back by itself (UX review Low 1).
-  const site = at(24, 2);
+  // A pump at the end of the pipe (P4-02: beside it by side, in the homes' power grid): water is there, and now the
+  // density is what the summary and the inspector name. The fix bar says so at once; leaving the tool brings the
+  // list back by itself (UX review Low 1).
+  const site = at(30, 12);
   await clickAt(page, site);
   expect((await tileInfo(page, site)).buildingInfo).toMatchObject({ kind: 'water_pump', state: 'active' });
   await expect(page.getByTestId('issue-fix')).toHaveAttribute('data-state', 'resolved');

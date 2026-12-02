@@ -168,7 +168,7 @@ export const SCALED_TERMS: readonly (keyof typeof termNames)[] = ['health', 'edu
 const stopReasons: Record<StoppedReason, string> = {
   no_road: 'no road to the highway within reach',
   no_power: `no power — its grid needs a working power plant with power to spare (a power line within ${BALANCE.networks.powerLine.reach} tiles connects one)`,
-  no_water: 'no water — it needs a water pump on its roads',
+  no_water: `no water — it needs a pipe within ${BALANCE.networks.pipe.reach} tiles from a working water pump`,
   unfunded: 'its department is funded at 0%',
 };
 
@@ -499,7 +499,7 @@ function shortageBody(p: CityProblem, what: 'power' | 'water'): string {
     supply === 0
       ? what === 'power'
         ? `There is no working ${producer} in their grid: draw a power line from a plant to them (roads carry no power), or build one.`
-        : `There is no working ${producer} on the roads (pumps need power).`
+        : `No pipe from a working ${producer} waters them: lay pipes from a pump (it needs power) within ${BALANCE.networks.pipe.reach} tiles of them.`
       : `${what === 'power' ? 'Plants' : 'Pumps'} supply ${formatAmount(supply)} ${unitOf(what)} a month; buildings use ${formatAmount(d.demand ?? 0)}.` +
         (what === 'power'
           ? (d.blackout ?? 0) > 0
@@ -508,7 +508,7 @@ function shortageBody(p: CityProblem, what: 'power' | 'water'): string {
               ? ' Some grids have no working plant: connect them with a power line.'
               : ''
           : (d.demand ?? 0) > supply
-            ? ' The farthest go dry first.'
+            ? ' The farthest from the pipes go dry first.'
             : '');
   return `${who.charAt(0).toUpperCase()}${who.slice(1)} ${network}`;
 }

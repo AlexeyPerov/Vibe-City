@@ -48,3 +48,45 @@ describe('ContextMapFollower', () => {
     expect(shown).toEqual(['power', 'water', 'none']);
   });
 });
+
+describe('the forced Underground view of the pipe tool (P4-02, answer 2a)', () => {
+  function follow(): { maps: OverlayMode[]; map: () => OverlayMode; to: (tool: Parameters<ContextMapFollower['onTool']>[0]) => void; set: (m: OverlayMode) => void } {
+    const f = new ContextMapFollower();
+    let current: OverlayMode = 'none';
+    const maps: OverlayMode[] = [];
+    const show = (m: OverlayMode): void => {
+      current = m;
+      maps.push(m);
+    };
+    f.onTool('inspect', current, show);
+    return { maps, map: () => current, to: (tool) => f.onTool(tool, current, show), set: (m) => (current = m) };
+  }
+
+  it('shows Underground over a map the player opened, and puts that map back after', () => {
+    const v = follow();
+    v.set('fire');
+    v.to('pipe');
+    expect(v.map()).toBe('underground');
+    v.to('road');
+    expect(v.map()).toBe('fire'); // the player's map, not the road's access map
+  });
+
+  it('without a map before it, none after it; a tool with a map of its own opens that one', () => {
+    const v = follow();
+    v.to('pipe');
+    expect(v.map()).toBe('underground');
+    v.to('inspect');
+    expect(v.map()).toBe('none');
+    v.to('pipe');
+    v.to('place-water_pump');
+    expect(v.map()).toBe('water');
+  });
+
+  it('a map the player picks while piping is theirs: it stays', () => {
+    const v = follow();
+    v.to('pipe');
+    v.set('pollution');
+    v.to('inspect');
+    expect(v.map()).toBe('pollution');
+  });
+});

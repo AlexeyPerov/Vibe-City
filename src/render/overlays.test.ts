@@ -190,7 +190,7 @@ describe('OverlayLayer', () => {
     for (let k = 0; k <= OVERLAY_KINDS.length; k++) overlays.cycle();
     off();
     overlays.cycle();
-    expect(seen).toEqual(['none', 'access', 'power', 'water', 'pollution', 'desirability', 'density', 'parks', 'police', 'fire', 'education', 'health', 'waste', 'none']);
+    expect(seen).toEqual(['none', 'access', 'power', 'water', 'underground', 'pollution', 'desirability', 'density', 'parks', 'police', 'fire', 'education', 'health', 'waste', 'none']);
     expect(overlays.mode).toBe('access');
     overlays.dispose();
   });

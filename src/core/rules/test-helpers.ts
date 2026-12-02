@@ -6,11 +6,12 @@ import { createWorldChange } from '../events.ts';
 import { recomputeFields } from '../sim/fields.ts';
 import { initialFunding } from '../sim/funding.ts';
 import { gridLabels, lineRoute } from '../sim/power-grid.ts';
+import { pipeRoute } from '../sim/water-grid.ts';
 import { recomputeUtilities } from '../sim/utilities.ts';
 import { createNewGame, type GameState } from '../state.ts';
 import { RoadType, type PlaceableKind, type TileIndex } from '../types.ts';
 import { addBuilding, type Building, type NewBuilding } from '../world/buildings.ts';
-import { PowerLineCode } from '../world/world.ts';
+import { PipeCode, PowerLineCode } from '../world/world.ts';
 import { applyCommand } from './apply.ts';
 import type { Command, ValidationResult } from './commands.ts';
 import type { ApplyContext } from './registry.ts';
@@ -96,13 +97,56 @@ export function stampPlant(state: GameState, x = 26, y = HIGHWAY_ROW - 4): Build
 }
 
 /**
- * Wires a test town (P4-01: power goes through lines, buildings and zones, never along roads): every power grid
+ * Wires a test town: `wirePower` (P4-01: power goes through lines, buildings and zones, never along roads) and
+ * `plumb` (P4-02: water only through pipes). The power half: every power grid
  * without a working plant gets a power line along `lineRoute` to the nearest powered grid, laid straight into the
  * layer (no command, no cost), then power and water are recomputed. Grids no route reaches stay as they are, and so
  * do the grids of the buildings in `apart` (a test's building meant to stand off every grid).
  * Returns the line tiles laid. Call it once the plants and zones of the town are in place.
  */
 export function wire(state: GameState, apart: readonly Pick<Building, 'x' | 'y'>[] = []): number {
+  return wirePower(state, apart) + plumb(state);
+}
+
+/**
+ * Plumbs a test town (P4-02: water goes only through pipes): a pipe under every road and the highway, then every water
+ * network joined to the main one (the most supply) along `pipeRoute`, laid straight into the layer (no command, no
+ * cost); power and water recomputed. Returns the pipe tiles laid.
+ */
+export function plumb(state: GameState): number {
+  const { world } = state;
+  let laid = 0;
+  for (let i = 0; i < world.road.length; i++) {
+    if (world.road[i] === RoadType.None || world.pipe[i] === PipeCode.Pipe) continue;
+    world.pipe[i] = PipeCode.Pipe;
+    laid += 1;
+  }
+  const failed = new Set<number>();
+  for (;;) {
+    recomputeUtilities(state);
+    const grids = state.stats.waterGrids;
+    if (grids.length <= 1) return laid;
+    let main = 1;
+    grids.forEach((g, k) => {
+      if (g.supply > (grids[main - 1]?.supply ?? 0)) main = k + 1;
+    });
+    const from = grids.findIndex((_, k) => k + 1 !== main && !failed.has(k + 1)) + 1;
+    if (from === 0) return laid;
+    const route = pipeRoute(state, from, (n) => n === main);
+    let added = 0;
+    for (const t of route ?? []) {
+      const i = t.y * world.width + t.x;
+      if (world.pipe[i] === PipeCode.Pipe) continue;
+      world.pipe[i] = PipeCode.Pipe;
+      added += 1;
+    }
+    if (added === 0) failed.add(from);
+    laid += added;
+  }
+}
+
+/** The power half of `wire`. */
+export function wirePower(state: GameState, apart: readonly Pick<Building, 'x' | 'y'>[] = []): number {
   let laid = 0;
   const failed = new Set<TileIndex>();
   for (;;) {

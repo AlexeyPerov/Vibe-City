@@ -26,7 +26,7 @@ export const firstStepsTexts = {
     jobs: 'Zone jobs',
     // P4-01: a plant and a line to the zones; short, so the row keeps one line beside its two buttons.
     power: 'Power your zones',
-    water: 'Build a water pump',
+    water: 'Water your zones',
     clock: 'Start the clock',
   } satisfies Record<FirstStepId, string>,
   /** Why, one line: under the next step, and the tooltip of the others. */
@@ -35,7 +35,7 @@ export const firstStepsTexts = {
     homes: `Residential (R) zones within ${accessRadius} tiles of a connected road bring residents.`,
     jobs: 'Residents need work: commercial (C) or industrial (I) zones near a connected road.',
     power: `Power reaches ${BALANCE.networks.powerLine.reach} tiles from a plant, a power line, a building or a zone: draw a line from the plant to your zones. Roads carry none. Without power nothing is built at all.`,
-    water: 'By a connected road too, and it needs power. Without water buildings stop at stage 1.',
+    water: `Pipes water ${BALANCE.networks.pipe.reach} tiles around them; nothing else carries water. A pump needs a road and power. Without water buildings stop at stage 1.`,
     clock: 'Builders come only while time runs: Space, or 1x–3x in the top bar.',
   } satisfies Record<FirstStepId, string>,
   doneHint: 'Done',
@@ -46,9 +46,11 @@ export const firstStepsTexts = {
     'zone-r': 'R',
     'zone-c': 'C',
     'zone-i': 'I',
-    [placeToolOf(DEFAULT_POWER_KIND)]: 'Power plant',
+    // Short: each open step's row keeps one line beside its buttons (P4-02: two each for power and water).
+    [placeToolOf(DEFAULT_POWER_KIND)]: 'Plant',
     'power-line': 'Line',
-    [placeToolOf(DEFAULT_WATER_KIND)]: 'Water pump',
+    pipe: 'Pipes',
+    [placeToolOf(DEFAULT_WATER_KIND)]: 'Pump',
     play: 'Play',
   } as Record<string, string>,
   playHint: 'Start the clock at normal speed (1x)',

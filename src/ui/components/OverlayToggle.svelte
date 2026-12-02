@@ -16,6 +16,7 @@
     access: 'road',
     power: 'power',
     water: 'water',
+    underground: 'pipe',
     pollution: 'smoke',
     desirability: 'heart',
     density: 'densityHigh',
@@ -35,7 +36,7 @@
 
   const mode = $derived(snapshot.current.overlay);
   /**
-   * A short window (UX review Medium 7): one Maps button showing the map that is on, and the twelve maps,
+   * A short window (UX review Medium 7): one Maps button showing the map that is on, and the thirteen maps,
    * named, in a popover beside it — the legend above and the demand bars below keep under the top bar.
    */
   const compact = new MediaQuery(COMPACT_HEIGHT_QUERY);

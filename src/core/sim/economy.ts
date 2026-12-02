@@ -48,7 +48,7 @@ export function computeStats(state: GameState): CityStats {
   const jobs = count.C + count.I;
   const workforce = Math.round(D.workforceShare * population);
   const employed = Math.min(workforce, jobs);
-  const { powerSupply, powerDemand, waterSupply, waterDemand, powerGrids } = state.stats;
+  const { powerSupply, powerDemand, waterSupply, waterDemand, powerGrids, waterGrids } = state.stats;
   return {
     population,
     jobsC: count.C,
@@ -63,6 +63,7 @@ export function computeStats(state: GameState): CityStats {
     waterSupply,
     waterDemand,
     powerGrids,
+    waterGrids,
   };
 }
 

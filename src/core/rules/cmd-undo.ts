@@ -5,7 +5,7 @@
 // reverses it like any command — validated (the same call the HUD's Undo button shows), applied at a
 // tick boundary, logged and replayed — and refunds the command's price, recomputed from BALANCE.
 //
-// Undoable: roads, power lines (P4-01), R/C/I and landfill zoning, density changes and every placed building
+// Undoable: roads, power lines (P4-01), pipes (P4-02: the pipes they laid go, broken ones come back broken), R/C/I and landfill zoning, density changes and every placed building
 // (utilities, parks, services, waste plants), also one that cleared zoned lots, trees and power lines (a zone or a
 // road takes a line off its tile; the undo puts it back). Not undoable: bulldoze and
 // dezone (a grown building cannot be brought back exactly), a placement that replaced buildings (its
@@ -45,7 +45,7 @@ import { footprintTiles, removeBuilding } from '../world/buildings.ts';
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import { DEFAULT_ZONE_DENSITY, setZone } from '../world/density.ts';
 import { landfillCellAt } from '../world/waste-store.ts';
-import { inBounds, PowerLineCode, type World } from '../world/world.ts';
+import { inBounds, PipeCode, PowerLineCode, type World } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { IssueList } from './area.ts';
 import { zoneChangeCost } from './cmd-density.ts';
@@ -60,23 +60,30 @@ import {
 } from './commands.ts';
 import type { CommandHandler } from './registry.ts';
 
-const UNDOABLE: ReadonlySet<CommandType> = new Set<CommandType>(['buildRoad', 'buildPowerLine', 'zone', 'zoneLandfill', 'setZoneDensity', 'placeBuilding']);
+const UNDOABLE: ReadonlySet<CommandType> = new Set<CommandType>(['buildRoad', 'buildPowerLine', 'buildPipe', 'zone', 'zoneLandfill', 'setZoneDensity', 'placeBuilding']);
 
 /** Whether an accepted `cmd` can be undone later (it gets a record when it applies). */
 export function isUndoableCommand(cmd: Command): cmd is UndoableCommand {
   return UNDOABLE.has(cmd.type);
 }
 
-/** Where the power line bit starts in a packed tile: above a tree of any Uint8 value. */
+/** Where the power line bit starts in a packed tile: above a tree of any Uint8 value; the pipe code (0–2) above it. */
 const LINE_UNIT = 64 * 256;
+const PIPE_UNIT = 2 * LINE_UNIT;
 
-/** A tile's zone, density code, tree and power line (P4-01) in one number (`UndoRecord.before`). */
-export function packTile(zone: number, density: number, tree: number, line = 0): number {
-  return zone + 8 * density + 64 * tree + LINE_UNIT * line;
+/** A tile's zone, density code, tree, power line (P4-01) and pipe (P4-02) in one number (`UndoRecord.before`). */
+export function packTile(zone: number, density: number, tree: number, line = 0, pipe = 0): number {
+  return zone + 8 * density + 64 * tree + LINE_UNIT * line + PIPE_UNIT * pipe;
 }
 
-export function unpackTile(packed: number): { zone: number; density: number; tree: number; line: number } {
-  return { zone: packed % 8, density: Math.floor(packed / 8) % 8, tree: Math.floor(packed / 64) % 256, line: Math.floor(packed / LINE_UNIT) };
+export function unpackTile(packed: number): { zone: number; density: number; tree: number; line: number; pipe: number } {
+  return {
+    zone: packed % 8,
+    density: Math.floor(packed / 8) % 8,
+    tree: Math.floor(packed / 64) % 256,
+    line: Math.floor(packed / LINE_UNIT) % 2,
+    pipe: Math.floor(packed / PIPE_UNIT),
+  };
 }
 
 /**
@@ -94,7 +101,7 @@ export function captureUndo(state: GameState, cmd: Command, validation: Validati
     cmd: JSON.parse(JSON.stringify(cmd)) as UndoableCommand,
     tick: state.tick,
     tiles,
-    before: tiles.map((i) => packTile(world.zone[i] ?? 0, world.density[i] ?? 0, world.tree[i] ?? 0, world.powerLine[i] ?? 0)),
+    before: tiles.map((i) => packTile(world.zone[i] ?? 0, world.density[i] ?? 0, world.tree[i] ?? 0, world.powerLine[i] ?? 0, world.pipe[i] ?? 0)),
     since: 0,
   };
   if (cmd.type === 'setZoneDensity') {
@@ -124,6 +131,8 @@ export function undoRefund(record: UndoRecord): number {
       return n * BALANCE.money.road.cost;
     case 'buildPowerLine':
       return n * BALANCE.networks.powerLine.cost;
+    case 'buildPipe':
+      return n * BALANCE.networks.pipe.cost;
     case 'zone':
       return zoneChangeCost(cmd.density ?? DEFAULT_ZONE_DENSITY, n);
     case 'setZoneDensity':
@@ -170,13 +179,14 @@ function recordIssue(state: GameState, value: unknown): string | null {
   if (n === 0 || !intArray(r.tiles, n, 0, size - 1) || new Set(r.tiles).size !== n) return 'action.tiles must be distinct map tiles';
   if (!intArray(r.before, n, 0)) return 'action.before must have one value per tile';
   for (const packed of r.before) {
-    const { zone, density, tree, line } = unpackTile(packed);
+    const { zone, density, tree, line, pipe } = unpackTile(packed);
     if (zone > MAX_ZONE_TYPE || densityOf(density) === null || isRciZone(zone) !== (density !== DensityCode.none)) {
       return 'action.before holds an impossible zone or density';
     }
     if (tree > BALANCE.map.treeVariants) return 'action.before holds an unknown tree';
     // A line lies only on bare land (P4-D05).
     if (line > PowerLineCode.Line || (line !== PowerLineCode.None && zone !== ZoneType.None)) return 'action.before holds an impossible power line';
+    if (pipe > PipeCode.Broken) return 'action.before holds an unknown pipe';
   }
   if (!isInt(r.since, 1, state.nextBuildingId)) return 'action.since must be a building id mark';
   const c = cmd as UndoableCommand;
@@ -200,6 +210,7 @@ function recordIssue(state: GameState, value: unknown): string | null {
     }
     case 'buildRoad':
     case 'buildPowerLine':
+    case 'buildPipe':
     case 'zoneLandfill':
       break;
   }
@@ -243,6 +254,13 @@ function worldIssues(state: GameState, record: UndoRecord, issues: IssueList): v
       for (const i of tiles) if (world.powerLine[i] !== PowerLineCode.Line) issues.tile('undo_changed', i);
       if (issues.toArray().length > 0) return;
       const b = builtNear(state, record, BALANCE.networks.powerLine.reach, 'chebyshev');
+      if (b) for (const i of footprintTiles(world, b)) issues.tile('undo_built', i);
+      return;
+    }
+    case 'buildPipe': {
+      for (const i of tiles) if (world.pipe[i] !== PipeCode.Pipe) issues.tile('undo_changed', i);
+      if (issues.toArray().length > 0) return;
+      const b = builtNear(state, record, BALANCE.networks.pipe.reach, 'chebyshev');
       if (b) for (const i of footprintTiles(world, b)) issues.tile('undo_built', i);
       return;
     }
@@ -338,6 +356,15 @@ export const undo: CommandHandler<CommandOf<'undo'>> = {
       case 'buildPowerLine':
         tiles.forEach((i, k) => restoreTile(world, i, before[k]!, dirty));
         afterMapEdit(state, ctx, { tiles, roads: false, buildings: false, conductors: true });
+        return;
+      case 'buildPipe':
+        // Only the pipes: the surface may have changed since (pipes lie under anything).
+        tiles.forEach((i, k) => {
+          world.pipe[i] = unpackTile(before[k]!).pipe;
+          markTileDirty(dirty, world, 'networks', i);
+          markTileDirty(dirty, world, 'overlays', i);
+        });
+        afterMapEdit(state, ctx, { tiles, roads: false, buildings: false, pipes: true });
         return;
       case 'zone':
       case 'zoneLandfill':

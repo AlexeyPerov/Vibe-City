@@ -100,10 +100,22 @@ function must(ok: boolean, what: string): void {
   if (!ok) throw new Error(`balance targets: ${what}`);
 }
 
+/**
+ * Takes an SC4 loan (steps of 5 000) when the funds fall short of `cost`: a scenario's purchase must not fail on the
+ * city's cash (P4-02: the pipes leave the mature cities poorer), and a loan is what a player would do.
+ */
+function affordWithLoan(ctx: StrategyContext, cost: number): void {
+  const { funds } = ctx.state.economy;
+  if (funds >= cost) return;
+  const { step, min, max } = BALANCE.loans;
+  const amount = Math.min(max, Math.max(min, Math.ceil((cost - funds) / step) * step));
+  run(ctx, { type: 'takeLoan', amount });
+}
+
 /** Dispatch that must succeed (scenario setup). */
 function run(ctx: StrategyContext, cmd: Parameters<StrategyContext['dispatch']>[0]): void {
   const r = ctx.dispatch(cmd);
-  must(r.ok, `${cmd.type} refused`);
+  must(r.ok, `${cmd.type} refused: ${JSON.stringify(r.issues)} ${JSON.stringify(cmd)}`);
 }
 
 /** The reasonable city of a seed: its 15 years and copies of the city at the branch months. */
@@ -384,7 +396,10 @@ export function loanScenario(seed: number): LoanResult {
   const debtAtEnd = p.months.at(-1)!.debt;
   const overpayment = borrowed > 0 ? round(interest / borrowed, 4) : 0;
   const due = draws.every((d) => d.month + BALANCE.loans.termMonths <= p.months.length);
-  const scheduledInterest = draws.reduce((a, d) => a + loanSchedule(newLoan(0, d.amount)).totalInterest, 0);
+  // Each loan's own schedule (two loans of one month are two schedules, not one of their sum: P4-02's stress cities
+  // take a bridge loan and an essential one in the same month).
+  const loans = p.session.commandLog.flatMap(({ cmd }) => (cmd.type === 'takeLoan' ? [cmd.amount] : []));
+  const scheduledInterest = loans.reduce((a, amount) => a + loanSchedule(newLoan(0, amount)).totalInterest, 0);
   return {
     draws,
     debtAtEnd,
@@ -449,6 +464,7 @@ export function allOrdinancesScenario(seed: number): AllOrdinancesResult {
         if (ctx.state.buildings.some((b) => b.kind === kind)) continue;
         const spot = freeSpot(ctx.state, kind);
         must(spot !== null, `no spot for a ${kind}`);
+        affordWithLoan(ctx, placeableSpec(kind).cost);
         run(ctx, { type: 'placeBuilding', kind, x: spot!.x, y: spot!.y });
         built.push(kind);
       }
@@ -523,6 +539,7 @@ export function wasteScenario(seed: number): WasteResult {
     0: (ctx) => {
       const spot = freeSpot(ctx.state, 'recycling_center');
       must(spot !== null, 'no spot for a recycling center');
+      affordWithLoan(ctx, placeableSpec('recycling_center').cost);
       run(ctx, { type: 'placeBuilding', kind: 'recycling_center', x: spot!.x, y: spot!.y });
     },
   });
@@ -541,6 +558,7 @@ export function wasteScenario(seed: number): WasteResult {
         const spot = freeSpot(ctx.state, 'waste_to_energy');
         must(spot !== null, 'no spot for a waste-to-energy plant');
         id = ctx.state.nextBuildingId;
+        affordWithLoan(ctx, placeableSpec('waste_to_energy').cost);
         run(ctx, { type: 'placeBuilding', kind: 'waste_to_energy', x: spot!.x, y: spot!.y });
         if (funding !== 100) run(ctx, { type: 'setBuildingFunding', id, funding });
       },

@@ -35,6 +35,8 @@ export const ICONS = {
   road: { stroke: ['M7.5 21L10 3', 'M16.5 21L14 3', 'M12 5.5v2.5', 'M12 11v2.5', 'M12 16.5V19'] },
   // P4-01: a lattice pylon with two cross-arms (the full art comes with P4-06, P4-07).
   powerLine: { stroke: ['M8 21L11 4h2l3 17', 'M5 7h14', 'M6.5 11h11', 'M9.5 14.5l5 3', 'M14.5 14.5l-5 3'] },
+  // P4-02: a pipe with a joint and a drop (the water pipe tool and the Underground view).
+  pipe: { stroke: ['M3 9h7v4h7', 'M3 13h3v4', 'M10 7v8', 'M17 11v4', 'M19 16.5c0 1.4-1 2.5-2 2.5s-2-1.1-2-2.5 2-4 2-4 2 2.6 2 4z'] },
   bulldoze: { stroke: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v5.5', 'M14 11v5.5'] },
   dezone: {
     stroke: [

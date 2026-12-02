@@ -140,13 +140,16 @@ describe('tile categories', () => {
     expect(tileCategory('power', world, 24, 5)).toBe('good');
   });
 
-  it('water: served, on the network without it, off the network (proto-3 roads until P4-02)', () => {
+  it('water (P4-02): watered by a working network, piped without water, no pipe within 6 tiles', () => {
     const state = blankGame();
     const { world } = state;
     place(state, 'coal_plant', 24, 5);
-    expect(tileCategory('water', world, 3, 6)).toBe('partial');
-    place(state, 'water_pump', 22, 5);
+    run(state, { type: 'buildPipe', path: Array.from({ length: 20 }, (_, k) => ({ x: 3 + k, y: 6 })) });
+    expect(tileCategory('water', world, 3, 6)).toBe('partial'); // piped, no pump
+    place(state, 'water_pump', 23, 6); // beside the pipe, beside the plant
     expect(tileCategory('water', world, 3, 6)).toBe('good');
+    expect(tileCategory('water', world, 3, 12)).toBe('good');
+    expect(tileCategory('water', world, 3, 13)).toBe('bad');
     expect(tileCategory('water', world, 3, 25)).toBe('bad');
   });
 });

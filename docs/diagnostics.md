@@ -7,7 +7,8 @@ How to find out why a city is stuck: maps, the inspector, City issues and notifi
 ## Maps
 
 **Overlays** (bottom left, `O` cycles them) show:
-- road access, power, water, air pollution, desirability and zone density;
+- road access, power, water, the Underground view (pipes and what they water), air pollution, desirability and
+  zone density;
 - in the second row, the city maps: parks, police, fire, schools, health and waste.
 
 A service map has two views, switched in its legend (the fire map has three):
@@ -27,7 +28,8 @@ Air pollution uses the scale of the plants: a coal plant's own tiles are 200.
 The power map shows power grids: a tile is teal where a grid with a working plant reaches it with power to
 spare (4 tiles from a plant, a power line, a building or a zone), amber where such a grid reaches it but has
 nothing to spare for it (a rolling blackout or no spare power), and vermilion where no powered grid reaches
-it — a district without a line to a plant is vermilion all over.
+it — a district without a line to a plant is vermilion all over. The water map reads the same way for pipes: teal
+watered, amber piped but dry (the network is short or has no working pump), vermilion with no pipe within 6 tiles.
 
 The waste map shows street waste above the harmless 4 units per building, and how full each landfill
 tile is. Every legend names its unit.

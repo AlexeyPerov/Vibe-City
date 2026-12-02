@@ -20,7 +20,9 @@
 //
 // Proto-4 (P4-01): power goes through lines, buildings and zones, never along roads. Each decision it joins every
 // power grid without a working plant to a powered one with the cheapest power line over free land (`lineRoute`:
-// roads are jumped). Where a dirty plant should stand, away from homes with a line, is P4-08's.
+// roads are jumped). Where a dirty plant should stand, away from homes with a line, is P4-08's. P4-02: water goes
+// only through pipes — once the city has a pump or tower it lays pipes under the streets of its blocks and joins every
+// water network to the main one (`pipeRoute`); saving on pipes is P4-08's.
 
 import { BALANCE } from '../../src/core/config/balance.ts';
 import { burnsWaste, defaultKindOf, kindsOf, placeableSpec, producesFor, serviceOfKind, utilityKindsOf } from '../../src/core/config/civic.ts';
@@ -36,6 +38,7 @@ import { footprintsDistance } from '../../src/core/sim/service-allocation.ts';
 import { allocateServices, servicePlaces, serviceCoverage, type CityServices } from '../../src/core/sim/services.ts';
 import { cityCrime } from '../../src/core/sim/social.ts';
 import { gridLabels, lineRoute } from '../../src/core/sim/power-grid.ts';
+import { pipeRoute, waterFieldOf } from '../../src/core/sim/water-grid.ts';
 import { producerSupply } from '../../src/core/sim/utilities.ts';
 import { cityGenerationMilli, wasteCapacities } from '../../src/core/sim/waste.ts';
 import type { GameState, PerZone } from '../../src/core/state.ts';
@@ -410,6 +413,7 @@ export class PlannerStrategy implements Strategy {
     this.#bridgeLoan(ctx);
     this.#funding(ctx);
     this.#connect(ctx);
+    this.#pipes(ctx);
     // A city short of power or water saves up for the plant first: nothing else is bought meanwhile.
     if (!this.#utility(ctx, 'power') || !this.#utility(ctx, 'water')) return;
     this.#landfill(ctx);
@@ -630,6 +634,54 @@ export class PlannerStrategy implements Strategy {
       if (!r.ok || !this.#canPayEssential(ctx, r.cost)) continue;
       ctx.dispatch(cmd);
       lines += 1;
+    }
+  }
+
+  /**
+   * Pipes (P4-02), once the city has a pump or tower: under every street of its blocks (a few streets a decision), and
+   * from every other water network to the main one (`pipeRoute`).
+   */
+  #pipes(ctx: StrategyContext): void {
+    const { state } = ctx;
+    if (!state.buildings.some((b) => producesFor(b.kind) === 'water')) return;
+    const { world } = state;
+    let laid = 0;
+    for (const [id] of this.#uses) {
+      if (laid >= MAX_PIPES_PER_DECISION) break;
+      for (const cmd of blockStreets(this.layout, this.layout.blocks[id]!, this.options.connected)) {
+        if (cmd.type !== 'buildRoad' || laid >= MAX_PIPES_PER_DECISION) continue;
+        const path = cmd.path.filter((t) => world.road[t.y * world.width + t.x] !== RoadType.None);
+        if (!path.some((t) => world.pipe[t.y * world.width + t.x] !== 1)) continue;
+        const pipe: Command = { type: 'buildPipe', path: cmd.path };
+        const r = ctx.preview(pipe);
+        if (!r.ok || !this.#canPayEssential(ctx, r.cost)) return;
+        ctx.dispatch(pipe);
+        laid += 1;
+      }
+    }
+    // Every network joined to the main one (the most supply): a pump feeds the whole city, and a district without one
+    // gets its water (AP-27 shrinks the radius only where a network is short).
+    const grids = state.stats.waterGrids;
+    if (!grids.some((g) => g.supply > 0)) return;
+    let main = 1;
+    grids.forEach((g, k) => {
+      if (g.supply > (grids[main - 1]?.supply ?? 0)) main = k + 1;
+    });
+    const { network, dist } = waterFieldOf(state);
+    const seen = new Set<number>([main]);
+    for (let i = 0; i < network.length && laid < MAX_PIPES_PER_DECISION; i++) {
+      const n = network[i]!;
+      if (dist[i] !== 0 || n === 0 || seen.has(n)) continue;
+      seen.add(n);
+      const g = grids[n - 1];
+      if (!g || (g.demand <= 0 && g.supply <= 0)) continue; // nothing to water and nothing to give
+      const route = pipeRoute(state, n, (m) => m === main);
+      if (!route || route.length === 0) continue;
+      const cmd: Command = { type: 'buildPipe', path: route };
+      const r = ctx.preview(cmd);
+      if (!r.ok || !this.#canPayEssential(ctx, r.cost)) continue;
+      ctx.dispatch(cmd);
+      laid += 1;
     }
   }
 
@@ -1033,6 +1085,8 @@ export class PlannerStrategy implements Strategy {
   }
 }
 
+/** Pipe paths the planner lays a decision (P4-02): streets of its blocks and joins of networks. */
+const MAX_PIPES_PER_DECISION = 12;
 /** Power lines the planner lays a decision (P4-01): the grids it joins are usually a district or two. */
 const MAX_LINES_PER_DECISION = 4;
 /** Unzoned landfill land the planner keeps claimed ahead (P3-09: a 6×6 block holds 10 800 units, months of a city's waste). */

@@ -45,6 +45,7 @@ export const TOOL_ICONS: Partial<Record<ToolId, IconName>> = {
   dezone: 'dezone',
   landfill: 'landfill',
   'power-line': 'powerLine',
+  pipe: 'pipe',
   ...Object.fromEntries(PLACEABLE_KINDS.map((k) => [placeToolOf(k), KIND_ICONS[k]])),
 };
 

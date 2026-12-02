@@ -33,7 +33,7 @@ function district() {
 
 function brush(state: ReturnType<typeof blankGame>, g: ToolGesture, density: ZoneDensity) {
   const tool = TOOLS.density;
-  const target = tool.target(state, g, { zoneDensity: density });
+  const target = tool.target(state, g, { zoneDensity: density, underground: false });
   const withCmd = { ...target, cmd: target.cmd! };
   const result = validateCommand(state, withCmd.cmd);
   return describePreview(state.world, 'density', g.dragging ? 'drag' : 'hover', withCmd, result, tool.inform?.(state, withCmd, result) ?? null);

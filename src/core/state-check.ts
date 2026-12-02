@@ -7,6 +7,7 @@ import { BALANCE } from './config/balance.ts';
 import { catalogSpec, placeableSpec } from './config/civic.ts';
 import { ledgerIssue, loanIssue, monthReportIssue } from './contracts.ts';
 import { labelGrids } from './sim/power-grid.ts';
+import { waterField } from './sim/water-grid.ts';
 import { isTaxRate } from './sim/taxes.ts';
 import type { GameState } from './state.ts';
 import { fundingMax, isFundingLevel } from './state.ts';
@@ -171,11 +172,12 @@ export function economyV3Issue(state: GameState): string | null {
  * the waste store. `null` when it all holds.
  */
 /**
- * The power grids of the stats (P4-01): one `{ supply, demand }` of finite numbers ≥ 0 per grid, and as many grids
- * as the conductors of the world make — the tile labels are derived from them on load.
+ * The power grids (P4-01) or water networks (P4-02) of the stats: one `{ supply, demand }` of finite numbers ≥ 0 per
+ * grid, and as many as the conductors (pipes and water buildings) of the world make — the tile labels are derived from
+ * them on load.
  */
-export function powerGridsIssue(state: GameState): string | null {
-  const grids: unknown = state.stats.powerGrids;
+export function powerGridsIssue(state: GameState, key: 'powerGrids' | 'waterGrids' = 'powerGrids'): string | null {
+  const grids: unknown = state.stats[key];
   if (!Array.isArray(grids)) return 'expected an array';
   for (let k = 0; k < grids.length; k++) {
     const g = grids[k] as Partial<Record<string, unknown>> | null;
@@ -185,8 +187,9 @@ export function powerGridsIssue(state: GameState): string | null {
       if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return `[${k}].${key}: expected a finite number ≥ 0`;
     }
   }
-  const count = labelGrids(state.world).count;
-  if (grids.length !== count) return `expected ${count} grids for the conductors of the map, got ${grids.length}`;
+  const count = key === 'powerGrids' ? labelGrids(state.world).count : waterField(state).count;
+  const what = key === 'powerGrids' ? 'the conductors of the map' : 'the pipes and water buildings of the map';
+  if (grids.length !== count) return `expected ${count} grids for ${what}, got ${grids.length}`;
   return null;
 }
 
@@ -201,6 +204,8 @@ export function stateIssue(state: GameState): string | null {
   }
   const grids = powerGridsIssue(state);
   if (grids) return `state.stats.powerGrids: ${grids}`;
+  const water = powerGridsIssue(state, 'waterGrids');
+  if (water) return `state.stats.waterGrids: ${water}`;
   const funding = fundingIssue(state.economy.funding);
   if (funding) return `state.economy.funding: ${funding}`;
   const finance = financeIssue(state);

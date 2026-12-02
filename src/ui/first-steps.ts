@@ -88,6 +88,10 @@ export const FIRST_STEP_ACTIONS: Record<FirstStepId, readonly FirstStepAction[]>
     { kind: 'tool', tool: placeToolOf(DEFAULT_POWER_KIND) },
     { kind: 'tool', tool: 'power-line' },
   ],
-  water: [{ kind: 'tool', tool: placeToolOf(DEFAULT_WATER_KIND) }],
+  // P4-02: a pump, then pipes to the zones.
+  water: [
+    { kind: 'tool', tool: placeToolOf(DEFAULT_WATER_KIND) },
+    { kind: 'tool', tool: 'pipe' },
+  ],
   clock: [{ kind: 'play' }],
 };

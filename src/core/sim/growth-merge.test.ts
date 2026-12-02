@@ -102,7 +102,7 @@ describe('merge squares', () => {
     setDesirability(state, G.levelThreshold.R.big, 5, 5, 1, 2);
     setDesirability(state, G.levelThreshold.R.big, 4, 6);
     pinDemand(state, { R: G.merge.minDemand - 1 });
-    state.stats.waterDemand = state.stats.waterSupply - 1;
+    for (const g of state.stats.waterGrids) if (g.supply > 0) g.demand = g.supply - 1; // P4-02: the network's spare
     const extraWater = BALANCE.consumption.water.R.big - 4 * BALANCE.consumption.water.R[3];
     expect(checkMergeSquare(state, 'R', 4, 5)).toEqual([
       { code: 'low_desirability', value: G.levelThreshold.R.big - 1, required: G.levelThreshold.R.big },

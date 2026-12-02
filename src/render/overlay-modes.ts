@@ -29,8 +29,10 @@ export type { MapKind, MapView } from '../core/sim/maps.ts';
 /**
  * Overlay modes in the order the `O` key cycles through them (after `none`). `density` (P2-08): the
  * zone's colour, stronger the denser the zone, landfill brown; then the maps of P2-11 (`MAP_KINDS`).
+ * `underground` (P4-02, answer B5 "b"): the view under the ground — the pipes over the watered tiles, the surface
+ * dimmed (`UNDERGROUND_DIM`); proto-6 lays the subway there too.
  */
-export const OVERLAY_KINDS = ['access', 'power', 'water', 'pollution', 'desirability', 'density', ...MAP_KINDS] as const;
+export const OVERLAY_KINDS = ['access', 'power', 'water', 'underground', 'pollution', 'desirability', 'density', ...MAP_KINDS] as const;
 export type OverlayKind = (typeof OVERLAY_KINDS)[number];
 export type OverlayMode = 'none' | OverlayKind;
 
@@ -337,9 +339,17 @@ export const LANDFILL_RAMP: readonly RampStop[] = [
   { at: 100, color: 0x5e3b14, alpha: 0.82 },
 ];
 
-/** A legend entry: `key` is a category, a density level or a map key, labelled by i18n. */
+/** The pipes of the Underground view (P4-02): whole and broken (a burst, P4-05). */
+export type PipeLegendKey = 'pipe' | 'pipe_broken';
+export const PIPE_COLOR = 0x2a4fd0;
+export const PIPE_BROKEN_COLOR = 0xe04a2a;
+export const PIPE_ALPHA = 0.9;
+/** What is left of the surface under an untinted tile of the Underground view: the city steps far back. */
+export const UNDERGROUND_DIM = 0.35;
+
+/** A legend entry: `key` is a category, a density level, a map key or a pipe, labelled by i18n. */
 export interface LegendItem {
-  key: OverlayCategory | DensityLevel | MapLegendKey;
+  key: OverlayCategory | DensityLevel | MapLegendKey | PipeLegendKey;
   color: string;
   /** The pattern the map draws over the colour (P2-D59); the swatch shows it too. */
   pattern: TilePattern;
@@ -425,6 +435,22 @@ export function overlayLegend(mode: OverlayKind, chosen: MapView = 'coverage'): 
   if (mode === 'pollution' || mode === 'desirability') {
     return { sections: [mode === 'pollution' ? scale(mode, POLLUTION_RAMP, POLLUTION_FULL, true) : scale(mode, DESIRABILITY_RAMP, 100)] };
   }
+  if (mode === 'underground') {
+    // The pipes, then what they water: teal with water, amber in reach without it (a shrunk radius, no pump).
+    return {
+      sections: [
+        {
+          kind: 'categories',
+          items: [
+            { key: 'pipe', color: cssColor(PIPE_COLOR), pattern: 'none' },
+            { key: 'pipe_broken', color: cssColor(PIPE_BROKEN_COLOR), pattern: 'stripes' },
+            { key: 'good', color: cssColor(CATEGORY_COLORS.good), pattern: 'none' },
+            { key: 'partial', color: cssColor(CATEGORY_COLORS.partial), pattern: 'none' },
+          ],
+        },
+      ],
+    };
+  }
   if (mode === 'density') {
     // Swatches in the residential hue; the hint says the hue follows the zone.
     const list: LegendItem[] = DENSITY_COLORS.R.map((color, k) => ({ key: DENSITY_LEVELS[k]!, color: cssColor(color), pattern: 'none' }));
@@ -484,14 +510,33 @@ export function tileCategory(mode: 'access' | 'power' | 'water', world: World, x
     if (world.access[i] === 1) return 'good';
     return unconnectedRoadNear(world, { x, y, w: 1, h: 1 }) ? 'partial' : 'bad';
   }
-  if (mode === 'power') {
-    // The layer says it (P4-01, `PowerCode`): power or a powered grid with power to spare within 4 tiles; a powered
-    // grid within reach that has none for it (no spare, a rolling blackout); no powered grid within reach.
-    const code = world.power[i];
-    return code === PowerCode.On ? 'good' : code === PowerCode.Short ? 'partial' : 'bad';
+  // The layer says it (`PowerCode` P4-01, `WaterCode` P4-02): power or water there, or a powered grid / a working
+  // network with some to spare within reach; in reach but none for it (no spare, a rolling blackout, a shrunk radius,
+  // a network without a pump); nothing within reach.
+  const code = world[mode][i];
+  return code === PowerCode.On ? 'good' : code === PowerCode.Short ? 'partial' : 'bad';
+}
+
+/**
+ * RGBA of tile i of the Underground view (P4-02) into out[o..o+3]: a pipe in its colour (a broken one striped), else
+ * the water layer as the water map shows it, untinted out of reach. Returns the pattern code.
+ */
+export function undergroundTileColor(world: World, i: number, out: Float32Array, o: number): number {
+  const pipe = world.pipe[i] ?? 0;
+  if (pipe !== 0) {
+    writeRgb(pipe === 1 ? PIPE_COLOR : PIPE_BROKEN_COLOR, out, o);
+    out[o + 3] = PIPE_ALPHA;
+    return pipe === 1 ? NO_PATTERN : CATEGORY_PATTERN_CODES.bad;
   }
-  if (world.water[i] === 1) return 'good';
-  return world.access[i] === 1 ? 'partial' : 'bad';
+  const code = world.water[i];
+  if (code !== PowerCode.On && code !== PowerCode.Short) {
+    out[o] = out[o + 1] = out[o + 2] = out[o + 3] = 0;
+    return NO_PATTERN;
+  }
+  const category: OverlayCategory = code === PowerCode.On ? 'good' : 'partial';
+  writeRgb(CATEGORY_COLORS[category], out, o);
+  out[o + 3] = isCityTile(world, i) ? CITY_ALPHA : LAND_ALPHA[category];
+  return NO_PATTERN;
 }
 
 /** Writes 0..1 RGB of a 0xRRGGBB colour to out[o..o+2]. */
@@ -590,6 +635,7 @@ export function overlayTileColor(
   const i = y * world.width + x;
   if (isMapKind(mode)) return mapTileColor(data && data.kind === mode ? data : null, world, i, out, o);
   if (mode === 'density') return densityTileColor(world, i, out, o);
+  if (mode === 'underground') return undergroundTileColor(world, i, out, o);
   if (mode === 'pollution') {
     rampColor(POLLUTION_RAMP, world.pollution[i] ?? 0, out, o);
     return NO_PATTERN;

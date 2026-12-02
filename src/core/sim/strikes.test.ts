@@ -6,7 +6,7 @@ import type { SimEvent } from '../events.ts';
 import { hashState } from '../hash.ts';
 import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 import type { Command } from '../rules/commands.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant, wire } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { SERVICE_KINDS, type ServiceKind } from '../types.ts';
 import { isMonthStart, monthIndexOf } from './clock.ts';
@@ -39,7 +39,7 @@ function town(seed: number): GameState {
   stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
   stampPlaceable(state, 'police_station', 0, ROW);
   for (let x = 4; x < 20; x++) stampBuilding(state, { kind: 'R', x, y: ROW, level: 2 });
-  recomputeUtilities(state);
+  wire(state); // P4-01, P4-02: power lines and pipes, not the roads
   return state;
 }
 
@@ -247,7 +247,7 @@ describe('schools and health strike over the places grade', () => {
     stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
     const clinic = stampPlaceable(state, 'clinic', 0, ROW);
     for (let x = 2; x < 26; x++) for (let y = ROW; y < ROW + 3; y++) stampBuilding(state, { kind: 'R', x, y, level: 3 });
-    recomputeUtilities(state);
+    wire(state); // P4-01, P4-02: power lines and pipes, not the roads
     // Staff at 20 %: 100 places for the patients of ~70 homes (6 each) — a grade near 1, a strike likely soon.
     run(state, { type: 'setBuildingFunding', id: clinic.id, funding: 20 });
     expect(placesGradeOf(state, 'health')).toBeLessThan(2);

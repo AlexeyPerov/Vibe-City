@@ -83,7 +83,7 @@ test('resource outage: bulldozed water buildings leave homes, schools and clinic
   /** Schools and clinics without water on their tile (the network's answer, which `facilityShortages` reads). */
   const dry = async (): Promise<Placed[]> => {
     const out: Placed[] = [];
-    for (const b of civic) if ((await tileInfo(page, b)).water === 0) out.push(b);
+    for (const b of civic) if ((await tileInfo(page, b)).water !== 1) out.push(b); // P4-02: 2 is piped but dry
     return out;
   };
   expect(await dry()).toEqual([]);
@@ -190,11 +190,14 @@ test('service overload: clinics cut to 70% funding run out of places; full fundi
   // runs out is found after the cut (P3-10: in the regrown demo city the calm clinics keep less than half their places
   // of need within the halved radius at 50 %, hence the cut to 70 %).
   const calmOnes: Placed[] = [];
+  /** Places a calm clinic has beyond the need in its reach at 120 %: the one with the most gets back to calm first. */
+  const room = new Map<Placed, number>();
   for (const h of await buildingsOfKind(page, 'clinic')) {
     await inspect(page, h);
     const f = (await snapshot(page)).selected!.building!.facility!;
     if (f.overloaded || (f.demandInReach ?? 0) <= f.nominal / 2) continue;
     calmOnes.push(h);
+    room.set(h, f.nominal - (f.demandInReach ?? 0));
     await expect(page.getByTestId('info-overloaded')).toHaveCount(0);
     await expect(page.getByTestId('info-grade')).toContainText('5.0 of 5');
   }
@@ -215,7 +218,9 @@ test('service overload: clinics cut to 70% funding run out of places; full fundi
   await expect(page.getByTestId('service-health-unserved').locator('[data-reason="over_capacity"]')).toContainText(count(half.unserved.over_capacity));
   await closeServices(page);
   let calm: Placed | null = null;
-  for (const h of calmOnes) {
+  // Of the calm clinics that run out at the cut, the one with the most room at 120 % (P4-02's demo city: some calm
+  // ones run out again a month after the restore as the city grows).
+  for (const h of [...calmOnes].sort((a, b) => (room.get(b) ?? 0) - (room.get(a) ?? 0))) {
     await inspect(page, h);
     if ((await snapshot(page)).selected!.building!.facility!.overloaded) {
       calm = h;

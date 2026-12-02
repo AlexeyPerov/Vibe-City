@@ -10,7 +10,7 @@ import { annuityPayment, emptyExpenses, ledgerClosing, loanInterest, loanPrincip
 import type { CityStats, EconomyState, GameState, PerZone } from '../state.ts';
 import { RoadType, STAGE_KEYS, ZONE_KEYS, ZoneType, type BuildingKind, type StageKey, type ZoneKey } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
-import { PowerLineCode } from '../world/world.ts';
+import { PipeCode, PowerLineCode } from '../world/world.ts';
 import { fundingOf } from './funding.ts';
 import { ordinanceUpkeep } from './ordinances.ts';
 import { collectionFeeUpkeep } from './waste.ts';
@@ -142,6 +142,28 @@ export const powerLineUpkeep: UpkeepSource = (state, add) => {
   if (tiles > 0) add({ line: 'power', amount: powerLineUpkeepOf(state, tiles) });
 };
 
+/** Pipe tiles of the city, whole or broken (P4-02). */
+export function countPipeTiles(state: GameState): number {
+  const { pipe } = state.world;
+  let tiles = 0;
+  for (let i = 0; i < pipe.length; i++) if (pipe[i] !== PipeCode.None) tiles += 1;
+  return tiles;
+}
+
+/** The exact monthly upkeep of `tiles` pipe tiles: 0.10 a tile × the water department's level / 100 (P4-02). */
+export function pipeUpkeepOf(state: GameState, tiles: number): number {
+  return exactUpkeepAtFunding(tiles * BALANCE.networks.pipe.upkeep, state.economy.funding.water);
+}
+
+/**
+ * Pipes (GAME_DESIGN proto-4 §1, §10): `networks.pipe.upkeep` (0.10, BALANCE §4, §15 P) per tile, whole or broken,
+ * scaled by the water department's level — pipes have no funding of their own (P4-D07); one item of the water line.
+ */
+export const pipeUpkeep: UpkeepSource = (state, add) => {
+  const tiles = countPipeTiles(state);
+  if (tiles > 0) add({ line: 'water', amount: pipeUpkeepOf(state, tiles) });
+};
+
 /** Landfill tiles of the city (any contents). */
 export function countLandfillTiles(state: GameState): number {
   const { zone } = state.world;
@@ -162,11 +184,11 @@ export const landfillUpkeep: UpkeepSource = (state, add) => {
 
 /**
  * Everything the monthly expenses consist of. A system with standing costs of its own adds one source
- * here (P3-04 the ordinances in force, `ordinanceUpkeep`; P4-01 power lines, `powerLineUpkeep`; P3-09 the collection fee, `collectionFeeUpkeep` —
+ * here (P3-04 the ordinances in force, `ordinanceUpkeep`; P4-01 power lines, `powerLineUpkeep`; P4-02 pipes, `pipeUpkeep`; P3-09 the collection fee, `collectionFeeUpkeep` —
  * waste.ts, a hoisted function: the import cycle is safe); the close, the inspector and the forecast all read
  * this list.
  */
-export const UPKEEP_SOURCES: readonly UpkeepSource[] = [roadUpkeep, powerLineUpkeep, buildingUpkeep, landfillUpkeep, collectionFeeUpkeep, ordinanceUpkeep];
+export const UPKEEP_SOURCES: readonly UpkeepSource[] = [roadUpkeep, powerLineUpkeep, pipeUpkeep, buildingUpkeep, landfillUpkeep, collectionFeeUpkeep, ordinanceUpkeep];
 
 /**
  * The month's upkeep by line before rounding: every item of every source at the current funding, summed

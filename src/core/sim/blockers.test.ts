@@ -164,7 +164,8 @@ describe('getDevelopmentBlockers: buildings', () => {
     place(state, 'water_pump', 22, 5);
     expect(getDevelopmentBlockers(state, 3, 6)).toEqual([]);
     expect(growthReport(state, 3, 6).troubleLimit).toBeNull();
-    state.stats.waterDemand = state.stats.waterSupply;
+    // P4-02: spare water is the network's.
+    for (const g of state.stats.waterGrids) g.demand = g.supply;
     // The extra of stage 3 over stage 2 (P3-10: stage 2 already draws water).
     const extra = BALANCE.consumption.water.R[3] - BALANCE.consumption.water.R[2];
     expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'water_shortage', value: 0, required: extra, stage: 3 }]);

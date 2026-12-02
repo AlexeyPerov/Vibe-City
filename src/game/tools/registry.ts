@@ -3,7 +3,8 @@
 // toolbar button and one hotkey per family, a palette of its kinds above the toolbar while one of them is
 // in use. P3-13: eight families — police, fire, education, health, parks, power, water, waste — with every
 // kind of the catalog (one tool per kind, `place-<kind>`). P4-01: the power family starts with the power line, as
-// waste starts with the landfill; its button still picks the plant first (a city starts with one).
+// waste starts with the landfill; its button still picks the plant first (a city starts with one). P4-02: the water
+// family starts with the pipe the same way.
 //
 // Keys (KeyboardEvent.code, layout-independent; an event without a code is matched by its key, as on a
 // US layout — `keyCodeOf` in input.ts). The camera and game keys of input.ts are W A S D, the arrows,
@@ -17,6 +18,7 @@ import { dezoneTool } from './dezone.ts';
 import { inspectTool } from './inspect.ts';
 import { landfillTool } from './landfill.ts';
 import { PLACE_TOOLS } from './place.ts';
+import { pipeTool } from './pipe.ts';
 import { powerLineTool } from './power-line.ts';
 import { roadTool } from './road.ts';
 import { kindOfTool, placeToolOf, type Tool, type ToolId } from './types.ts';
@@ -68,6 +70,7 @@ function familyTools(id: ToolFamily): ToolId[] {
   // Waste: the landfill zone first, then its plants; power: the power line first, then the plants (P4-01).
   if (id === 'waste') return ['landfill', ...kinds];
   if (id === 'power') return ['power-line', ...kinds];
+  if (id === 'water') return ['pipe', ...kinds];
   return kinds;
 }
 
@@ -90,6 +93,7 @@ export const TOOL_DEFS: readonly ToolDef[] = [
   { tool: densityTool, hotkey: '5', codes: ['Digit5', 'Numpad5'] },
   { tool: landfillTool, hotkey: FAMILY_KEY.waste, codes: [] },
   { tool: powerLineTool, hotkey: FAMILY_KEY.power, codes: [] },
+  { tool: pipeTool, hotkey: FAMILY_KEY.water, codes: [] },
   ...PLACE_TOOLS.map((tool) => ({ tool, hotkey: FAMILY_KEY[placeableSpec(kindOfTool(tool.id)!).role], codes: [] })),
 ];
 

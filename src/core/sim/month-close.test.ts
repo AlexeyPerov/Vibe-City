@@ -9,7 +9,7 @@ import { massReportIssue } from '../contracts.ts';
 import type { SimEvent } from '../events.ts';
 import { hashState } from '../hash.ts';
 import type { Command } from '../rules/commands.ts';
-import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding, stampPlaceable, stampPlant, wire } from '../rules/test-helpers.ts';
 import { validateCommand } from '../rules/validate.ts';
 import type { GameState } from '../state.ts';
 import { isCivicKind, ZoneType } from '../types.ts';
@@ -39,7 +39,7 @@ function town(): GameState {
   stampPlaceable(state, 'primary_school', 2, ROW);
   for (let x = 4; x <= 16; x++) stampBuilding(state, { kind: 'R', x, y: ROW, level: 2 });
   for (let x = 4; x <= 10; x++) stampBuilding(state, { kind: 'C', x, y: ROW + 1 });
-  recomputeUtilities(state);
+  wire(state); // P4-01, P4-02: power lines and pipes, not the roads
   return state;
 }
 
@@ -151,7 +151,7 @@ describe('the order of the proto-3 close (ARCHITECTURE proto-3 §5, P3-11)', () 
     const clinic = stampPlaceable(state, 'clinic', 0, ROW);
     for (let x = 2; x < 26; x++) for (let y = ROW; y < ROW + 3; y++) stampBuilding(state, { kind: 'R', x, y, level: 3 });
     stampPlaceable(state, 'fire_station', 0, ROW + 3);
-    recomputeUtilities(state);
+    wire(state); // P4-01, P4-02: power lines and pipes, not the roads
     run(state, { type: 'setFunding', department: 'fire', level: 50 }); // a 10 % chance a month (AP-04)
     run(state, { type: 'setBuildingFunding', id: clinic.id, funding: 20 }); // ~70 homes on 100 places
     const closes: { fireStrength: number; clinicPlaces: number; struck: string[] }[] = [];
@@ -177,7 +177,8 @@ describe('the order of the proto-3 close (ARCHITECTURE proto-3 §5, P3-11)', () 
 
   it('the waste-to-energy plant gives the power of what it burnt one close later: step 2 reads last month\'s output', () => {
     const state = town();
-    run(state, { type: 'placeBuilding', kind: 'waste_to_energy', x: 18, y: ROW });
+    // Under the power line the town's wiring lays along row 5 (P4-01), still within reach of the highway.
+    expect(run(state, { type: 'placeBuilding', kind: 'waste_to_energy', x: 18, y: ROW + 1 }).result.ok).toBe(true);
     const wte = state.buildings.find((b) => b.kind === 'waste_to_energy')!;
     wte.state = 'active';
     wte.readyAt = 0;
@@ -300,7 +301,7 @@ describe('a small town grows without the four facilities (GAME_DESIGN §3.3)', (
     }
     stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
-    recomputeUtilities(state);
+    wire(state); // P4-01, P4-02: power lines and pipes, not the roads
     for (let m = 0; m < 24; m++) closeMonth(state);
     expect(state.buildings.some((b) => isCivicKind(b.kind))).toBe(false);
     expect(state.stats.population).toBeGreaterThan(200);

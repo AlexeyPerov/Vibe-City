@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import type { SimEvent } from '../events.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant, wire } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { ORDINANCE_IDS, type OrdinanceId } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
@@ -48,7 +48,7 @@ function town(): Town {
   stampPlaceable(state, 'park', 16, ROW);
   const recycling = stampPlaceable(state, 'recycling_center', 17, ROW);
   stampPlaceable(state, 'clinic', 6, ROW + 1);
-  recomputeUtilities(state);
+  wire(state); // P4-01, P4-02: power lines and pipes, not the roads
   state.tick = DAYS + 10; // month 2: ordinances are open
   expect(run(state, { type: 'zoneLandfill', rect: { x: 22, y: ROW, w: 2, h: 2 } }).result.ok).toBe(true);
   const house = state.buildings.find((b) => b.kind === 'R' && b.x === 3 && b.y === ROW)!;

@@ -71,7 +71,7 @@ describe('firstStepsProgress (P2-D49)', () => {
     expect(firstStepsProgress(state, 0)).toMatchObject({ homes: false, jobs: true });
   });
 
-  it('power counts once a zoned lot is in a powered grid (P4-01); a pump counts on the road network, where it works', () => {
+  it('power counts once a zoned lot is in a powered grid (P4-01); water once one is watered by a working pump (P4-02)', () => {
     const state = blankGame();
     street(state);
     ok(state, { type: 'zone', rect: { x: 24, y: HIGHWAY_ROW + 1, w: 2, h: 2 }, zone: 'R' }); // by the highway
@@ -85,7 +85,8 @@ describe('firstStepsProgress (P2-D49)', () => {
     const north = Array.from({ length: 8 }, (_, k) => ({ x: 21, y: 15 - k }));
     ok(state, { type: 'buildPowerLine', path: [...east, ...north] });
     expect(firstStepsProgress(state, 0)).toMatchObject({ power: true, water: false });
-    ok(state, { type: 'placeBuilding', kind: 'water_pump', x: 9, y: 10 });
+    // A pump 3 tiles from the homes, in their power grid: it waters the zone around itself (P4-02).
+    ok(state, { type: 'placeBuilding', kind: 'water_pump', x: 22, y: HIGHWAY_ROW + 1 });
     expect(firstStepsProgress(state, 0)).toMatchObject({ power: true, water: true });
   });
 

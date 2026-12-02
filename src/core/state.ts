@@ -173,6 +173,8 @@ export interface CityStats {
    * the totals, so a loaded city grows exactly as the one that was saved.
    */
   powerGrids: PowerGridStats[];
+  /** Proto-4 (P4-02): supply and demand of each water network (m³ a month), by number − 1 (`water-grid.ts`), as `powerGrids`. */
+  waterGrids: PowerGridStats[];
 }
 
 /** One power grid in `CityStats.powerGrids`: MWh a month. */
@@ -266,6 +268,7 @@ export function emptyStats(): CityStats {
     waterSupply: 0,
     waterDemand: 0,
     powerGrids: [],
+    waterGrids: [],
   };
 }
 

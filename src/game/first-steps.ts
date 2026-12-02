@@ -6,7 +6,7 @@
 import { producesFor } from '../core/config/civic.ts';
 import { HIGHWAY_NET } from '../core/rules/roads.ts';
 import { gridAt, gridPowered } from '../core/sim/power-grid.ts';
-import { inWaterNetwork } from '../core/sim/utilities.ts';
+import { WaterCode } from '../core/sim/water-grid.ts';
 import type { GameState } from '../core/state.ts';
 import { RoadType, ZoneType } from '../core/types.ts';
 import type { Speed } from './loop.ts';
@@ -28,7 +28,7 @@ export const CITY_STEP_IDS: readonly FirstStepId[] = FIRST_STEP_IDS.filter((id) 
  *   road; the highway counts), built on or not — a zone out of reach grows nothing;
  * - `power`: an R/C/I lot (built on or not) in a power grid with a working plant (P4-01: a plant powers the
  *   zones within 4 tiles of its grid, a power line carries it farther);
- * - `water`: a water pump on the road network (`inWaterNetwork`, the rule that makes it work until P4-02);
+ * - `water`: an R/C/I lot (built on or not) watered by a working network (P4-02: 6 tiles from its pipes);
  * - `clock`: the clock runs (`speed` > 0).
  * Stops scanning as soon as everything it looks for is found.
  */
@@ -53,9 +53,11 @@ export function firstStepsProgress(state: GameState, speed: Speed): FirstStepsPr
     }
   }
   let water = false;
-  for (const b of state.buildings) {
-    if (water) break;
-    if (producesFor(b.kind) === 'water') water = inWaterNetwork(world, b);
+  if (state.stats.waterSupply > 0) {
+    for (let i = 0; i < zone.length && !water; i++) {
+      const z = zone[i];
+      if ((z === ZoneType.R || z === ZoneType.C || z === ZoneType.I) && world.water[i] === WaterCode.On) water = true;
+    }
   }
   return { road: hasRoad, homes, jobs, power, water, clock: speed > 0 };
 }

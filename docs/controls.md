@@ -22,7 +22,7 @@ Press `?` or `F1` in the game for the same list.
 | `-` / `=` | Lower / higher zone density (while a zone tool or the density brush is active) |
 | `X` | Bulldoze |
 | `P` | Power: power line, wind turbine, gas, coal or oil power plant (again: the next kind) |
-| `U` | Water: water tower or water pump (again: the next kind) |
+| `U` | Water: water pipe, water tower or water pump (again: the next kind) |
 | `C` | Police: police post, police station or police headquarters (again: the next kind) |
 | `F` | Fire: fire station or fire headquarters (again: the next kind) |
 | `E` | Education: primary or secondary school (again: the next kind) |

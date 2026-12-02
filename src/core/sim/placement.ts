@@ -20,15 +20,16 @@ import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { FundingLevels, GameState } from '../state.ts';
 import { RoadType, type PlaceableKind, type TileIndex, type TileRect } from '../types.ts';
 import { footprintTiles, type Building } from '../world/buildings.ts';
-import type { World } from '../world/world.ts';
-import { effectiveCapacity, exactUpkeepAtFunding, kindUpkeepAt, lineUpkeepChange, powerLineUpkeepOf, roundMoney, upkeepAtFunding } from './finance.ts';
+import { PipeCode, type World } from '../world/world.ts';
+import { effectiveCapacity, exactUpkeepAtFunding, kindUpkeepAt, lineUpkeepChange, pipeUpkeepOf, powerLineUpkeepOf, roundMoney, upkeepAtFunding } from './finance.ts';
 import { sourceBox } from './coverage-field.ts';
 import { edgeSourceBox } from './edge-field.ts';
 import { fundingEffect, initialFunding, wholeUnits } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { servicePlaces, serviceRadius } from './services.ts';
 import { gridsNear, joinedGrid, wouldGetPower } from './power-grid.ts';
-import { inWaterNetwork, spareCapacity, type Resource } from './utilities.ts';
+import type { Resource } from './utilities.ts';
+import { waterFieldOf, waterNetworkWorks, wouldGetWater } from './water-grid.ts';
 
 /** Why a building at a spot would not work once finished: the `facilityStatus` reasons it can know now. */
 export type PlacementGap = Extract<FacilityStatus, 'no_road' | 'no_power' | 'no_water' | 'unfunded'>;
@@ -126,12 +127,11 @@ type Footprint = Pick<Building, 'x' | 'y' | 'w' | 'h'>;
 
 /**
  * Whether a consumer at `rect` would get `use` of `resource` now: power — the grids it would join (every one within
- * 4 tiles, P4-01) have a working plant and that much spare; water — on the road network with that much spare (until
- * P4-02).
+ * 4 tiles, P4-01) have a working plant and that much spare; water — the network that waters it (6 tiles from its
+ * pipes, P4-02) works and has that much spare.
  */
 function wouldGet(state: GameState, rect: Footprint, resource: Resource, use: number): boolean {
-  if (resource === 'power') return wouldGetPower(state, rect, use);
-  return inWaterNetwork(state.world, rect) && spareCapacity(state, resource, rect) >= use;
+  return resource === 'power' ? wouldGetPower(state, rect, use) : wouldGetWater(state, rect, use);
 }
 
 /**
@@ -403,5 +403,47 @@ export function lineOutlook(state: GameState, tiles: readonly TileIndex[], pathT
     demand: joined.demand,
     newlyPowered: powered > 0 ? unpoweredDemand : 0,
     unpowered: grids.length - powered,
+  };
+}
+
+/** Pipes the `buildPipe` command would lay (P4-02): what the tooltip says beside the price. */
+export interface PipeOutlook {
+  /** Pipe tiles it lays (new or relaid over a broken one) and whole pipe tiles on the path it skips. */
+  tiles: number;
+  skipped: number;
+  /** Broken tiles it lays again (a burst, P4-05). */
+  relaid: number;
+  /** The change of this month's water line of the budget (0.10 a tile × the water level, rounded once). */
+  upkeep: number;
+  funding: number;
+  /** The water networks the pipes join into one, and how many of them have a working pump or tower. */
+  networks: number;
+  working: number;
+}
+
+/** What laying pipes on `tiles` (the command's `affected`) out of a path of `pathTiles` tiles would do. */
+export function pipeOutlook(state: GameState, tiles: readonly TileIndex[], pathTiles: number): PipeOutlook {
+  const { world } = state;
+  const field = waterFieldOf(state);
+  const found = new Set<number>();
+  for (const i of tiles) {
+    // A new pipe joins the networks of the whole pipes and water buildings beside it by side.
+    const x = i % world.width;
+    for (const j of [i - world.width, i + world.width, x > 0 ? i - 1 : -1, x < world.width - 1 ? i + 1 : -1]) {
+      if (j < 0 || j >= world.pipe.length || field.dist[j] !== 0) continue;
+      found.add(field.network[j]!);
+    }
+  }
+  let working = 0;
+  for (const n of found) if (waterNetworkWorks(state, n)) working += 1;
+  const funding = state.economy.funding.water;
+  return {
+    tiles: tiles.length,
+    skipped: Math.max(0, pathTiles - tiles.length),
+    relaid: tiles.filter((i) => world.pipe[i] === PipeCode.Broken).length,
+    upkeep: lineUpkeepChange(state, 'water', pipeUpkeepOf(state, tiles.filter((i) => world.pipe[i] === PipeCode.None).length)),
+    funding,
+    networks: found.size,
+    working,
   };
 }

@@ -104,6 +104,8 @@
   /** The info panel belongs to the inspect tool (build tools drop the selection). */
   const selected = $derived(snapshot.current.tool === 'inspect' ? snapshot.current.selected : null);
   const overlay = $derived(snapshot.current.overlay);
+  // The Underground view (P4-02): the bulldozer takes pipes out while it is on screen.
+  $effect(() => tools.setUnderground(overlay === 'underground'));
   /** A tool palette or the density picker stands above the toolbar: the side panel ends above it too. */
   const raised = $derived(usesZoneDensity($tools.tool) || familyOf($tools.tool) !== null);
   /**

@@ -80,7 +80,10 @@ export const notificationTexts: Record<NotificationKey, (p: NotificationParams) 
   }),
   water_shortage: (p) => ({
     title: 'Water shortage',
-    body: `Buildings need ${formatCount(num(p, 'demand'))} m³ of water a month, pumps supply ${formatCount(num(p, 'supply'))}. The farthest go dry.`,
+    body:
+      num(p, 'supply') > 0
+        ? `Buildings need ${formatCount(num(p, 'demand'))} m³ of water a month, pumps supply ${formatCount(num(p, 'supply'))}: the farthest from the pipes go dry. Build another pump on the pipes.`
+        : `Buildings on ${num(p, 'networks') === 1 ? 'a pipe network' : `${formatCount(num(p, 'networks'))} pipe networks`} need ${formatCount(num(p, 'demand'))} m³ a month and no working pump feeds them. Join the pipes to a pump.`,
   }),
   no_access: (p) => ({
     title: 'Zones without roads',

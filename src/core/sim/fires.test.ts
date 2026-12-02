@@ -4,7 +4,7 @@ import type { LocalFireReport } from '../contracts.ts';
 import type { SimEvent } from '../events.ts';
 import { hashState } from '../hash.ts';
 import { cloneRng, fork } from '../rng.ts';
-import { blankGame, HIGHWAY_ROW, newContext, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, newContext, stampBuilding, stampPlaceable, stampPlant, wire } from '../rules/test-helpers.ts';
 import { INCIDENT_SALT, type GameState } from '../state.ts';
 import { totalStoredMass } from '../world/waste-store.ts';
 import { coverageField, coverageSources, footprintStrength } from './coverage-field.ts';
@@ -52,7 +52,7 @@ function factories(count: number, station: { x: number; y: number } | null = nul
   stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
   if (station) stampPlaceable(state, 'fire_station', station.x, station.y);
   for (let k = 0; k < count; k++) stampBuilding(state, { kind: 'I', x: 8 + (k % 10), y: HIGHWAY_ROW + 1 + Math.floor(k / 10), level: 1 });
-  recomputeUtilities(state);
+  wire(state); // P4-01, P4-02: power lines and pipes, not the roads
   return state;
 }
 
@@ -66,7 +66,7 @@ function houses(seed: number, options: { water?: boolean; station?: { x: number;
   for (const y of [HIGHWAY_ROW + 1, HIGHWAY_ROW + 2, HIGHWAY_ROW + 3]) {
     for (let x = 3; x <= 26; x++) if (state.world.building[y * W + x] === 0) stampBuilding(state, { kind: 'R', x, y, level: options.level ?? 1 });
   }
-  recomputeUtilities(state);
+  wire(state); // P4-01, P4-02: power lines and pipes, not the roads
   return state;
 }
 

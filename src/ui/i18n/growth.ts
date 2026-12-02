@@ -59,7 +59,7 @@ const reasons: Texts = {
         ? 'Dark this month: its grid is short and a rolling blackout cut it off'
         : `${capital(goal(b.stage))} needs power: its grid has none to spare`,
   no_water: (b) =>
-    `${b.decline ? 'No water for its stage' : `${capital(goal(b.stage))} needs water`}: no working water pump on its roads (pumps need power)`,
+    `${b.decline ? 'No water for its stage' : `${capital(goal(b.stage))} needs water`}: no pipe from a working water pump within ${BALANCE.networks.pipe.reach} tiles (pumps need power)`,
   water_shortage: (b) =>
     b.value !== undefined
       ? `Spare water ${formatAmount(v(b))} / ${formatAmount(req(b))} m³ needed for ${goal(b.stage)}`
@@ -116,7 +116,7 @@ function unmet(c: GrowthCheck, step: GrowthStep, noun: string): string {
         ? `Not enough spare power: ${formatAmount(v(b))} of ${formatAmount(req(b))} MWh needed`
         : 'No power: the plants are short (none to spare, or a rolling blackout)';
     case 'no_water':
-      return 'No water: no working water pump on its roads (pumps need power)';
+      return `No water: no pipe from a working water pump within ${BALANCE.networks.pipe.reach} tiles (pumps need power)`;
     case 'water_shortage':
       return b.value !== undefined
         ? `Not enough spare water: ${formatAmount(v(b))} of ${formatAmount(req(b))} m³ needed`
@@ -149,6 +149,7 @@ const overlayNames: Record<OverlayKind, string> = {
   access: 'Road access',
   power: 'Power',
   water: 'Water',
+  underground: 'Underground',
   pollution: 'Pollution',
   desirability: 'Desirability',
   density: 'Density',
@@ -158,7 +159,8 @@ const overlayNames: Record<OverlayKind, string> = {
 const overlayHints: Record<OverlayKind, string> = {
   access: `Lots grow within ${RADIUS} tiles of a road that leads to the highway`,
   power: `Power reaches ${BALANCE.networks.powerLine.reach} tiles from a plant, a power line, a building or a zone; roads carry none. No lot is built without it`,
-  water: `Stage ${BALANCE.zoneGrowth.requiresFromStage.water} and up and 2×2 need water; pumps need power`,
+  water: `Stage ${BALANCE.zoneGrowth.requiresFromStage.water} and up and 2×2 need water. Pipes water ${BALANCE.networks.pipe.reach} tiles around them; pumps need power`,
+  underground: `The pipes under the city and the tiles they water (${BALANCE.networks.pipe.reach} around them). Short of water, the farthest go dry first`,
   pollution: 'Power plants, industry and waste plants pollute the air; parks and trees clean it; homes nearby lose desirability',
   desirability: `Stage 2 / 3 / 2×2 needs ${T.R[2]} / ${T.R[3]} / ${T.R.big} (industry ${T.I[2]} / ${T.I[3]} / ${T.I.big})`,
   density: 'Low allows stage 1, medium up to 2, high up to 3 and 2×2; the tint is the zone colour, stronger when denser',
@@ -168,7 +170,15 @@ const overlayHints: Record<OverlayKind, string> = {
 const categories: Record<'access' | 'power' | 'water', Record<OverlayCategory, string>> = {
   access: { good: 'Road access', partial: 'Road not connected to the highway', bad: 'No road in reach' },
   power: { good: 'Powered', partial: 'In reach of a plant, but no power to spare', bad: 'No working power plant in reach' },
-  water: { good: 'Water', partial: 'Connected, but no water available', bad: 'No connected road in reach' },
+  water: { good: 'Water', partial: 'Piped, but no water for it (short, or no working pump)', bad: `No pipe within ${BALANCE.networks.pipe.reach} tiles` },
+};
+
+/** The Underground view's legend (P4-02). */
+const undergroundLabels: Readonly<Partial<Record<LegendItem['key'], string>>> = {
+  pipe: 'Water pipe',
+  pipe_broken: 'Broken pipe',
+  good: 'Watered',
+  partial: 'Piped, but no water: short or no working pump',
 };
 
 const densityLabels: Record<DensityLevel, string> = {
@@ -214,18 +224,20 @@ export const overlayTexts = {
   categoryLabels: (mode: OverlayKind): Readonly<Partial<Record<LegendItem['key'], string>>> | null =>
     mode === 'access' || mode === 'power' || mode === 'water'
       ? categories[mode]
-      : mode === 'density'
-        ? densityLabels
-        : isDataMode(mode)
-          ? mapTexts.labels(mode)
-          : null,
+      : mode === 'underground'
+        ? undergroundLabels
+        : mode === 'density'
+          ? densityLabels
+          : isDataMode(mode)
+            ? mapTexts.labels(mode)
+            : null,
   /** Title (with the unit) and end words of every legend scale. */
   scales: mapTexts.scales,
   hotkey: 'O',
   cycleHint: 'O switches overlays',
   close: 'Hide the overlay',
-  /** The Maps button of a short window (UX review Medium 7): the twelve maps open in a popover. */
+  /** The Maps button of a short window (UX review Medium 7): the thirteen maps open in a popover. */
   menu: 'Maps',
   menuLabel: (shown: string | null): string => (shown === null ? 'Maps' : `Maps: ${shown}`),
-  menuHint: 'Click for all twelve maps; O cycles them',
+  menuHint: 'Click for all thirteen maps; O cycles them',
 };

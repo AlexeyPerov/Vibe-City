@@ -1,16 +1,21 @@
-// buildPowerLine (GAME_DESIGN proto-4 §2, DECISIONS P4-D05): a path of 4-adjacent tiles from the power line tool
+// Network commands. buildPowerLine (GAME_DESIGN proto-4 §2, DECISIONS P4-D05): a path of 4-adjacent tiles from the power line tool
 // (the tool makes it L-shaped; the core accepts any such path). A line tile goes on bare land or a tree (the tree
 // is cleared for free, as under a road, AP-14) at 2 a tile (BALANCE §4 P). Tiles with a road, a zone, a building
 // or a line already are skipped for free: zones and buildings conduct themselves and power jumps a road (4 tiles,
 // AP-25); a path of skips alone is `nothing_to_do`. A landfill tile is refused (`special_zone`, or
 // `landfill_not_empty` while it holds waste, P2-05): it does not conduct and takes no line, so the player sees the gap.
+//
+// buildPipe and removePipes (GAME_DESIGN proto-4 §3, DECISIONS P4-D06): pipes lie underground, under anything — a
+// road, a building, a zone, a tree or a line — at 11 a tile (X37); a whole pipe on the path is skipped for free, a
+// broken one is laid again at 11. removePipes takes the pipes of a rectangle out at 1 a tile: the bulldozer of the
+// Underground view. Bulldozing roads and buildings never touches a pipe.
 
 import { BALANCE } from '../config/balance.ts';
 import { RoadType, ZoneType, type TileCoord, type TileIndex } from '../types.ts';
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
-import { idx, inBounds, PowerLineCode, type World } from '../world/world.ts';
+import { forEachInRect, idx, inBounds, PipeCode, PowerLineCode, type World } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
-import { IssueList, isTileCoord, mapResult } from './area.ts';
+import { checkRect, IssueList, isTileCoord, mapResult } from './area.ts';
 import { heldLandfillIssue } from './cmd-landfill.ts';
 import { rejected, type CommandOf, type ValidationResult } from './commands.ts';
 import type { GameState } from '../state.ts';
@@ -88,3 +93,50 @@ export function clearLine(world: World, i: TileIndex, dirty: DirtySet): boolean 
   markTileDirty(dirty, world, 'networks', i);
   return true;
 }
+
+export const buildPipe: CommandHandler<CommandOf<'buildPipe'>> = {
+  validate(state, cmd) {
+    const path = pathTiles(state, cmd.path);
+    if ('ok' in path) return path;
+    const issues = new IssueList();
+    if (path.outside > 0) issues.note('out_of_bounds', `${path.outside} path tile(s) outside the map`);
+    const affected = path.tiles.filter((i) => state.world.pipe[i] !== PipeCode.Pipe);
+    return mapResult(affected, affected.length * BALANCE.networks.pipe.cost, issues);
+  },
+
+  apply(state, _cmd, validation, ctx) {
+    const { world } = state;
+    const { dirty } = ctx.changes;
+    for (const i of validation.affected) {
+      world.pipe[i] = PipeCode.Pipe;
+      markTileDirty(dirty, world, 'networks', i);
+      markTileDirty(dirty, world, 'overlays', i);
+    }
+    afterMapEdit(state, ctx, { tiles: validation.affected, roads: false, buildings: false, pipes: true });
+  },
+};
+
+export const removePipes: CommandHandler<CommandOf<'removePipes'>> = {
+  validate(state, cmd) {
+    const { world } = state;
+    const issues = new IssueList();
+    const area = checkRect(world, cmd.rect, issues);
+    if (!area.ok) return area.result;
+    const affected: TileIndex[] = [];
+    forEachInRect(world, area.rect, (i) => {
+      if (world.pipe[i] !== PipeCode.None) affected.push(i);
+    });
+    return mapResult(affected, affected.length * BALANCE.networks.pipe.demolish, issues);
+  },
+
+  apply(state, _cmd, validation, ctx) {
+    const { world } = state;
+    const { dirty } = ctx.changes;
+    for (const i of validation.affected) {
+      world.pipe[i] = PipeCode.None;
+      markTileDirty(dirty, world, 'networks', i);
+      markTileDirty(dirty, world, 'overlays', i);
+    }
+    afterMapEdit(state, ctx, { tiles: validation.affected, roads: false, buildings: false, pipes: true });
+  },
+};

@@ -47,7 +47,7 @@ import { allocationGrade, centreDistance2, withinRadius } from './service-alloca
 import { facilityStatus } from './services.ts';
 import { shortageFactor } from './social-field.ts';
 import { gridAt, gridSpare } from './power-grid.ts';
-import { consumptionFactor, hasResource, inWaterNetwork, producerSupply, spareCapacity, type Resource } from './utilities.ts';
+import { consumptionFactor, hasResource, producerSupply, spareCapacity, type Resource } from './utilities.ts';
 import { cityGenerationMilli, wasteCapacities, wastePlants } from './waste.ts';
 
 const FREE = BALANCE.waste.street.freePerBuilding;
@@ -573,8 +573,7 @@ function waitingLots(state: GameState, lots: GrowthHolds['lots']): void {
  * hint) and 1×1 at the top stage of their density whose next stage lacks it too — a warning when somebody
  * is without, a note when only growth waits. Its fix is the plant or the pump; raising the density comes
  * after, as `density_limit`, once the resource is there. Then the power plants and pumps that do not work: a plant
- * without road access (P3-D22), a pump off the road network of water (`inWaterNetwork`, until P4-02) or without
- * power from its grid. Civic
+ * or a pump without road access (P3-D22), a pump without power from its grid. Civic
  * buildings without power or water are `facility_not_working`; buildings without a road `no_road_access`.
  */
 /** Whether a power grid with a working plant is short of demand: a rolling blackout somewhere (P4-01). */
@@ -616,7 +615,7 @@ function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
   for (const b of state.buildings) {
     const makes = producesFor(b.kind);
     if (b.state !== 'active' || makes === null) continue;
-    if (makes === 'power' ? !hasRoadAccess(state, b) : !inWaterNetwork(state.world, b)) stopped.no_road.push(b);
+    if (!hasRoadAccess(state, b)) stopped.no_road.push(b);
     else if (makes === 'water' && !hasResource(state.world, b, 'power')) stopped.no_power.push(b);
     // A power plant at 0 % of its own funding makes nothing (P3-10, AP-17).
     else if (producerSupply(state, b, makes) === 0) stopped.unfunded.push(b);

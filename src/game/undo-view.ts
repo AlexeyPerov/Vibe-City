@@ -7,7 +7,7 @@ import type { IssueCode, UndoableCommand } from '../core/rules/commands.ts';
 import type { PlaceableKind, TileCoord, ZoneDensity, ZoneKey } from '../core/types.ts';
 import type { GameSession } from './session.ts';
 
-export type UndoActionType = 'road' | 'line' | 'zone' | 'landfill' | 'density' | 'building';
+export type UndoActionType = 'road' | 'line' | 'pipe' | 'zone' | 'landfill' | 'density' | 'building';
 
 /** A build action as the HUD names it. */
 export interface UndoActionView {
@@ -39,6 +39,7 @@ export interface UndoView {
 const TYPES: Record<UndoableCommand['type'], UndoActionType> = {
   buildRoad: 'road',
   buildPowerLine: 'line',
+  buildPipe: 'pipe',
   zone: 'zone',
   zoneLandfill: 'landfill',
   setZoneDensity: 'density',

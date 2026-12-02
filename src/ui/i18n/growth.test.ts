@@ -60,7 +60,7 @@ describe('growth texts', () => {
       'Demand for homes +3 (needs +5): nobody moves to a town without power, build a power plant',
     );
     expect(c({ code: 'power', blocker: { code: 'power_shortage', value: 1, required: 2, stage: 2 } })).toBe('Not enough spare power: 1 of 2 MWh needed');
-    expect(c({ code: 'water', blocker: { code: 'no_water', stage: 3 } }, 3)).toBe('No water: no working water pump on its roads (pumps need power)');
+    expect(c({ code: 'water', blocker: { code: 'no_water', stage: 3 } }, 3)).toBe('No water: no pipe from a working water pump within 6 tiles (pumps need power)');
     expect(c({ code: 'road', blocker: { code: 'road_not_connected', stage: 2 } })).toBe('The road nearby is not connected to the highway');
     // A first building: demand above the bound.
     expect(growthTexts.needs('lot')).toBe('A building needs all of these');

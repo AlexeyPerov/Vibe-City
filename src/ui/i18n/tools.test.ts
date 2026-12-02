@@ -52,7 +52,7 @@ describe('build tool texts (P2-09)', () => {
     expect(en.tools.placementUpkeep(placeableTerms('coal_plant', full))).toBe('+$250/month upkeep at 100% power funding');
     expect(en.tools.placementEffect(placeableTerms('coal_plant', full))).toBe('6,000 MWh a month for its power grid');
     expect(en.tools.placementUpkeep(placeableTerms('water_pump', full))).toBe('+$350/month upkeep at 100% water funding');
-    expect(en.tools.placementEffect(placeableTerms('water_pump', full))).toBe('20,000 m³ of water a month along connected roads; draws 3 MWh of power');
+    expect(en.tools.placementEffect(placeableTerms('water_pump', full))).toBe('20,000 m³ of water a month for its pipes; draws 3 MWh of power');
     expect(en.tools.buildTime(45)).toBe('Ready 45 days after placing');
     expect(en.tools.buildTime(0)).toBeNull();
   });

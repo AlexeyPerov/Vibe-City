@@ -7,7 +7,7 @@ import { BALANCE } from '../../core/config/balance.ts';
 import { kindsOfRole, PLACEABLE_KINDS, placeableSpec, type KindRole } from '../../core/config/civic.ts';
 import type { PlacementClearance } from '../../core/rules/cmd-place.ts';
 import type { DesirabilityHarm, FireGain, IndustryHarm, ParkLift, PlacementEffect, PoliceGain, ServiceGain } from '../../core/sim/placement-effects.ts';
-import type { LandfillOutlook, LandfillTerms, LineOutlook, LineTerms, PlaceableTerms, PlacementGap, ZoneOutlook } from '../../core/sim/placement.ts';
+import type { LandfillOutlook, LandfillTerms, LineOutlook, LineTerms, PipeOutlook, PlaceableTerms, PlacementGap, ZoneOutlook } from '../../core/sim/placement.ts';
 import type { AllocatedService, Department, PlaceableKind, ZoneDensity } from '../../core/types.ts';
 import { placeToolOf, type DensityChange, type PlaceToolId, type ToolFamily } from '../../game/tools/index.ts';
 import { formatCount, formatMoney, formatMoneyRate, formatSigned } from '../format.ts';
@@ -15,6 +15,7 @@ import { kindName, kindTitle } from './kinds.ts';
 
 const RADIUS = BALANCE.roads.accessRadius;
 const LINE = BALANCE.networks.powerLine;
+const PIPE = BALANCE.networks.pipe;
 const landfill = { ...BALANCE.sanitation.landfill, ...BALANCE.money.landfill };
 const S = BALANCE.sanitation;
 const { zoneCost } = BALANCE.money;
@@ -86,7 +87,7 @@ function kindHint(kind: PlaceableKind): string {
     case 'water':
       return k.output === null
         ? `Cleans water pollution: ${formatCount(-(k.waterPollution?.strength ?? 0))} off on its lot, ${formatCount(-(k.waterPollution?.edge ?? 0))} at ${k.waterPollution?.radius ?? 0} tiles; needs ${formatCount(k.powerUse)} MWh of power itself`
-        : `${formatCount(k.capacity)} m³ of water a month; needs ${formatCount(k.powerUse)} MWh of power itself`;
+        : `${formatCount(k.capacity)} m³ of water a month for the pipes it touches, watering ${PIPE.reach} tiles around them; needs a road and ${formatCount(k.powerUse)} MWh of power itself`;
     case 'waste':
       return k.output === null
         ? `Takes ${Math.round(S.recycling.share * 100)}% off the whole city's waste while there are at most ${formatCount(k.capacity)} residents a centre; ${NEEDS_ROAD_POWER}`
@@ -98,23 +99,26 @@ const placeTools = (make: (kind: PlaceableKind) => string): Record<PlaceToolId, 
   Object.fromEntries(PLACEABLE_KINDS.map((k) => [placeToolOf(k), make(k)])) as Record<PlaceToolId, string>;
 
 /** Names of the tools without one in en.ts: the density brush, landfill and one per placeable kind (P3-13). */
-export const newToolNames: Record<'density' | 'landfill' | 'power-line' | PlaceToolId, string> = {
+export const newToolNames: Record<'density' | 'landfill' | 'power-line' | 'pipe' | PlaceToolId, string> = {
   density: 'Density brush',
   landfill: 'Landfill',
   'power-line': 'Power line',
+  pipe: 'Water pipe',
   ...placeTools(kindTitle),
 };
 
 /** Toolbar and palette tip price lines of those tools. */
-export const newToolCosts: Record<'density' | 'landfill' | 'power-line' | PlaceToolId, string> = {
+export const newToolCosts: Record<'density' | 'landfill' | 'power-line' | 'pipe' | PlaceToolId, string> = {
   density: `Low ${formatMoney(zoneCost.low)}, medium ${formatMoney(zoneCost.medium)}, high ${formatMoney(zoneCost.high)} per changed tile`,
   landfill: `${formatMoney(landfill.zoneCost)} + ${formatMoney(landfill.upkeepPerTile)}/month per tile`,
   'power-line': `${formatMoney(LINE.cost)} + ${formatMoneyRate(LINE.upkeep)}/month per tile`,
+  pipe: `${formatMoney(PIPE.cost)} + ${formatMoneyRate(PIPE.upkeep)}/month per tile`,
   ...placeTools(placeablePrice),
 };
 
 /** Tip hint lines of those tools: what it does and needs. */
-export const newToolHints: Record<'density' | 'landfill' | 'power-line' | PlaceToolId, string> = {
+export const newToolHints: Record<'density' | 'landfill' | 'power-line' | 'pipe' | PlaceToolId, string> = {
+  pipe: `Drag pipes under the city from a water pump or tower; Shift swaps the bend. Pipes lie under roads, zones and buildings and water ${PIPE.reach} tiles around them; nothing else carries water. The view goes underground while the tool is in use`,
   'power-line': `Drag from a power plant towards your zones; Shift swaps the bend. Power reaches ${LINE.reach} tiles from a plant, a line, a building or a zone, and jumps roads; roads themselves carry none. Zones, buildings and roads on the way are skipped for free`,
   density:
     'Drag over zoned lots to change their density, built or not. Buildings stay; one above the new limit stops growing',
@@ -160,7 +164,7 @@ const capacityLines: Partial<Record<KindRole, (capacity: string, radius: number,
   water: (c, _r, kind) =>
     spec(kind).output === null
       ? `Cleans water pollution nearby; draws ${formatCount(spec(kind).powerUse)} MWh of power`
-      : `${c} m³ of water a month along connected roads; draws ${formatCount(spec(kind).powerUse)} MWh of power`,
+      : `${c} m³ of water a month for its pipes; draws ${formatCount(spec(kind).powerUse)} MWh of power`,
   police: (c, r) => `Strength ${c} at its centre, fading out at ${formatCount(r)} tiles`,
   fire: (c, r, kind) => `Strength ${c} at its centre, fading to ${Math.round((100 * spec(kind).strengthEdge) / spec(kind).strength)}% of it at ${formatCount(r)} tiles`,
   education: (c, r) => `Teaches ${c} pupils within ${formatCount(r)} tiles of its centre`,
@@ -303,6 +307,22 @@ export const toolTexts = {
     }
     return `Power reaches ${LINE.reach} tiles around the line (grid: ${formatCount(Math.round(o.demand))} of ${formatCount(o.supply)} MWh)`;
   },
+  /** Pipe preview (P4-02): upkeep at the water level, skipped and relaid tiles, the networks it joins. */
+  pipeUpkeep: (o: PipeOutlook): string => upkeepLine(o.upkeep, o.funding, 'water'),
+  pipeSkipped: (o: PipeOutlook): string | null => {
+    const parts = [o.skipped > 0 ? `${plural(o.skipped, 'pipe tile', 'pipe tiles')} already there, skipped for free` : null, o.relaid > 0 ? `${plural(o.relaid, 'broken tile', 'broken tiles')} laid again` : null];
+    const text = parts.filter((p) => p !== null).join('; ');
+    return text === '' ? null : text.charAt(0).toUpperCase() + text.slice(1);
+  },
+  pipeConnects: (o: PipeOutlook): string =>
+    o.working > 0
+      ? `Waters ${PIPE.reach} tiles around the pipes from a working pump`
+      : `No working water pump or tower on these pipes yet: they carry no water until one is connected`,
+  pipePrice: (cost: number): string => `${formatMoney(cost)}/tile`,
+  pipeTileUpkeep: (upkeep: number): string => `+${formatMoneyRate(upkeep)}/mo`,
+  pipePaletteLabel: (cost: number, upkeep: number, funding: number): string =>
+    `Water pipe: ${formatMoney(cost)} a tile, +${formatMoneyRate(upkeep)}/month a tile at ${funding}% water funding. ` +
+    `Waters ${PIPE.reach} tiles around it, under roads and buildings`,
   /** Landfill preview. */
   landfillUpkeep: (o: LandfillOutlook): string => upkeepLine(o.upkeep, o.funding, 'waste'),
   landfillHolds: (o: LandfillOutlook): string =>

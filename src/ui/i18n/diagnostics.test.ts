@@ -90,7 +90,7 @@ describe('diagnostics texts (P2-11)', () => {
     expect(t.problemBody(waiting)).toBe('1 building would grow but wait for power. There is no working power plant in their grid: draw a power line from a plant to them (roads carry no power), or build one.');
     const water = { ...power, code: 'water_shortage' as const, detail: { without: 0, waiting: 4, supply: 0, demand: 0 } };
     expect(t.problemTitle(water)).toBe('Growth waits for water');
-    expect(t.problemBody(water)).toContain('There is no working water pump on the roads (pumps need power).');
+    expect(t.problemBody(water)).toContain('No pipe from a working water pump waters them: lay pipes from a pump (it needs power) within 6 tiles of them.');
     // Low lots without power (P2-D51): power first, the density after; the fix is the plant.
     const denser = { ...power, detail: { without: 0, waiting: 0, denser: 50, supply: 0, demand: 0 } };
     expect(t.problemTitle(denser)).toBe('Growth waits for power');

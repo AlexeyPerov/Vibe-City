@@ -38,8 +38,8 @@ npm run sim -- --strategy starter --seed 2026 --size 32 --years 0 --months 8 --n
 npm run sim -- --strategy starter --seed 2033 --size 32 --years 1 --months 3 --name "Fire Town" --save fixtures/saves/e2e-fire.json
 ```
 
-State hashes (P4-01): `demo-64` `e3f63c172c5d0083`, `stress-64` `4efde027299c44b5`, `stress-128` `611ec6ba09874fa5`,
-`e2e-start` `972d6378e6f62f49`, `e2e-fire` `95d303ae0fc159fe`, `e2e-town-32` `f870d30690501775`. Hashes of earlier
+State hashes (P4-02): `demo-64` `7d65dec9033687ca`, `stress-64` `8bdbdfba81b844df`, `stress-128` `1f860cc9a1f9a246`,
+`e2e-start` `3ee51f0c84746102`, `e2e-fire` `5d605c6b556f7082`, `e2e-town-32` `e611be3b3ef57695`. Hashes of earlier
 files are in the git history of this file.
 
 History of the recipes. P2-12 gave the planner the proto-2 player; `demo-64` is grown by the `demo` strategy so
@@ -85,7 +85,11 @@ tiles); `e2e-start` (268 residents) and the old `e2e-fire` town lost their hotsp
 (seeds 2026–2070, 8–30 months, no fire station, a hotspot, exactly one damaging fire next month and it a house) gave
 seed 2031 at 22 months, 2033 at 15 and 2044 at 14 — seed 2033, house 153 at (25, 24), kept (not on the map's edge).
 `e2e-town-32` gets a power line from its plant across the highway to the town (`(21, 23)` to `(21, 19)`, the recipe
-below): the same town, 120 buildings, 600 residents.
+below): the same town, 120 buildings, 600 residents. **P4-02** (water only through pipes: 6 tiles around a pipe or a
+water building, a shrinking radius when short; the planner lays pipes under its streets and joins every network to
+the main one) regrew every city by the same recipes: `demo-64` 23 795 residents and 2 103 buildings (222 KB),
+`stress-64` ~36 000, `stress-128` ~50 600; `e2e-fire` still burns house 153 at (25, 24). `e2e-town-32` gets pipes in
+its recipe, from the pump along its middle street and down the cross street (116 buildings, 624 residents).
 
 ## Recreating `e2e-town-32.json`
 
@@ -110,6 +114,8 @@ for (const cmd of [
   { type: 'placeBuilding', kind: 'coal_plant', x: 21, y: 24 }, // across the highway: SC4 coal smoke reaches 16 tiles (P3-08)
   { ...road(21, 23, 21, 19), type: 'buildPowerLine' }, // P4-01: power goes by lines, not along roads
   { type: 'placeBuilding', kind: 'water_pump', x: 2, y: 11 },
+  { ...road(2, 10, 12, 10), type: 'buildPipe' }, // P4-02: water goes only through pipes, from beside the pump
+  { ...road(12, 4, 12, 16), type: 'buildPipe' },
 ]) console.assert(c.dispatch(cmd).ok, cmd);
 c.step(400);
 await c.save('e2e-town-32');

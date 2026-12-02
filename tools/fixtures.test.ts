@@ -33,15 +33,16 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * them in the v4 format (power line and pipe layers, wear, the power and water departments, utility strikes) by the
  * same recipes: the proto-3 rules, the same cities, new hashes (the new zero fields are hashed). P4-01 (power by lines,
  * buildings and zones, never along roads; the planner lays lines) regrew them: other cities, `e2e-fire` from a new
- * search (seed 2033, 15 months), `e2e-town-32` with a power line from its plant to the town.
+ * search (seed 2033, 15 months), `e2e-town-32` with a power line from its plant to the town. P4-02 (water only
+ * through pipes; the planner lays them) regrew them again, `e2e-town-32` with pipes in its recipe.
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: 'e3f63c172c5d0083' },
-  'stress-64': { hash: '4efde027299c44b5' },
-  'stress-128': { hash: '611ec6ba09874fa5' },
-  'e2e-start': { hash: '972d6378e6f62f49' },
-  'e2e-fire': { hash: '95d303ae0fc159fe' },
-  'e2e-town-32': { hash: 'f870d30690501775' },
+  'demo-64': { hash: '7d65dec9033687ca' },
+  'stress-64': { hash: '8bdbdfba81b844df' },
+  'stress-128': { hash: '1f860cc9a1f9a246' },
+  'e2e-start': { hash: '3ee51f0c84746102' },
+  'e2e-fire': { hash: '5d605c6b556f7082' },
+  'e2e-town-32': { hash: 'e611be3b3ef57695' },
 };
 
 /** The README recipes that take a second or two (stress-128 takes ~5 s and is left to the CLI). */

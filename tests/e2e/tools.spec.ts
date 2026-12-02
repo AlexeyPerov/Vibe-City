@@ -312,3 +312,37 @@ test('power line (P4-01): a zone 16 tiles from the plant gets power once a line 
   expect(errors).toEqual([]);
 });
 
+
+test('water pipe (P4-02): the tool shows Underground over the map on screen and gives it back; the bulldozer there takes pipes', async ({ page }) => {
+  const errors = await boot(page);
+  const at = await highwayFrame(page);
+  // The player's own map first: Fire.
+  await page.getByTestId('overlay-fire').click();
+  await expect.poll(async () => (await page.evaluate(() => window.__city!.getSnapshot().overlay))).toBe('fire');
+
+  // The pipe tool: Underground over it, the legend of the pipes.
+  await selectFamilyTool(page, 'water', 'pipe');
+  await expect.poll(async () => (await page.evaluate(() => window.__city!.getSnapshot().overlay))).toBe('underground');
+  await expect(page.getByTestId('overlay-legend').locator('[data-key="pipe"]')).toBeVisible();
+  const before = await funds(page);
+  await startDrag(page, at(8, 2), at(16, 2));
+  await expect.poll(async () => (await preview(page))?.severity).not.toBe('idle');
+  const cost = (await preview(page))!.result.cost;
+  expect(cost).toBe(9 * 11); // 9 tiles at $11 (X37)
+  await page.mouse.up();
+  expect(before - (await funds(page))).toBe(cost);
+  expect((await tileAt(page, at(12, 2))).pipe).toBe(1);
+
+  // Leaving the pipe tool brings the Fire map back (the bulldozer has no map of its own).
+  await page.keyboard.press('x');
+  await expect.poll(async () => (await page.evaluate(() => window.__city!.getSnapshot().overlay))).toBe('fire');
+  // Underground from the maps panel: the bulldozer there takes out pipes, $1 a tile, and nothing above them.
+  await page.getByTestId('overlay-underground').click();
+  await expect.poll(async () => (await page.evaluate(() => window.__city!.getSnapshot().overlay))).toBe('underground');
+  const beforeRemove = await funds(page);
+  await dragTiles(page, at(10, 2), at(11, 2));
+  expect(beforeRemove - (await funds(page))).toBe(2);
+  expect((await tileAt(page, at(10, 2))).pipe).toBe(0);
+  expect((await tileAt(page, at(12, 2))).pipe).toBe(1);
+  expect(errors).toEqual([]);
+});

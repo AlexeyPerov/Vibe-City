@@ -56,7 +56,7 @@ export function dockShares(column: boolean, info: boolean): { column: number; in
 }
 
 /**
- * Short windows (1024×640): the maps panel folds into one Maps button with a popover of the twelve
+ * Short windows (1024×640): the maps panel folds into one Maps button with a popover of the thirteen
  * maps, and the legend drops its hotkey line, so the left column fits under the top bar.
  */
 export const COMPACT_HEIGHT = 720;

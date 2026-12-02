@@ -214,6 +214,20 @@ export class ToolController implements ToolStateStore {
     return this.#options.zoneDensity;
   }
 
+  get underground(): boolean {
+    return this.#options.underground;
+  }
+
+  /**
+   * The Underground view came on or went (P4-02: the HUD follows the map on screen): the bulldozer takes pipes out
+   * while it is on. The preview is recomputed at once.
+   */
+  setUnderground(on: boolean): void {
+    if (on === this.#options.underground) return;
+    this.#options = { ...this.#options, underground: on };
+    this.#recompute();
+  }
+
   /** The tool each family's button picks now (the last one used). */
   get families(): Readonly<Record<ToolFamily, ToolId>> {
     return this.#families;

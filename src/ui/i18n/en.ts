@@ -55,7 +55,7 @@ const toolCosts: Record<ToolId, string> = {
 const toolHints: Record<ToolId, string> = {
   inspect: 'Click a tile to see what is on it',
   road: 'Drag from a road or the highway; Shift swaps the bend',
-  bulldoze: 'Drag over roads, trees and buildings',
+  bulldoze: `Drag over roads, power lines, trees and buildings; on the Underground view it takes out pipes only (${formatMoney(BALANCE.networks.pipe.demolish)} a tile)`,
   'zone-r': 'Homes. Drag a rectangle near roads',
   'zone-c': 'Shops and offices. Drag a rectangle near roads',
   'zone-i': 'Workshops and factories. Drag a rectangle near roads',

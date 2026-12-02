@@ -24,7 +24,7 @@ const drag = (sx: number, sy: number, ex: number, ey: number): ToolGesture => ({
 
 function preview(state: ReturnType<typeof blankGame>, id: ToolId, g: ToolGesture) {
   const tool = TOOLS[id];
-  const target = tool.target(state, g, { zoneDensity: 'high' });
+  const target = tool.target(state, g, { zoneDensity: 'high', underground: false });
   if (!target.cmd) return null;
   const withCmd = { ...target, cmd: target.cmd };
   const result = validateCommand(state, withCmd.cmd);
@@ -90,6 +90,8 @@ describe('a landfill holding waste: no tool gets around it (A15)', () => {
       // Drag tools from the held tile across the landfill; placement tools anchored on it.
       const g = id === 'road' ? drag(10, Y, 10, Y + 1) : tool.frame === 'none' ? drag(10, Y, 10, Y) : drag(10, Y, 11, Y + 1);
       const p = preview(state, id, g)!;
+      // Pipes lie under anything, a landfill too (P4-02): the landfill and its waste stay above them.
+      if (id === 'pipe') continue;
       expect(p.okTiles, id).not.toContain(at(10, Y));
       run(state, p.cmd);
       expect(state.world.zone[at(10, Y)], id).toBe(ZoneType.Landfill);

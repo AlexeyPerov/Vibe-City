@@ -44,6 +44,7 @@
     [placeToolOf(DEFAULT_POWER_KIND)]: 'power',
     'power-line': 'powerLine',
     [placeToolOf(DEFAULT_WATER_KIND)]: 'water',
+    pipe: 'pipe',
   };
   const ZONE_COLOR: Partial<Record<ToolId, string>> = { 'zone-r': 'var(--zone-r)', 'zone-c': 'var(--zone-c)', 'zone-i': 'var(--zone-i)' };
 

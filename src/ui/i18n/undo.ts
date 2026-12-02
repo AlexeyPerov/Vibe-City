@@ -9,6 +9,7 @@ import { byKind, kindName } from './kinds.ts';
 
 const { accessRadius } = BALANCE.roads;
 const lineReach = BALANCE.networks.powerLine.reach;
+const pipeReach = BALANCE.networks.pipe.reach;
 
 const tiles = (n: number): string => (n === 1 ? '1 tile' : `${formatCount(n)} tiles`);
 const days = (n: number): string => (n === 1 ? '1 day' : `${formatCount(n)} days`);
@@ -24,6 +25,8 @@ function what(a: UndoActionView): string {
       return `the road (${tiles(a.tiles)})`;
     case 'line':
       return `the power line (${tiles(a.tiles)})`;
+    case 'pipe':
+      return `the pipes (${tiles(a.tiles)})`;
     case 'zone':
       return `the ${ZONES[a.zone ?? 'R']} zoning (${tiles(a.tiles)}, ${DENSITIES[a.density ?? 'low']})`;
     case 'landfill':
@@ -39,6 +42,7 @@ function what(a: UndoActionView): string {
 const SHORT: Record<UndoActionType, (a: UndoActionView) => string> = {
   road: () => 'road',
   line: () => 'power line',
+  pipe: () => 'pipes',
   zone: (a) => `${a.zone ?? ''} zone`,
   landfill: () => 'landfill',
   density: () => 'density',
@@ -50,6 +54,7 @@ const BLOCKED: Partial<Record<IssueCode, Record<UndoActionType, string>>> = {
   undo_expired: {
     road: 'the month it was built in has ended: its upkeep and effects are booked',
     line: 'the month it was built in has ended: its upkeep and effects are booked',
+    pipe: 'the month they were laid in has ended: their upkeep and effects are booked',
     zone: 'the month it was zoned in has ended',
     landfill: 'the month it was zoned in has ended',
     density: 'the month it was changed in has ended',
@@ -58,6 +63,7 @@ const BLOCKED: Partial<Record<IssueCode, Record<UndoActionType, string>>> = {
   undo_changed: {
     road: 'part of it has been bulldozed since',
     line: 'part of it has been bulldozed, zoned or paved over since',
+    pipe: 'some of them have been removed or have burst since',
     zone: 'some of the lots have been rezoned, dezoned or cleared since',
     landfill: 'some of its tiles have been dezoned or built over since',
     density: 'some of the lots have changed since',
@@ -66,6 +72,7 @@ const BLOCKED: Partial<Record<IssueCode, Record<UndoActionType, string>>> = {
   undo_built: {
     road: `a building has appeared within ${accessRadius} tiles of it since`,
     line: `a building has appeared within ${lineReach} tiles of it since`,
+    pipe: `a building has appeared within ${pipeReach} tiles of them since`,
     zone: 'a building has started on one of the lots',
     landfill: 'something has been built there since',
     density: 'a building there has appeared or grown since',
@@ -75,6 +82,7 @@ const BLOCKED: Partial<Record<IssueCode, Record<UndoActionType, string>>> = {
   undo_demolished: {
     road: 'buildings were demolished for it',
     line: 'buildings were demolished for it',
+    pipe: 'buildings were demolished for it',
     zone: 'buildings were demolished for it',
     landfill: 'buildings were demolished for it',
     density: 'buildings were demolished for it',

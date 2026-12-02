@@ -73,6 +73,13 @@
       if (o.powered === 0) return { lines, effects: [], warnings: [t.lineConnects(o)] };
       return { lines: [...lines, t.lineConnects(o)], effects: [], warnings: [] };
     }
+    if (info.type === 'pipe') {
+      const o = info.outlook;
+      const lines = [t.pipeUpkeep(o), t.pipeSkipped(o)].filter((l): l is string => l !== null);
+      // Pipes without a working pump carry nothing yet: a warning, never a refusal.
+      if (o.working === 0) return { lines, effects: [], warnings: [t.pipeConnects(o)] };
+      return { lines: [...lines, t.pipeConnects(o)], effects: [], warnings: [] };
+    }
     if (info.type === 'zone') {
       return {
         lines: [],
@@ -86,7 +93,7 @@
   /** Monthly upkeep the previewed action adds: a building or landfill at today's funding, roads per tile. */
   function addedUpkeep(p: ToolPreview): number {
     if (p.result.affected.length === 0) return 0;
-    if (p.info?.type === 'placement' || p.info?.type === 'landfill' || p.info?.type === 'line') return p.info.outlook.upkeep;
+    if (p.info?.type === 'placement' || p.info?.type === 'landfill' || p.info?.type === 'line' || p.info?.type === 'pipe') return p.info.outlook.upkeep;
     if (p.tool === 'road') return p.result.affected.length * BALANCE.money.road.upkeep;
     return 0;
   }

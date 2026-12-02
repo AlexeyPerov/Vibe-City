@@ -25,6 +25,7 @@ import {
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import type { World } from '../world/world.ts';
 import { joinedGrid, sourceGrids } from './power-grid.ts';
+import { waterNetworkOf, waterNetworkWorks } from './water-grid.ts';
 import { consumptionFactor, consumptionOf, spareCapacity, type Resource } from './utilities.ts';
 
 const G = BALANCE.growth;
@@ -162,12 +163,12 @@ function shortageCode(resource: Resource): GrowthBlockCode {
 
 /**
  * Whether a building or lot at `at` has a source of `resource` at all: power — its grid has a working plant (P4-01;
- * every building and zone lot is a conductor, so it has a grid); water — the proto-3 road network has a working
- * producer and reaches it (until P4-02).
+ * every building and zone lot is a conductor, so it has a grid); water — the network that waters it has a working
+ * pump or tower (P4-02).
  */
 function hasSource(state: GameState, at: Pick<Building, 'x' | 'y' | 'w' | 'h'>, resource: Resource): boolean {
   if (resource === 'power') return joinedGrid(state, sourceGrids(state, at)).supply > 0;
-  return state.stats.waterSupply > 0 && hasRoadAccess(state, at);
+  return waterNetworkWorks(state, waterNetworkOf(state, at));
 }
 
 /** `no_*` when nothing supplies the building (`hasSource`), else `*_shortage`. */

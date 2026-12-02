@@ -37,7 +37,7 @@ import type { TileRect } from '../core/types.ts';
 import type { World } from '../core/world/world.ts';
 import type { Unsubscribe } from '../game/session.ts';
 import type { ChunkSource } from './chunks/chunk-manager.ts';
-import { dimmedOver, isDataMode, nextOverlayMode, overlayTileColor, SCENE_DIM, type OverlayKind, type OverlayMode } from './overlay-modes.ts';
+import { dimmedOver, isDataMode, nextOverlayMode, overlayTileColor, SCENE_DIM, UNDERGROUND_DIM, type OverlayKind, type OverlayMode } from './overlay-modes.ts';
 import { TILE_PATTERN_KIND, TilePatternPlugin } from './tile-pattern-plugin.ts';
 
 /** Height of the overlay quads: above every ground detail (highway divider 0.014, helpers ≤ 0.024). */
@@ -390,7 +390,8 @@ export class OverlayLayer {
       for (let x = rect.x; x < rect.x + rect.w; x++, o += 16, p += 4) {
         const pattern = overlayTileColor(mode, world, x, y, colors, o, this.#data);
         if (this.#alphaScale !== 1) colors[o + 3] = (colors[o + 3] ?? 0) * this.#alphaScale;
-        dimmedOver(colors, o, this.#dim);
+        // The Underground view steps the surface further back (P4-02); the zoning view's own dim stays as set.
+        dimmedOver(colors, o, mode === 'underground' && this.#dim === SCENE_DIM ? UNDERGROUND_DIM : this.#dim);
         colors.copyWithin(o + 4, o, o + 4);
         colors.copyWithin(o + 8, o, o + 8);
         if (pattern !== 0) patterned++;

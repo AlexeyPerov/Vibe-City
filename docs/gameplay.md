@@ -64,9 +64,10 @@ offers a fix for the biggest problem.
 
 ## Power and water
 
-Build a **power plant** (`P`) next to a connected road and carry its power to your zones. Power is counted in
-MWh a month and water in m³ a month. The power palette starts with the **power line**, then the wind
-turbine, gas, coal and oil plants; the water palette offers a water tower and a pump
+Build a **power plant** (`P`) next to a connected road and carry its power to your zones; build a **water pump**
+(`U`) and pipes. Power is counted in MWh a month and water in m³ a month. The power palette starts with the
+**power line**, then the wind turbine, gas, coal and oil plants; the water palette starts with the **water pipe**,
+then a water tower and a pump
 ([City services](services.md#building-public-buildings) explains the palettes).
 
 - **Power travels through power lines, buildings and R/C/I zones**, built on or not — never along roads.
@@ -83,8 +84,16 @@ turbine, gas, coal and oil plants; the water palette offers a water tower and a 
   plant gives nobody power. The **Power** map shows each tile: teal where a powered grid reaches it with
   power to spare, amber where a powered grid reaches it but has none for it, vermilion where no powered
   grid reaches it.
-- **Water still travels along the road network** for now: build the pump or tower next to a connected
-  road. Pipes replace this in the next step of the milestone.
+- **Water goes only through pipes.** A pipe waters every tile within 6 tiles of it; a pump or tower waters
+  6 tiles around itself and feeds every pipe it touches (a pipe under it or beside it). Pipes lie underground,
+  under roads, zones and buildings: bulldozing a road or a building leaves them. Nothing else carries water.
+- **The pipe tool** works like the road: drag it ($11 a tile, $0.10 a month by the water department's funding).
+  While it is in use the view goes **Underground**: the pipes, the tiles they water (teal) and those piped but
+  dry (amber), the surface dimmed; leaving the tool brings back the map you had. Underground is also in the
+  maps panel. On that view the bulldozer takes out pipes only ($1 a tile). Undo takes new pipes back with
+  their price.
+- A pump or tower needs a road and power from its grid. Each pipe network has its own supply; a building
+  watered by two networks takes the nearer.
 - An empty lot is built on only with power, a road, demand and desirability of at least 50.
 - Buildings need power from stage 1 and water from stage 2. A 2×2 building needs both.
 - What a building draws grows with its stage. A small house takes 1 MWh, a 2×2 tower 12 MWh and 24 m³.
@@ -95,7 +104,8 @@ turbine, gas, coal and oil plants; the water palette offers a water tower and a 
   bring use under what its plants make, and the next month another part does. At 90 % of the power it needs, no
   building stays dark two months in a row. A pump in the dark part leaves its water off too. City issues names the blackout and the
   inspector of a dark building says *Dark this month*.
-- **Water short of demand:** the buildings farthest from the pumps go dry first.
+- **Water short of demand: the radius shrinks.** The buildings farthest from the pipes go dry first; more
+  pipes into a short network bring nearer buildings in and cut the far ones more. Another pump fixes it.
 - A power plant's output follows its own funding up to 100 % (50 % gives half). Above 100 % it gives no
   more. At 0 % it makes nothing.
 - A building that loses what its stage needs is abandoned or drops a stage. That happens after

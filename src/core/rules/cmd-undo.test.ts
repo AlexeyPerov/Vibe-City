@@ -88,15 +88,15 @@ describe('undo (P2-D52): each build action is reversed exactly and refunded', ()
     expect(undo).toBeNull();
   });
 
-  it('packs a tile into one number and back (P4-01: with its power line)', () => {
-    for (const [zone, density, tree, line] of [
-      [0, 0, 0, 0],
-      [1, 3, 4, 0],
-      [4, 0, 2, 0],
-      [0, 0, 0, 1],
-      [0, 0, 255, 1],
+  it('packs a tile into one number and back (P4-01: with its power line; P4-02: and its pipe)', () => {
+    for (const [zone, density, tree, line, pipe] of [
+      [0, 0, 0, 0, 0],
+      [1, 3, 4, 0, 1],
+      [4, 0, 2, 0, 2],
+      [0, 0, 0, 1, 0],
+      [0, 0, 255, 1, 2],
     ] as const) {
-      expect(unpackTile(packTile(zone, density, tree, line))).toEqual({ zone, density, tree, line });
+      expect(unpackTile(packTile(zone, density, tree, line, pipe))).toEqual({ zone, density, tree, line, pipe });
     }
   });
 

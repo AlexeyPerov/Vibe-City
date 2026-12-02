@@ -10,7 +10,7 @@ import type { SnapshotState } from './snapshot.svelte.ts';
 export interface HudContext {
   bridge: UiBridge;
   snapshot: SnapshotState;
-  tools: Pick<ToolController, 'select' | 'selectFamily' | 'subscribe' | 'setZoneDensity'>;
+  tools: Pick<ToolController, 'select' | 'selectFamily' | 'subscribe' | 'setZoneDensity' | 'setUnderground'>;
 }
 
 export const [getHud, setHud] = createContext<HudContext>();

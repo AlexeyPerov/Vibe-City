@@ -36,6 +36,7 @@ describe('tool registry', () => {
       bulldoze: 'X',
       landfill: 'B',
       'power-line': 'P', // P4-01: the power family starts with the line
+      pipe: 'U', // P4-02: the water family with the pipe
       ...Object.fromEntries(PLACEABLE_KINDS.map((k) => [`place-${k}`, ROLE_KEY[placeableSpec(k).role]])),
     });
     // Every family tool is in exactly one family and has no key of its own; the family's key is its tools' label.
@@ -66,7 +67,7 @@ describe('tool registry', () => {
       // The water treatment plant is not in a palette until it cleans water (P4-04).
       const kinds = PLACEABLE_KINDS.filter((k) => placeableSpec(k).role === f.id && k !== 'water_treatment').map((k) => `place-${k}`);
       // Waste starts with the landfill, power with the power line (P4-01).
-      const lead = f.id === 'waste' ? ['landfill'] : f.id === 'power' ? ['power-line'] : [];
+      const lead = f.id === 'waste' ? ['landfill'] : f.id === 'power' ? ['power-line'] : f.id === 'water' ? ['pipe'] : [];
       expect(f.tools, f.id).toEqual([...lead, ...kinds]);
       expect(f.tools).toContain(f.first);
       expect(f.codes).toEqual([`Key${f.hotkey}`]);
@@ -118,7 +119,7 @@ describe('tool commands', () => {
   it('the zone tools name the density the player chose; other tools ignore it', () => {
     const rect = { x: 3, y: 6, w: 4, h: 3 };
     for (const zoneDensity of ['low', 'medium', 'high'] as const) {
-      const options = { zoneDensity };
+      const options = { zoneDensity, underground: false };
       expect(TOOLS['zone-c'].target(state, drag(6, 8, 3, 6), options).cmd).toEqual({ type: 'zone', rect, zone: 'C', density: zoneDensity });
       expect(TOOLS.dezone.target(state, drag(6, 8, 3, 6), options).cmd).toEqual({ type: 'dezone', rect });
     }
@@ -231,5 +232,18 @@ describe('power line tool (P4-01)', () => {
     expect(info).toMatchObject({ type: 'line', outlook: { tiles: 6, skipped: 1, grids: 2, powered: 1, newlyPowered: BALANCE.consumption.power.R[1] } });
     // 6 tiles × 0.10 = 0.60 a month: the line rounds to 1.
     expect(info?.type === 'line' && info.outlook.upkeep).toBe(1);
+  });
+});
+
+describe('water pipe tool and the Underground bulldozer (P4-02)', () => {
+  it('drags an L path of pipes; on the Underground view the bulldozer takes pipes out of its rectangle', () => {
+    const state = blankGame();
+    expect(TOOLS.pipe.target(state, drag(2, 10, 4, 11)).cmd).toEqual({
+      type: 'buildPipe',
+      path: [{ x: 2, y: 10 }, { x: 3, y: 10 }, { x: 4, y: 10 }, { x: 4, y: 11 }],
+    });
+    const rect = { x: 2, y: 10, w: 3, h: 2 };
+    expect(TOOLS.bulldoze.target(state, drag(2, 10, 4, 11)).cmd).toEqual({ type: 'bulldoze', rect });
+    expect(TOOLS.bulldoze.target(state, drag(2, 10, 4, 11), { zoneDensity: 'low', underground: true }).cmd).toEqual({ type: 'removePipes', rect });
   });
 });
