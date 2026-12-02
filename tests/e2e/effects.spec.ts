@@ -92,6 +92,7 @@ function countAfter(text: string | null, prefix: string): number {
 }
 
 test('a power plant: its smoke over the homes nearby, counted in the tooltip; a police station: homes whose crime it would cut', async ({ page }) => {
+  test.slow(); // demo-64 and two placement previews on software WebGL: ~30 s alone, 55–60 s under a full run (P4-05)
   const errors = collectConsoleErrors(page);
   await gotoGame(page, { load: 'fixture:demo-64', speed: 0, autosave: 0 });
   const { smoky, uncovered } = await sites(page);

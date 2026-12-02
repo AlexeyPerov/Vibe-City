@@ -11,12 +11,17 @@
 // city's strike stream: a generator derived from the seed, the month and the service
 // (`strikeDraw`), never from the simulation RNG and with nothing to save — the same city and commands
 // strike the same way, and a save/load in between changes nothing.
+//
+// Proto-4 (P4-05, DECISIONS P4-D02 answer 4а, AP-36): the utility departments power, water and waste strike too, over
+// the department's level (the Budget slider — not one plant's own funding): chance `utilityStrikes.chance ·
+// shortfall^power`, 12 closes, over at 90 %; their buildings work at 20 % (`strikeFactor`, X15).
 
 import { BALANCE } from '../config/balance.ts';
+import { catalogSpec } from '../config/civic.ts';
 import type { ServiceAllocation } from '../contracts.ts';
 import { hash32, nextFloat, seedRng } from '../rng.ts';
 import type { GameState } from '../state.ts';
-import { SERVICE_KINDS, type ServiceKind } from '../types.ts';
+import { isServiceKind, SERVICE_KINDS, STRIKE_DEPARTMENTS, type ServiceKind, type StrikeDepartment } from '../types.ts';
 import { monthIndexOf } from './clock.ts';
 import { meanFunding } from './funding.ts';
 import { allocationGrade, GRADE_MAX } from './service-allocation.ts';
@@ -26,6 +31,7 @@ import type { SimSystem } from './tick.ts';
 export { GRADE_MAX, placesGrade, type PlacesLoad } from './service-allocation.ts';
 
 const S = BALANCE.strikes;
+const U = BALANCE.utilityStrikes;
 
 /** Salt of the strike stream: "strk". */
 export const STRIKE_SALT = 0x7374726b;
@@ -34,7 +40,7 @@ export const STRIKE_SALT = 0x7374726b;
 export type FundingStrikeService = Extract<ServiceKind, 'police' | 'fire'>;
 export type PlacesStrikeService = Extract<ServiceKind, 'education' | 'health'>;
 
-export function strikesOverPlaces(service: ServiceKind): service is PlacesStrikeService {
+export function strikesOverPlaces(service: StrikeDepartment): service is PlacesStrikeService {
   return service === 'education' || service === 'health';
 }
 
@@ -70,35 +76,51 @@ export function placesGradeOf(state: GameState, service: PlacesStrikeService, al
  * The strike draw of `service` at the close of month `monthIndex` in a city of `seed`: a float in [0, 1)
  * from a generator of its own (`STRIKE_SALT`), the same whatever else the city drew.
  */
-export function strikeDraw(seed: number, monthIndex: number, service: ServiceKind): number {
-  return nextFloat(seedRng(hash32(seed, STRIKE_SALT, monthIndex, SERVICE_KINDS.indexOf(service))));
+export function strikeDraw(seed: number, monthIndex: number, service: StrikeDepartment): number {
+  // The services keep their proto-3 indices (they come first in `STRIKE_DEPARTMENTS`).
+  return nextFloat(seedRng(hash32(seed, STRIKE_SALT, monthIndex, STRIKE_DEPARTMENTS.indexOf(service))));
 }
 
 /** Why a strike ended: the condition recovered, the term ran out, or no finished building is left. */
 export type StrikeEndReason = 'recovered' | 'expired' | 'no_buildings';
 
 export type StrikeChange =
-  | { service: ServiceKind; change: 'started'; untilTick: number }
-  | { service: ServiceKind; change: 'ended'; reason: StrikeEndReason };
+  | { service: StrikeDepartment; change: 'started'; untilTick: number }
+  | { service: StrikeDepartment; change: 'ended'; reason: StrikeEndReason };
 
 /** What a strike decision reads for one service. */
 export interface StrikeInput {
-  /** Mean funding of the department's finished buildings; `null` without one (no strike then). */
+  /**
+   * Mean funding of the department's finished buildings (a utility department: its level, P4-05); `null` without a
+   * finished building (no strike then).
+   */
   funding: number | null;
   /** Schools and health: the places grade 0..5; ignored for police and fire. */
   grade: number;
 }
 
 /** Whether a strike of `service` with `input` may end now (before its term). */
-export function strikeRecovered(service: ServiceKind, input: StrikeInput): boolean {
+export function strikeRecovered(service: StrikeDepartment, input: StrikeInput): boolean {
   if (strikesOverPlaces(service)) return input.grade >= S.endGrade;
-  return input.funding !== null && input.funding >= S.endFunding;
+  return input.funding !== null && input.funding >= (isServiceKind(service) ? S.endFunding : U.endFunding);
+}
+
+/** Monthly chance that a utility department not on strike starts one (AP-36): `chance · shortfall^power`. */
+export function utilityStrikeChance(shortfall: number): number {
+  if (!(shortfall > 0)) return 0;
+  return U.chance * Math.min(1, shortfall) ** U.power;
 }
 
 /** Monthly chance of a new strike of `service` with `input`. */
-export function strikeChanceOf(service: ServiceKind, input: StrikeInput): number {
+export function strikeChanceOf(service: StrikeDepartment, input: StrikeInput): number {
   if (input.funding === null) return 0;
+  if (!isServiceKind(service)) return utilityStrikeChance(fundingShortfall(input.funding));
   return strikeChance(strikesOverPlaces(service) ? gradeShortfall(input.grade) : fundingShortfall(input.funding));
+}
+
+/** How many month closes a strike of `service` lasts at most: 18 for a service (AP-04), 12 for a utility (BALANCE §5 P). */
+export function strikeMonths(service: StrikeDepartment): number {
+  return isServiceKind(service) ? S.months : U.months;
 }
 
 /**
@@ -108,12 +130,12 @@ export function strikeChanceOf(service: ServiceKind, input: StrikeInput): number
  * and a strike starts for `strikes.months` months. A strike that ends this close does not restart in it.
  * Writes `economy.strikes`; returns the changes in service order.
  */
-export function updateStrikes(state: GameState, inputs: Readonly<Record<ServiceKind, StrikeInput>>): StrikeChange[] {
+export function updateStrikes(state: GameState, inputs: Readonly<Record<StrikeDepartment, StrikeInput>>): StrikeChange[] {
   const changes: StrikeChange[] = [];
   const nextTick = state.tick + 1;
   const month = monthIndexOf(state.tick);
   const { strikes } = state.economy;
-  for (const service of SERVICE_KINDS) {
+  for (const service of STRIKE_DEPARTMENTS) {
     const input = inputs[service];
     const strike = strikes[service];
     if (strike) {
@@ -127,7 +149,7 @@ export function updateStrikes(state: GameState, inputs: Readonly<Record<ServiceK
     }
     const chance = strikeChanceOf(service, input);
     if (chance > 0 && strikeDraw(state.meta.seed, month, service) < chance) {
-      const untilTick = nextTick + S.months * BALANCE.time.daysPerMonth;
+      const untilTick = nextTick + strikeMonths(service) * BALANCE.time.daysPerMonth;
       strikes[service] = { untilTick };
       changes.push({ service, change: 'started', untilTick });
     }
@@ -139,12 +161,17 @@ export function updateStrikes(state: GameState, inputs: Readonly<Record<ServiceK
  * The inputs of the strike decision now: mean funding of each department's finished buildings, and the
  * places grade of schools and health from `allocations` (the month close's) or fresh ones.
  */
-export function strikeInputs(state: GameState, allocations?: Partial<Record<ServiceKind, ServiceAllocation>> | null): Record<ServiceKind, StrikeInput> {
-  const out = {} as Record<ServiceKind, StrikeInput>;
+export function strikeInputs(state: GameState, allocations?: Partial<Record<ServiceKind, ServiceAllocation>> | null): Record<StrikeDepartment, StrikeInput> {
+  const out = {} as Record<StrikeDepartment, StrikeInput>;
   for (const service of SERVICE_KINDS) {
     const funding = meanFunding(state, service, true);
     const grade = strikesOverPlaces(service) && funding !== null ? placesGradeOf(state, service, allocations?.[service]) : GRADE_MAX;
     out[service] = { funding, grade };
+  }
+  // Utility departments (P4-05): the department's level, while it has a finished building.
+  for (const department of ['power', 'water', 'waste'] as const) {
+    const finished = state.buildings.some((b) => b.state === 'active' && catalogSpec(b.kind)?.department === department);
+    out[department] = { funding: finished ? state.economy.funding[department] : null, grade: GRADE_MAX };
   }
   return out;
 }

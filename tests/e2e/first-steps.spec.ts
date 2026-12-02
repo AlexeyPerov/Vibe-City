@@ -51,6 +51,7 @@ async function placeAt(page: Page, site: Tile, kind: string): Promise<void> {
 }
 
 test('a new city: the steps from the checklist in any order, the next one explained, then "all set" and gone for good', async ({ page }) => {
+  test.slow(); // six steps by mouse, a reload and 12 s of real time: ~34 s alone, over 60 s under a full run (P4-05)
   const errors = collectConsoleErrors(page);
   await gotoGame(page, { seed: 7, speed: 0, autosave: 0 });
   await settleChunks(page);

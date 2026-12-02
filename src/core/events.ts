@@ -5,7 +5,7 @@ import type { LocalFireReport, WasteMassReport } from './contracts.ts';
 import type { Command, Issue } from './rules/commands.ts';
 import type { NotificationKey } from './sim/notifications.ts';
 import type { MonthReport } from './state.ts';
-import type { BuildingLevel, ServiceKind, TileIndex, ZoneKey } from './types.ts';
+import type { BuildingLevel, ServiceKind, StrikeDepartment, TileIndex, ZoneKey } from './types.ts';
 import { createDirtySet, isDirtyEmpty, mergeDirty, type DirtySet } from './world/chunks.ts';
 
 /**
@@ -77,9 +77,9 @@ export type SimEvent =
   /** P2-06: the waste mass report of the month that is ending (step 4 of the close); P2-11 shows it. */
   | { kind: 'wasteReport'; report: WasteMassReport }
   /** P3-02: a department went on strike at this month close, until `untilTick` at most (sim/strikes.ts). */
-  | { kind: 'strikeStarted'; service: ServiceKind; untilTick: number }
+  | { kind: 'strikeStarted'; service: StrikeDepartment; untilTick: number }
   /** P3-02: a strike ended at this month close: recovered, its term ran out, or no finished building is left. */
-  | { kind: 'strikeEnded'; service: ServiceKind; reason: 'recovered' | 'expired' | 'no_buildings' }
+  | { kind: 'strikeEnded'; service: StrikeDepartment; reason: 'recovered' | 'expired' | 'no_buildings' }
   | GrowthEvent;
 
 export function createWorldChange(): WorldChange {

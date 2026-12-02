@@ -22,6 +22,14 @@ function road(x0: number, y0: number, x1: number, y1: number): Command {
   return { type: 'buildRoad', path };
 }
 
+/** The tiles of a straight run from (x0, y0) to (x1, y1) along one axis. */
+function straight(x0: number, y0: number, x1: number, y1: number): { x: number; y: number }[] {
+  const path = [];
+  const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+  for (let k = 0; k <= n; k++) path.push({ x: x0 + Math.sign(x1 - x0) * k, y: y0 + Math.sign(y1 - y0) * k });
+  return path;
+}
+
 /** Commands by tick, applied at the start of that tick. Valid on any 64×64 map (growth never builds on them). */
 const SCRIPT: [tick: number, cmd: Command][] = [
   [0, { type: 'setCityName', name: 'Determinism Falls' }],
@@ -70,6 +78,18 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   // Water again: stage 3 (P2-01: high zoning costs more; proto-3 prices, paid from the SC4 starting funds).
   [700, { type: 'placeBuilding', kind: 'water_pump', x: 8, y: 15 }],
   [710, { type: 'placeBuilding', kind: 'fire_station', x: 8, y: 37 }], // P2-04/P2-06: lowers the fire risk nearby
+  // Proto-4 (P4-05): pipes under the main road and a power line beside it, then power and water underfunded — the lines
+  // spark, the pipes burst and the utility departments strike — and later funded again: the pipes are repaired. After
+  // the ten years the growth checks read, so the setback does not hide what they look for.
+  // The pipe ends at row 20, four tiles from the gas plant: a sinkhole may wreck homes, not the city's only plant.
+  [3, { type: 'buildPipe', path: straight(10, 2, 10, 20) }],
+  [3, { type: 'buildPipe', path: straight(9, 15, 9, 15) }], // joins the pump at (8, 15): a network without it would water nobody
+  [3, { type: 'buildPipe', path: straight(11, 20, 50, 20) }],
+  [3, { type: 'buildPowerLine', path: straight(5, 2, 5, 23) }],
+  [3700, { type: 'setFunding', department: 'power', level: 20 }],
+  [3700, { type: 'setFunding', department: 'water', level: 0 }],
+  [4300, { type: 'setFunding', department: 'water', level: 100 }],
+  [4300, { type: 'setFunding', department: 'power', level: 100 }],
   [1500, { type: 'setTaxRate', zone: 'C', rate: 20 }], // C demand collapses: abandonment
   [2400, { type: 'setTaxRate', zone: 'C', rate: 7 }], // and recovers: abandoned shops are cleared
 ];
@@ -175,6 +195,32 @@ describe('determinism', () => {
     expect(loaded.economy.strikes).toEqual(state.economy.strikes);
     expect(hashState(resume(loaded, until))).toBe(hashState(straight));
     expect(hashState(resume(state, until))).toBe(hashState(straight));
+  });
+
+  it('save → load with broken pipes and during a utility strike (P4-05) gives the same hash three closes later', () => {
+    const state = createNewGame({ seed: 42, size: 64 });
+    const step = (): void => {
+      const tick = state.tick;
+      stepTick(state, SCRIPT.filter(([t]) => t === tick).map(([, cmd]) => cmd));
+    };
+    // Power at 20 % and water at 0 % from tick 3 700: run to a mid-month day with a broken pipe, then to one of a utility strike.
+    const broken = (): boolean => state.world.pipe.some((p) => p === 2);
+    while (!(broken() && state.tick % 30 === 7) && state.tick < 4300) step();
+    expect(broken()).toBe(true);
+    for (const condition of [() => true, () => state.economy.strikes.power !== null || state.economy.strikes.water !== null]) {
+      while (!(condition() && state.tick % 30 === 7) && state.tick < 4300) step();
+      expect(condition()).toBe(true);
+      const at = state.tick;
+      const until = threeClosesAfter(at);
+      const straight = simulate(42, until);
+      const loaded = reload(state);
+      expect(Array.from(loaded.world.pipe)).toEqual(Array.from(state.world.pipe));
+      expect(loaded.economy.strikes).toEqual(state.economy.strikes);
+      expect(hashState(resume(loaded, until))).toBe(hashState(straight));
+      expect(hashState(resume(state, until))).toBe(hashState(straight));
+    }
+    // Wear went on all along (P4-03): the plant has aged and the loaded city aged the same way.
+    expect(state.buildings.find((b) => b.id === 1)!.wear).toBeGreaterThan(0);
   });
 
   it('a different seed or command log gives a different hash', () => {

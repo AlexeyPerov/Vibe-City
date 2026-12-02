@@ -179,6 +179,15 @@ in two rows):
   reach; above 100 % they gain a little. At 0 % they stop. Funding is free to change, even when you are in
   debt. A department on strike says until when, and parks below 60 % say they look run down. One building's
   own funding is set in its [building window](services.md#the-building-window).
+- **Underfunded networks are dangerous.** With power funding below 50 % power lines spark: each line tile
+  about 1 % a month at 0 %, and a spark can set fire to a home, shop or factory next to it (a fire station
+  in reach puts most such fires out). With water funding below 50 % pipes burst (each tile about 0.5 % a
+  month at 0 %) and the bursts spread along the pipe month by month; a broken tile carries no water, and
+  the sinkhole under it wrecks every building next to it — homes, shops and factories are abandoned, any
+  other building becomes a ruin. Above 90 % the crews repair every broken pipe at the next month's end;
+  the pipe tool relays one by hand. The Power, Water and Waste departments also strike below 100 %, as the
+  services do: for up to a year their plants, pumps, treatment plants, landfills and waste plants work at
+  20 %, until the funding is back at 90 %.
 - **Ordinances** — the 15 ordinances in groups (safety, health, clean air, less waste, power and water,
   income). Each shows whether it is in force, available or why not (none in a city's first month; some
   need a building, such as police for Street Watch Groups), its one-off prices to enact and to repeal, its

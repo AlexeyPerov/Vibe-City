@@ -24,7 +24,7 @@ import type { GameState } from '../state.ts';
 import { isZoneKey } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { stampEdgeSourceScaled, stampEdgeSourceTo } from './edge-field.ts';
-import { fundingEffect } from './funding.ts';
+import { fundingEffect, strikeFactor } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { producerSupply } from './resources.ts';
 import { facilityStatus } from './services.ts';
@@ -61,9 +61,9 @@ export function treatmentWorks(state: GameState, b: Building): boolean {
   return state.economy.funding.water > 0;
 }
 
-/** The share of its catalog strength a working treatment plant cleans at: the `output` curve of the water level × its age. */
+/** The share of its catalog strength a working treatment plant cleans at: the `output` curve of the water level × its age × a water strike (20 %, P4-05). */
 export function treatmentFactor(state: GameState, b: Pick<Building, 'kind' | 'wear'>): number {
-  return fundingEffect('water_treatment', state.economy.funding.water) * wearOutputFactor(b);
+  return fundingEffect('water_treatment', state.economy.funding.water) * wearOutputFactor(b) * strikeFactor(state, 'water');
 }
 
 /**

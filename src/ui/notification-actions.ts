@@ -23,7 +23,17 @@ export type NotificationFix =
 /** Params that tell one cause of a key from another (a service, a stop reason, a waste cause, …). */
 const SUBJECT_PARAMS = ['service', 'reason', 'cause', 'risk', 'zone', 'items'] as const;
 /** One-off events: two of them are two pieces of news, never one cause. */
-const EVENT_KEYS: ReadonlySet<UiNotification['key']> = new Set(['fire_damaged', 'fire_extinguished', 'loan_repaid', 'plant_exploded', 'utility_worn_out', 'utility_aging']);
+const EVENT_KEYS: ReadonlySet<UiNotification['key']> = new Set([
+  'fire_damaged',
+  'fire_extinguished',
+  'loan_repaid',
+  'plant_exploded',
+  'utility_worn_out',
+  'utility_aging',
+  'power_line_spark',
+  'pipe_burst',
+  'pipes_repaired',
+]);
 
 /**
  * Keys that are phases of one cause (P3-14): a strike that started and the same department back at work; the power
@@ -123,6 +133,10 @@ export function notificationFix(n: Pick<UiNotification, 'key' | 'params'>): Noti
     case 'utility_worn_out':
       // A ruin or a stopped plant is replaced by hand (P4-03, В2 «б»): bulldoze it, then build a new one.
       return { kind: 'tool', tool: 'bulldoze', map: null, label: t.bulldoze };
+    case 'power_line_spark':
+    case 'pipe_burst':
+      // Both follow the department's level (P4-05): the fix is the funding tab.
+      return budget('funding');
     case 'strike_started':
       // Police and fire strike over funding; schools and clinics over a shortage of places (P3-02).
       return p.service === 'education' || p.service === 'health' ? build(defaultKindOf(p.service)) : budget('funding');

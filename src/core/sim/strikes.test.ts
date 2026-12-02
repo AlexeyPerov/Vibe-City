@@ -8,7 +8,7 @@ import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 import type { Command } from '../rules/commands.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant, wire } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
-import { SERVICE_KINDS, type ServiceKind } from '../types.ts';
+import { SERVICE_KINDS, STRIKE_DEPARTMENTS, type ServiceKind, type StrikeDepartment } from '../types.ts';
 import { isMonthStart, monthIndexOf } from './clock.ts';
 import { coverageSources } from './coverage-field.ts';
 import { allocationGrade } from './service-allocation.ts';
@@ -62,9 +62,9 @@ function input(funding: number | null, grade = 5): StrikeInput {
 }
 
 /** All four services at full funding with the given override. */
-function inputs(over: Partial<Record<ServiceKind, StrikeInput>>): Record<ServiceKind, StrikeInput> {
-  const out = {} as Record<ServiceKind, StrikeInput>;
-  for (const s of SERVICE_KINDS) out[s] = over[s] ?? input(null);
+function inputs(over: Partial<Record<StrikeDepartment, StrikeInput>>): Record<StrikeDepartment, StrikeInput> {
+  const out = {} as Record<StrikeDepartment, StrikeInput>;
+  for (const s of STRIKE_DEPARTMENTS) out[s] = over[s] ?? input(null);
   return out;
 }
 

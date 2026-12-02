@@ -15,7 +15,7 @@ import { isFundingLevel, type GameState, type StrikeState } from '../state.ts';
 import { isFieldService, SERVICE_KINDS, STRIKE_DEPARTMENTS, type Department, type PlaceableKind, type ServiceKind, type StrikeDepartment } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { buildingUpkeepOf, effectiveCapacity, operatingExpenses, roundMoney } from './finance.ts';
-import { departmentLevel, fundingEffect, hasFleet, strikeFactor, wholeUnits } from './funding.ts';
+import { departmentLevel, fundingEffect, hasFleet, kindStrikeFactor, strikeFactor, wholeUnits } from './funding.ts';
 import { coverageSources, stationFactor } from './coverage-field.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { isParkBuilding, workingParks } from './parks.ts';
@@ -194,7 +194,7 @@ export function buildingFundingEffect(state: GameState, cmd: CommandOf<'setBuild
     capacity = servicePlaces(kind, after.funding, strike);
     radius = Math.round(serviceRadius(kind, after.fleetFunding) * 10) / 10;
   } else if (spec.class === 'utility' && spec.output) {
-    capacity = agedUnits(wholeUnits(spec.output.amount, fundingEffect(kind, after.funding)), wearOutputFactor(b));
+    capacity = agedUnits(wholeUnits(spec.output.amount, fundingEffect(kind, after.funding) * kindStrikeFactor(state, kind)), wearOutputFactor(b));
   } else {
     capacity = effectiveCapacity(spec.capacity, after.funding);
   }

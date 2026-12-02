@@ -20,13 +20,24 @@ const num = (p: NotificationParams, key: string): number => {
 const str = (p: NotificationParams, key: string): string => String(p[key] ?? '');
 
 /** Departments that strike (P3-02), as the budget names them. */
-const DEPARTMENTS: Record<string, string> = { police: 'Police', fire: 'Firefighters', education: 'Teachers', health: 'Health workers' };
+const DEPARTMENTS: Record<string, string> = {
+  police: 'Police',
+  fire: 'Firefighters',
+  education: 'Teachers',
+  health: 'Health workers',
+  power: 'Power workers',
+  water: 'Water workers',
+  waste: 'Waste collectors',
+};
 const department = (p: NotificationParams): string => DEPARTMENTS[str(p, 'service')] ?? 'A department';
 const STRIKE_CAUSE: Record<string, string> = {
   police: `Police funding under 100%`,
   fire: `Fire funding under 100%`,
   education: 'Schools short of places',
   health: 'Clinics short of places',
+  power: `Power funding under 100%`,
+  water: `Water funding under 100%`,
+  waste: `Waste funding under 100%`,
 };
 const STRIKE_END: Record<string, string> = {
   recovered: 'the cause is gone',
@@ -140,6 +151,25 @@ export const notificationTexts: Record<NotificationKey, (p: NotificationParams) 
   utility_worn_out: (p) => ({
     title: `${plant(p)} worn out`,
     body: 'It reached the end of its life and stopped. Bulldoze it and build a new one.',
+  }),
+  power_line_spark: (p) => ({
+    title: num(p, 'sparks') > 1 ? `${formatCount(num(p, 'sparks'))} power lines sparked` : 'A power line sparked',
+    body:
+      (str(p, 'outcome') === 'damaged'
+        ? 'It set fire to a building next to it, and the building burnt out. '
+        : str(p, 'outcome') === 'extinguished'
+          ? 'It set fire to a building next to it; the firefighters put it out. '
+          : '') + `Power funding is ${formatCount(num(p, 'funding'))}%: below 50% the lines spark. Raise it in the Budget.`,
+  }),
+  pipe_burst: (p) => ({
+    title: num(p, 'tiles') > 1 ? `${formatCount(num(p, 'tiles'))} water pipes burst` : 'A water pipe burst',
+    body:
+      (num(p, 'wrecked') > 0 ? `A sinkhole wrecked ${formatCount(num(p, 'wrecked'))} ${num(p, 'wrecked') === 1 ? 'building' : 'buildings'} around it. ` : '') +
+      `Water funding is ${formatCount(num(p, 'funding'))}%: below 50% pipes burst and the bursts spread; above 90% the crews repair them.`,
+  }),
+  pipes_repaired: (p) => ({
+    title: 'Pipes repaired',
+    body: `Water funding above 90%: ${formatCount(num(p, 'tiles'))} broken pipe ${num(p, 'tiles') === 1 ? 'tile is' : 'tiles are'} whole again.`,
   }),
   utility_aging: (p) => ({
     title: `${plant(p)} at ${formatCount(num(p, 'condition'))}% condition`,

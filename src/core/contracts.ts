@@ -399,8 +399,8 @@ export interface LocalFireReport {
   tile: TileIndex;
   /** `damaged`: the building burnt out and is now abandoned with cause `fire`. */
   outcome: 'extinguished' | 'damaged';
-  /** What lit it: its hotspot's draw or its own random chance. */
-  cause: 'hotspot' | 'random';
+  /** What lit it: its hotspot's draw, its own random chance or a power line's spark (P4-05). */
+  cause: 'hotspot' | 'random' | 'spark';
   /** The chance that was drawn against: the hotspot's or the building's own, a month. */
   chance: number;
   /** The building's flammability 0–255 at the close. */

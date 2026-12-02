@@ -9,7 +9,7 @@ import type { GameState } from '../state.ts';
 import { isZoneKey, type TileIndex } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import { monthIndexOf } from './clock.ts';
-import { fundingEffect, fundingOf, wholeUnits } from './funding.ts';
+import { fundingEffect, fundingOf, kindStrikeFactor, wholeUnits } from './funding.ts';
 import { ordinanceFactor } from './ordinances.ts';
 import { agedUnits, wearOutputFactor } from './wear.ts';
 
@@ -55,7 +55,8 @@ export function producedBy(b: Pick<Building, 'kind'>): Resource | null {
  * (MWh) × the `output` curve of its own funding (AP-17: 50 % gives half, nothing above 100 %), whole MWh; the water
  * tower and pump their output (m³) × the same curve of the water department's level (AP-37); the waste-to-energy
  * plant its `output` MWh of this month — what it burnt last month (AP-16), its funding already in it. Each × its output
- * by share of life (`wearOutputFactor`, `agedUnits`, P4-03). 0 for anything else.
+ * by share of life (`wearOutputFactor`, `agedUnits`, P4-03) and × the strike of its department (P4-05; the waste-to-energy
+ * plant's strike is already in what it burnt). 0 for anything else.
  */
 export function producerSupply(state: GameState, b: Pick<Building, 'kind' | 'output' | 'funding' | 'wear'>, resource: Resource): number {
   if (producedBy(b) !== resource) return 0;
@@ -63,7 +64,8 @@ export function producerSupply(state: GameState, b: Pick<Building, 'kind' | 'out
   if (burnsWaste(b.kind)) return agedUnits(b.output, age);
   const spec = catalogSpec(b.kind);
   if (!spec?.output) return 0;
-  return agedUnits(wholeUnits(spec.output.amount, fundingEffect(spec.kind, fundingOf(state, b))), age);
+  // A strike of its department (power: plants; water: pumps and towers, P4-05) leaves 20 %.
+  return agedUnits(wholeUnits(spec.output.amount, fundingEffect(spec.kind, fundingOf(state, b)) * kindStrikeFactor(state, b.kind)), age);
 }
 
 /** What the ordinances do to every consumer's use of `resource` now: Power / Water Conservation × 0.9 (P3-10). */

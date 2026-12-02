@@ -27,7 +27,7 @@ import { footprintTiles, stageKeyOf, type Building } from '../world/buildings.ts
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import { addMass, addStreetWaste, totalStoredMass, type LandfillCell, type StreetWaste } from '../world/waste-store.ts';
 import { effectiveCapacity, type CloseFacts, type UpkeepItem } from './finance.ts';
-import { fundingOf } from './funding.ts';
+import { fundingOf, strikeFactor } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { ordinanceFactor } from './ordinances.ts';
 import { facilityStatus } from './services.ts';
@@ -192,7 +192,8 @@ export function wastePlants(state: GameState): { b: Building; working: boolean; 
   for (const b of state.buildings) {
     if (!isCivicKind(b.kind) || !WASTE_PLANTS.includes(b.kind)) continue;
     const working = facilityStatus(state, b) === 'working';
-    out.push({ b, working, effective: working ? effectiveCapacity(placeableSpec(b.kind).capacity, fundingOf(state, b)) : 0 });
+    // A waste strike (P4-05) leaves 20 %: recycling serves and the waste-to-energy plant burns a fifth.
+    out.push({ b, working, effective: working ? effectiveCapacity(placeableSpec(b.kind).capacity, fundingOf(state, b) * strikeFactor(state, 'waste')) : 0 });
   }
   return out;
 }
@@ -219,7 +220,8 @@ export function landfillIntakePerTile(funding: number): number {
  */
 export function landfillIntakes(state: GameState, storedAfter?: ReadonlyMap<TileIndex, number>): LandfillIntake[] {
   const { world, waste } = state;
-  const perTile = landfillIntakePerTile(state.economy.funding.waste);
+  // A waste strike (P4-05): the landfills take a fifth.
+  const perTile = landfillIntakePerTile(state.economy.funding.waste * strikeFactor(state, 'waste'));
   const out: LandfillIntake[] = [];
   let k = 0;
   for (let i = 0; i < world.zone.length; i++) {

@@ -138,6 +138,18 @@ export function burnBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuildin
 }
 
 /**
+ * A sinkhole under a burst pipe wrecked it (P4-05, answer B3 "в"): abandoned with cause `sinkhole`, its street backlog
+ * left on the ground as a pile, as a fire leaves it; growth clears the lot later.
+ */
+export function sinkBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
+  b.state = 'abandoned';
+  b.abandonCause = 'sinkhole';
+  b.troubleMonths = 0;
+  releaseBacklog(state, b, ctx.changes.dirty);
+  touch(state, ctx, b, { kind: 'buildingAbandoned', building: buildingRef(b) });
+}
+
+/**
  * The city tears an abandoned building down; the zone stays and the lot can grow again. Its waste
  * backlog stays on the street (P2-05).
  */

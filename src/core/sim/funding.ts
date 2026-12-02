@@ -17,7 +17,7 @@
 import { BALANCE } from '../config/balance.ts';
 import { catalogSpec, placeableSpec } from '../config/civic.ts';
 import type { FundingLevels, GameState } from '../state.ts';
-import { DEPARTMENTS, type BuildingKind, type Department, type PlaceableKind, type ServiceKind } from '../types.ts';
+import { DEPARTMENTS, isServiceKind, STRIKE_DEPARTMENTS, type BuildingKind, type Department, type PlaceableKind, type ServiceKind, type StrikeDepartment } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 
 /** A curve of `BALANCE.fundingCurves`: police and fire strength and radius, places, bus or ambulance radius, station output. */
@@ -150,11 +150,19 @@ export function departmentLevel(state: GameState, department: Department): numbe
 // ---------------------------------------------------------------- strikes
 
 /**
- * Efficiency of a department's buildings: `strikes.efficiency` (20 %) while the department strikes
- * (`economy.strikes`, decided by strikes.ts), 1 otherwise. It multiplies whatever the funding curve gives.
+ * Efficiency of a department's buildings: `strikes.efficiency` (20 %) while a service strikes, and
+ * `utilityStrikes.efficiency` (20 %, X15) while power, water or waste strikes (P4-05) — `economy.strikes`, decided by
+ * strikes.ts; 1 otherwise. It multiplies whatever the funding curve gives.
  */
-export function strikeFactor(state: GameState, service: ServiceKind): number {
-  return state.economy.strikes[service] ? BALANCE.strikes.efficiency : 1;
+export function strikeFactor(state: GameState, department: StrikeDepartment): number {
+  if (!state.economy.strikes[department]) return 1;
+  return isServiceKind(department) ? BALANCE.strikes.efficiency : BALANCE.utilityStrikes.efficiency;
+}
+
+/** The strike factor of a building's department (power plants: power; pumps, towers, treatment: water; waste plants: waste); 1 for the rest. */
+export function kindStrikeFactor(state: GameState, kind: BuildingKind): number {
+  const department = catalogSpec(kind)?.department;
+  return department && (STRIKE_DEPARTMENTS as readonly string[]).includes(department) ? strikeFactor(state, department as StrikeDepartment) : 1;
 }
 
 /**

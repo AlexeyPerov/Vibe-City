@@ -134,7 +134,9 @@ notifications have a fix button that picks the tool and its map.
 Changes in the city are announced once per cause, not once per house. Examples: a service running out
 of places, buildings stopping, waste piling up, a fire, a deficit ahead. The month's end also reports a
 department going on strike and back to work, a rolling blackout, a loan paid off, a plant or water building
-at 25 % and 10 % condition, and one at the end of its life — exploded or stopped, with the bulldozer as its fix. A **new fire
+at 25 % and 10 % condition, and one at the end of its life — exploded or stopped, with the bulldozer as its fix;
+power lines that sparked, pipes that burst (and what their sinkholes wrecked) and pipes repaired — with
+Funding as the fix. A **new fire
 hotspot** is announced when it appears, not again while it lasts or when it comes back to the same place
 within six months. Other causes are not repeated while they last unless the number doubles, and their end
 is summed up in one "Back to normal".

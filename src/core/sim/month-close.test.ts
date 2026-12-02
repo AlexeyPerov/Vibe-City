@@ -240,6 +240,36 @@ describe('the order of the proto-3 close (ARCHITECTURE proto-3 §5, P3-11)', () 
   });
 });
 
+describe('the close of proto-4 (ARCHITECTURE proto-4 §5, P4-05)', () => {
+  it('step 6: the local fires first, then sparks, bursts and repairs — these also with local fires off; a burst is in the networks the same close', () => {
+    const state = blankGame();
+    state.options.localFires = false;
+    for (let x = 2; x < 28; x++) {
+      state.world.powerLine[x + 12 * state.world.width] = 1;
+      for (let y = 16; y < 22; y++) state.world.pipe[x + y * state.world.width] = 1;
+    }
+    run(state, { type: 'setFunding', department: 'power', level: 0 });
+    run(state, { type: 'setFunding', department: 'water', level: 0 });
+    const keys = new Set<string>();
+    let fires = 0;
+    for (let d = 0; d < 360 * 2; d++) {
+      for (const e of stepTick(state).events) {
+        if (e.kind === 'notification') keys.add(e.key);
+        if (e.kind === 'localFire') fires += 1;
+      }
+    }
+    expect(keys).toContain('power_line_spark');
+    expect(keys).toContain('pipe_burst');
+    expect(fires).toBe(0);
+    // Funded again above 90 %: the next close repairs every broken tile.
+    run(state, { type: 'setFunding', department: 'water', level: 100 });
+    const broken = (): number => state.world.pipe.filter((p) => p === 2).length;
+    expect(broken()).toBeGreaterThan(0);
+    while (broken() > 0) stepTick(state);
+    expect(state.tick % BALANCE.time.daysPerMonth).toBe(0);
+  });
+});
+
 describe('derived recomputes never age the city (ARCHITECTURE §4)', () => {
   it('after a close, recomputing fields, services, risks, the forecast and previews leaves the hash alone', () => {
     const state = town();
