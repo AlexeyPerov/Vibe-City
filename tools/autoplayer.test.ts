@@ -91,7 +91,8 @@ describe('autoplayer', () => {
     const player = new Autoplayer({ seed: 3, strategy: createStrategy('reasonable') });
     player.runYears(15);
     const used = new Set<string>(player.session.commandLog.map(({ cmd }) => (cmd.type === 'placeBuilding' ? cmd.kind : cmd.type)));
-    for (const what of ['setZoneDensity', 'plaza', 'zoneLandfill', 'setBuildingFunding', 'enactOrdinance', 'coal_plant', 'water_pump']) {
+    // P4-01: power lines join its plants to the districts.
+    for (const what of ['setZoneDensity', 'plaza', 'zoneLandfill', 'setBuildingFunding', 'enactOrdinance', 'coal_plant', 'water_pump', 'buildPowerLine']) {
       expect(used.has(what), what).toBe(true);
     }
     // Every service by one of its kinds (P3-15: the most per § of upkeep where it is short).
@@ -107,13 +108,12 @@ describe('autoplayer', () => {
     expect(last.education).toBeGreaterThan(0);
     expect(last.ordinances).toBe(player.state.economy.ordinances.length);
     expect(last.ordinances).toBeGreaterThan(0);
-    // The demo strategy adds both waste plants, the second on a loan; the low-density one never raises a block.
+    // The demo strategy adds both waste plants (since P4-01 without a loan); the low-density one never raises a block.
     const demo = new Autoplayer({ seed: 4, strategy: createStrategy('demo') });
     demo.runYears(11);
     const kinds = new Set(demo.state.buildings.map((b) => b.kind));
     expect(kinds.has('recycling_center')).toBe(true);
     expect(kinds.has('waste_to_energy')).toBe(true);
-    expect(demo.session.commandLog.some(({ cmd }) => cmd.type === 'takeLoan')).toBe(true);
     const low = new Autoplayer({ seed: 4, strategy: createStrategy('low-density') });
     low.runYears(4);
     expect(low.session.commandLog.some(({ cmd }) => cmd.type === 'setZoneDensity')).toBe(false);

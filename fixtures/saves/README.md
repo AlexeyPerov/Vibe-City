@@ -21,7 +21,7 @@ Each city has one hash: `hashState` of the loaded state (what `__city.hash()` an
 | `stress-64.json` | "Stress Town": 64×64, seed 4, twelve years of the `stress` autoplayer: every block zoned `high`, ~1 830 buildings, ~39 600 residents (P3-15), 30 service buildings, plazas, a recycling center and 114 landfill tiles — full by then, with ~21 000 units on the streets (no block left to zone more); nine ordinances; its plants run at 100 % (82 % of their output used) — PLAN §7's "built-up 64×64" | performance (T19, P2-13) |
 | `stress-128.json` | "Stress City": 128×128, seed 3, twelve years of the `stress` autoplayer: every block zoned `high`, ~3 840 buildings, ~53 100 residents (P3-15), 54 service buildings, plazas, a recycling center, a waste-to-energy plant, 164 landfill tiles, a loan still owed. Since P3-15's income (AP-01) the player grows it about half as large as P3-10's in twelve years (fifteen give ~73 000 residents and ~5 000 buildings); P3-16 may lengthen the recipe of the perf city | performance (T19, P2-13) |
 | `e2e-start.json` | "Starter Town": 32×32, seed 2026, eight months of the `starter` autoplayer: street grid by the highway, R/C/I blocks zoned `high`, a wind turbine (at 55 %: the planner funds it to need), a water tower and a 2×2 landfill, 87 buildings (320 residents), ~89 400 in funds, no loan | e2e (T17, the loan flow of `management.spec.ts`) |
-| `e2e-fire.json` | "Fire Town": 32×32, seed 2045, 13 months of the `starter` autoplayer: local fires on (the New City default; since P3-06 from the first month, no population ramp), no fire station, a fire hotspot of its factories (the Hazard map); on a month boundary (Feb 1, 2001; 752 residents, 156 buildings). **The month after it loads a random fire burns out house 41 at (22, 27)** (since P3-15) — `tools/fixtures.test.ts` pins it | e2e (P2-14, the local fire of `systems.spec.ts`) |
+| `e2e-fire.json` | "Fire Town": 32×32, seed 2033, 15 months of the `starter` autoplayer: local fires on (the New City default; since P3-06 from the first month, no population ramp), no fire station, a fire hotspot of 43 tiles centred on (2, 10) (the Hazard map); on a month boundary (Apr 1, 2001; 744 residents, 170 buildings). **The month after it loads a random fire burns out house 153 at (25, 24)** (since P4-01) — `tools/fixtures.test.ts` pins it | e2e (P2-14, the local fire of `systems.spec.ts`) |
 | `e2e-town-32.json` | "Fixture Falls": 32×32, seed 2026, a street grid west of the highway, R/C/I zones, a coal plant across the highway and a water pump, 400 days of growth (Feb 11, 2001; 120 buildings, ~600 residents; P3-15) | `tests/e2e/saves.spec.ts` |
 
 ## Recreating the autoplayer cities
@@ -35,11 +35,11 @@ npm run sim -- --strategy demo --seed 4 --years 11 --name "Demo City" --save fix
 npm run sim -- --strategy stress --seed 4 --size 64 --years 12 --name "Stress Town" --quiet --save fixtures/saves/stress-64.json
 npm run sim -- --strategy stress --seed 3 --size 128 --years 12 --name "Stress City" --quiet --save fixtures/saves/stress-128.json
 npm run sim -- --strategy starter --seed 2026 --size 32 --years 0 --months 8 --name "Starter Town" --save fixtures/saves/e2e-start.json
-npm run sim -- --strategy starter --seed 2045 --size 32 --years 0 --months 13 --name "Fire Town" --save fixtures/saves/e2e-fire.json
+npm run sim -- --strategy starter --seed 2033 --size 32 --years 1 --months 3 --name "Fire Town" --save fixtures/saves/e2e-fire.json
 ```
 
-State hashes (P4-00): `demo-64` `d8a04adf489a20dc`, `stress-64` `d26e138b6ab0ddae`, `stress-128` `f3a8ca427838fe64`,
-`e2e-start` `3ff71ad26d5dc2cc`, `e2e-fire` `9f03abe87c6ca44b`, `e2e-town-32` `7b8d7d75489bbd76`. Hashes of earlier
+State hashes (P4-01): `demo-64` `e3f63c172c5d0083`, `stress-64` `4efde027299c44b5`, `stress-128` `611ec6ba09874fa5`,
+`e2e-start` `972d6378e6f62f49`, `e2e-fire` `95d303ae0fc159fe`, `e2e-town-32` `f870d30690501775`. Hashes of earlier
 files are in the git history of this file.
 
 History of the recipes. P2-12 gave the planner the proto-2 player; `demo-64` is grown by the `demo` strategy so
@@ -77,7 +77,15 @@ it a house) gave seed 2045 at 13 months — house 41 at (22, 27), kept. `e2e-tow
 building wear, the power and water departments, utility strikes; the rules are still proto-3's) re-saved every city
 by the same recipes: the same cities (`demo-64` 23 386 residents and 2 093 buildings, 221 KB; `stress-64` 39 617;
 `stress-128` 53 079 and 3 837 buildings), new hashes only because the new zero fields are hashed. `e2e-town-32` by
-its commands through `GameSession` in Node (120 buildings, 600 residents).
+its commands through `GameSession` in Node (120 buildings, 600 residents). **P4-01** (power through power lines,
+buildings and zones in separate grids, never along roads; the planner joins every grid without a plant to a powered one
+with a line) regrew every city by the same recipes: `demo-64` (21 800 residents, 1 967 buildings, 11 line tiles) no
+longer takes a loan in its eleven years; `stress-64` (~37 900), `stress-128` (~53 400, 4 114 buildings, 130 line
+tiles); `e2e-start` (268 residents) and the old `e2e-fire` town lost their hotspot or fire: a search of `starter` towns
+(seeds 2026–2070, 8–30 months, no fire station, a hotspot, exactly one damaging fire next month and it a house) gave
+seed 2031 at 22 months, 2033 at 15 and 2044 at 14 — seed 2033, house 153 at (25, 24), kept (not on the map's edge).
+`e2e-town-32` gets a power line from its plant across the highway to the town (`(21, 23)` to `(21, 19)`, the recipe
+below): the same town, 120 buildings, 600 residents.
 
 ## Recreating `e2e-town-32.json`
 
@@ -100,6 +108,7 @@ for (const cmd of [
   { type: 'zone', rect: { x: 13, y: 5, w: 7, h: 5 }, zone: 'C', density: 'high' },
   { type: 'zone', rect: { x: 13, y: 11, w: 7, h: 5 }, zone: 'I', density: 'high' },
   { type: 'placeBuilding', kind: 'coal_plant', x: 21, y: 24 }, // across the highway: SC4 coal smoke reaches 16 tiles (P3-08)
+  { ...road(21, 23, 21, 19), type: 'buildPowerLine' }, // P4-01: power goes by lines, not along roads
   { type: 'placeBuilding', kind: 'water_pump', x: 2, y: 11 },
 ]) console.assert(c.dispatch(cmd).ok, cmd);
 c.step(400);

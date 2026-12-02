@@ -7,14 +7,14 @@
 // same data). Babylon-free.
 //
 // Proto-3 states (P3-12): a striking department's finished buildings show the strike pin (GAME_DESIGN §3: they
-// work at 20 %); during a rolling blackout — or with no power at all — every building that draws power in the
-// network but gets none carries a small "dark" badge (`darkBuildings`; a civic building shows its own `no_power`
+// work at 20 %); during a rolling blackout of its grid — or in a grid without a working plant (P4-01) — every building
+// that draws power but gets none carries a small "dark" badge (`darkBuildings`; a civic building shows its own `no_power`
 // pin instead); working thermal plants and the waste-to-energy plant smoke (`smokeSources`).
 
 import { serviceOfKind } from '../core/config/civic.ts';
 import type { FacilityStatus } from '../core/contracts.ts';
 import { facilityShortages, facilityStatus, type FacilityShortage } from '../core/sim/services.ts';
-import { consumptionOf, hasResource, inNetwork } from '../core/sim/utilities.ts';
+import { consumptionOf, hasResource } from '../core/sim/utilities.ts';
 import type { GameState } from '../core/state.ts';
 import { isCivicKind, type BuildingKind, type CivicKind, type TileRect } from '../core/types.ts';
 import type { Building } from '../core/world/buildings.ts';
@@ -84,17 +84,16 @@ export function facilityVisuals(state: GameState, overloaded: ReadonlySet<number
 }
 
 /**
- * Ids of the buildings left dark (P3-12): active, drawing power (`consumptionOf`), in the network and without
- * power in the last recompute — the share a rolling blackout cuts (P3-10, AP-24), or everything when no plant
- * works. Civic buildings are left out (their `no_power` pin says it); a building off the network lacks a road,
- * not power. In id order.
+ * Ids of the buildings left dark (P3-12, P4-01): active, drawing power (`consumptionOf`) and without power in the
+ * last recompute — the share a rolling blackout cuts in its grid (P3-10, AP-24), or everything in a grid without a
+ * working plant. Civic buildings are left out (their `no_power` pin says it). In id order.
  */
 export function darkBuildings(state: GameState): number[] {
   const out: number[] = [];
   for (const b of state.buildings) {
     if (b.state !== 'active' || isCivicKind(b.kind)) continue;
     // Cheapest first: almost every building has power.
-    if (hasResource(state.world, b, 'power') || consumptionOf(b, 'power') <= 0 || !inNetwork(state.world, b)) continue;
+    if (hasResource(state.world, b, 'power') || consumptionOf(b, 'power') <= 0) continue;
     out.push(b.id);
   }
   return out;
@@ -109,8 +108,9 @@ export function isSmokeKind(kind: string): kind is SmokeKind {
 }
 
 /**
- * The buildings that smoke now (P3-12), in id order: a thermal plant while it feeds the network (its tile in the
- * power layer: active, connected and funded — utilities.ts writes a producer's own footprint as whether it works),
+ * The buildings that smoke now (P3-12), in id order: a thermal plant while it feeds its grid (its tile in the
+ * power layer: active, with road access and funded — power-grid.ts writes a producer's own footprint as whether it
+ * works),
  * a waste-to-energy plant while it works (`facilityVisuals`). A wind turbine never smokes.
  */
 export function smokeSources(state: GameState, visuals: readonly FacilityVisual[]): { id: number; kind: SmokeKind }[] {

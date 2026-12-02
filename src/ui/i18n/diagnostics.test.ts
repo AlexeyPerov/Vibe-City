@@ -82,19 +82,21 @@ describe('diagnostics texts (P2-11)', () => {
     expect(t.problemTitle(power)).toBe('Buildings without power');
     // Working plants short of the demand: a rolling blackout is the title (P3-14).
     expect(t.problemTitle({ ...power, detail: { ...power.detail, blackout: 1 } })).toBe('Rolling blackout');
-    expect(t.problemBody(power)).toBe('3 buildings have no power for their stage and will lose it; 12 buildings would grow but wait for power. Plants supply 500 MWh a month; buildings use 520. A rolling blackout darkens another part of the city every month.');
+    // P4-01: power goes by grids — demand above supply is a grid without a plant, unless a grid is in a blackout.
+    expect(t.problemBody(power)).toBe('3 buildings have no power for their stage and will lose it; 12 buildings would grow but wait for power. Plants supply 500 MWh a month; buildings use 520. Some grids have no working plant: connect them with a power line.');
+    expect(t.problemBody({ ...power, detail: { ...power.detail, blackout: 1 } })).toContain('A rolling blackout darkens another part of the short grid every month.');
     const waiting = { ...power, detail: { without: 0, waiting: 1, supply: 0, demand: 0 } };
     expect(t.problemTitle(waiting)).toBe('Growth waits for power');
-    expect(t.problemBody(waiting)).toBe('1 building would grow but wait for power. There is no working power plant on the roads.');
+    expect(t.problemBody(waiting)).toBe('1 building would grow but wait for power. There is no working power plant in their grid: draw a power line from a plant to them (roads carry no power), or build one.');
     const water = { ...power, code: 'water_shortage' as const, detail: { without: 0, waiting: 4, supply: 0, demand: 0 } };
     expect(t.problemTitle(water)).toBe('Growth waits for water');
     expect(t.problemBody(water)).toContain('There is no working water pump on the roads (pumps need power).');
     // Low lots without power (P2-D51): power first, the density after; the fix is the plant.
     const denser = { ...power, detail: { without: 0, waiting: 0, denser: 50, supply: 0, demand: 0 } };
     expect(t.problemTitle(denser)).toBe('Growth waits for power');
-    expect(t.problemBody(denser)).toBe('50 buildings need power to grow, then denser zoning. There is no working power plant on the roads.');
+    expect(t.problemBody(denser)).toBe('50 buildings need power to grow, then denser zoning. There is no working power plant in their grid: draw a power line from a plant to them (roads carry no power), or build one.');
     expect(t.problemBody({ ...denser, detail: { without: 0, waiting: 2, denser: 1, supply: 0, demand: 0 } })).toBe(
-      '2 buildings would grow but wait for power; 1 building needs power to grow, then denser zoning. There is no working power plant on the roads.',
+      '2 buildings would grow but wait for power; 1 building needs power to grow, then denser zoning. There is no working power plant in their grid: draw a power line from a plant to them (roads carry no power), or build one.',
     );
     const density = { ...base, code: 'density_limit' as const, service: null, detail: { low: 12, medium: 3 } };
     expect(t.problemTitle(density)).toBe('Density holds growth back');

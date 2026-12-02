@@ -24,6 +24,11 @@ A service map has two views, switched in its legend (the fire map has three):
 
 Air pollution uses the scale of the plants: a coal plant's own tiles are 200.
 
+The power map shows power grids: a tile is teal where a grid with a working plant reaches it with power to
+spare (4 tiles from a plant, a power line, a building or a zone), amber where such a grid reaches it but has
+nothing to spare for it (a rolling blackout or no spare power), and vermilion where no powered grid reaches
+it — a district without a line to a plant is vermilion all over.
+
 The waste map shows street waste above the harmless 4 units per building, and how full each landfill
 tile is. Every legend names its unit.
 
@@ -39,7 +44,7 @@ Wherever nothing serves a building, and over fire hotspots, the map and its lege
   - an amber **!**: overloaded;
   - a violet **picket sign**: its department is **on strike** and works at 20 %.
 - A small **night-blue badge** with a struck-out bolt marks every home, shop or factory left without
-  power, in a rolling blackout or with no plant at all. Civic buildings show their red pin instead.
+  power, in a rolling blackout of its grid or in a grid with no working plant. Civic buildings show their red pin instead.
 - Working coal, oil and gas plants and the waste-to-energy plant **smoke**: coal heavy and dark, oil
   grey, gas thin and pale.
 - When parks funding drops below 60 %, every park looks **run-down**: dry grass, worn ground and litter.
@@ -94,7 +99,8 @@ The list covers:
   department is underfunded or on strike, its funding is offered as a fix too;
 - a service with no places left (schools and health), out of reach or not built yet;
 - buildings stopped for lack of a road, power, water or funding;
-- a **rolling blackout** (plants make less power than the city uses), or buildings without power or water;
+- a **rolling blackout** (a grid's plants make less power than it uses), or buildings without power or water
+  (a grid with no working plant: connect it with a power line);
 - power plants and pumps that do not work (no road, no power for a pump, a plant at 0 % funding);
 - waste with nowhere to go;
 - full landfills;

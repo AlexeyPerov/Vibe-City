@@ -3,7 +3,7 @@ import { BALANCE } from '../core/config/balance.ts';
 import { EXPENSE_LINES, placeableSpec } from '../core/config/civic.ts';
 import { allocationIssue, monthReportIssue, openLedger } from '../core/contracts.ts';
 import { hashState } from '../core/hash.ts';
-import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlant } from '../core/rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlant, wire } from '../core/rules/test-helpers.ts';
 import { forecast } from '../core/sim/forecast.ts';
 import { loanSchedule, newLoan, operatingExpenses } from '../core/sim/finance.ts';
 import { parkEffectsAt } from '../core/sim/parks.ts';
@@ -12,7 +12,6 @@ import { allocationGrade } from '../core/sim/service-allocation.ts';
 import { wasteCapacities } from '../core/sim/waste.ts';
 import type { GameState } from '../core/state.ts';
 import { DEPARTMENTS, SERVICE_KINDS, ZoneType, type PlaceableKind } from '../core/types.ts';
-import { recomputeUtilities } from '../core/sim/utilities.ts';
 import { GameSession } from './session.ts';
 import { UiBridge, type UiSnapshot } from './ui-bridge.ts';
 import { LOAN_OFFER, loanOfferView } from './ui-management.ts';
@@ -61,7 +60,7 @@ function town(funds = 50_000): GameState {
   for (let x = 22; x < 26; x++) {
     state.world.zone[(ROW + 1) * state.world.width + x] = ZoneType.Landfill;
   }
-  recomputeUtilities(state);
+  wire(state); // P4-01: lines from the plant to the town
   return state;
 }
 

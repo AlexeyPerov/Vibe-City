@@ -5,15 +5,17 @@
 // reverses it like any command — validated (the same call the HUD's Undo button shows), applied at a
 // tick boundary, logged and replayed — and refunds the command's price, recomputed from BALANCE.
 //
-// Undoable: roads, R/C/I and landfill zoning, density changes and every placed building (utilities,
-// parks, services, waste plants), also one that cleared zoned lots and trees. Not undoable: bulldoze and
+// Undoable: roads, power lines (P4-01), R/C/I and landfill zoning, density changes and every placed building
+// (utilities, parks, services, waste plants), also one that cleared zoned lots, trees and power lines (a zone or a
+// road takes a line off its tile; the undo puts it back). Not undoable: bulldoze and
 // dezone (a grown building cannot be brought back exactly), a placement that replaced buildings (its
 // record says how many; `undo_demolished`, P2-D53), money commands, the city name. An undo is accepted only
 // - while the month of the action is open: no upkeep was billed for it, no month close counted it (taxes,
 //   power and water checks, services, waste, pollution and demand), and the refund comes off the same
 //   month's capital outflows, so the month reads as if it had never been built;
 // - while the world still shows exactly what it did: the road tiles are still roads and no building has
-//   appeared within the access radius since; the zoned lots are still empty and zoned as it left them;
+//   appeared within the access radius since; the line tiles are still lines and no building has appeared within
+//   the 4 tiles power travels from them (it may have grown thanks to the line); the zoned lots are still empty and zoned as it left them;
 //   the landfill tiles are still empty landfill; the density tiles keep the density it set and the same
 //   building at the same stage (or none); the placed building still stands where it was placed.
 // Reversing restores the tiles as they were: zones, densities and trees the action cleared come back.
@@ -43,7 +45,7 @@ import { footprintTiles, removeBuilding } from '../world/buildings.ts';
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import { DEFAULT_ZONE_DENSITY, setZone } from '../world/density.ts';
 import { landfillCellAt } from '../world/waste-store.ts';
-import { inBounds, type World } from '../world/world.ts';
+import { inBounds, PowerLineCode, type World } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { IssueList } from './area.ts';
 import { zoneChangeCost } from './cmd-density.ts';
@@ -58,20 +60,23 @@ import {
 } from './commands.ts';
 import type { CommandHandler } from './registry.ts';
 
-const UNDOABLE: ReadonlySet<CommandType> = new Set<CommandType>(['buildRoad', 'zone', 'zoneLandfill', 'setZoneDensity', 'placeBuilding']);
+const UNDOABLE: ReadonlySet<CommandType> = new Set<CommandType>(['buildRoad', 'buildPowerLine', 'zone', 'zoneLandfill', 'setZoneDensity', 'placeBuilding']);
 
 /** Whether an accepted `cmd` can be undone later (it gets a record when it applies). */
 export function isUndoableCommand(cmd: Command): cmd is UndoableCommand {
   return UNDOABLE.has(cmd.type);
 }
 
-/** A tile's zone, density code and tree in one number (`UndoRecord.before`). */
-export function packTile(zone: number, density: number, tree: number): number {
-  return zone + 8 * density + 64 * tree;
+/** Where the power line bit starts in a packed tile: above a tree of any Uint8 value. */
+const LINE_UNIT = 64 * 256;
+
+/** A tile's zone, density code, tree and power line (P4-01) in one number (`UndoRecord.before`). */
+export function packTile(zone: number, density: number, tree: number, line = 0): number {
+  return zone + 8 * density + 64 * tree + LINE_UNIT * line;
 }
 
-export function unpackTile(packed: number): { zone: number; density: number; tree: number } {
-  return { zone: packed % 8, density: Math.floor(packed / 8) % 8, tree: Math.floor(packed / 64) };
+export function unpackTile(packed: number): { zone: number; density: number; tree: number; line: number } {
+  return { zone: packed % 8, density: Math.floor(packed / 8) % 8, tree: Math.floor(packed / 64) % 256, line: Math.floor(packed / LINE_UNIT) };
 }
 
 /**
@@ -89,7 +94,7 @@ export function captureUndo(state: GameState, cmd: Command, validation: Validati
     cmd: JSON.parse(JSON.stringify(cmd)) as UndoableCommand,
     tick: state.tick,
     tiles,
-    before: tiles.map((i) => packTile(world.zone[i] ?? 0, world.density[i] ?? 0, world.tree[i] ?? 0)),
+    before: tiles.map((i) => packTile(world.zone[i] ?? 0, world.density[i] ?? 0, world.tree[i] ?? 0, world.powerLine[i] ?? 0)),
     since: 0,
   };
   if (cmd.type === 'setZoneDensity') {
@@ -117,6 +122,8 @@ export function undoRefund(record: UndoRecord): number {
   switch (cmd.type) {
     case 'buildRoad':
       return n * BALANCE.money.road.cost;
+    case 'buildPowerLine':
+      return n * BALANCE.networks.powerLine.cost;
     case 'zone':
       return zoneChangeCost(cmd.density ?? DEFAULT_ZONE_DENSITY, n);
     case 'setZoneDensity':
@@ -163,11 +170,13 @@ function recordIssue(state: GameState, value: unknown): string | null {
   if (n === 0 || !intArray(r.tiles, n, 0, size - 1) || new Set(r.tiles).size !== n) return 'action.tiles must be distinct map tiles';
   if (!intArray(r.before, n, 0)) return 'action.before must have one value per tile';
   for (const packed of r.before) {
-    const { zone, density, tree } = unpackTile(packed);
+    const { zone, density, tree, line } = unpackTile(packed);
     if (zone > MAX_ZONE_TYPE || densityOf(density) === null || isRciZone(zone) !== (density !== DensityCode.none)) {
       return 'action.before holds an impossible zone or density';
     }
     if (tree > BALANCE.map.treeVariants) return 'action.before holds an unknown tree';
+    // A line lies only on bare land (P4-D05).
+    if (line > PowerLineCode.Line || (line !== PowerLineCode.None && zone !== ZoneType.None)) return 'action.before holds an impossible power line';
   }
   if (!isInt(r.since, 1, state.nextBuildingId)) return 'action.since must be a building id mark';
   const c = cmd as UndoableCommand;
@@ -190,6 +199,7 @@ function recordIssue(state: GameState, value: unknown): string | null {
       break;
     }
     case 'buildRoad':
+    case 'buildPowerLine':
     case 'zoneLandfill':
       break;
   }
@@ -197,12 +207,12 @@ function recordIssue(state: GameState, value: unknown): string | null {
 }
 
 /**
- * The building that appeared after the record (`id ≥ since`) closest in id order within the access
- * radius of `tiles` (Manhattan, as `access` is computed), or `undefined`. Buildings are kept in id order.
+ * The building that appeared after the record (`id ≥ since`) closest in id order within `radius` of `tiles` —
+ * Manhattan for a road (as `access` is computed), Chebyshev for a power line (as power travels, AP-25) — or
+ * `undefined`. Buildings are kept in id order.
  */
-function builtNear(state: GameState, record: UndoRecord): Building | undefined {
+function builtNear(state: GameState, record: UndoRecord, radius: number, metric: 'manhattan' | 'chebyshev'): Building | undefined {
   const { world } = state;
-  const radius = BALANCE.roads.accessRadius;
   const coords = record.tiles.map((i) => ({ x: i % world.width, y: Math.floor(i / world.width) }));
   const { buildings } = state;
   for (let k = buildings.length - 1; k >= 0; k--) {
@@ -211,7 +221,7 @@ function builtNear(state: GameState, record: UndoRecord): Building | undefined {
     for (const t of coords) {
       const dx = Math.max(0, b.x - t.x, t.x - (b.x + b.w - 1));
       const dy = Math.max(0, b.y - t.y, t.y - (b.y + b.h - 1));
-      if (dx + dy <= radius) return b;
+      if ((metric === 'manhattan' ? dx + dy : Math.max(dx, dy)) <= radius) return b;
     }
   }
   return undefined;
@@ -225,7 +235,14 @@ function worldIssues(state: GameState, record: UndoRecord, issues: IssueList): v
     case 'buildRoad': {
       for (const i of tiles) if (world.road[i] !== RoadType.Road) issues.tile('undo_changed', i);
       if (issues.toArray().length > 0) return;
-      const b = builtNear(state, record);
+      const b = builtNear(state, record, BALANCE.roads.accessRadius, 'manhattan');
+      if (b) for (const i of footprintTiles(world, b)) issues.tile('undo_built', i);
+      return;
+    }
+    case 'buildPowerLine': {
+      for (const i of tiles) if (world.powerLine[i] !== PowerLineCode.Line) issues.tile('undo_changed', i);
+      if (issues.toArray().length > 0) return;
+      const b = builtNear(state, record, BALANCE.networks.powerLine.reach, 'chebyshev');
       if (b) for (const i of footprintTiles(world, b)) issues.tile('undo_built', i);
       return;
     }
@@ -268,9 +285,13 @@ function worldIssues(state: GameState, record: UndoRecord, issues: IssueList): v
   }
 }
 
-/** Puts back the zone, density and tree tile `i` had (`packed`), marking what changed. */
+/** Puts back the zone, density, tree and power line tile `i` had (`packed`), marking what changed. */
 function restoreTile(world: World, i: TileIndex, packed: number, dirty: DirtySet): void {
-  const { zone, density, tree } = unpackTile(packed);
+  const { zone, density, tree, line } = unpackTile(packed);
+  if (world.powerLine[i] !== line) {
+    world.powerLine[i] = line;
+    markTileDirty(dirty, world, 'networks', i);
+  }
   const key = densityOf(density);
   const changed = setZone(world, i, zone as ZoneType, isZoneDensity(key) ? key : DEFAULT_ZONE_DENSITY);
   if (changed || zone === ZoneType.Landfill) markTileDirty(dirty, world, 'ground', i);
@@ -312,10 +333,17 @@ export const undo: CommandHandler<CommandOf<'undo'>> = {
           markTileDirty(dirty, world, 'roads', i);
           restoreTile(world, i, before[k]!, dirty);
         });
-        afterMapEdit(state, ctx, { tiles, roads: true, buildings: false });
+        afterMapEdit(state, ctx, { tiles, roads: true, buildings: false, conductors: true });
+        return;
+      case 'buildPowerLine':
+        tiles.forEach((i, k) => restoreTile(world, i, before[k]!, dirty));
+        afterMapEdit(state, ctx, { tiles, roads: false, buildings: false, conductors: true });
         return;
       case 'zone':
       case 'zoneLandfill':
+        tiles.forEach((i, k) => restoreTile(world, i, before[k]!, dirty));
+        afterMapEdit(state, ctx, { tiles, roads: false, buildings: false, conductors: true });
+        return;
       case 'setZoneDensity':
         tiles.forEach((i, k) => restoreTile(world, i, before[k]!, dirty));
         return;
@@ -331,7 +359,7 @@ export const undo: CommandHandler<CommandOf<'undo'>> = {
           markTileDirty(dirty, world, 'buildings', i);
           restoreTile(world, i, before[k]!, dirty);
         });
-        afterMapEdit(state, ctx, { tiles, roads: false, buildings: true, parks });
+        afterMapEdit(state, ctx, { tiles, roads: false, buildings: true, conductors: true, parks });
         return;
       }
     }

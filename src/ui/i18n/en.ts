@@ -90,6 +90,7 @@ const issues: Record<IssueCode, string> = {
   partial_footprint: 'A 2×2 building changes density only as a whole: include all of its outlined tiles',
   special_zone: 'Landfill: free it and remove the zone first',
   buildings_in_way: 'Buildings in the way: hold Shift to replace them',
+  power_line: 'A power line runs here: bulldoze it first',
   landfill_not_empty: 'The landfill still holds waste: it can be cleared only once the waste has decomposed',
   landfill_block: 'A landfill goes in blocks of at least 2×2 tiles',
   unknown_building: 'That building is no longer there',

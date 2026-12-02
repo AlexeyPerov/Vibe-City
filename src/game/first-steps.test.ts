@@ -71,14 +71,19 @@ describe('firstStepsProgress (P2-D49)', () => {
     expect(firstStepsProgress(state, 0)).toMatchObject({ homes: false, jobs: true });
   });
 
-  it('a power plant or a pump counts only on the road network, where it works', () => {
+  it('power counts once a zoned lot is in a powered grid (P4-01); a pump counts on the road network, where it works', () => {
     const state = blankGame();
     street(state);
-    // Off the network: built, but not working.
-    stampPlaceable(state, 'coal_plant', 24, 24);
+    ok(state, { type: 'zone', rect: { x: 24, y: HIGHWAY_ROW + 1, w: 2, h: 2 }, zone: 'R' }); // by the highway
+    // A plant by the street (11..14, 16..19), 10 tiles from the zone: it works, but no lot has power yet.
+    ok(state, { type: 'placeBuilding', kind: 'coal_plant', x: 11, y: 16 });
     stampPlaceable(state, 'water_pump', 28, 28);
+    expect(state.stats.powerSupply).toBeGreaterThan(0);
     expect(firstStepsProgress(state, 0)).toMatchObject({ power: false, water: false });
-    ok(state, { type: 'placeBuilding', kind: 'coal_plant', x: 11, y: 10 });
+    // Connected by a line: the step is done.
+    const east = Array.from({ length: 7 }, (_, k) => ({ x: 15 + k, y: 16 }));
+    const north = Array.from({ length: 8 }, (_, k) => ({ x: 21, y: 15 - k }));
+    ok(state, { type: 'buildPowerLine', path: [...east, ...north] });
     expect(firstStepsProgress(state, 0)).toMatchObject({ power: true, water: false });
     ok(state, { type: 'placeBuilding', kind: 'water_pump', x: 9, y: 10 });
     expect(firstStepsProgress(state, 0)).toMatchObject({ power: true, water: true });
@@ -87,7 +92,8 @@ describe('firstStepsProgress (P2-D49)', () => {
   it('any power plant and any water building count, not just the toolbar ones (P3-00)', () => {
     const state = blankGame();
     street(state);
-    ok(state, { type: 'placeBuilding', kind: 'wind_turbine', x: 11, y: 10 });
+    ok(state, { type: 'zone', rect: { x: 11, y: 14, w: 2, h: 2 }, zone: 'R' });
+    ok(state, { type: 'placeBuilding', kind: 'wind_turbine', x: 11, y: 10 }); // 4 tiles from the zone: one grid
     expect(firstStepsProgress(state, 0)).toMatchObject({ power: true, water: false });
     ok(state, { type: 'placeBuilding', kind: 'water_tower', x: 9, y: 10 });
     expect(firstStepsProgress(state, 0)).toMatchObject({ power: true, water: true });

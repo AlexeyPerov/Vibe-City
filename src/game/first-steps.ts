@@ -5,7 +5,8 @@
 
 import { producesFor } from '../core/config/civic.ts';
 import { HIGHWAY_NET } from '../core/rules/roads.ts';
-import { inNetwork } from '../core/sim/utilities.ts';
+import { gridAt, gridPowered } from '../core/sim/power-grid.ts';
+import { inWaterNetwork } from '../core/sim/utilities.ts';
 import type { GameState } from '../core/state.ts';
 import { RoadType, ZoneType } from '../core/types.ts';
 import type { Speed } from './loop.ts';
@@ -25,8 +26,9 @@ export const CITY_STEP_IDS: readonly FirstStepId[] = FIRST_STEP_IDS.filter((id) 
  * - `road`: a street (not the highway) connected to the highway;
  * - `homes` / `jobs`: an R / a C or I tile with road access (within `roads.accessRadius` of a connected
  *   road; the highway counts), built on or not — a zone out of reach grows nothing;
- * - `power` / `water`: a power plant / a water pump on the road network (`inNetwork`, the rule that makes
- *   a utility work);
+ * - `power`: an R/C/I lot (built on or not) in a power grid with a working plant (P4-01: a plant powers the
+ *   zones within 4 tiles of its grid, a power line carries it farther);
+ * - `water`: a water pump on the road network (`inWaterNetwork`, the rule that makes it work until P4-02);
  * - `clock`: the clock runs (`speed` > 0).
  * Stops scanning as soon as everything it looks for is found.
  */
@@ -44,12 +46,16 @@ export function firstStepsProgress(state: GameState, speed: Speed): FirstStepsPr
     else if (z === ZoneType.C || z === ZoneType.I) jobs = true;
   }
   let power = false;
+  if (state.stats.powerSupply > 0) {
+    for (let i = 0; i < zone.length && !power; i++) {
+      const z = zone[i];
+      if ((z === ZoneType.R || z === ZoneType.C || z === ZoneType.I) && gridPowered(state, gridAt(state, i))) power = true;
+    }
+  }
   let water = false;
   for (const b of state.buildings) {
-    if (power && water) break;
-    const makes = producesFor(b.kind);
-    if (!power && makes === 'power') power = inNetwork(world, b);
-    else if (!water && makes === 'water') water = inNetwork(world, b);
+    if (water) break;
+    if (producesFor(b.kind) === 'water') water = inWaterNetwork(world, b);
   }
   return { road: hasRoad, homes, jobs, power, water, clock: speed > 0 };
 }

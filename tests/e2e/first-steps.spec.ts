@@ -60,15 +60,16 @@ test('a new city: the steps from the checklist in any order, the next one explai
   await expect(page.getByTestId('first-steps-skip')).toHaveText('Skip tutorial');
   const at = await highwayFrame(page);
 
-  // Power first: by the highway, which counts as a connected road. The next step is still the road.
+  // A plant first, by the highway (its road access). Since P4-01 the power step needs a zoned lot in a powered grid:
+  // not done yet, and the next step is still the road.
   await pick(page, 'place-coal_plant', 'place-coal_plant', 'power');
   await placeAt(page, at(24, -4), 'coal_plant');
-  await expectDone(page, ['power']);
+  await expectDone(page, []);
   await expect(page.getByTestId('first-step-road')).toHaveClass(/next/);
 
   await pick(page, 'road', 'road', 'access');
   await dragTiles(page, at(14, 0), at(14, 12));
-  await expectDone(page, ['road', 'power']);
+  await expectDone(page, ['road']);
   await expect(page.getByTestId('first-steps-why')).toContainText('Residential (R) zones within 3 tiles');
 
   // Zone tools have no map of their own: the access map the road tool opened closes with it.
@@ -76,11 +77,17 @@ test('a new city: the steps from the checklist in any order, the next one explai
   await expect(page.getByTestId('tool-zone-r')).toHaveAttribute('aria-pressed', 'true');
   expect((await snapshot(page)).overlay).toBe('none');
   await dragTiles(page, at(11, 1), at(13, 4));
-  await expectDone(page, ['road', 'homes', 'power']);
+  await expectDone(page, ['road', 'homes']);
 
   await page.getByTestId('first-step-action-zone-i').click();
   await expect(page.getByTestId('tool-zone-i')).toHaveAttribute('aria-pressed', 'true');
   await dragTiles(page, at(15, 7), at(16, 12));
+  await expectDone(page, ['road', 'homes', 'jobs']);
+  await expect(page.getByTestId('first-steps-why')).toContainText('draw a line from the plant to your zones');
+
+  // The power line from the plant to the homes (the step's second button): power is done.
+  await pick(page, 'power-line', 'power-line', 'power');
+  await dragTiles(page, at(23, -2), at(17, -2));
   await expectDone(page, ['road', 'homes', 'jobs', 'power']);
 
   await pick(page, 'place-water_pump', 'place-water_pump', 'water');

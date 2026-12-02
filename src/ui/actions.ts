@@ -46,6 +46,7 @@ const ROLE_MAP: Record<KindRole, OverlayMode> = {
 export const CONTEXT_MAP: Partial<Record<ToolId, OverlayMode>> = {
   road: 'access',
   landfill: 'waste',
+  'power-line': 'power',
   ...Object.fromEntries(PLACEABLE_KINDS.map((k) => [placeToolOf(k), ROLE_MAP[placeableSpec(k).role]])),
 };
 

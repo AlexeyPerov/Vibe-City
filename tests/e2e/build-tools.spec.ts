@@ -145,7 +145,8 @@ test('a building dearer than the funds: the price in red at the cursor, the clic
           cells.push(c.getTile(x + dx, y + dy)!);
           if (taken.has((y + dy) * n + x + dx)) free = false;
         }
-        if (!free || !cells.every((t) => t.building === 0 && t.road === 0 && t.zone === 0) || !cells.some((t) => t.access === 1)) continue;
+        // A power line holds its tile too (P4-01).
+        if (!free || !cells.every((t) => t.building === 0 && t.road === 0 && t.zone === 0 && t.powerLine === 0) || !cells.some((t) => t.access === 1)) continue;
         for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) taken.add((y + dy) * n + x + dx);
         out.push({ x, y });
       }

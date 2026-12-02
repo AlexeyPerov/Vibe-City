@@ -190,6 +190,8 @@ describe('determinism', () => {
     session.dispatch(road(30, 1, 30, 62));
     // Nothing is built without power (P3-08): a gas plant on the road, away from the homes.
     session.dispatch({ type: 'placeBuilding', kind: 'gas_plant', x: 31, y: 44 });
+    // P4-01: power goes by lines, not along the road: a line from the plant up to the zones below.
+    session.dispatch({ type: 'buildPowerLine', path: Array.from({ length: 19 }, (_, k) => ({ x: 33, y: 43 - k })) });
     session.step(50);
     session.setSpeed(0);
     session.dispatch({ type: 'setTaxRate', zone: 'C', rate: 2 }); // applied immediately while paused
@@ -213,6 +215,7 @@ describe('determinism', () => {
       'setTaxRate',
       'buildRoad',
       'placeBuilding',
+      'buildPowerLine',
       'setTaxRate',
       'zone',
       'zone',

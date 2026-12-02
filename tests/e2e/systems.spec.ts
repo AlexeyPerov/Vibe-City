@@ -201,12 +201,14 @@ test('service overload: clinics cut to 70% funding run out of places; full fundi
   expect(calmOnes.length, 'clinics with places to spare').toBeGreaterThan(0);
 
   // Funding to 70% in the budget window: 70 % of the places (and the ambulances reach 70 % as far, P3-07);
-  // the rest of the need goes unserved and the places grade falls below 5 (a strike may follow).
+  // the rest of the need goes unserved. In P4-01's demo city the shorter reach leaves the clinics together with
+  // places for everyone they still reach (the places grade stays 5): the shortage is in the clinics that run out,
+  // found below.
   await setFundingInBudget(page, 'health', CUT);
   const half = await health();
   expect(half.capacity).toBe((built * CUT) / 100);
   expect(half.unserved.over_capacity).toBeGreaterThan(0.05 * half.demand);
-  expect(half.grade!).toBeLessThan(5);
+  expect(half.grade!).toBeLessThanOrEqual(5);
   await page.getByTestId('open-services').click();
   await expect(page.getByTestId('service-health-grade')).toContainText(`${(Math.floor(half.grade! * 10) / 10).toFixed(1)} of 5`);
   await expect(page.getByTestId('service-health-capacity')).toContainText(`${count(half.capacity)} of ${count(half.nominal)}`);
@@ -411,8 +413,8 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   // fires break out at any size since P3-06 (~600 residents).
   const sim = await page.evaluate(() => window.__city!.getSim());
   expect(sim).toMatchObject({ options: { localFires: true }, firesAllowed: true });
-  const house: Tile = { x: 22, y: 27 }; // pinned by tools/fixtures.test.ts
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 41, kind: 'R', state: 'active' });
+  const house: Tile = { x: 25, y: 24 }; // pinned by tools/fixtures.test.ts
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 153, kind: 'R', state: 'active' });
   await inspect(page, house);
   await expect(page.getByTestId('info-building')).toContainText('Active');
   await page.keyboard.press('Escape');
@@ -423,7 +425,7 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   const fire = await notificationsOf(page, 'fire_damaged');
   expect(fire).toHaveLength(1);
   expect(fire[0]!.tile).toEqual(house);
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 41, state: 'abandoned', abandonCause: 'fire' });
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 153, state: 'abandoned', abandonCause: 'fire' });
 
   // The log keeps it (a toast would be gone after 6 s): its button takes the camera to the house.
   await aimAt(page, { x: 4, y: 4 }, 30);

@@ -167,7 +167,7 @@ export const SCALED_TERMS: readonly (keyof typeof termNames)[] = ['health', 'edu
 
 const stopReasons: Record<StoppedReason, string> = {
   no_road: 'no road to the highway within reach',
-  no_power: 'no power — it needs a power plant on its roads with power to spare',
+  no_power: `no power — its grid needs a working power plant with power to spare (a power line within ${BALANCE.networks.powerLine.reach} tiles connects one)`,
   no_water: 'no water — it needs a water pump on its roads',
   unfunded: 'its department is funded at 0%',
 };
@@ -494,15 +494,22 @@ function shortageBody(p: CityProblem, what: 'power' | 'water'): string {
   const who = parts.length > 0 ? `${parts.join('; ')}.` : `Buildings lack ${what}.`;
   const producer = what === 'power' ? 'power plant' : 'water pump';
   const supply = d.supply ?? 0;
+  // Power goes by grids (P4-01): a grid without a plant gets none whatever the city makes elsewhere.
   const network =
     supply === 0
-      ? `There is no working ${producer} on the roads${what === 'water' ? ' (pumps need power)' : ''}.`
+      ? what === 'power'
+        ? `There is no working ${producer} in their grid: draw a power line from a plant to them (roads carry no power), or build one.`
+        : `There is no working ${producer} on the roads (pumps need power).`
       : `${what === 'power' ? 'Plants' : 'Pumps'} supply ${formatAmount(supply)} ${unitOf(what)} a month; buildings use ${formatAmount(d.demand ?? 0)}.` +
-        ((d.demand ?? 0) > supply
-          ? what === 'power'
-            ? ' A rolling blackout darkens another part of the city every month.'
-            : ' The farthest go dry first.'
-          : '');
+        (what === 'power'
+          ? (d.blackout ?? 0) > 0
+            ? ' A rolling blackout darkens another part of the short grid every month.'
+            : (d.demand ?? 0) > supply
+              ? ' Some grids have no working plant: connect them with a power line.'
+              : ''
+          : (d.demand ?? 0) > supply
+            ? ' The farthest go dry first.'
+            : '');
   return `${who.charAt(0).toUpperCase()}${who.slice(1)} ${network}`;
 }
 

@@ -51,13 +51,13 @@ const reasons: Texts = {
       ? `Demand for ${noun} is ${formatSigned(v(b))}: below ${formatSigned(req(b))} buildings get abandoned`
       : `No demand for ${noun} (${formatSigned(v(b))})`) + noPower(b),
   low_demand: (b) => `Demand ${formatSigned(v(b))} / ${formatSigned(req(b))} needed for ${goal(b.stage)}${noPower(b)}`,
-  no_power: (b) => `${b.decline ? 'No power for its stage' : `${capital(goal(b.stage))} needs power`}: no working power plant on its roads`,
+  no_power: (b) => `${b.decline ? 'No power for its stage' : `${capital(goal(b.stage))} needs power`}: no working power plant in its grid`,
   power_shortage: (b) =>
     b.value !== undefined
       ? `Spare power ${formatAmount(v(b))} / ${formatAmount(req(b))} MWh needed for ${goal(b.stage)}`
       : b.decline
-        ? 'Dark this month: the plants are short and a rolling blackout cut it off'
-        : `${capital(goal(b.stage))} needs power: the plants have none to spare`,
+        ? 'Dark this month: its grid is short and a rolling blackout cut it off'
+        : `${capital(goal(b.stage))} needs power: its grid has none to spare`,
   no_water: (b) =>
     `${b.decline ? 'No water for its stage' : `${capital(goal(b.stage))} needs water`}: no working water pump on its roads (pumps need power)`,
   water_shortage: (b) =>
@@ -110,7 +110,7 @@ function unmet(c: GrowthCheck, step: GrowthStep, noun: string): string {
     case 'no_merge_partners':
       return 'No 2×2 square of four stage-3 neighbours yet';
     case 'no_power':
-      return 'No power: no working power plant on its roads';
+      return 'No power: no working power plant in its grid (connect one with a power line)';
     case 'power_shortage':
       return b.value !== undefined
         ? `Not enough spare power: ${formatAmount(v(b))} of ${formatAmount(req(b))} MWh needed`
@@ -157,7 +157,7 @@ const overlayNames: Record<OverlayKind, string> = {
 
 const overlayHints: Record<OverlayKind, string> = {
   access: `Lots grow within ${RADIUS} tiles of a road that leads to the highway`,
-  power: 'Every building needs power along connected roads: no lot is built without it',
+  power: `Power reaches ${BALANCE.networks.powerLine.reach} tiles from a plant, a power line, a building or a zone; roads carry none. No lot is built without it`,
   water: `Stage ${BALANCE.zoneGrowth.requiresFromStage.water} and up and 2×2 need water; pumps need power`,
   pollution: 'Power plants, industry and waste plants pollute the air; parks and trees clean it; homes nearby lose desirability',
   desirability: `Stage 2 / 3 / 2×2 needs ${T.R[2]} / ${T.R[3]} / ${T.R.big} (industry ${T.I[2]} / ${T.I[3]} / ${T.I.big})`,
@@ -167,7 +167,7 @@ const overlayHints: Record<OverlayKind, string> = {
 
 const categories: Record<'access' | 'power' | 'water', Record<OverlayCategory, string>> = {
   access: { good: 'Road access', partial: 'Road not connected to the highway', bad: 'No road in reach' },
-  power: { good: 'Powered', partial: 'Connected, but no power available', bad: 'No connected road in reach' },
+  power: { good: 'Powered', partial: 'In reach of a plant, but no power to spare', bad: 'No working power plant in reach' },
   water: { good: 'Water', partial: 'Connected, but no water available', bad: 'No connected road in reach' },
 };
 

@@ -64,19 +64,35 @@ offers a fix for the biggest problem.
 
 ## Power and water
 
-Build a **power plant** (`P`) and a **water pump** (`U`) next to a connected road. Power and water travel
-along the road network. Power is counted in MWh a month and water in m³ a month. The power palette offers
-a wind turbine, gas, coal and oil plants; the water palette a water tower and a pump
+Build a **power plant** (`P`) next to a connected road and carry its power to your zones. Power is counted in
+MWh a month and water in m³ a month. The power palette starts with the **power line**, then the wind
+turbine, gas, coal and oil plants; the water palette offers a water tower and a pump
 ([City services](services.md#building-public-buildings) explains the palettes).
 
+- **Power travels through power lines, buildings and R/C/I zones**, built on or not — never along roads.
+  It reaches 4 tiles from a plant, a line, a building or a zone, so it jumps a road or a gap of three
+  tiles. Everything that power reaches this way is one **power grid**. A plant 3 tiles from a zone needs
+  no line; one 12 tiles away needs a line of 8 tiles between them. Landfill, trees and bare land carry
+  nothing.
+- **The power line tool** works like the road: drag from the plant towards the zones (Shift swaps the
+  bend). A tile costs $2 and $0.10 a month, scaled by the power department's funding. Roads, zones and
+  buildings on the way are skipped for free. Zoning a line tile or building a road over it removes the
+  line without a refund: the zone carries the power. A building is not placed on a line: bulldoze it
+  first ($5 a tile). Undo takes a new line back with its price.
+- Each grid has its own supply and demand. A plant feeds only its grid, and a grid without a working
+  plant gives nobody power. The **Power** map shows each tile: teal where a powered grid reaches it with
+  power to spare, amber where a powered grid reaches it but has none for it, vermilion where no powered
+  grid reaches it.
+- **Water still travels along the road network** for now: build the pump or tower next to a connected
+  road. Pipes replace this in the next step of the milestone.
 - An empty lot is built on only with power, a road, demand and desirability of at least 50.
 - Buildings need power from stage 1 and water from stage 2. A 2×2 building needs both.
 - What a building draws grows with its stage. A small house takes 1 MWh, a 2×2 tower 12 MWh and 24 m³.
   Industry is the thirstiest: a stage-3 factory takes 6 MWh and 80 m³. A city of ~30,000 people needs
   about one coal plant and two pumps. The Power Saving and Water Saving ordinances cut use by 10 %.
 - A water pump or tower runs on power: 3 MWh for a pump, 1 for a tower. Without power it pumps nothing.
-- **Power short of demand: a rolling blackout.** For a month, enough of the city goes dark to bring use
-  under what the plants make, and the next month another part does. At 90 % of the power it needs, no
+- **Power short of demand in a grid: a rolling blackout.** For a month, enough of the grid goes dark to
+  bring use under what its plants make, and the next month another part does. At 90 % of the power it needs, no
   building stays dark two months in a row. A pump in the dark part leaves its water off too. City issues names the blackout and the
   inspector of a dark building says *Dark this month*.
 - **Water short of demand:** the buildings farthest from the pumps go dry first.

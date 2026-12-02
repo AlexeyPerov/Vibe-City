@@ -5,9 +5,12 @@ import { placeableSpec } from '../config/civic.ts';
 import { createWorldChange } from '../events.ts';
 import { recomputeFields } from '../sim/fields.ts';
 import { initialFunding } from '../sim/funding.ts';
+import { gridLabels, lineRoute } from '../sim/power-grid.ts';
+import { recomputeUtilities } from '../sim/utilities.ts';
 import { createNewGame, type GameState } from '../state.ts';
 import { RoadType, type PlaceableKind, type TileIndex } from '../types.ts';
 import { addBuilding, type Building, type NewBuilding } from '../world/buildings.ts';
+import { PowerLineCode } from '../world/world.ts';
 import { applyCommand } from './apply.ts';
 import type { Command, ValidationResult } from './commands.ts';
 import type { ApplyContext } from './registry.ts';
@@ -90,6 +93,52 @@ export function stampPlaceable(
  */
 export function stampPlant(state: GameState, x = 26, y = HIGHWAY_ROW - 4): Building {
   return stampPlaceable(state, 'coal_plant', x, y);
+}
+
+/**
+ * Wires a test town (P4-01: power goes through lines, buildings and zones, never along roads): every power grid
+ * without a working plant gets a power line along `lineRoute` to the nearest powered grid, laid straight into the
+ * layer (no command, no cost), then power and water are recomputed. Grids no route reaches stay as they are, and so
+ * do the grids of the buildings in `apart` (a test's building meant to stand off every grid).
+ * Returns the line tiles laid. Call it once the plants and zones of the town are in place.
+ */
+export function wire(state: GameState, apart: readonly Pick<Building, 'x' | 'y'>[] = []): number {
+  let laid = 0;
+  const failed = new Set<TileIndex>();
+  for (;;) {
+    recomputeUtilities(state);
+    const grids = state.stats.powerGrids;
+    if (!grids.some((g) => g.supply > 0)) return laid;
+    const { label } = gridLabels(state);
+    // Grids of the buildings to keep apart are left alone.
+    const kept = new Set(apart.map((b) => label[b.y * state.world.width + b.x]));
+    // The first unpowered grid (by its first tile) not tried yet.
+    let from = 0;
+    let first = -1;
+    for (let i = 0; i < label.length && from === 0; i++) {
+      const g = label[i]!;
+      if (g === 0 || kept.has(g) || (grids[g - 1]?.supply ?? 0) > 0 || failed.has(i)) continue;
+      if (label.indexOf(g) !== i) continue;
+      from = g;
+      first = i;
+    }
+    if (from === 0) return laid;
+    const route = lineRoute(state, from, (g) => (grids[g - 1]?.supply ?? 0) > 0);
+    if (!route) {
+      failed.add(first);
+      continue;
+    }
+    const { world } = state;
+    const before = laid;
+    for (const t of route) {
+      const i = t.y * world.width + t.x;
+      if (world.road[i] !== RoadType.None || world.zone[i] !== 0 || world.building[i] !== 0 || world.powerLine[i] !== 0) continue;
+      world.powerLine[i] = PowerLineCode.Line;
+      world.tree[i] = 0;
+      laid += 1;
+    }
+    if (laid === before) failed.add(first);
+  }
 }
 
 const BASE_LAYERS = ['zone', 'road', 'building', 'tree'] as const;

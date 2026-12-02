@@ -47,7 +47,7 @@ function touch(state: GameState, ctx: ApplyContext, b: ZoneBuilding, event: Grow
 function reserveConsumption(state: GameState, b: Building): void {
   for (const r of ['power', 'water'] as const) {
     const use = consumptionOf(b, r, consumptionFactor(state, r));
-    if (use > 0) reserveCapacity(state, r, use);
+    if (use > 0) reserveCapacity(state, r, use, b);
   }
 }
 
@@ -97,7 +97,7 @@ export function upgradeBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuil
   for (const r of ['power', 'water'] as const) {
     const factor = consumptionFactor(state, r);
     const extra = consumptionOf({ ...b, level: next }, r, factor) - consumptionOf(b, r, factor);
-    if (extra > 0) reserveCapacity(state, r, extra);
+    if (extra > 0) reserveCapacity(state, r, extra, b);
   }
   if (b.kind === 'R') {
     Object.assign(b, grownIndicators(b, capacityOf('R', from), capacityOf('R', next)));
@@ -165,7 +165,7 @@ export function mergeBuildings(
 ): ZoneBuilding {
   const kind = parts[0]?.kind;
   if (!kind || parts.length !== 4) throw new Error('mergeBuildings: needs four buildings of one zone');
-  for (const r of ['power', 'water'] as const) if (extra[r] > 0) reserveCapacity(state, r, extra[r]);
+  for (const r of ['power', 'water'] as const) if (extra[r] > 0) reserveCapacity(state, r, extra[r], { x, y });
   for (const p of parts) {
     removeBuilding(state, p.id);
     ctx.changes.buildingsRemoved.push(p.id);

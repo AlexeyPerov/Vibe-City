@@ -13,11 +13,12 @@ it, content our own). Player and contributor docs: [`README.md`](README.md) and 
   `specs/proto-3/tasks/P3-18-acceptance.md`, with two points open for the user (a human playtest, FPS on
   the target hardware class). Its `README.md`, `PLAN.md`, `ARCHITECTURE.md`, `GAME_DESIGN.md` and
   `DECISIONS.md` describe the rules the code follows now.
-- **Proto-4 (utility networks) is in progress: P4-00 is done** (the v4 save format, the power and water
-  departments, the catalog with the water treatment plant). The set is in
-  `specs/proto-4/`: `README.md`, `PLAN.md`, `ARCHITECTURE.md`, `GAME_DESIGN.md`, `DECISIONS.md`,
-  `JOURNAL.md` and tasks P4-00…P4-09 in `specs/proto-4/tasks/`. The user's answers to its five questions
-  are in DECISIONS P4-D02. Until P4-01 is done the code follows proto-3 (power and water along roads).
+- **Proto-4 (utility networks) is in progress: P4-00 and P4-01 are done** (the v4 save format, the power
+  and water departments, the catalog with the water treatment plant; power grids — power lines, buildings
+  and zones conduct, roads do not). The set is in `specs/proto-4/`: `README.md`, `PLAN.md`,
+  `ARCHITECTURE.md`, `GAME_DESIGN.md`, `DECISIONS.md`, `JOURNAL.md` and tasks P4-00…P4-09 in
+  `specs/proto-4/tasks/`. The user's answers to its five questions are in DECISIONS P4-D02. Until P4-02 is
+  done water still follows proto-3 (along roads).
 - Start a new stage or implement a stage task only when the user explicitly asks for it.
 - Without `specs/`, the code, its tests and `docs/` are the source of truth.
 

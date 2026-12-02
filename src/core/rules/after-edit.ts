@@ -1,6 +1,7 @@
 // Derived layers that follow the base-layer edits of map commands (ARCHITECTURE §5, step 1).
-// One place for every command: road layers, then power and water (they depend on road access), then
-// desirability when the park effect changed (proto-2 §2).
+// One place for every command: road layers, then power and water (power grids follow the conductors — zones, power
+// lines, buildings — P4-01; water still the roads until P4-02), then desirability when the park effect changed
+// (proto-2 §2).
 
 import { refreshParkEffect } from '../sim/fields.ts';
 import { workingParkIds } from '../sim/parks.ts';
@@ -18,6 +19,8 @@ export interface MapEdit {
   roads: boolean;
   /** Buildings were added or removed. */
   buildings: boolean;
+  /** R/C/I zones or power lines changed (P4-01): the conductors of the power grids. */
+  conductors?: boolean;
   /** A working park appeared or went (the command knows; road access is compared here). */
   parks?: boolean;
 }
@@ -33,6 +36,6 @@ export function afterMapEdit(state: GameState, ctx: ApplyContext, edit: MapEdit)
   const parksBefore = edit.roads && !edit.parks ? workingParkIds(state) : null;
   if (edit.roads) refreshRoadNetwork(state.world, tileBounds(state.world, edit.tiles), ctx.changes.dirty);
   // Power and water react at once (overlays, info panel), not only at the end of the month.
-  if (edit.roads || edit.buildings) recomputeUtilities(state, ctx.changes.dirty);
+  if (edit.roads || edit.buildings || edit.conductors) recomputeUtilities(state, ctx.changes.dirty);
   if (edit.parks || (parksBefore && !sameIds(parksBefore, workingParkIds(state)))) refreshParkEffect(state, ctx);
 }

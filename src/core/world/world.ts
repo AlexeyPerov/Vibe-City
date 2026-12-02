@@ -40,6 +40,13 @@ export const PROTO2_LAYERS: readonly LayerName[] = ['density'];
 
 /** Values of the `powerLine` layer. */
 export const PowerLineCode = { None: 0, Line: 1 } as const;
+/**
+ * Values of the derived `power` layer (P4-01): a building shows whether it gets power (a plant whether it works), any
+ * other tile whether a powered grid reaches it (4 tiles, Chebyshev, AP-25) with power to spare. `Short`: a powered
+ * grid reaches the tile but it gets no power — the grid has none to spare or the building is in a rolling blackout.
+ * `None`: no powered grid reaches it (off every grid, or its grid has no working plant).
+ */
+export const PowerCode = { None: 0, On: 1, Short: 2 } as const;
 /** Values of the `pipe` layer: no pipe, a pipe, a broken pipe (a burst, P4-05). */
 export const PipeCode = { None: 0, Pipe: 1, Broken: 2 } as const;
 

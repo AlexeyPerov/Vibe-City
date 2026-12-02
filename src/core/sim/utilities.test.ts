@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
-import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding, stampPlaceable, stampPlant, wire } from '../rules/test-helpers.ts';
 import { recomputeRoadNetwork } from '../rules/roads.ts';
 import type { SimEvent } from '../events.ts';
 import { createNewGame, type GameState } from '../state.ts';
 import { RoadType, type UtilityKind } from '../types.ts';
 import type { Building, NewBuilding } from '../world/buildings.ts';
 import { createDirtySet } from '../world/chunks.ts';
-import { idx } from '../world/world.ts';
+import { idx, PowerCode, PowerLineCode } from '../world/world.ts';
 import { isMonthStart } from './clock.ts';
 import { stepTick } from './tick.ts';
 import { computeDemand, computeStats } from './economy.ts';
@@ -210,26 +210,24 @@ describe('recomputeUtilities', () => {
     });
   });
 
-  it('a plant with access powers the whole network: empty lots, roads, the highway; nothing outside it', () => {
+  it('a plant with road access powers what lies within 4 tiles of it (P4-01): empty land, roads, the highway; nothing farther', () => {
     const state = blankGame();
     roadColumn(state, 5, 5, 12);
     const plant = place(state, 'coal_plant', 6, 6); // tiles (6..9, 6..9)
     const { world } = state;
     expect(state.stats.powerSupply).toBe(PLANT.capacity);
-    expect(tile(state, 'power', 6, 6)).toBe(1); // the plant itself
-    expect(tile(state, 'power', 5, 12)).toBe(1); // road
-    expect(tile(state, 'power', 25, HIGHWAY_ROW)).toBe(1); // highway, far along it
-    expect(tile(state, 'power', 8, 12)).toBe(1); // 3 tiles off the road
-    expect(tile(state, 'power', 9, 12)).toBe(0); // 4 tiles off: no access
-    // The working plant shows power on its whole footprint, also on its corner (9, 9) beyond the access radius.
-    expect(world.accessNet[idx(world, 9, 9)]).toBe(0);
-    const onPlant = (i: number): boolean => {
+    expect(tile(state, 'power', 6, 6)).toBe(PowerCode.On); // the plant itself
+    expect(tile(state, 'power', 5, 12)).toBe(PowerCode.On); // a road 3 tiles below it
+    expect(tile(state, 'power', 13, 13)).toBe(PowerCode.On); // bare land 4 tiles off its corner
+    expect(tile(state, 'power', 14, 9)).toBe(PowerCode.None); // 5 tiles off
+    expect(tile(state, 'power', 5, 14)).toBe(PowerCode.None); // the road goes on, the power does not
+    expect(tile(state, 'power', 25, HIGHWAY_ROW)).toBe(PowerCode.None); // the highway far along it
+    // Exactly the square of 4 around the footprint.
+    for (let i = 0; i < world.power.length; i++) {
       const x = i % world.width;
       const y = (i - x) / world.width;
-      return x >= plant.x && x < plant.x + plant.w && y >= plant.y && y < plant.y + plant.h;
-    };
-    for (let i = 0; i < world.power.length; i++) {
-      expect(world.power[i], `tile ${i}`).toBe(onPlant(i) || world.accessNet[i] === 1 ? 1 : 0);
+      const d = Math.max(Math.max(0, plant.x - x, x - (plant.x + plant.w - 1)), Math.max(0, plant.y - y, y - (plant.y + plant.h - 1)));
+      expect(world.power[i], `tile ${x},${y}`).toBe(d <= 4 ? PowerCode.On : PowerCode.None);
     }
     // No pump: water reaches nobody, the plant's tiles included.
     expect(tile(state, 'water', plant.x, plant.y)).toBe(0);
@@ -244,9 +242,9 @@ describe('recomputeUtilities', () => {
     expect(tile(state, 'power', 5, HIGHWAY_ROW)).toBe(0);
   });
 
-  it('a consumer not connected to the highway gets nothing, even right next to a plant', () => {
+  it('a building near a plant gets power without any road (P4-01): roads neither carry it nor are needed for it', () => {
     const state = blankGame();
-    roadColumn(state, 12, 5, 7); // connects the plant
+    roadColumn(state, 12, 5, 7); // the plant's road access
     place(state, 'coal_plant', 13, 6); // tiles (13..16, 6..9)
     // An isolated road below, with a stage-2 house on it, a few tiles from the plant.
     state.world.road.fill(RoadType.Road, idx(state.world, 15, 12), idx(state.world, 21, 12));
@@ -255,9 +253,9 @@ describe('recomputeUtilities', () => {
     const report = recomputeUtilities(state);
 
     expect(state.world.access[idx(state.world, house.x, house.y)]).toBe(0);
-    expect(tile(state, 'power', house.x, house.y)).toBe(0);
-    expect(tile(state, 'power', 18, 12)).toBe(0); // the isolated road
-    expect(report.power).toMatchObject({ supply: PLANT.capacity, demand: 0, consumers: 0 });
+    expect(tile(state, 'power', house.x, house.y)).toBe(PowerCode.On);
+    expect(report.power).toMatchObject({ supply: PLANT.capacity, demand: BALANCE.consumption.power.R[2], consumers: 1, served: 1 });
+    expect(report.grids).toHaveLength(1);
   });
 
   describe('water shortage: the farthest go dry', () => {
@@ -279,6 +277,8 @@ describe('recomputeUtilities', () => {
       }
       // A small shop at the far end: it would fit in what is left, but its turn never comes.
       stampBuilding(state, { x: 23, y: 31, kind: 'C', level: 2 });
+      // Power by lines from the plant (P4-01): the tower and every factory get it.
+      wire(state);
       return { state, pairs };
     }
 
@@ -301,7 +301,7 @@ describe('recomputeUtilities', () => {
       // Shortage: no spare capacity, so empty network tiles show no water either; the tower still works.
       expect(tile(state, 'water', 20, 31)).toBe(0);
       expect(tile(state, 'water', 0, 5)).toBe(1);
-      expect(spareCapacity(state, 'water')).toBe(0);
+      expect(spareCapacity(state, 'water', { x: 0, y: 0 })).toBe(0);
     });
 
     it('swapping the ids of the tied pair swaps who is served; the result does not depend on anything else', () => {
@@ -339,7 +339,7 @@ describe('recomputeUtilities', () => {
     function darkIn(state: GameState, houses: readonly Building[], m: number): Set<number> {
       state.tick = m * 30 + 10;
       recomputeUtilities(state);
-      return new Set(houses.filter((h) => tile(state, 'power', h.x, h.y) === 0).map((h) => h.id));
+      return new Set(houses.filter((h) => tile(state, 'power', h.x, h.y) !== PowerCode.On).map((h) => h.id));
     }
 
     it('a shortfall darkens a part of the city as large as the shortfall at least; the rest draws no more than the plants make', () => {
@@ -356,15 +356,16 @@ describe('recomputeUtilities', () => {
       expect(report.power.served).toBe(190 - blackout.dark);
       expect(report.power.served * 1).toBeLessThanOrEqual(report.power.supply);
       // The dark part is one run of the ring (by anchor tile): consecutive tiles, not scattered houses.
-      const dark = houses.filter((h) => tile(state, 'power', h.x, h.y) === 0);
+      const dark = houses.filter((h) => tile(state, 'power', h.x, h.y) === PowerCode.Short);
       expect(dark).toHaveLength(blackout.dark);
       const order = houses.map((h) => h.y * state.world.width + h.x).sort((a, b) => a - b);
       const positions = dark.map((h) => order.indexOf(h.y * state.world.width + h.x)).sort((a, b) => a - b);
       const runs = positions.filter((p, k) => k === 0 || positions[k - 1] !== p - 1).length;
       expect(runs).toBeLessThanOrEqual(2); // one run, or two when the window wraps past the ring's end
-      // The turbine works and empty network tiles show no spare power.
-      expect(tile(state, 'power', 0, 3)).toBe(1);
-      expect(spareCapacity(state, 'power')).toBe(0);
+      // The turbine works; the grid has no power to spare, so tiles in its reach show it (P4-01).
+      expect(tile(state, 'power', 0, 3)).toBe(PowerCode.On);
+      expect(spareCapacity(state, 'power', { x: 0, y: 3 })).toBe(0);
+      expect(tile(state, 'power', 10, 9)).toBe(PowerCode.Short);
     });
 
     it('at 90% of demand for 12 months no building is dark two months in a row, and the dark part moves every month', () => {
@@ -401,7 +402,7 @@ describe('recomputeUtilities', () => {
         do notified.push(...stepTick(state, [], [utilitiesSystem]).events.filter((e) => e.kind === 'notification'));
         while (!isMonthStart(state.tick));
         for (const h of houses) {
-          const n = tile(state, 'power', h.x, h.y) === 0 ? (streak.get(h.id) ?? 0) + 1 : 0;
+          const n = tile(state, 'power', h.x, h.y) !== PowerCode.On ? (streak.get(h.id) ?? 0) + 1 : 0;
           streak.set(h.id, n);
           longest = Math.max(longest, n);
         }
@@ -438,7 +439,7 @@ describe('recomputeUtilities', () => {
       const pump = state.buildings.find((b) => b.kind === 'water_pump')!;
       state.tick = 10;
       const report = recomputeUtilities(state);
-      expect(tile(state, 'power', pump.x, pump.y)).toBe(0);
+      expect(tile(state, 'power', pump.x, pump.y)).toBe(PowerCode.Short);
       expect(report.water.supply).toBe(0);
       expect(tile(state, 'water', pump.x, pump.y)).toBe(0);
       // The next month its part is lit again and it pumps.
@@ -505,6 +506,9 @@ describe('recomputeUtilities', () => {
     expect(tile(state, 'water', house.x, house.y)).toBe(0);
 
     place(state, 'coal_plant', 6, 5);
+    // The plant (6..9, 5..8) is 7 rows above the pump: its own grid until a line joins them (P4-01).
+    expect(state.stats).toMatchObject({ powerSupply: PLANT.capacity, waterSupply: 0 });
+    expect(run(state, { type: 'buildPowerLine', path: [9, 10, 11, 12].map((y) => ({ x: 7, y })) }).result.ok).toBe(true);
     expect(state.stats).toMatchObject({ powerSupply: PLANT.capacity, waterSupply: PUMP.capacity });
     expect(tile(state, 'power', pump.x, pump.y)).toBe(1);
     expect(tile(state, 'water', pump.x, pump.y)).toBe(1);
@@ -513,19 +517,25 @@ describe('recomputeUtilities', () => {
     expect(tile(state, 'water', 7, 20)).toBe(1); // an empty lot in the network
   });
 
-  it('reacts to commands at once: cutting the road link unpowers the street', () => {
+  it('reacts to commands at once: bulldozing a line tile cuts the grid in two', () => {
     const state = blankGame();
     roadColumn(state, 15, 5, 25);
-    place(state, 'coal_plant', 16, 5);
+    place(state, 'coal_plant', 16, 5); // tiles (16..19, 5..8)
     const house = stampBuilding(state, { x: 16, y: 22, kind: 'R', level: 2 });
-    recomputeUtilities(state);
-    expect(tile(state, 'power', house.x, house.y)).toBe(1);
+    const path = Array.from({ length: 13 }, (_, k) => ({ x: 17, y: 9 + k })); // (17, 9..21)
+    expect(run(state, { type: 'buildPowerLine', path }).result.ok).toBe(true);
+    expect(tile(state, 'power', house.x, house.y)).toBe(PowerCode.On);
+    expect(state.stats.powerGrids).toHaveLength(1);
 
-    const { ctx } = run(state, { type: 'bulldoze', rect: { x: 15, y: 12, w: 1, h: 1 } });
-    expect(tile(state, 'power', house.x, house.y)).toBe(0);
-    expect(tile(state, 'power', 16, 5)).toBe(1); // the plant still works on the highway side
+    // Two tiles out of the middle leave a gap of 2 + 1: still one grid (power jumps 3). Five make it two.
+    run(state, { type: 'bulldoze', rect: { x: 17, y: 14, w: 1, h: 2 } });
+    expect(tile(state, 'power', house.x, house.y)).toBe(PowerCode.On);
+    const { ctx } = run(state, { type: 'bulldoze', rect: { x: 17, y: 12, w: 1, h: 6 } });
+    expect(tile(state, 'power', house.x, house.y)).toBe(PowerCode.None);
+    expect(tile(state, 'power', 16, 5)).toBe(PowerCode.On); // the plant still works
     expect(ctx.changes.dirty.tiles.overlays.has(idx(state.world, house.x, house.y))).toBe(true);
-    expect(state.stats.powerDemand).toBe(0); // the house left the network
+    expect(state.stats.powerGrids).toHaveLength(2);
+    expect(state.stats.powerGrids[1]).toEqual({ supply: 0, demand: BALANCE.consumption.power.R[2] });
   });
 
   it('marks exactly the tiles whose power or water changed on the overlays channel', () => {
@@ -542,15 +552,16 @@ describe('recomputeUtilities', () => {
     expect(again.tiles.overlays.size).toBe(0);
   });
 
-  it('a 2×2 consumer counts from its best footprint tile and shows one value on all four', () => {
+  it('a 2×2 consumer is one conductor: one value on all four tiles, and power reaches 4 tiles from each of them', () => {
     const state = blankGame();
-    place(state, 'coal_plant', 0, 5);
-    stampBuilding(state, bigI(10, 7)); // row 7 is 3 tiles from the highway, row 8 is out of reach
+    place(state, 'coal_plant', 0, 5); // tiles (0..3, 5..8)
+    stampBuilding(state, bigI(7, 7)); // (7..8, 7..8): 4 tiles from the plant
     recomputeUtilities(state);
-    expect(state.world.accessNet[idx(state.world, 10, 8)]).toBe(0);
-    for (const [x, y] of [[10, 7], [11, 7], [10, 8], [11, 8]] as const) expect(tile(state, 'power', x, y)).toBe(1);
-    expect(tile(state, 'power', 12, 8)).toBe(0);
+    for (const [x, y] of [[7, 7], [8, 7], [7, 8], [8, 8]] as const) expect(tile(state, 'power', x, y)).toBe(PowerCode.On);
+    expect(tile(state, 'power', 12, 12)).toBe(PowerCode.On); // 4 off the factory, 9 off the plant
+    expect(tile(state, 'power', 13, 8)).toBe(PowerCode.None);
     expect(state.stats.powerDemand).toBe(BIG_I_POWER);
+    expect(state.stats.powerGrids).toEqual([{ supply: PLANT.capacity, demand: BIG_I_POWER }]);
   });
 });
 
@@ -562,14 +573,18 @@ describe('spare capacity', () => {
     stampBuilding(state, { x: 4, y: 10, kind: 'C', level: 2 });
     recomputeUtilities(state);
     const use = BALANCE.consumption.power.C[2];
-    expect(spareCapacity(state, 'power')).toBe(PLANT.capacity - use);
-    expect(spareCapacity(state, 'water')).toBe(0);
-    reserveCapacity(state, 'power', 100);
-    expect(spareCapacity(state, 'power')).toBe(PLANT.capacity - use - 100);
-    reserveCapacity(state, 'power', 10000);
-    expect(spareCapacity(state, 'power')).toBe(0);
+    const shop = { x: 4, y: 10 };
+    expect(spareCapacity(state, 'power', shop)).toBe(PLANT.capacity - use);
+    expect(spareCapacity(state, 'water', shop)).toBe(0);
+    reserveCapacity(state, 'power', 100, shop);
+    expect(spareCapacity(state, 'power', shop)).toBe(PLANT.capacity - use - 100);
+    expect(state.stats.powerDemand).toBe(use + 100); // the city total follows its grids
+    reserveCapacity(state, 'power', 10000, shop);
+    expect(spareCapacity(state, 'power', shop)).toBe(0);
     recomputeUtilities(state);
-    expect(spareCapacity(state, 'power')).toBe(PLANT.capacity - use);
+    expect(spareCapacity(state, 'power', shop)).toBe(PLANT.capacity - use);
+    // A tile off every grid has no spare power, whatever the city makes.
+    expect(spareCapacity(state, 'power', { x: 30, y: 30 })).toBe(0);
   });
 });
 
@@ -590,13 +605,15 @@ describe('monthly system', () => {
     // A wind turbine above the highway: 200 MWh for 24 big factories (672 MWh) — a rolling blackout — and water with no pump at all.
     place(state, 'wind_turbine', 6, HIGHWAY_ROW - 2);
     for (let y = 8; y <= 30; y += 2) for (const x of [3, 6]) stampBuilding(state, bigI(x, y));
+    // A short line below the highway joins the turbine (6, 2) and the factories from row 8 into one grid (P4-01).
+    expect(run(state, { type: 'buildPowerLine', path: [5, 6].map((y) => ({ x: 7, y })) }).result.ok).toBe(true);
     const isShortage = (e: SimEvent): boolean =>
       e.kind === 'notification' && (e.key === 'power_shortage' || e.key === 'rolling_blackout' || e.key === 'water_shortage');
     const events = closeMonth(state).filter(isShortage);
     expect(events).toHaveLength(2);
     const [power, water] = events;
     // The close recomputes for the coming month 1: its window starts at 0.618 of the ring and darkens 472 MWh or more.
-    expect(power).toMatchObject({ kind: 'notification', key: 'rolling_blackout', severity: 'warning', params: { supply: 200, demand: 24 * BIG_I_POWER } });
+    expect(power).toMatchObject({ kind: 'notification', key: 'rolling_blackout', severity: 'warning', params: { supply: 200, demand: 24 * BIG_I_POWER, grids: 1 } });
     if (power?.kind !== 'notification') throw new Error('no notification');
     // Arcs of 28 MWh: the window [415.3, 887.3) of the 672 ring meets arcs 14–23 and, wrapped, 0–7 — 18 factories.
     expect(power.params.buildings).toBe(18);
@@ -617,7 +634,7 @@ describe('monthly system', () => {
     stampBuilding(state, bigI(6, 8));
     const ctx = newContext();
     utilitiesMonthly(state, ctx);
-    expect(ctx.events).toMatchObject([{ kind: 'notification', key: 'power_shortage', params: { supply: 0, demand: BIG_I_POWER } }, { key: 'water_shortage' }]);
+    expect(ctx.events).toMatchObject([{ kind: 'notification', key: 'power_shortage', params: { demand: BIG_I_POWER, buildings: 1, grids: 1 } }, { key: 'water_shortage' }]);
   });
 
   it('the economy of the same month already sees the fresh numbers (utilities run first)', () => {

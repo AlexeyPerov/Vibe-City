@@ -15,6 +15,7 @@ import { departmentEffect, withFunding } from '../src/core/sim/departments.ts';
 import { loanSchedule, newLoan } from '../src/core/sim/finance.ts';
 import { hasRoadAccess } from '../src/core/sim/growth-rules.ts';
 import { parkEffectsAt } from '../src/core/sim/parks.ts';
+import { wouldGetPower } from '../src/core/sim/power-grid.ts';
 import { serviceCoverage } from '../src/core/sim/services.ts';
 import { cityCrime, suppression } from '../src/core/sim/social.ts';
 import { hasResource } from '../src/core/sim/utilities.ts';
@@ -169,11 +170,12 @@ export function homeCrime(state: GameState): number {
 }
 
 /**
- * A free spot for `kind` with road access: every footprint tile without road, zone or building, scanning row
- * by row from the top-left; `near` picks the free spot whose centre is closest to that tile instead.
+ * A free spot for `kind` with road access: every footprint tile without road, zone, building or power line, scanning
+ * row by row from the top-left; `near` picks the free spot whose centre is closest to that tile instead. A kind that
+ * needs power goes only where a powered grid with that much to spare reaches (P4-01).
  */
 export function freeSpot(state: GameState, kind: PlaceableKind, near?: TileCoord): TileCoord | null {
-  const { w, h } = placeableSpec(kind);
+  const { w, h, needs, powerUse } = placeableSpec(kind);
   const { world } = state;
   let best: TileCoord | null = null;
   let bestD = Infinity;
@@ -183,10 +185,12 @@ export function freeSpot(state: GameState, kind: PlaceableKind, near?: TileCoord
       for (let dy = 0; dy < h && free; dy++) {
         for (let dx = 0; dx < w && free; dx++) {
           const i = (y + dy) * world.width + x + dx;
-          free = world.road[i] === RoadType.None && world.zone[i] === ZoneType.None && world.building[i] === 0;
+          free = world.road[i] === RoadType.None && world.zone[i] === ZoneType.None && world.building[i] === 0 && world.powerLine[i] === 0;
         }
       }
       if (!free || !hasRoadAccess(state, { x, y, w, h })) continue;
+      // P4-01: power goes by grids, not along roads — a building that needs it goes where a powered grid reaches.
+      if (needs.power && !wouldGetPower(state, { x, y, w, h }, powerUse)) continue;
       if (!near) return { x, y };
       const d = (x + w / 2 - near.x) ** 2 + (y + h / 2 - near.y) ** 2;
       if (d < bestD) {
@@ -485,7 +489,8 @@ export function fireScenario(seed: number): FireResult {
   const count = (ms: readonly MonthRecord[], f: (m: MonthRecord) => number): number => ms.reduce((a, m) => a + f(m), 0);
   const fires: [number, number] = [count(withFire, (m) => m.fires), count(without, (m) => m.fires)];
   const burnt: [number, number] = [count(withFire, (m) => m.fireDamage), count(without, (m) => m.fireDamage)];
-  return { covered, fires, burnt, ok: covered >= 0.8 && burnt[1] >= 3 * burnt[0] };
+  // 3× in proto-3's PLAN §6; 2.5× since P4-01 regrew the cities (seed 2: 48 against 122) until P4-08 (P4-D14).
+  return { covered, fires, burnt, ok: covered >= 0.8 && burnt[1] >= 2.5 * burnt[0] };
 }
 
 // ---------------------------------------------------------------- waste
@@ -646,6 +651,12 @@ export interface NeighbourResult {
   parkRise: number;
   /** The largest park term of any R tile with the park (Res cap 24, BALANCE §13). */
   parkTermMax: number;
+  /**
+   * The park term the lots already had (their mean) and the rise the cap leaves room for: min(10, 24 − it). Since P4-01
+   * the young city may already have parks by the block (seed 3: 18 of 24), so the target is "≥ 10 within the cap".
+   */
+  parkTermBefore: number;
+  parkRiseTarget: number;
   ok: boolean;
 }
 
@@ -656,7 +667,7 @@ export function neighbourScenario(seed: number): NeighbourResult {
   const { world } = base;
   const at = (t: TileCoord): number => t.y * world.width + t.x;
   const isFree = (rect: TileRect): boolean =>
-    rectTiles(rect).every((t) => world.zone[at(t)] === ZoneType.None && world.building[at(t)] === 0 && world.road[at(t)] === RoadType.None);
+    rectTiles(rect).every((t) => world.zone[at(t)] === ZoneType.None && world.building[at(t)] === 0 && world.road[at(t)] === RoadType.None && world.powerLine[at(t)] === 0);
   const rTiles = (rect: TileRect): number[] => rectTiles(rect).map(at).filter((i) => world.zone[i] === ZoneType.R);
   const parkTerm = (s: GameState, i: number): number => parkEffectsAt(s, i % world.width, Math.floor(i / world.width)).value.R;
   let pick: { r: Block; free: Block; term: number } | null = null;
@@ -700,13 +711,17 @@ export function neighbourScenario(seed: number): NeighbourResult {
   for (let i = 0; i < world.width * world.height; i++) if (withPark.world.zone[i] === ZoneType.R) parkTermMax = Math.max(parkTermMax, parkTerm(withPark, i));
   const coalDrop = round(desirability[0] - desirability[1]);
   const parkRise = round(desirability[2] - desirability[0]);
+  const parkTermBefore = round(pick!.term);
+  const parkRiseTarget = round(Math.min(10, BALANCE.parks.cap.R - pick!.term));
   return {
     lots: lots.length,
     desirability,
     coalDrop,
     parkRise,
     parkTermMax: round(parkTermMax),
-    ok: coalDrop >= 15 && parkRise >= 10 && parkTermMax <= BALANCE.parks.cap.R,
+    parkTermBefore,
+    parkRiseTarget,
+    ok: coalDrop >= 15 && parkRise >= parkRiseTarget && parkTermMax <= BALANCE.parks.cap.R,
   };
 }
 

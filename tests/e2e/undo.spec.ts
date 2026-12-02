@@ -8,6 +8,7 @@ import {
   gotoGame,
   highwayFrame,
   mapCoverage,
+  selectFamilyTool,
   selectTool,
   snapshot,
   tileInfo,
@@ -84,10 +85,11 @@ test('once a building appears on the zoned lots the undo is refused with the rea
   const errors = collectConsoleErrors(page);
   await gotoGame(page, { seed: 7, speed: 0, autosave: 0 });
   const at = await highwayFrame(page);
-  // Nothing is built without power (P3-08): a coal plant by the highway, beyond its 16 tiles of smoke.
-  await selectTool(page, 'place-coal_plant');
-  await clickTile(page, at(50, -4));
-  expect((await tileInfo(page, at(50, -4))).buildingInfo).toMatchObject({ kind: 'coal_plant', state: 'active' });
+  // Nothing is built without power (P3-08): a wind turbine across the highway, within 4 tiles of the zone (P4-01:
+  // power goes by buildings and zones, not along roads) and with clean air.
+  await selectFamilyTool(page, 'power', 'place-wind_turbine');
+  await clickTile(page, at(22, -2));
+  expect((await tileInfo(page, at(22, -2))).buildingInfo).toMatchObject({ kind: 'wind_turbine', state: 'active' });
   await selectTool(page, 'road');
   await dragTiles(page, at(20, 0), at(20, 10));
   await selectTool(page, 'zone-r');

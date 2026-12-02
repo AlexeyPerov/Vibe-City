@@ -8,6 +8,7 @@ import { formatCount, formatMoney } from '../format.ts';
 import { byKind, kindName } from './kinds.ts';
 
 const { accessRadius } = BALANCE.roads;
+const lineReach = BALANCE.networks.powerLine.reach;
 
 const tiles = (n: number): string => (n === 1 ? '1 tile' : `${formatCount(n)} tiles`);
 const days = (n: number): string => (n === 1 ? '1 day' : `${formatCount(n)} days`);
@@ -21,6 +22,8 @@ function what(a: UndoActionView): string {
   switch (a.type) {
     case 'road':
       return `the road (${tiles(a.tiles)})`;
+    case 'line':
+      return `the power line (${tiles(a.tiles)})`;
     case 'zone':
       return `the ${ZONES[a.zone ?? 'R']} zoning (${tiles(a.tiles)}, ${DENSITIES[a.density ?? 'low']})`;
     case 'landfill':
@@ -35,6 +38,7 @@ function what(a: UndoActionView): string {
 /** The short name on the button's second line. */
 const SHORT: Record<UndoActionType, (a: UndoActionView) => string> = {
   road: () => 'road',
+  line: () => 'power line',
   zone: (a) => `${a.zone ?? ''} zone`,
   landfill: () => 'landfill',
   density: () => 'density',
@@ -45,6 +49,7 @@ const SHORT: Record<UndoActionType, (a: UndoActionView) => string> = {
 const BLOCKED: Partial<Record<IssueCode, Record<UndoActionType, string>>> = {
   undo_expired: {
     road: 'the month it was built in has ended: its upkeep and effects are booked',
+    line: 'the month it was built in has ended: its upkeep and effects are booked',
     zone: 'the month it was zoned in has ended',
     landfill: 'the month it was zoned in has ended',
     density: 'the month it was changed in has ended',
@@ -52,6 +57,7 @@ const BLOCKED: Partial<Record<IssueCode, Record<UndoActionType, string>>> = {
   },
   undo_changed: {
     road: 'part of it has been bulldozed since',
+    line: 'part of it has been bulldozed, zoned or paved over since',
     zone: 'some of the lots have been rezoned, dezoned or cleared since',
     landfill: 'some of its tiles have been dezoned or built over since',
     density: 'some of the lots have changed since',
@@ -59,6 +65,7 @@ const BLOCKED: Partial<Record<IssueCode, Record<UndoActionType, string>>> = {
   },
   undo_built: {
     road: `a building has appeared within ${accessRadius} tiles of it since`,
+    line: `a building has appeared within ${lineReach} tiles of it since`,
     zone: 'a building has started on one of the lots',
     landfill: 'something has been built there since',
     density: 'a building there has appeared or grown since',
@@ -67,6 +74,7 @@ const BLOCKED: Partial<Record<IssueCode, Record<UndoActionType, string>>> = {
   // Only placements replace buildings (P2-D53); the other kinds never carry this code.
   undo_demolished: {
     road: 'buildings were demolished for it',
+    line: 'buildings were demolished for it',
     zone: 'buildings were demolished for it',
     landfill: 'buildings were demolished for it',
     density: 'buildings were demolished for it',

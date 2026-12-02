@@ -3,7 +3,7 @@
 // highway on row 4, no trees). Without the economy and fields systems demand and desirability stay put.
 
 import { createWorldChange, mergeChanges, type SimEvent, type WorldChange } from '../events.ts';
-import { blankGame, run, stampBuilding } from '../rules/test-helpers.ts';
+import { blankGame, run, stampBuilding, wire } from '../rules/test-helpers.ts';
 import type { GameState, PerZone } from '../state.ts';
 import { zoneTypeOf, type UtilityKind, type ZoneDensity, type ZoneKey } from '../types.ts';
 import type { Building, NewBuilding } from '../world/buildings.ts';
@@ -18,7 +18,7 @@ import { utilitiesSystem } from './utilities.ts';
 /** Growth with power and water recomputed monthly; demand and desirability are what the test sets. */
 export const GROWTH_SYSTEMS: readonly SimSystem[] = [growthSystem, utilitiesSystem];
 
-export { blankGame };
+export { blankGame, wire };
 
 export function pinDemand(state: GameState, demand: Partial<PerZone<number>>): void {
   Object.assign(state.economy.demand, demand);

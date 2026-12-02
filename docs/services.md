@@ -10,7 +10,7 @@ family shows a palette of its kinds above the toolbar while one of them is in us
 
 | Key | Family | Kinds (smallest first) |
 |---|---|---|
-| `P` | Power | wind turbine, gas power plant, coal power plant, oil power plant |
+| `P` | Power | power line, wind turbine, gas power plant, coal power plant, oil power plant |
 | `U` | Water | water tower, water pump |
 | `C` | Police | police post, police station, police headquarters |
 | `F` | Fire | fire station, fire headquarters |

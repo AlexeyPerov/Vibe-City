@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { landfillTerms, placeableTerms } from '../../core/sim/placement.ts';
+  import { landfillTerms, lineTerms, placeableTerms } from '../../core/sim/placement.ts';
   import type { FundingLevels } from '../../core/state.ts';
   import { kindOfTool, TOOL_FAMILIES, type ToolFamily, type ToolId } from '../../game/tools/index.ts';
   import { formatMoney } from '../format.ts';
@@ -36,6 +36,11 @@
 
   function item(id: ToolId): Item {
     const kind = kindOfTool(id);
+    if (id === 'power-line') {
+      // The power line (P4-01): priced and kept per tile, at the power department's level.
+      const terms = lineTerms(funding);
+      return { id, name: t.names[id], price: t.linePrice(terms), upkeep: t.lineTileUpkeep(terms), label: t.linePaletteLabel(terms) };
+    }
     if (!kind) {
       // The landfill: priced and kept per tile.
       const terms = landfillTerms(funding);

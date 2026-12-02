@@ -10,6 +10,7 @@ import { annuityPayment, emptyExpenses, ledgerClosing, loanInterest, loanPrincip
 import type { CityStats, EconomyState, GameState, PerZone } from '../state.ts';
 import { RoadType, STAGE_KEYS, ZONE_KEYS, ZoneType, type BuildingKind, type StageKey, type ZoneKey } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
+import { PowerLineCode } from '../world/world.ts';
 import { fundingOf } from './funding.ts';
 import { ordinanceUpkeep } from './ordinances.ts';
 import { collectionFeeUpkeep } from './waste.ts';
@@ -119,6 +120,28 @@ export const buildingUpkeep: UpkeepSource = (state, add) => {
   }
 };
 
+/** Power line tiles of the city (P4-01). */
+export function countPowerLineTiles(state: GameState): number {
+  const { powerLine } = state.world;
+  let tiles = 0;
+  for (let i = 0; i < powerLine.length; i++) if (powerLine[i] === PowerLineCode.Line) tiles += 1;
+  return tiles;
+}
+
+/** The exact monthly upkeep of `tiles` power line tiles: 0.10 a tile × the power department's level / 100 (P4-01). */
+export function powerLineUpkeepOf(state: GameState, tiles: number): number {
+  return exactUpkeepAtFunding(tiles * BALANCE.networks.powerLine.upkeep, state.economy.funding.power);
+}
+
+/**
+ * Power lines (GAME_DESIGN proto-4 §1, §10): `networks.powerLine.upkeep` (0.10, BALANCE §4 P) per tile, scaled by the
+ * power department's level like its plants — lines have no funding of their own (P4-D07); one item of the power line.
+ */
+export const powerLineUpkeep: UpkeepSource = (state, add) => {
+  const tiles = countPowerLineTiles(state);
+  if (tiles > 0) add({ line: 'power', amount: powerLineUpkeepOf(state, tiles) });
+};
+
 /** Landfill tiles of the city (any contents). */
 export function countLandfillTiles(state: GameState): number {
   const { zone } = state.world;
@@ -139,11 +162,11 @@ export const landfillUpkeep: UpkeepSource = (state, add) => {
 
 /**
  * Everything the monthly expenses consist of. A system with standing costs of its own adds one source
- * here (P3-04 the ordinances in force, `ordinanceUpkeep`; P3-09 the collection fee, `collectionFeeUpkeep` —
+ * here (P3-04 the ordinances in force, `ordinanceUpkeep`; P4-01 power lines, `powerLineUpkeep`; P3-09 the collection fee, `collectionFeeUpkeep` —
  * waste.ts, a hoisted function: the import cycle is safe); the close, the inspector and the forecast all read
  * this list.
  */
-export const UPKEEP_SOURCES: readonly UpkeepSource[] = [roadUpkeep, buildingUpkeep, landfillUpkeep, collectionFeeUpkeep, ordinanceUpkeep];
+export const UPKEEP_SOURCES: readonly UpkeepSource[] = [roadUpkeep, powerLineUpkeep, buildingUpkeep, landfillUpkeep, collectionFeeUpkeep, ordinanceUpkeep];
 
 /**
  * The month's upkeep by line before rounding: every item of every source at the current funding, summed

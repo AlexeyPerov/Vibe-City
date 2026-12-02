@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
 import { recomputeRoadNetwork } from '../rules/roads.ts';
-import { newContext, run, stampBuilding, stampPlant } from '../rules/test-helpers.ts';
+import { newContext, run, stampBuilding, stampPlant, wire } from '../rules/test-helpers.ts';
 import { createNewGame, type GameState } from '../state.ts';
 import { RoadType, ZoneType, type ZoneDensity } from '../types.ts';
 import { densityAt } from '../world/density.ts';
@@ -52,6 +52,7 @@ describe('spawning', () => {
     expect(canSpawn(state, idx(state.world, 2, 5))).toEqual([{ code: 'no_power' }]);
     expect(notificationKeys(events)).toContain('power_needed');
     place(state, 'coal_plant', 24, 5);
+    wire(state); // P4-01: a line from the plant to the zone
     expect(monthsUntil(state, () => zoneBuildings(state).length > 0, 12)).toBeLessThanOrEqual(12);
   });
 
@@ -60,6 +61,7 @@ describe('spawning', () => {
     const { world } = state;
     place(state, 'coal_plant', 24, 5);
     zoneRect(state, 'R', 2, 5, 10, 2); // next to the highway: access
+    wire(state); // P4-01: a line from the plant to the zone
     for (let x = 2; x < 12; x++) for (const y of [5, 6]) world.tree[idx(world, x, y)] = 1;
     pinDemand(state, { R: G.spawnMinDemand });
     runMonths(state, 2); // demand at the bound: not even speculative building
@@ -97,6 +99,7 @@ describe('spawning', () => {
       const state = blankGame();
       place(state, 'coal_plant', 24, 5);
       zoneRect(state, 'R', 2, 5, 20, 2); // 40 lots next to the highway
+      wire(state);
       pinDemand(state, { R: demand });
       runMonths(state, 6);
       return zoneBuildings(state).length;
@@ -114,6 +117,7 @@ describe('spawning', () => {
     place(state, 'coal_plant', 28, 5);
     zoneRect(state, 'R', 2, 5, 6, 2);
     zoneRect(state, 'I', 18, 5, 6, 2);
+    wire(state);
     pinDemand(state, { R: 100, I: 100 });
     const { events } = runMonths(state, 6);
     const firsts = eventsOf(events, 'notification').filter((e) => e.key === 'first_building');
@@ -127,7 +131,7 @@ describe('stages', () => {
     const state = blankGame();
     place(state, 'coal_plant', 24, 5);
     const houses = Array.from({ length: 6 }, (_, k) => lot(state, 2 + k, 6));
-    recomputeUtilities(state);
+    wire(state);
     pinDemand(state, { R: 100 });
     const { events } = runMonths(state, 12);
     expect(houses.every((h) => h.level === 1 && h.troubleMonths === 0)).toBe(true); // stage 1 needs no water
@@ -135,6 +139,7 @@ describe('stages', () => {
     expect(notificationKeys(events)).toContain('water_needed');
 
     place(state, 'water_pump', 22, 5);
+    wire(state);
     for (const h of houses) h.bornAt = state.tick;
     runMonths(state, G.minAgeMonths[2]);
     expect(houses.every((h) => h.level === 1)).toBe(true);
@@ -156,7 +161,7 @@ describe('stages', () => {
     place(state, 'coal_plant', 24, 5);
     place(state, 'water_pump', 12, 5);
     const houses = Array.from({ length: 6 }, (_, k) => lot(state, 2 + k, 6, { level: 2 }));
-    recomputeUtilities(state);
+    wire(state);
     setDesirability(state, 70, 2, 6, 6, 1);
     pinDemand(state, { R: 100 });
     expect(monthsUntil(state, () => houses.some((h) => h.level === 3), 24)).toBeLessThanOrEqual(24);
@@ -169,13 +174,16 @@ describe('stages', () => {
     place(state, 'coal_plant', 24, 5);
     place(state, 'water_pump', 22, 5);
     const houses = Array.from({ length: 10 }, (_, k) => lot(state, 2 + k, 6));
-    recomputeUtilities(state);
+    wire(state);
     pinDemand(state, { R: 100 });
     const extra = BALANCE.consumption.power.R[2] - BALANCE.consumption.power.R[1];
-    state.stats.powerDemand = state.stats.powerSupply - 2 * extra; // room for two upgrades (stage 1 draws none)
+    // Room for two upgrades in the houses' grid (P4-01: spare power is the grid's).
+    expect(state.stats.powerGrids).toHaveLength(1);
+    const grid = state.stats.powerGrids[0]!;
+    grid.demand = grid.supply - 2 * extra;
     runMonths(state, 6, [growthSystem]); // no recompute: only the reservations move the numbers
     expect(houses.filter((h) => h.level === 2)).toHaveLength(2);
-    expect(spareCapacity(state, 'power')).toBe(0);
+    expect(spareCapacity(state, 'power', houses[0]!)).toBe(0);
     const waiting = houses.find((h) => h.level === 1)!;
     expect(canUpgrade(state, waiting)).toEqual([{ code: 'power_shortage', value: 0, required: extra }]);
   });
@@ -204,7 +212,7 @@ describe('density (P2-01, GAME_DESIGN proto-2 §1)', () => {
     block(2, 'low');
     block(8, 'medium');
     block(14, 'high');
-    recomputeUtilities(state);
+    wire(state);
     const months = monthsUntil(state, () => within(state, 14, 2).some((b) => b.w === 2), 120);
     expect(months).toBeLessThanOrEqual(120);
     runMonths(state, 24);
@@ -221,7 +229,7 @@ describe('density (P2-01, GAME_DESIGN proto-2 §1)', () => {
     lot(state, 5, 5, { level: 3 }); // the rest of a square: a merge partner for `tall`
     lot(state, 4, 6, { level: 3 });
     lot(state, 5, 6, { level: 3 });
-    recomputeUtilities(state);
+    wire(state);
     const residents = computeStats(state).population;
     const records = structuredClone([big, tall]);
 
@@ -249,7 +257,7 @@ describe('decline', () => {
     const plant = place(state, 'coal_plant', 24, 5);
     place(state, 'water_pump', 22, 5);
     const house = lot(state, 3, 6, { level: 2 });
-    recomputeUtilities(state);
+    wire(state);
     pinDemand(state, { R: 100 });
     runMonths(state, 1);
     expect(house).toMatchObject({ level: 2, troubleMonths: 0 });

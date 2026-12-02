@@ -15,7 +15,9 @@ import { markTileDirty } from '../world/chunks.ts';
 import { setZone } from '../world/density.ts';
 import { landfillStoredAt } from '../world/waste-store.ts';
 import { forEachInRect } from '../world/world.ts';
+import { afterMapEdit } from './after-edit.ts';
 import { checkRect, IssueList, mapResult } from './area.ts';
+import { clearLine } from './cmd-networks.ts';
 import type { CommandOf, IssueCode } from './commands.ts';
 import type { CommandHandler } from './registry.ts';
 
@@ -100,10 +102,13 @@ export const zoneLandfill: CommandHandler<CommandOf<'zoneLandfill'>> = {
       setZone(world, i, ZoneType.Landfill);
       markTileDirty(dirty, world, 'ground', i);
       markTileDirty(dirty, world, 'waste', i);
+      // Landfill does not conduct (P4-01): a line there goes, like under a zone (P4-D05).
+      clearLine(world, i, dirty);
       if (world.tree[i] !== 0) {
         world.tree[i] = 0;
         markTileDirty(dirty, world, 'decor', i);
       }
     }
+    afterMapEdit(state, ctx, { tiles: validation.affected, roads: false, buildings: false, conductors: true });
   },
 };

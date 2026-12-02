@@ -1,5 +1,5 @@
-// bulldoze over a rectangle (GAME_DESIGN §3, §9.5): roads (not the highway), trees and buildings of
-// any kind. A building touched by one tile goes as a whole; zones under it stay. Removing a working
+// bulldoze over a rectangle (GAME_DESIGN §3, §9.5): roads (not the highway), power lines (5 a tile, P4-01), trees
+// and buildings of any kind. A building touched by one tile goes as a whole; zones under it stay. Removing a working
 // park takes its effect away at once (proto-2 §2); the build cost is never refunded. A removed source
 // leaves its waste backlog as a street pile on its anchor tile (proto-2 §5.1); a landfill tile that
 // holds waste is not touched and is reported (`landfill_not_empty`, P2-05).
@@ -13,11 +13,12 @@ import { RoadType, type TileIndex } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { footprintTiles, removeBuilding } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
-import { forEachInRect } from '../world/world.ts';
+import { forEachInRect, PowerLineCode } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { checkRect, IssueList, mapResult } from './area.ts';
 import type { CommandOf } from './commands.ts';
 import { isHeldLandfill } from './cmd-landfill.ts';
+import { clearLine } from './cmd-networks.ts';
 import type { ApplyContext, CommandHandler } from './registry.ts';
 
 /**
@@ -57,6 +58,9 @@ export const bulldoze: CommandHandler<CommandOf<'bulldoze'>> = {
       } else if (world.road[i] === RoadType.Road) {
         affected.push(i);
         cost += demolish.road;
+      } else if (world.powerLine[i] === PowerLineCode.Line) {
+        affected.push(i);
+        cost += BALANCE.networks.powerLine.demolish;
       } else if (world.tree[i] !== 0) {
         affected.push(i);
         cost += demolish.tree;
@@ -74,6 +78,7 @@ export const bulldoze: CommandHandler<CommandOf<'bulldoze'>> = {
     const { dirty } = ctx.changes;
     const buildingIds = new Set<number>();
     let roads = false;
+    let conductors = false;
     for (const i of validation.affected) {
       const id = world.building[i] ?? 0;
       if (id !== 0) {
@@ -82,13 +87,15 @@ export const bulldoze: CommandHandler<CommandOf<'bulldoze'>> = {
         world.road[i] = RoadType.None;
         markTileDirty(dirty, world, 'roads', i);
         roads = true;
+      } else if (clearLine(world, i, dirty)) {
+        conductors = true;
       } else if (world.tree[i] !== 0) {
         world.tree[i] = 0;
         markTileDirty(dirty, world, 'decor', i);
       }
     }
     const parks = demolishBuildings(state, ctx, buildingIds);
-    afterMapEdit(state, ctx, { tiles: validation.affected, roads, buildings: buildingIds.size > 0, parks });
+    afterMapEdit(state, ctx, { tiles: validation.affected, roads, buildings: buildingIds.size > 0, conductors, parks });
   },
 };
 

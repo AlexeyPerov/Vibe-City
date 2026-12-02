@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { blankGame, HIGHWAY_ROW, run } from '../core/rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, wire } from '../core/rules/test-helpers.ts';
+import { recomputeUtilities } from '../core/sim/utilities.ts';
 import { place, roadColumn, zoneRect } from '../core/sim/growth-fixtures.ts';
 import { BALANCE } from '../core/config/balance.ts';
 import { MAP_KINDS, MAP_VIEWS, MapCell, mapViewsOf, type MapData, type MapKind, type MapView } from '../core/sim/maps.ts';
@@ -120,13 +121,29 @@ describe('tile categories', () => {
     expect(tileCategory('access', world, 3, 25)).toBe('bad');
   });
 
-  it('power and water: served, on the network without it, off the network', () => {
+  it('power (P4-01): in reach of a powered grid with spare, in reach without power for it, out of reach of any powered grid', () => {
     const state = blankGame();
     const { world } = state;
-    expect(tileCategory('power', world, 3, 6)).toBe('partial'); // by the highway, but no plant
-    expect(tileCategory('power', world, 3, 25)).toBe('bad');
-    place(state, 'coal_plant', 24, 5);
+    zoneRect(state, 'R', 3, 6);
+    expect(tileCategory('power', world, 3, 6)).toBe('bad'); // no plant anywhere
+    const plant = place(state, 'coal_plant', 24, 5); // (24..27, 5..8)
+    expect(tileCategory('power', world, 3, 6)).toBe('bad'); // 21 tiles off: a grid without a plant
+    expect(tileCategory('power', world, 20, 9)).toBe('good'); // 4 off the plant
+    expect(tileCategory('power', world, 19, 9)).toBe('bad'); // 5 off
+    wire(state);
     expect(tileCategory('power', world, 3, 6)).toBe('good');
+    // A plant without spare power: everything in its reach is partial, its own footprint still works.
+    plant.funding = 1; // 60 MWh for three big factories of 28
+    for (const x of [22, 24, 26]) stampBuilding(state, { x, y: 10, kind: 'I', level: 3, w: 2, h: 2 });
+    recomputeUtilities(state);
+    expect(tileCategory('power', world, 20, 9)).toBe('partial');
+    expect(tileCategory('power', world, 24, 5)).toBe('good');
+  });
+
+  it('water: served, on the network without it, off the network (proto-3 roads until P4-02)', () => {
+    const state = blankGame();
+    const { world } = state;
+    place(state, 'coal_plant', 24, 5);
     expect(tileCategory('water', world, 3, 6)).toBe('partial');
     place(state, 'water_pump', 22, 5);
     expect(tileCategory('water', world, 3, 6)).toBe('good');
@@ -376,6 +393,7 @@ describe('colour vision (P2-D59)', () => {
     const legend = overlayLegend('power').sections[0]!;
     if (legend.kind !== 'categories') throw new Error('categories expected');
     place(state, 'coal_plant', 24, 5);
+    wire(state, [{ x: 5, y: 25 }]); // P4-01: a line to the first lot; the far one stays out of reach
     const good = overlayTileColor('power', state.world, 3, 6, out, 0);
     expect(cssColor(CATEGORY_COLORS.good)).toBe(legend.items.find((i) => i.key === 'good')!.color);
     expect(good).toBe(patternCode('none'));

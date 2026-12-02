@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../core/config/balance.ts';
 import { placeableSpec } from '../core/config/civic.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant } from '../core/rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant, wire } from '../core/rules/test-helpers.ts';
 import { lot, pinDemand, place, roadColumn, setDesirability, zoneRect } from '../core/sim/growth-fixtures.ts';
 import { desirabilityTermsAt, recomputeFields } from '../core/sim/fields.ts';
 import { shortageView } from '../core/sim/diagnostics.ts';
@@ -96,7 +96,8 @@ describe('describeTile', () => {
     pinDemand(state, { R: 50 });
     expect(describeTile(state, 3, 20)?.growth).toEqual({ status: [{ code: 'no_zone' }], next: null, checks: [], chance: null, drags: [], troubleLimit: null });
     zoneRect(state, 'R', 3, 6);
-    place(state, 'wind_turbine', 26, HIGHWAY_ROW + 1); // nothing is built without power (P3-08)
+    // Nothing is built without power (P3-08): a turbine across the highway, 4 tiles from the lot (P4-01).
+    place(state, 'wind_turbine', 7, HIGHWAY_ROW - 2);
     const lotGrowth = describeTile(state, 3, 6)?.growth;
     expect(lotGrowth).toMatchObject({ status: [], next: 'lot' });
     expect(lotGrowth?.checks.map((c) => [c.code, c.blocker])).toEqual([['road', null], ['power', null], ['demand', null], ['desirability', null]]);
@@ -105,7 +106,7 @@ describe('describeTile', () => {
     // A house next to a power plant: the plant's pollution keeps it at stage 1.
     state.tick = 24 * 30;
     place(state, 'coal_plant', 6, HIGHWAY_ROW + 1);
-    place(state, 'water_pump', 22, HIGHWAY_ROW + 1);
+    place(state, 'water_pump', 10, HIGHWAY_ROW + 1); // next to the plant: in its grid (P4-01)
     lot(state, 5, HIGHWAY_ROW + 2);
     recomputeFields(state);
     const house = describeTile(state, 5, HIGHWAY_ROW + 2)?.growth;
@@ -172,7 +173,7 @@ describe('describeTile', () => {
     expect(police()).toMatchObject({ status: 'working', facility: { shortages: ['no_power', 'no_water'] } });
     expect(fire()).toMatchObject({ status: 'working', facility: { shortages: ['no_power', 'no_water'], effective: 200, radius: 24 } });
     stampPlant(state);
-    recomputeUtilities(state);
+    wire(state); // P4-01: a line from the plant to the services
     expect(clinic()).toMatchObject({ status: 'working', facility: { shortages: ['no_water'] } });
     stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
     recomputeUtilities(state);

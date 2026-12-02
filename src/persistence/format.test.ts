@@ -17,6 +17,7 @@ import { placeableSpec } from '../core/config/civic.ts';
 import { stampPlaceable } from '../core/rules/test-helpers.ts';
 import { newLoan } from '../core/sim/finance.ts';
 import { stateIssue } from '../core/state-check.ts';
+import { recomputeUtilities } from '../core/sim/utilities.ts';
 import { bytesToBase64, decodeTyped, encodeTyped } from './typed.ts';
 
 const SAVED_AT = '2026-11-09T12:00:00.000Z';
@@ -390,6 +391,7 @@ function townV3(): GameState {
   state.economy.strikes.police = { untilTick: state.tick + 18 * 30 };
   state.economy.taxPeak.R = { rate: 12, untilTick: state.tick + 90 };
   state.economy.ordinances = ['clean_air', 'curfew', 'smoke_detectors'];
+  recomputeUtilities(state); // the stamped buildings are conductors (P4-01)
   return state;
 }
 
@@ -590,6 +592,8 @@ function townV4(): GameState {
   state.economy.funding.water = 80;
   state.economy.strikes.power = { untilTick: state.tick + 12 * 30 };
   state.economy.strikes.waste = { untilTick: state.tick + 30 };
+  // The grids of the new line and ruins (P4-01: `stats.powerGrids` follows the conductors).
+  recomputeUtilities(state);
   return state;
 }
 
@@ -657,6 +661,7 @@ describe('save format v4: strict proto-4 parts (P4-00)', () => {
       [edit((s) => delete (s.buildings as { columns: JsonObject }).columns.wear), /wear: missing/],
       [edit((s) => delete (economy(s).funding as JsonObject).water), /funding\.water: missing/],
       [edit((s) => delete (economy(s).strikes as JsonObject).power), /strikes\.power: missing/],
+      [edit((s) => delete (s.stats as JsonObject).powerGrids), /powerGrids: missing/],
     ];
     for (const [data, message] of cases) expectSaveError(() => deserialize(data), 'corrupted', message);
   });
@@ -675,6 +680,10 @@ describe('save format v4: strict proto-4 parts (P4-00)', () => {
       [edit((s) => columnWith(s, 'abandonCause', at('R'), 'explosion')), /a R does not explode/],
       [edit((s) => (economy(s).funding = { ...defaultFunding(), water: 125 })), /funding: water/],
       [edit((s) => ((economy(s).strikes as JsonObject).water = { untilTick: -1 })), /strikes\.water/],
+      // P4-01: one { supply, demand } per grid of the map's conductors.
+      [edit((s) => ((s.stats as JsonObject).powerGrids = [])), /powerGrids: expected \d+ grids/],
+      [edit((s) => ((s.stats as JsonObject).powerGrids as JsonObject[]).push({ supply: 1, demand: 0 })), /powerGrids: expected \d+ grids/],
+      [edit((s) => (((s.stats as JsonObject).powerGrids as JsonObject[])[0]!.demand = -1)), /powerGrids: \[0\]\.demand: expected a finite number/],
     ];
     for (const [data, message] of cases) expectSaveError(() => deserialize(data), 'corrupted', message);
   });

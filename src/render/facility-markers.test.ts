@@ -3,8 +3,9 @@ import { Scene } from '@babylonjs/core/scene';
 import { afterEach, describe, expect, it } from 'vitest';
 import { placeableSpec } from '../core/config/civic.ts';
 import { createWorldChange, fullWorldChange, type SimEvent, type WorldChange } from '../core/events.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../core/rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, wire } from '../core/rules/test-helpers.ts';
 import { recomputeUtilities } from '../core/sim/utilities.ts';
+import { PowerCode } from '../core/world/world.ts';
 import type { GameState } from '../core/state.ts';
 import type { CivicKind } from '../core/types.ts';
 import { meshBounds, triangleCount } from '../procgen/mesh-data.ts';
@@ -145,7 +146,7 @@ describe('FacilityMarkers', () => {
     const state = poweredTown();
     const school = civic(state, 'primary_school', 2, ROW);
     for (const x of [4, 6, 8, 10, 12, 14, 16]) stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, level: 3 });
-    recomputeUtilities(state);
+    wire(state); // P4-01: lines from the plant to the school and the houses
     // Its staff at 50 % (buses at 100 %, P3-07): 250 places for 280 pupils.
     const halfStaff = () => run(state, { type: 'setBuildingFunding', id: school, funding: 50 });
     halfStaff();
@@ -265,10 +266,10 @@ describe('FacilityMarkers', () => {
     for (const id of dark) {
       const b = state.buildingIndex.get(id)!;
       expect(b.kind).toBe('R');
-      expect(state.world.power[b.y * state.world.width + b.x]).toBe(0);
+      expect(state.world.power[b.y * state.world.width + b.x]).toBe(PowerCode.Short);
     }
-    // More supply ends the blackout: no badge left.
-    stampBuilding(state, { kind: 'coal_plant', x: 26, y: HIGHWAY_ROW - 4, w: 4, h: 4 });
+    // More supply in the same grid ends the blackout: no badge left (P4-01: next to the towers, not 5 tiles off).
+    stampBuilding(state, { kind: 'coal_plant', x: 22, y: HIGHWAY_ROW - 4, w: 4, h: 4 });
     recomputeUtilities(state);
     emit(fullWorldChange());
     markers.update();

@@ -16,7 +16,7 @@
 
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
-import { blankGame, HIGHWAY_ROW, stampBuilding } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, stampBuilding, wire } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { ZoneType, type CivicKind } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
@@ -75,7 +75,9 @@ export function troubleTown(): TroubleTown {
   hospital.fleetFunding = 60;
   applyDepartmentFunding(state, 'police', 0);
   school.funding = 0;
-  recomputeUtilities(state);
+  // P4-01: power goes by lines, buildings and zones, not along the road: lines join the plant to the town; the
+  // school stays off every grid, as it stays off the road.
+  wire(state, [school]);
   state.stats = { ...state.stats, ...computeStats(state) };
   return { state, police, school, park, hospital, near, far, landfillTiles };
 }

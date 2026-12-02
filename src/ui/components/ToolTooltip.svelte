@@ -66,6 +66,13 @@
         warnings: o.offNetwork.length > 0 ? [t.landfillOffNetwork(o.offNetwork.length)] : [],
       };
     }
+    if (info.type === 'line') {
+      const o = info.outlook;
+      const lines = [t.lineUpkeep(o), t.lineSkipped(o)].filter((l): l is string => l !== null);
+      // A line without a working plant carries nothing yet: a warning, never a refusal.
+      if (o.powered === 0) return { lines, effects: [], warnings: [t.lineConnects(o)] };
+      return { lines: [...lines, t.lineConnects(o)], effects: [], warnings: [] };
+    }
     if (info.type === 'zone') {
       return {
         lines: [],
@@ -79,7 +86,7 @@
   /** Monthly upkeep the previewed action adds: a building or landfill at today's funding, roads per tile. */
   function addedUpkeep(p: ToolPreview): number {
     if (p.result.affected.length === 0) return 0;
-    if (p.info?.type === 'placement' || p.info?.type === 'landfill') return p.info.outlook.upkeep;
+    if (p.info?.type === 'placement' || p.info?.type === 'landfill' || p.info?.type === 'line') return p.info.outlook.upkeep;
     if (p.tool === 'road') return p.result.affected.length * BALANCE.money.road.upkeep;
     return 0;
   }

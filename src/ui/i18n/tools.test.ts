@@ -50,7 +50,7 @@ describe('build tool texts (P2-09)', () => {
     // A power plant starts at the level of the power department (P4-00); its output in MWh a month (P3-10); water buildings
     // follow the water department (P4-00).
     expect(en.tools.placementUpkeep(placeableTerms('coal_plant', full))).toBe('+$250/month upkeep at 100% power funding');
-    expect(en.tools.placementEffect(placeableTerms('coal_plant', full))).toBe('6,000 MWh a month along connected roads');
+    expect(en.tools.placementEffect(placeableTerms('coal_plant', full))).toBe('6,000 MWh a month for its power grid');
     expect(en.tools.placementUpkeep(placeableTerms('water_pump', full))).toBe('+$350/month upkeep at 100% water funding');
     expect(en.tools.placementEffect(placeableTerms('water_pump', full))).toBe('20,000 m³ of water a month along connected roads; draws 3 MWh of power');
     expect(en.tools.buildTime(45)).toBe('Ready 45 days after placing');
@@ -93,9 +93,9 @@ describe('zone preview warning: lots beyond road reach (UX review, High 2)', () 
       '1 tile has a road within 3 tiles that does not reach the highway: it will not develop until it is connected',
     ]);
     expect(en.tools.zoneOffNetwork({ tiles: 3, offNetwork: [], unconnected: 0, unpowered: 0 })).toEqual([]);
-    // Lots in reach without power yet (P3-08): nothing is built on them until a plant feeds the roads.
+    // Lots in reach without power yet (P3-08): nothing is built on them until a plant or a line is near (P4-01).
     expect(en.tools.zoneOffNetwork({ tiles: 3, offNetwork: [], unconnected: 0, unpowered: 3 })).toEqual([
-      '3 tiles have no power yet: nothing is built until a power plant feeds the roads',
+      '3 tiles have no power yet: nothing is built until a power plant or a power line is within 4 tiles of the zone',
     ]);
   });
 });

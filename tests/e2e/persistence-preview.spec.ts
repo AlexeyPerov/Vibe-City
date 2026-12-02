@@ -10,6 +10,7 @@ import {
   gotoGame,
   hash,
   highwayFrame,
+  selectFamilyTool,
   selectTool,
   snapshot,
   tileInfo,
@@ -42,6 +43,9 @@ test('static build: no debug API without ?debug=1; a save in IndexedDB survives 
   await dragTiles(page, at(8, 1), at(9, 6));
   await selectTool(page, 'zone-c');
   await dragTiles(page, at(11, 1), at(12, 6));
+  // A power line from the plant to the zones (P4-01: power goes by lines, buildings and zones, not along roads).
+  await selectFamilyTool(page, 'power', 'power-line');
+  await dragTiles(page, at(25, -2), at(16, -2));
   await page.keyboard.press('Escape');
   const city = await advance(page, 200);
   expect(city.population).toBeGreaterThan(0);

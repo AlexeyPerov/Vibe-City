@@ -23,7 +23,8 @@ It's open source, so do whatever you like with it: play it, fork it, change it, 
 - Buildings grow through three stages and merge into 2×2 landmarks.
 - Demand and desirability with SimCity 4 factors: air pollution, crime, education, health, parks and
   street waste.
-- Wind, gas, coal and oil power plants, water towers and pumps; rolling blackouts when power runs short.
+- Wind, gas, coal and oil power plants with power lines: power runs through lines, buildings and zones in
+  separate grids, with rolling blackouts when a grid runs short; water towers and pumps.
 - Budget: three tax rates, department and building funding from 0 to 120 %, strikes, loans, 15
   ordinances, a 12-month forecast and 120 months of history.
 - Services: police and fire stations project a strength field; schools and clinics have places within
@@ -73,7 +74,8 @@ What a building costs and what it gives is in the tooltip before you place it, a
 The stage keeps some things simpler than SimCity 4. They are planned for the next milestones (see the
 roadmap):
 
-- Power and water travel along roads, and plants do not age.
+- Water travels along roads (pipes come next), and plants do not age. Power goes through power lines,
+  buildings and zones.
 - One kind of resident, shop and factory per zone: no wealth levels, no land value, no age groups.
 - Tax income per head is our own approximation: SimCity 4 does not publish its scale.
 - No traffic or commutes; highway noise and nearby customers are only half modelled.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { placeableSpec } from '../core/config/civic.ts';
 import type { WasteMassReport } from '../core/contracts.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../core/rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, wire } from '../core/rules/test-helpers.ts';
 import { allocateServices } from '../core/sim/services.ts';
 import { recomputeUtilities } from '../core/sim/utilities.ts';
 import type { GameState } from '../core/state.ts';
@@ -23,7 +23,7 @@ function poweredTown(): GameState {
 function civic(state: GameState, kind: CivicKind, x: number, y: number, extra: Partial<Building> = {}): Building {
   const { w, h } = placeableSpec(kind);
   const b = stampBuilding(state, { kind, x, y, w, h, ...extra });
-  recomputeUtilities(state);
+  wire(state); // P4-01: lines from the plant to every building
   return b;
 }
 
@@ -85,7 +85,7 @@ describe('overload', () => {
     const state = poweredTown();
     const school = civic(state, 'primary_school', 2, ROW);
     for (const x of [4, 6, 8, 10, 12, 14, 16]) stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, level: 3 });
-    recomputeUtilities(state);
+    wire(state);
     // 280 pupils, the school takes 500 at full funding: enough.
     expect(overloadedServices(state, allocateServices(state)).has(school.id)).toBe(false);
     // Its staff at 50% (buses at 100 %, P3-07) take 250: the nearest houses are served, the rest are over capacity.

@@ -33,6 +33,8 @@ function poweredCity(): GameState {
   const state = blankGame({ funds: 1_000_000 });
   expect(run(state, { type: 'placeBuilding', kind: 'coal_plant', x: 0, y: NEAR }).result.ok).toBe(true);
   expect(run(state, { type: 'placeBuilding', kind: 'water_pump', x: placeableSpec('coal_plant').w, y: NEAR }).result.ok).toBe(true);
+  // P4-01: a short line east of the pump, so power reaches the spots at x = 10 (4 tiles from its end).
+  expect(run(state, { type: 'buildPowerLine', path: [5, 6].map((x) => ({ x, y: NEAR })) }).result.ok).toBe(true);
   recomputeUtilities(state);
   expect(state.stats.powerSupply).toBeGreaterThan(0);
   expect(state.stats.waterSupply).toBeGreaterThan(0);
@@ -153,7 +155,9 @@ describe('placementGaps', () => {
 
   it('a lack of spare power is a gap even inside the network', () => {
     const state = poweredCity();
-    state.stats.powerDemand = state.stats.powerSupply - placeableSpec('recycling_center').powerUse + 1;
+    // P4-01: the spare of the grid it would join.
+    const grid = state.stats.powerGrids[0]!;
+    grid.demand = grid.supply - placeableSpec('recycling_center').powerUse + 1;
     expect(placementGaps(state, 'recycling_center', 10, NEAR)).toEqual(['no_power']);
     expect(placementGaps(state, 'clinic', 10, NEAR)).toEqual([]);
   });
@@ -256,7 +260,13 @@ describe('zoneOutlook: new lots beyond road reach (UX review, High 2)', () => {
     // No power plant: the lots in reach of the road have no power yet (P3-08), the off-network ones count apart.
     expect(o.unpowered).toBe(R);
     expect(zoneOutlook(state, [])).toEqual({ tiles: 0, offNetwork: [], unconnected: 0, unpowered: 0 });
-    stampPlaceable(state, 'wind_turbine', 20, NEAR);
+    // A turbine 2 tiles away: the new lots would join its grid (P4-01). One 14 tiles away would not.
+    const far = stampPlaceable(state, 'wind_turbine', 20, NEAR);
+    recomputeUtilities(state);
+    expect(zoneOutlook(state, tiles).unpowered).toBe(R);
+    far.x = 8;
+    state.world.building[idx(state.world, 20, NEAR)] = 0;
+    state.world.building[idx(state.world, 8, NEAR)] = far.id;
     recomputeUtilities(state);
     expect(zoneOutlook(state, tiles).unpowered).toBe(0);
   });

@@ -59,7 +59,7 @@ export const notificationTexts: Record<NotificationKey, (p: NotificationParams) 
   }),
   power_needed: (p) => ({
     title: 'Buildings need power',
-    body: `${formatCount(num(p, 'count'))} lots and buildings are ready to grow but have no power. Build a power plant by a connected road.`,
+    body: `${formatCount(num(p, 'count'))} lots and buildings are ready to grow but have no power. Connect them to a power plant with a power line, or build one.`,
   }),
   water_needed: (p) => ({
     title: 'Buildings need water',
@@ -67,13 +67,16 @@ export const notificationTexts: Record<NotificationKey, (p: NotificationParams) 
   }),
   power_shortage: (p) => ({
     title: 'No power',
-    body: `Buildings need ${formatCount(num(p, 'demand'))} MWh a month and no power plant supplies any. Build one by a connected road.`,
+    body:
+      `${formatCount(num(p, 'buildings'))} buildings needing ${formatCount(num(p, 'demand'))} MWh a month are in ` +
+      `${num(p, 'grids') === 1 ? 'a power grid' : `${formatCount(num(p, 'grids'))} power grids`} without a working plant. ` +
+      `Draw a power line from a plant to them (power jumps ${BALANCE.networks.powerLine.reach} tiles; roads carry none), or build one there.`,
   }),
   rolling_blackout: (p) => ({
     title: 'Rolling blackout',
     body:
       `Buildings need ${formatCount(num(p, 'demand'))} MWh a month, plants make ${formatCount(num(p, 'supply'))}: ` +
-      `${formatCount(num(p, 'buildings'))} buildings are dark this month, another part of the city next month. Build more power.`,
+      `${formatCount(num(p, 'buildings'))} buildings are dark this month, another part of the grid next month. Build more power or connect another plant.`,
   }),
   water_shortage: (p) => ({
     title: 'Water shortage',

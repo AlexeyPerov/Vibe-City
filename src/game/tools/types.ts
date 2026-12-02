@@ -2,14 +2,14 @@
 
 import type { Command, ValidationResult } from '../../core/rules/commands.ts';
 import type { DesirabilityHarm, IndustryHarm, PlacementEffect } from '../../core/sim/placement-effects.ts';
-import type { LandfillOutlook, PlacementGap, PlacementOutlook, ZoneOutlook } from '../../core/sim/placement.ts';
+import type { LandfillOutlook, LineOutlook, PlacementGap, PlacementOutlook, ZoneOutlook } from '../../core/sim/placement.ts';
 import type { GameState } from '../../core/state.ts';
 import { PLACEABLE_KINDS } from '../../core/config/civic.ts';
 import { isPlaceableKind, type PlaceableKind, type TileCoord, type TileRect, type ZoneDensity } from '../../core/types.ts';
 import { DEFAULT_ZONE_DENSITY } from '../../core/world/density.ts';
 
 /** Tools other than the placement of a catalog kind. */
-const BASE_TOOL_IDS = ['inspect', 'road', 'zone-r', 'zone-c', 'zone-i', 'dezone', 'bulldoze', 'density', 'landfill'] as const;
+const BASE_TOOL_IDS = ['inspect', 'road', 'zone-r', 'zone-c', 'zone-i', 'dezone', 'bulldoze', 'density', 'landfill', 'power-line'] as const;
 
 /**
  * One placement tool per catalog kind (P3-13): `place-police_post`, `place-coal_plant`… The toolbar groups
@@ -41,7 +41,7 @@ export function isToolId(value: unknown): value is ToolId {
 export interface ToolGesture {
   start: TileCoord;
   end: TileCoord;
-  /** Shift held (the road tool swaps the axis order; placement tools replace R/C/I buildings in the way). */
+  /** Shift held (the road and power line tools swap the axis order; placement tools replace R/C/I buildings in the way). */
   shift: boolean;
   /** LMB is held (a drag, possibly still on its first tile). */
   dragging: boolean;
@@ -96,6 +96,7 @@ export type PreviewInfo =
   | { type: 'placement'; outlook: PlacementOutlook; effect: PlacementEffect | null }
   | { type: 'zone'; outlook: ZoneOutlook; harm: IndustryHarm | null }
   | { type: 'landfill'; outlook: LandfillOutlook; harm: DesirabilityHarm | null }
+  | { type: 'line'; outlook: LineOutlook }
   | { type: 'density'; change: DensityChange };
 
 /**

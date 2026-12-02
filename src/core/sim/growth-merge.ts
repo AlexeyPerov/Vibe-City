@@ -85,7 +85,7 @@ export function mergeSquareBlocks(state: GameState, kind: ZoneKey, x: number, y:
   }
   const m = mergeBounds(state, kind, x, y);
   for (const block of [boundBlock('low_desirability', m.desirability), boundBlock('low_demand', m.demand)]) if (block) out.push(block);
-  return checkCapacity(state, parts, { kind, level: 3, w: 2, h: 2 }, out);
+  return checkCapacity(state, parts, { kind, level: 3, x, y, w: 2, h: 2 }, out);
 }
 
 /**

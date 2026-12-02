@@ -83,7 +83,11 @@ export const FIRST_STEP_ACTIONS: Record<FirstStepId, readonly FirstStepAction[]>
     { kind: 'tool', tool: 'zone-c' },
     { kind: 'tool', tool: 'zone-i' },
   ],
-  power: [{ kind: 'tool', tool: placeToolOf(DEFAULT_POWER_KIND) }],
+  // P4-01: a plant, then a line from it to the zones.
+  power: [
+    { kind: 'tool', tool: placeToolOf(DEFAULT_POWER_KIND) },
+    { kind: 'tool', tool: 'power-line' },
+  ],
   water: [{ kind: 'tool', tool: placeToolOf(DEFAULT_WATER_KIND) }],
   clock: [{ kind: 'play' }],
 };

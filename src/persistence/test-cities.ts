@@ -6,6 +6,7 @@ import { emptyExpenses, openLedger } from '../core/contracts.ts';
 import { fork, nextInt, nextU32 } from '../core/rng.ts';
 import type { Command } from '../core/rules/commands.ts';
 import { recomputeFields } from '../core/sim/fields.ts';
+import { recomputeUtilities } from '../core/sim/utilities.ts';
 import { stepTick } from '../core/sim/tick.ts';
 import { createNewGame, type GameState, type MonthReport } from '../core/state.ts';
 import { RoadType, ZoneType, type BuildingLevel, type BuildingState } from '../core/types.ts';
@@ -100,6 +101,8 @@ export function denseCity(target = 3000): GameState {
     }
   }
   recomputeFields(state);
+  // The power grids of the stamped buildings (P4-01: `stats.powerGrids` follows the conductors).
+  recomputeUtilities(state);
   // A full history (P2-03: `finance.historyMonths`), each month with its cash flow.
   const months = BALANCE.finance.historyMonths;
   let funds = 120_000;

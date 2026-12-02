@@ -17,11 +17,12 @@ import {
   runDays,
   runMonths,
   setDesirability,
+  wire,
   zoneBuildings,
 } from './growth-fixtures.ts';
 import { checkMergeSquare, findMergeSquare, mergeSquares } from './growth-merge.ts';
 import type { ZoneBuilding } from './growth-rules.ts';
-import { recomputeUtilities, spareCapacity } from './utilities.ts';
+import { spareCapacity } from './utilities.ts';
 
 const G = BALANCE.growth;
 const B = BALANCE.buildings;
@@ -40,7 +41,7 @@ function town(w = 2, h = 2): { state: GameState; houses: ZoneBuilding[] } {
   place(state, 'coal_plant', 26, 5);
   place(state, 'water_pump', 25, 5);
   const houses = stage3Block(state, 'R', 4, 5, w, h);
-  recomputeUtilities(state);
+  wire(state); // P4-01: a line from the plant to the block
   pinDemand(state, { R: 100 });
   return { state, houses };
 }
@@ -141,7 +142,7 @@ describe('merging', () => {
     expect(eventsOf(done.events, 'buildingCompleted').map((e) => e.building.id)).toEqual([merged.id]);
     expect(computeStats(state).population).toBe(B.capacity.R.big);
     // Its consumption is booked at once, before the month-end recompute.
-    expect(spareCapacity(state, 'power')).toBe(placeableSpec('coal_plant').capacity - BALANCE.consumption.power.R.big - placeableSpec('water_pump').powerUse);
+    expect(spareCapacity(state, 'power', merged)).toBe(placeableSpec('coal_plant').capacity - BALANCE.consumption.power.R.big - placeableSpec('water_pump').powerUse);
   });
 
   it('reports the merge: event with the merged ids, removed and added buildings', () => {

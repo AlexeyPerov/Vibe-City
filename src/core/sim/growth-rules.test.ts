@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { DensityCode, RoadType, ZoneType } from '../types.ts';
 import { setZone } from '../world/density.ts';
-import { idx } from '../world/world.ts';
-import { blankGame, lot, pinDemand, place, setDesirability, zoneRect } from './growth-fixtures.ts';
+import { idx, PowerCode } from '../world/world.ts';
+import { blankGame, lot, pinDemand, place, setDesirability, wire, zoneRect } from './growth-fixtures.ts';
 import {
   abandonChance,
   canSpawn,
@@ -36,6 +36,7 @@ describe('canSpawn', () => {
     // No building at all without power (BALANCE §10 P).
     expect(canSpawn(state, idx(world, 3, 6))).toEqual([{ code: 'no_power' }]);
     place(state, 'wind_turbine', 24, 5);
+    wire(state); // P4-01: a line from the turbine to the lot
     expect(canSpawn(state, idx(world, 3, 6))).toEqual([]);
     zoneRect(state, 'R', 3, 20); // far from any road: no network, so no power either
     expect(canSpawn(state, idx(world, 3, 20))).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }]);
@@ -86,7 +87,7 @@ describe('checkRequirements', () => {
     expect(checkRequirements(state, near)).toEqual([{ code: 'no_power' }, { code: 'no_water' }]);
     expect(checkRequirements(state, near, 2)).toEqual([{ code: 'no_power' }, { code: 'no_water' }]);
     place(state, 'coal_plant', 24, 5);
-    recomputeUtilities(state);
+    wire(state);
     expect(checkRequirements(state, near, 1)).toEqual([]);
     expect(checkRequirements(state, near, 2)).toEqual([{ code: 'no_water' }]);
   });
@@ -105,7 +106,7 @@ describe('checkRequirements', () => {
     place(state, 'water_pump', 22, 5);
     const house = lot(state, 3, 6, { level: 2 });
     const small = lot(state, 4, 6); // stage 1 draws power too since P3-10 (AP-08)
-    recomputeUtilities(state);
+    wire(state);
     expect(checkRequirements(state, house)).toEqual([]);
     expect(checkRequirements(state, small)).toEqual([]);
     // More consumers than the turbine at 10 % can serve: a rolling blackout leaves most of them dark, ours too.
@@ -121,7 +122,7 @@ describe('checkRequirements', () => {
     // The pump is in the dark part too: no water this month (BALANCE §14 P).
     expect(checkRequirements(state, house)).toEqual([{ code: 'power_shortage' }, { code: 'no_water' }]);
     // No bridge any more (P3-08's, removed by P3-10): a stage-1 house in the dark part is short of power like any other.
-    expect(state.world.power[idx(state.world, small.x, small.y)]).toBe(0);
+    expect(state.world.power[idx(state.world, small.x, small.y)]).toBe(PowerCode.Short);
     expect(checkRequirements(state, small)).toEqual([{ code: 'power_shortage' }]);
   });
 });
@@ -154,22 +155,24 @@ describe('canUpgrade', () => {
     state.tick = G.minAgeMonths[2] * DAYS;
     setDesirability(state, G.levelThreshold.R[2], 3, 6);
     place(state, 'coal_plant', 24, 5);
+    wire(state);
     expect(canUpgrade(state, house)).toEqual([{ code: 'no_water' }]);
     place(state, 'water_pump', 22, 5);
     expect(canUpgrade(state, house)).toEqual([]);
 
-    // Spare capacity below the extra need of the next stage: a shortage with the numbers.
+    // Spare capacity of its grid below the extra need of the next stage: a shortage with the numbers.
     const extra = BALANCE.consumption.power.R[2] - BALANCE.consumption.power.R[1];
-    state.stats.powerDemand = state.stats.powerSupply - (extra - 1);
+    const grid = state.stats.powerGrids[0]!;
+    grid.demand = grid.supply - (extra - 1);
     expect(canUpgrade(state, house)).toEqual([{ code: 'power_shortage', value: extra - 1, required: extra }]);
-    expect(spareCapacity(state, 'power')).toBe(extra - 1);
+    expect(spareCapacity(state, 'power', house)).toBe(extra - 1);
   });
 
   it('stage 2 → 3 waits for water (its own stage needs it too) and for the older age', () => {
     const state = blankGame();
     place(state, 'coal_plant', 24, 5);
     const house = lot(state, 3, 6, { level: 2 });
-    recomputeUtilities(state);
+    wire(state);
     setDesirability(state, 80, 3, 6);
     pinDemand(state, { R: 60 });
     state.tick = G.minAgeMonths[3] * DAYS - 1;
@@ -211,7 +214,7 @@ describe('density limit (P2-01, GAME_DESIGN proto-2 §1)', () => {
     const medium2 = lot(state, 5, 6, { density: 'medium', level: 2 });
     const high2 = lot(state, 6, 6, { density: 'high', level: 2 });
     const lowAbove = lot(state, 7, 6, { density: 'low', level: 2 }); // above its limit (downzoned)
-    recomputeUtilities(state);
+    wire(state);
     setDesirability(state, 90, 3, 6, 5, 1);
     pinDemand(state, { R: 100 });
     const limit = (value: number, required: number) => [{ code: 'density_limit', value, required }];

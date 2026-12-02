@@ -33,6 +33,8 @@ export const ICONS = {
   /** P2-D52: the Undo button — an arrow turning back. */
   undo: { stroke: ['M9 14L4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11'] },
   road: { stroke: ['M7.5 21L10 3', 'M16.5 21L14 3', 'M12 5.5v2.5', 'M12 11v2.5', 'M12 16.5V19'] },
+  // P4-01: a lattice pylon with two cross-arms (the full art comes with P4-06, P4-07).
+  powerLine: { stroke: ['M8 21L11 4h2l3 17', 'M5 7h14', 'M6.5 11h11', 'M9.5 14.5l5 3', 'M14.5 14.5l-5 3'] },
   bulldoze: { stroke: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v5.5', 'M14 11v5.5'] },
   dezone: {
     stroke: [

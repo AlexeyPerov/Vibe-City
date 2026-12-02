@@ -9,6 +9,7 @@ import {
   highwayFrame,
   mapCoverage,
   NEW_PLAYER,
+  selectFamilyTool,
   selectTool,
   settleChunks,
   snapshot,
@@ -168,7 +169,7 @@ test('the inspector says why a tile does not grow: no road, cut-off road, no pow
   });
   expect(await reasons(page, 35, 35)).toEqual(['no_power', 'zone_demand_negative']);
   await expect(page.getByTestId('growth-blockers')).toContainText('No demand for homes');
-  await expect(page.getByTestId('growth-blockers')).toContainText('No power: no working power plant on its roads');
+  await expect(page.getByTestId('growth-blockers')).toContainText('No power: no working power plant in its grid');
   await page.evaluate(() => {
     const c = window.__city!;
     c.dispatch({ type: 'setTaxRate', zone: 'R', rate: 9 });
@@ -195,8 +196,13 @@ test('the inspector says why a tile does not grow: no road, cut-off road, no pow
   expect(house).toContain('low_desirability');
   await expect(page.getByTestId('growth-drags')).toContainText('air pollution');
   await page.getByTestId('info-panel').screenshot({ path: 'test-results/shots/inspector-pollution.png' });
-  // 4. A lot that can develop, by the highway far from the plant: no reasons, "growing normally".
-  await page.evaluate(() => window.__city!.dispatch({ type: 'zone', rect: { x: 50, y: 37, w: 3, h: 1 }, zone: 'R' }));
+  // 4. A lot that can develop, by the highway far from the plant: no reasons, "growing normally". Power goes by a
+  // line from the town (P4-01), not along the highway.
+  await page.evaluate(() => {
+    const c = window.__city!;
+    c.dispatch({ type: 'buildPowerLine', path: Array.from({ length: 15 }, (_, k) => ({ x: 32 + k, y: 37 })) });
+    c.dispatch({ type: 'zone', rect: { x: 50, y: 37, w: 3, h: 1 }, zone: 'R' });
+  });
   expect(await reasons(page, 51, 37)).toEqual([]);
   await expect(page.getByTestId('growth-ok')).toHaveText('Growing normally');
   // 5. No power: a young shop next to the street, no plant on its roads after the plant goes.
@@ -204,7 +210,7 @@ test('the inspector says why a tile does not grow: no road, cut-off road, no pow
   const shop = await reasons(page, 27, 31);
   expect(shop).toContain('no_power');
   await expect(info.getByTestId('growth-checklist')).toContainText('Stage 2 needs all of these');
-  await expect(info).toContainText('No power: no working power plant on its roads');
+  await expect(info).toContainText('No power: no working power plant in its grid');
   // 6. Not zoned, and a road.
   expect(await reasons(page, 45, 20)).toEqual(['no_zone']);
   expect(await reasons(page, 28, 33)).toEqual(['on_road']);
@@ -229,6 +235,10 @@ test('a low-density house without water: the checklist names water and density, 
   await selectTool(page, 'place-coal_plant');
   await clickAt(page, at(50, -4));
   expect((await tileInfo(page, at(50, -4))).buildingInfo).toMatchObject({ kind: 'coal_plant', state: 'active' });
+  // A power line from the plant to the homes (P4-01: power goes by lines, buildings and zones, not along roads).
+  await selectFamilyTool(page, 'power', 'power-line');
+  await dragTiles(page, at(49, -2), at(37, -2));
+  expect((await tileInfo(page, at(40, -2))).powerLine).toBe(1);
   await page.keyboard.press('Escape');
   await advance(page, 8 * 30);
 
@@ -267,9 +277,10 @@ test('a low-density house without water: the checklist names water and density, 
   await expect(panel).toHaveCount(0);
   expect(await snapshot(page)).toMatchObject({ tool: 'place-water_pump', overlay: 'water' });
 
-  // A pump by the highway: water is there, and now the density is what the summary and the inspector name.
-  // The fix bar says so at once; leaving the tool brings the list back by itself (UX review Low 1).
-  const site = at(10, 2);
+  // A pump by the highway, 3 tiles from the factories (P4-01: it pumps with power from their grid): water is there,
+  // and now the density is what the summary and the inspector name. The fix bar says so at once; leaving the tool
+  // brings the list back by itself (UX review Low 1).
+  const site = at(24, 2);
   await clickAt(page, site);
   expect((await tileInfo(page, site)).buildingInfo).toMatchObject({ kind: 'water_pump', state: 'active' });
   await expect(page.getByTestId('issue-fix')).toHaveAttribute('data-state', 'resolved');

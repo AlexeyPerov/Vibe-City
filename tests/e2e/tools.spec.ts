@@ -132,7 +132,7 @@ test('zone beyond road reach: amber lots and a counted warning, still zoned and 
   // The new map has no power plant: the four lots by the highway are told so too (a line, not amber; P3-08).
   await expect(warnings).toHaveText([
     '4 tiles have no road to the highway within 3 tiles: they will not develop until one is built',
-    '4 tiles have no power yet: nothing is built until a power plant feeds the roads',
+    '4 tiles have no power yet: nothing is built until a power plant or a power line is within 4 tiles of the zone',
   ]);
   await page.screenshot({ path: 'test-results/shots/tools-zone-no-road.png' });
   const before = await funds(page);
@@ -161,7 +161,7 @@ test('zone beyond road reach: amber lots and a counted warning, still zoned and 
   await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(4);
   expect((await preview(page))!.warnTiles).toEqual([]);
   await expect(tooltip).toHaveAttribute('data-tone', 'partial');
-  await expect(warnings).toHaveText(['4 tiles have no power yet: nothing is built until a power plant feeds the roads']);
+  await expect(warnings).toHaveText(['4 tiles have no power yet: nothing is built until a power plant or a power line is within 4 tiles of the zone']);
   const beforeNear = await funds(page);
   await page.mouse.up();
   expect(beforeNear - (await funds(page))).toBe(4 * 10); // four low lots at $10
@@ -242,7 +242,7 @@ test('RMB click and Esc cancel a drag; a second Esc returns to inspect', async (
   expect(errors).toEqual([]);
 });
 
-test('power plant: green footprint and price at the cursor, a click builds it and powers the network (T06)', async ({ page }) => {
+test('power plant: green footprint and price at the cursor, a click builds it and powers 4 tiles around it (T06, P4-01)', async ({ page }) => {
   const errors = await boot(page);
   const at = await highwayFrame(page);
   await page.keyboard.press('p'); // the coal plant, 4×4 (P3-00)
@@ -272,8 +272,43 @@ test('power plant: green footprint and price at the cursor, a click builds it an
   const placed = await tileAt(page, site);
   expect(placed.buildingInfo).toMatchObject({ kind: 'coal_plant', w: 4, h: 4, state: 'active' });
   expect(placed.power).toBe(1);
-  expect((await tileAt(page, at(30, 1))).power).toBe(1); // next to the highway, far from the plant
-  expect((await tileAt(page, at(30, 4))).power).toBe(0); // out of road reach
+  expect((await tileAt(page, at(17, 2))).power).toBe(1); // 4 tiles from the plant
+  expect((await tileAt(page, at(18, 2))).power).toBe(0); // 5 tiles: out of reach
+  expect((await tileAt(page, at(30, 0))).power).toBe(0); // the highway far from the plant: roads carry no power (P4-01)
   expect(await page.evaluate(() => window.__city!.getSnapshot().stats.powerSupply)).toBe(6000); // SC4 MWh a month (P3-10)
   expect(errors).toEqual([]);
 });
+
+test('power line (P4-01): a zone 16 tiles from the plant gets power once a line is dragged to it; the preview price is the charge', async ({ page }) => {
+  const errors = await boot(page);
+  const at = await highwayFrame(page);
+  // A coal plant two tiles off the highway (10..13 along) and homes 16 tiles further along it.
+  await page.keyboard.press('p');
+  const site = at(10, 2);
+  const t = await screenOf(page, site);
+  await page.mouse.move(t.x, t.y);
+  await expect.poll(async () => (await preview(page))?.severity).toBe('ok');
+  await page.mouse.click(t.x, t.y);
+  await page.keyboard.press('1');
+  await dragTiles(page, at(30, 2), at(32, 3));
+  const lot = at(31, 2);
+  expect((await tileAt(page, lot)).zone).toBe(1);
+  expect((await tileAt(page, lot)).power).toBe(0); // its own grid, without a plant
+
+  // The line from next to the plant to 4 tiles before the zone: preview, then the release charges exactly that.
+  await selectFamilyTool(page, 'power', 'power-line');
+  expect(await page.evaluate(() => window.__city!.getSnapshot().tool)).toBe('power-line');
+  const before = await funds(page);
+  await startDrag(page, at(14, 3), at(26, 3));
+  await expect.poll(async () => (await preview(page))?.severity).toBe('ok');
+  const cost = (await preview(page))!.result.cost;
+  expect(cost).toBe(13 * 2); // 13 tiles at $2 (BALANCE §4 P)
+  await expect(page.getByTestId('tool-tooltip')).toContainText('Connects a power plant');
+  await page.mouse.up();
+  expect(await funds(page)).toBe(before - cost);
+  expect((await tileAt(page, at(20, 3))).powerLine).toBe(1);
+  expect((await tileAt(page, lot)).power).toBe(1);
+  expect(await page.evaluate(() => window.__city!.getSnapshot().stats.powerGrids.length)).toBe(1);
+  expect(errors).toEqual([]);
+});
+

@@ -24,6 +24,7 @@ import {
 } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
 import type { World } from '../world/world.ts';
+import { joinedGrid, sourceGrids } from './power-grid.ts';
 import { consumptionFactor, consumptionOf, spareCapacity, type Resource } from './utilities.ts';
 
 const G = BALANCE.growth;
@@ -159,10 +160,19 @@ function shortageCode(resource: Resource): GrowthBlockCode {
   return resource === 'power' ? 'power_shortage' : 'water_shortage';
 }
 
-/** `no_*` when the network has no working producer or the building is not in it, else `*_shortage`. */
+/**
+ * Whether a building or lot at `at` has a source of `resource` at all: power — its grid has a working plant (P4-01;
+ * every building and zone lot is a conductor, so it has a grid); water — the proto-3 road network has a working
+ * producer and reaches it (until P4-02).
+ */
+function hasSource(state: GameState, at: Pick<Building, 'x' | 'y' | 'w' | 'h'>, resource: Resource): boolean {
+  if (resource === 'power') return joinedGrid(state, sourceGrids(state, at)).supply > 0;
+  return state.stats.waterSupply > 0 && hasRoadAccess(state, at);
+}
+
+/** `no_*` when nothing supplies the building (`hasSource`), else `*_shortage`. */
 function missingResource(state: GameState, b: Building, resource: Resource): GrowthBlockCode {
-  const supply = resource === 'power' ? state.stats.powerSupply : state.stats.waterSupply;
-  if (supply === 0 || !hasRoadAccess(state, b)) return resource === 'power' ? 'no_power' : 'no_water';
+  if (!hasSource(state, b, resource)) return resource === 'power' ? 'no_power' : 'no_water';
   return shortageCode(resource);
 }
 
@@ -192,14 +202,14 @@ export function spawnDesirability(state: GameState, i: TileIndex): GrowthBound {
   return { value: state.world.desirability[i] ?? 0, required: ZG.minDesirability };
 }
 
-/** A stage-1 building of `zone` as it would stand on a lot: what the lot's checks price. */
-function firstBuilding(zone: ZoneKey): Pick<Building, 'kind' | 'level' | 'w' | 'h'> {
-  return { kind: zone, level: 1, w: 1, h: 1 };
+/** A stage-1 building of `zone` as it would stand on lot (x, y): what the lot's checks price. */
+function firstBuilding(zone: ZoneKey, x: number, y: number): Pick<Building, 'kind' | 'level' | 'x' | 'y' | 'w' | 'h'> {
+  return { kind: zone, level: 1, x, y, w: 1, h: 1 };
 }
 
 /**
  * Reasons an empty lot gets no building (GAME_DESIGN proto-3 §7): road access, the resources of stage 1 — power
- * on the lot (its layer: the network reaches it with power to spare) and spare capacity for a stage-1 building —
+ * on the lot (its layer: the lot's grid has a working plant and power to spare, P4-01) and spare capacity for a stage-1 building —
  * demand above `spawnMinDemand`, desirability of at least `zoneGrowth.minDesirability` (BALANCE §10, §13 P);
  * desirability above it only raises the chance.
  */
@@ -212,12 +222,13 @@ export function canSpawn(state: GameState, i: TileIndex): GrowthBlock[] {
   const out: GrowthBlock[] = [];
   const access = world.access[i] === 1;
   if (!access) out.push({ code: 'no_road_access' });
+  const x = i % world.width;
+  const lot = { x, y: (i - x) / world.width, w: 1, h: 1 };
   for (const r of RESOURCES) {
     if (!stageRequires(1, r) || world[r][i] === 1) continue;
-    const supply = r === 'power' ? state.stats.powerSupply : state.stats.waterSupply;
-    out.push({ code: supply === 0 || !access ? (r === 'power' ? 'no_power' : 'no_water') : shortageCode(r) });
+    out.push({ code: hasSource(state, lot, r) ? shortageCode(r) : r === 'power' ? 'no_power' : 'no_water' });
   }
-  checkCapacity(state, [], firstBuilding(zone), out);
+  checkCapacity(state, [], firstBuilding(zone, lot.x, lot.y), out);
   const demand = spawnDemand(state, zone);
   if (!(demand.value > demand.required)) out.push({ code: 'zone_demand_negative', ...demand });
   const desirability = boundBlock('low_desirability', spawnDesirability(state, i));
@@ -245,20 +256,20 @@ export function extraConsumption(
 }
 
 /**
- * `*_shortage` for every resource whose spare capacity (stats plus this month's reservations) is
- * below the extra consumption, skipping resources already blocked in `out`. Appends to `out`.
+ * `*_shortage` for every resource whose spare capacity at `to` (power: its grid's, P4-01; stats plus this month's
+ * reservations) is below the extra consumption, skipping resources already blocked in `out`. Appends to `out`.
  */
 export function checkCapacity(
   state: GameState,
   from: readonly Building[],
-  to: Pick<Building, 'kind' | 'level' | 'w' | 'h'>,
+  to: Pick<Building, 'kind' | 'level' | 'x' | 'y' | 'w' | 'h'>,
   out: GrowthBlock[],
 ): GrowthBlock[] {
   for (const r of RESOURCES) {
     const code = shortageCode(r);
     if (out.some((x) => x.code === code || x.code === (r === 'power' ? 'no_power' : 'no_water'))) continue;
     const extra = extraConsumption(from, to, r, consumptionFactor(state, r));
-    const spare = spareCapacity(state, r);
+    const spare = spareCapacity(state, r, to);
     if (extra > 0 && spare < extra) out.push({ code, value: spare, required: extra });
   }
   return out;

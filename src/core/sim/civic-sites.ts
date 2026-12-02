@@ -16,7 +16,7 @@ export function completeCivicConstruction(state: GameState, ctx: ApplyContext, b
   b.state = 'active';
   for (const r of ['power', 'water'] as const) {
     const use = consumptionOf(b, r, consumptionFactor(state, r));
-    if (use > 0) reserveCapacity(state, r, use);
+    if (use > 0) reserveCapacity(state, r, use, b);
   }
   for (const i of footprintTiles(state.world, b)) markTileDirty(ctx.changes.dirty, state.world, 'buildings', i);
   ctx.changes.buildingsChanged.push(b.id);

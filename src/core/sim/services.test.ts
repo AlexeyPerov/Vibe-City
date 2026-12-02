@@ -4,7 +4,7 @@ import { defaultKindOf, placeableSpec, producesFor } from '../config/civic.ts';
 import { allocationIssue } from '../contracts.ts';
 import { hashState } from '../hash.ts';
 import type { Command } from '../rules/commands.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlant } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlant, wire } from '../rules/test-helpers.ts';
 import { createNewGame, type GameState } from '../state.ts';
 import { ALLOCATED_SERVICES, SERVICE_KINDS, type CivicKind, type ServiceKind } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
@@ -121,7 +121,7 @@ describe('the four service buildings (GAME_DESIGN §3.1)', () => {
     expect([site, remote, dark].map((b) => facilityStatus(state, b))).toEqual(['construction', 'no_road', 'no_power']);
     expect(facilityShortages(state, dark)).toEqual([]); // stopped: its status says why
     stampPlant(state);
-    recomputeUtilities(state);
+    wire(state); // P4-01: a line from the plant to the centre
     expect(facilityStatus(state, dark)).toBe('working');
     expect(facilityShortages(state, dark)).toEqual(['no_water']);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
@@ -251,7 +251,7 @@ describe('police without places (P3-05, GAME_DESIGN proto-3 §10)', () => {
     expect(facilityShortages(state, dark)).toEqual(['no_power', 'no_water']);
     stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
-    recomputeUtilities(state);
+    wire(state);
     expect(facilityShortages(state, dark)).toEqual([]);
     expect(consumptionOf(dark, 'power')).toBe(placeableSpec('police_post').powerUse);
     expect(consumptionOf(dark, 'power')).toBeGreaterThan(0);
@@ -300,7 +300,7 @@ describe('fire without places (P3-06, GAME_DESIGN proto-3 §11)', () => {
     expect(far!.radius).toBeCloseTo(24 * BALANCE.coverage.noRoad.fire);
     stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
-    recomputeUtilities(state);
+    wire(state);
     expect(facilityShortages(state, dark)).toEqual([]);
     expect(consumptionOf(dark, 'water')).toBe(placeableSpec('fire_station').waterUse);
     run(state, setFunding('fire', 0));

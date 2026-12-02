@@ -22,6 +22,7 @@ import { IsoCamera } from './camera.ts';
 import { ChunkManager } from './chunks/chunk-manager.ts';
 import { BuildingLayer } from './chunks/buildings.ts';
 import { groundLayer } from './chunks/ground.ts';
+import { NetworkLayer } from './chunks/networks.ts';
 import { WasteLayer } from './chunks/waste.ts';
 import { DecorLayer } from './decor.ts';
 import { GrowthEffects } from './effects.ts';
@@ -110,6 +111,8 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
   chunks.addLayer(buildings);
   const waste = new WasteLayer();
   chunks.addLayer(waste);
+  // Power lines (P4-01): a simple strip and poles until P4-06.
+  chunks.addLayer(new NetworkLayer());
   const decor = new DecorLayer(scene, session, { material, shadows: lighting.shadows });
   const effects = new GrowthEffects(scene, session, { footprintOf: (id) => buildings.footprintOf(id) });
   const markers = new FacilityMarkers(scene, session, { heightOf: (b) => buildings.heightOf(b) });

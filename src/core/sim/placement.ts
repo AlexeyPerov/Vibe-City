@@ -21,13 +21,14 @@ import type { FundingLevels, GameState } from '../state.ts';
 import { RoadType, type PlaceableKind, type TileIndex, type TileRect } from '../types.ts';
 import { footprintTiles, type Building } from '../world/buildings.ts';
 import type { World } from '../world/world.ts';
-import { effectiveCapacity, exactUpkeepAtFunding, kindUpkeepAt, lineUpkeepChange, roundMoney, upkeepAtFunding } from './finance.ts';
+import { effectiveCapacity, exactUpkeepAtFunding, kindUpkeepAt, lineUpkeepChange, powerLineUpkeepOf, roundMoney, upkeepAtFunding } from './finance.ts';
 import { sourceBox } from './coverage-field.ts';
 import { edgeSourceBox } from './edge-field.ts';
 import { fundingEffect, initialFunding, wholeUnits } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { servicePlaces, serviceRadius } from './services.ts';
-import { inNetwork, spareCapacity, type Resource } from './utilities.ts';
+import { gridsNear, joinedGrid, wouldGetPower } from './power-grid.ts';
+import { inWaterNetwork, spareCapacity, type Resource } from './utilities.ts';
 
 /** Why a building at a spot would not work once finished: the `facilityStatus` reasons it can know now. */
 export type PlacementGap = Extract<FacilityStatus, 'no_road' | 'no_power' | 'no_water' | 'unfunded'>;
@@ -123,9 +124,14 @@ export function reachRect(kind: PlaceableKind, x: number, y: number, width: numb
 
 type Footprint = Pick<Building, 'x' | 'y' | 'w' | 'h'>;
 
-/** Whether a consumer at `rect` would get `use` of `resource` now: in the network, with that much spare. */
+/**
+ * Whether a consumer at `rect` would get `use` of `resource` now: power — the grids it would join (every one within
+ * 4 tiles, P4-01) have a working plant and that much spare; water — on the road network with that much spare (until
+ * P4-02).
+ */
 function wouldGet(state: GameState, rect: Footprint, resource: Resource, use: number): boolean {
-  return inNetwork(state.world, rect) && spareCapacity(state, resource) >= use;
+  if (resource === 'power') return wouldGetPower(state, rect, use);
+  return inWaterNetwork(state.world, rect) && spareCapacity(state, resource, rect) >= use;
 }
 
 /**
@@ -195,6 +201,21 @@ export function landfillTerms(funding: Readonly<FundingLevels>): LandfillTerms {
     storage: capacityPerTile,
     intake: Math.min(capacityPerTile, effectiveCapacity(intakePerTile, funding.waste)),
   };
+}
+
+/** One power line tile at the power department's level (the palette of the power tools, P4-01). */
+export interface LineTerms {
+  cost: number;
+  /** Exact upkeep of one tile at the level (0.10 at 100 %: the power line sums tiles exactly and rounds once). */
+  upkeep: number;
+  funding: number;
+  /** How far power travels from the line (Chebyshev). */
+  reach: number;
+}
+
+export function lineTerms(funding: Readonly<FundingLevels>): LineTerms {
+  const { cost, upkeep, reach } = BALANCE.networks.powerLine;
+  return { cost, upkeep: exactUpkeepAtFunding(upkeep, funding.power), funding: funding.power, reach };
 }
 
 /** New landfill tiles (`zoneLandfill`): what they add and hold. */
@@ -298,8 +319,10 @@ export interface ZoneOutlook {
   /** Of `offNetwork`, lots with a road in reach that does not reach the highway: connecting it is enough. */
   unconnected: number;
   /**
-   * Lots with road access but no power on their tile now (the power layer, the rule of `canSpawn`, P3-08): no
-   * building comes until a power plant feeds their roads with power to spare. Not amber: a plant usually follows.
+   * Lots with road access that would have no power once zoned (the rule of `canSpawn`, P4-01): zones conduct, so the
+   * new lots join every grid within 4 tiles of them as one grid (a zoned rectangle is one piece: a road through it
+   * is jumped); without a working plant and power to spare in those grids no building comes until a power line or a
+   * plant connects them. Not amber: a line or a plant usually follows.
    */
   unpowered: number;
 }
@@ -310,6 +333,75 @@ export function zoneOutlook(state: GameState, tiles: readonly TileIndex[]): Zone
   const offNetwork = offNetworkTiles(world, tiles);
   const off = new Set(offNetwork);
   let unpowered = 0;
-  for (const i of tiles) if (!off.has(i) && world.power[i] !== 1) unpowered += 1;
+  if (tiles.length > 0) {
+    let x0 = world.width;
+    let y0 = world.height;
+    let x1 = -1;
+    let y1 = -1;
+    for (const i of tiles) {
+      const x = i % world.width;
+      const y = (i - x) / world.width;
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+    const { supply, demand } = joinedGrid(state, gridsNear(state, { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }));
+    if (!(supply > 0 && supply > demand)) for (const i of tiles) if (!off.has(i)) unpowered += 1;
+  }
   return { tiles: tiles.length, offNetwork, unconnected: countNearUnconnectedRoad(world, offNetwork), unpowered };
+}
+
+/** A power line the `buildPowerLine` command would lay (P4-01): what the tooltip says beside the price. */
+export interface LineOutlook {
+  /** Line tiles it lays (the command's `affected`) and path tiles it skips for free (roads, zones, buildings, lines). */
+  tiles: number;
+  skipped: number;
+  /** The change of this month's power line of the budget (0.10 a tile × the power level, rounded once: P3-D04). */
+  upkeep: number;
+  /** The power department's level the upkeep is at. */
+  funding: number;
+  /** The grids the line joins into one (every grid within 4 tiles of a new line tile), how many have a working plant. */
+  grids: number;
+  powered: number;
+  /** Supply and demand of the joined grid (MWh a month): with a plant and demand to meet, the line feeds it. */
+  supply: number;
+  demand: number;
+  /** Demand of the joined grids that have no working plant now: what the line brings power to. */
+  newlyPowered: number;
+  /** Joined grids without a working plant (zones, buildings): what the line connects to a plant, if one is there. */
+  unpowered: number;
+}
+
+/** What laying a line on `tiles` (the command's `affected`) out of a path of `pathTiles` tiles would do. */
+export function lineOutlook(state: GameState, tiles: readonly TileIndex[], pathTiles: number): LineOutlook {
+  const { width } = state.world;
+  const found = new Set<number>();
+  for (const i of tiles) {
+    const x = i % width;
+    for (const g of gridsNear(state, { x, y: (i - x) / width, w: 1, h: 1 })) found.add(g);
+  }
+  const grids = [...found].sort((a, b) => a - b);
+  const joined = joinedGrid(state, grids);
+  let powered = 0;
+  let unpoweredDemand = 0;
+  for (const g of grids) {
+    const s = state.stats.powerGrids[g - 1];
+    if (!s) continue;
+    if (s.supply > 0) powered += 1;
+    else unpoweredDemand += s.demand;
+  }
+  const funding = state.economy.funding.power;
+  return {
+    tiles: tiles.length,
+    skipped: Math.max(0, pathTiles - tiles.length),
+    upkeep: lineUpkeepChange(state, 'power', powerLineUpkeepOf(state, tiles.length)),
+    funding,
+    grids: grids.length,
+    powered,
+    supply: joined.supply,
+    demand: joined.demand,
+    newlyPowered: powered > 0 ? unpoweredDemand : 0,
+    unpowered: grids.length - powered,
+  };
 }

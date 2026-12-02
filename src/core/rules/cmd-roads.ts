@@ -1,6 +1,7 @@
 // buildRoad (GAME_DESIGN §3): a path of 4-adjacent tiles from the road tool (the tool makes it
 // L-shaped; the core accepts any such path). Existing roads and the highway are skipped for free; a
-// landfill tile that holds waste is refused (`landfill_not_empty`, P2-05), an empty one is paved over.
+// landfill tile that holds waste is refused (`landfill_not_empty`, P2-05), an empty one is paved over. A power
+// line on the path goes without a refund (P4-D05); an undo brings it back.
 
 import { BALANCE } from '../config/balance.ts';
 import { RoadType, ZoneType, type TileCoord, type TileIndex } from '../types.ts';
@@ -10,6 +11,7 @@ import { idx, inBounds } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { IssueList, isTileCoord, mapResult } from './area.ts';
 import { heldLandfillIssue } from './cmd-landfill.ts';
+import { clearLine } from './cmd-networks.ts';
 import { rejected, type CommandOf } from './commands.ts';
 import type { CommandHandler } from './registry.ts';
 
@@ -51,10 +53,13 @@ export const buildRoad: CommandHandler<CommandOf<'buildRoad'>> = {
   apply(state, _cmd, validation, ctx) {
     const { world } = state;
     const { dirty } = ctx.changes;
+    let conductors = false;
     for (const i of validation.affected) {
       world.road[i] = RoadType.Road;
       markTileDirty(dirty, world, 'roads', i);
+      if (clearLine(world, i, dirty)) conductors = true;
       if (world.zone[i] !== ZoneType.None) {
+        conductors = true;
         // An empty landfill tile is freed like any zone (one with waste was refused above).
         if (world.zone[i] === ZoneType.Landfill) markTileDirty(dirty, world, 'waste', i);
         setZone(world, i, ZoneType.None);
@@ -65,6 +70,6 @@ export const buildRoad: CommandHandler<CommandOf<'buildRoad'>> = {
         markTileDirty(dirty, world, 'decor', i);
       }
     }
-    afterMapEdit(state, ctx, { tiles: validation.affected, roads: true, buildings: false });
+    afterMapEdit(state, ctx, { tiles: validation.affected, roads: true, buildings: false, conductors });
   },
 };

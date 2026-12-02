@@ -17,6 +17,10 @@
 // network needs power (building funding), lets parks run at 60 % in deficit months, takes SC4 loans of the
 // amount a purchase lacks while the budget carries their payments (and a bridge loan when funds run out),
 // and enacts ordinances when crime, health or waste call for them and the budget pays their price.
+//
+// Proto-4 (P4-01): power goes through lines, buildings and zones, never along roads. Each decision it joins every
+// power grid without a working plant to a powered one with the cheapest power line over free land (`lineRoute`:
+// roads are jumped). Where a dirty plant should stand, away from homes with a line, is P4-08's.
 
 import { BALANCE } from '../../src/core/config/balance.ts';
 import { burnsWaste, defaultKindOf, kindsOf, placeableSpec, producesFor, serviceOfKind, utilityKindsOf } from '../../src/core/config/civic.ts';
@@ -31,6 +35,7 @@ import { isParkBuilding, isParkKind } from '../../src/core/sim/parks.ts';
 import { footprintsDistance } from '../../src/core/sim/service-allocation.ts';
 import { allocateServices, servicePlaces, serviceCoverage, type CityServices } from '../../src/core/sim/services.ts';
 import { cityCrime } from '../../src/core/sim/social.ts';
+import { gridLabels, lineRoute } from '../../src/core/sim/power-grid.ts';
 import { producerSupply } from '../../src/core/sim/utilities.ts';
 import { cityGenerationMilli, wasteCapacities } from '../../src/core/sim/waste.ts';
 import type { GameState, PerZone } from '../../src/core/state.ts';
@@ -404,6 +409,7 @@ export class PlannerStrategy implements Strategy {
   decide(ctx: StrategyContext): void {
     this.#bridgeLoan(ctx);
     this.#funding(ctx);
+    this.#connect(ctx);
     // A city short of power or water saves up for the plant first: nothing else is bought meanwhile.
     if (!this.#utility(ctx, 'power') || !this.#utility(ctx, 'water')) return;
     this.#landfill(ctx);
@@ -598,6 +604,33 @@ export class PlannerStrategy implements Strategy {
       if (r.ok) cost += r.cost;
     }
     return this.#canPay(ctx, cost);
+  }
+
+  /**
+   * Power lines (P4-01): every power grid without a working plant — a new district, a pump, a plant's own grid away
+   * from the city — gets the cheapest line to a powered grid (`lineRoute`), a few a decision. Zones and buildings
+   * carry the power on from there.
+   */
+  #connect(ctx: StrategyContext): void {
+    const { state } = ctx;
+    const grids = state.stats.powerGrids;
+    const powered = (g: number): boolean => (grids[g - 1]?.supply ?? 0) > 0;
+    if (!grids.some((g) => g.supply > 0)) return;
+    const { label } = gridLabels(state);
+    const seen = new Set<number>();
+    let lines = 0;
+    for (let i = 0; i < label.length && lines < MAX_LINES_PER_DECISION; i++) {
+      const g = label[i]!;
+      if (g === 0 || powered(g) || seen.has(g)) continue;
+      seen.add(g);
+      const route = lineRoute(state, g, powered);
+      if (!route || route.length === 0) continue;
+      const cmd: Command = { type: 'buildPowerLine', path: route };
+      const r = ctx.preview(cmd);
+      if (!r.ok || !this.#canPayEssential(ctx, r.cost)) continue;
+      ctx.dispatch(cmd);
+      lines += 1;
+    }
   }
 
   /**
@@ -970,7 +1003,8 @@ export class PlannerStrategy implements Strategy {
     for (let dy = 0; dy < h; dy++) {
       for (let dx = 0; dx < w; dx++) {
         const i = (y + dy) * world.width + x + dx;
-        if (world.road[i] !== RoadType.None || world.building[i] !== 0 || world.zone[i] !== ZoneType.None) return false;
+        // A power line holds its tile too (P4-01: a building is not placed on it).
+        if (world.road[i] !== RoadType.None || world.building[i] !== 0 || world.zone[i] !== ZoneType.None || world.powerLine[i] !== 0) return false;
       }
     }
     return true;
@@ -999,6 +1033,8 @@ export class PlannerStrategy implements Strategy {
   }
 }
 
+/** Power lines the planner lays a decision (P4-01): the grids it joins are usually a district or two. */
+const MAX_LINES_PER_DECISION = 4;
 /** Unzoned landfill land the planner keeps claimed ahead (P3-09: a 6×6 block holds 10 800 units, months of a city's waste). */
 const LANDFILL_RESERVE_TILES = 16;
 /** Share of a block's lots whose buildings stand at the density's stage limit before the planner raises it. */

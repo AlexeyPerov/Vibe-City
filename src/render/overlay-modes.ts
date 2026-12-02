@@ -22,7 +22,7 @@ import { HIGHWAY_NET } from '../core/rules/roads.ts';
 import { unconnectedRoadNear } from '../core/sim/blockers.ts';
 import { isMapKind, isServiceMap, MAP_KINDS, MapCell, viewOf, type MapData, type MapKind, type MapView } from '../core/sim/maps.ts';
 import { DensityCode, RoadType, ZoneType, zoneKeyOf, type ZoneKey } from '../core/types.ts';
-import type { World } from '../core/world/world.ts';
+import { PowerCode, type World } from '../core/world/world.ts';
 
 export type { MapKind, MapView } from '../core/sim/maps.ts';
 
@@ -484,7 +484,13 @@ export function tileCategory(mode: 'access' | 'power' | 'water', world: World, x
     if (world.access[i] === 1) return 'good';
     return unconnectedRoadNear(world, { x, y, w: 1, h: 1 }) ? 'partial' : 'bad';
   }
-  if (world[mode][i] === 1) return 'good';
+  if (mode === 'power') {
+    // The layer says it (P4-01, `PowerCode`): power or a powered grid with power to spare within 4 tiles; a powered
+    // grid within reach that has none for it (no spare, a rolling blackout); no powered grid within reach.
+    const code = world.power[i];
+    return code === PowerCode.On ? 'good' : code === PowerCode.Short ? 'partial' : 'bad';
+  }
+  if (world.water[i] === 1) return 'good';
   return world.access[i] === 1 ? 'partial' : 'bad';
 }
 

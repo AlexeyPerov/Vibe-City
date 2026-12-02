@@ -31,15 +31,17 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * (the hotspot notification's cooldown slot is new state); P3-15 regrew them with the proto-3 player (every kind,
  * building funding, loans, ordinances) and the tuned income (AP-01), `e2e-fire` with a fire hotspot. P4-00 re-saved
  * them in the v4 format (power line and pipe layers, wear, the power and water departments, utility strikes) by the
- * same recipes: the proto-3 rules, the same cities, new hashes (the new zero fields are hashed).
+ * same recipes: the proto-3 rules, the same cities, new hashes (the new zero fields are hashed). P4-01 (power by lines,
+ * buildings and zones, never along roads; the planner lays lines) regrew them: other cities, `e2e-fire` from a new
+ * search (seed 2033, 15 months), `e2e-town-32` with a power line from its plant to the town.
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: 'd8a04adf489a20dc' },
-  'stress-64': { hash: 'd26e138b6ab0ddae' },
-  'stress-128': { hash: 'f3a8ca427838fe64' },
-  'e2e-start': { hash: '3ff71ad26d5dc2cc' },
-  'e2e-fire': { hash: '9f03abe87c6ca44b' },
-  'e2e-town-32': { hash: '7b8d7d75489bbd76' },
+  'demo-64': { hash: 'e3f63c172c5d0083' },
+  'stress-64': { hash: '4efde027299c44b5' },
+  'stress-128': { hash: '611ec6ba09874fa5' },
+  'e2e-start': { hash: '972d6378e6f62f49' },
+  'e2e-fire': { hash: '95d303ae0fc159fe' },
+  'e2e-town-32': { hash: 'f870d30690501775' },
 };
 
 /** The README recipes that take a second or two (stress-128 takes ~5 s and is left to the CLI). */
@@ -47,7 +49,7 @@ const RECIPES: { fixture: string; strategy: StrategyName; seed: number; size: 32
   { fixture: 'demo-64', strategy: 'demo', seed: 4, size: 64, months: 11 * 12, name: 'Demo City' },
   { fixture: 'stress-64', strategy: 'stress', seed: 4, size: 64, months: 12 * 12, name: 'Stress Town' },
   { fixture: 'e2e-start', strategy: 'starter', seed: 2026, size: 32, months: 8, name: 'Starter Town' },
-  { fixture: 'e2e-fire', strategy: 'starter', seed: 2045, size: 32, months: 13, name: 'Fire Town' },
+  { fixture: 'e2e-fire', strategy: 'starter', seed: 2033, size: 32, months: 15, name: 'Fire Town' },
 ];
 
 const read = (path: string) => readFileSync(new URL(`../fixtures/saves/${path}`, import.meta.url), 'utf8');
@@ -90,13 +92,13 @@ describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
     }
     expect(state.economy.history.length).toBe(BALANCE.finance.historyMonths);
     expect(state.waste.landfill.reduce((a, c) => a + c.stored, 0)).toBeGreaterThan(5000);
-    // Proto-3 (P3-15): a loan outstanding, ordinances in force, schools or clinics funded below 100 % to their users.
-    expect(state.economy.loans.length).toBeGreaterThan(0);
+    // Proto-3 (P3-15): ordinances in force, schools or clinics funded below 100 % to their users. Since P4-01 the demo
+    // player no longer borrows in its eleven years (no loan outstanding; the budget e2e take their own).
     expect(state.economy.ordinances.length).toBeGreaterThanOrEqual(5);
     expect(state.buildings.some((b) => (kindsOf('education').includes(b.kind as never) || kindsOf('health').includes(b.kind as never)) && b.funding < 100)).toBe(true);
   });
 
-  it('e2e-fire: fires on, no fire station, a fire hotspot, and the month after it loads a local fire burns out house 41 at (22, 27) (P2-14, P3-06, P3-15)', () => {
+  it('e2e-fire: fires on, no fire station, a fire hotspot, and the month after it loads a local fire burns out house 153 at (25, 24) (P2-14, P3-06, P4-01)', () => {
     // The fire e2e (tests/e2e/systems.spec.ts) steps one month and looks for this fire in the log and the
     // inspector: a regrown fixture that burns another building, or none, fails here first.
     const state = load('e2e-fire');
@@ -105,8 +107,8 @@ describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
     // Fires break out at any size since P3-06 (no population ramp); the town has no fire station.
     expect(state.buildings.some((b) => kindsOf('fire').includes(b.kind as never))).toBe(false);
     expect(fireHazard(state).hotspots.length).toBeGreaterThan(0);
-    const house = state.buildingIndex.get(41)!;
-    expect(house).toMatchObject({ kind: 'R', x: 22, y: 27, w: 1, state: 'active' });
+    const house = state.buildingIndex.get(153)!;
+    expect(house).toMatchObject({ kind: 'R', x: 25, y: 24, w: 1, state: 'active' });
     const session = new GameSession(state, { speed: 0 });
     const fires: LocalFireReport[] = [];
     session.onEvents((events) => {
@@ -114,15 +116,15 @@ describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
     });
     session.step(30);
     // Beyond every station's radius: strength 0, nothing to put it out.
-    expect(fires).toEqual([expect.objectContaining({ buildingId: 41, tile: 27 * 32 + 22, outcome: 'damaged', strength: 0, extinguishChance: 0 })]);
-    expect(session.state.buildingIndex.get(41)).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
+    expect(fires).toEqual([expect.objectContaining({ buildingId: 153, tile: 24 * 32 + 25, outcome: 'damaged', strength: 0, extinguishChance: 0 })]);
+    expect(session.state.buildingIndex.get(153)).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
   });
 
   it('the stress cities carry many services, landfills and a recycling center', () => {
     // stress-128: since P3-05 its player reaches its police target with fewer stations (a field, not 2 500
-    // places each) and spends on the dearer schools and clinics sooner: a smaller city, 56 service buildings
-    // and 65 landfill cells.
-    for (const [name, services, landfillCells] of [['stress-64', 15, 20], ['stress-128', 50, 60]] as const) {
+    // places each) and spends on the dearer schools and clinics sooner: a smaller city; since P4-01 (power lines)
+    // 49 service buildings.
+    for (const [name, services, landfillCells] of [['stress-64', 15, 20], ['stress-128', 45, 60]] as const) {
       const state = load(name);
       const count = (kinds: readonly string[]): number => state.buildings.filter((b) => kinds.includes(b.kind)).length;
       const services4 = [...kindsOf('police'), ...kindsOf('fire'), ...kindsOf('education'), ...kindsOf('health')];

@@ -3,7 +3,7 @@ import { BALANCE } from '../config/balance.ts';
 import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, placeableSpec } from '../config/civic.ts';
 import type { CityProblem, CoverageGap } from '../contracts.ts';
 import { hashState } from '../hash.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant, wire } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { isZoneKey, ZoneType, type AllocatedService } from '../types.ts';
 import { stageKeyOf, type Building } from '../world/buildings.ts';
@@ -169,11 +169,11 @@ describe('cityProblems (P2-11)', () => {
     stampPlant(dry);
     civic(dry, 'recycling_center', 2, HIGHWAY_ROW + 1);
     civic(dry, 'clinic', 6, HIGHWAY_ROW + 1);
-    recomputeUtilities(dry);
+    wire(dry);
     expect(problems(dry).some((p) => p.code === 'facility_not_working')).toBe(false);
     const dark = blankGame();
     civic(dark, 'recycling_center', 2, HIGHWAY_ROW + 1);
-    recomputeUtilities(dark);
+    wire(dark);
     expect(find(problems(dark), 'facility_not_working', { reason: 'no_power' }).actions).toEqual([{ kind: 'build', target: DEFAULT_POWER_KIND }]);
   });
 
@@ -246,7 +246,7 @@ describe('cityProblems (P2-11)', () => {
     setDesirability(state, 60, 9, 6, 1, 5);
     pinDemand(state, { R: 50 });
     state.tick = 13 * 30;
-    recomputeUtilities(state);
+    wire(state);
     const list = problems(state);
 
     const power = find(list, 'power_shortage');
@@ -279,10 +279,10 @@ describe('cityProblems (P2-11)', () => {
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
     const plant = stampPlant(state);
     lot(state, 11, 8, { level: 1 });
-    recomputeUtilities(state);
+    wire(state);
     expect(problems(state).some((p) => p.code === 'utility_not_working')).toBe(false);
     plant.funding = 0;
-    recomputeUtilities(state);
+    wire(state);
     const off = find(problems(state), 'utility_not_working', { reason: 'unfunded' });
     expect(off).toMatchObject({ count: 1, detail: { plants: 1, pumps: 0 }, actions: [{ kind: 'budget', tab: 'overview' }] });
     expect(off.exampleTile).toBe(plant.y * state.world.width + plant.x);
@@ -295,7 +295,7 @@ describe('cityProblems (P2-11)', () => {
     zoneRect(state, 'R', 8, 6, 2, 6);
     setDesirability(state, 60, 8, 6, 2, 6);
     pinDemand(state, { R: 50 });
-    recomputeUtilities(state);
+    wire(state);
     expect(find(problems(state), 'power_shortage')).toMatchObject({
       severity: 'info',
       count: 0,
@@ -305,7 +305,7 @@ describe('cityProblems (P2-11)', () => {
       actions: [{ kind: 'build', target: DEFAULT_POWER_KIND }],
     });
     stampPlant(state);
-    recomputeUtilities(state);
+    wire(state);
     expect(problems(state).some((p) => p.code === 'power_shortage')).toBe(false);
   });
 
@@ -318,7 +318,7 @@ describe('cityProblems (P2-11)', () => {
     setDesirability(state, 60, 9, 6, 1, 4);
     pinDemand(state, { R: 50 });
     state.tick = 13 * 30;
-    recomputeUtilities(state);
+    wire(state);
     let list = problems(state);
     expect(list.some((p) => p.code === 'power_shortage' || p.code === 'utility_not_working')).toBe(false);
     // Stage 2 needs water too (proto-3 P3-08): all seven lose their stage.
@@ -330,7 +330,7 @@ describe('cityProblems (P2-11)', () => {
       actions: [{ kind: 'build', target: DEFAULT_WATER_KIND }],
     });
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
-    recomputeUtilities(state);
+    wire(state);
     list = problems(state);
     expect(list.some((p) => p.code === 'water_shortage')).toBe(false);
 
@@ -342,7 +342,7 @@ describe('cityProblems (P2-11)', () => {
     setDesirability(calm, 60, 9, 6, 1, 4);
     pinDemand(calm, { R: 50 });
     calm.tick = 13 * 30;
-    recomputeUtilities(calm);
+    wire(calm);
     expect(find(problems(calm), 'water_shortage')).toMatchObject({ severity: 'info', count: 4, detail: { without: 0, waiting: 4 } });
     expect(problems(calm).some((p) => p.code === 'power_shortage')).toBe(false);
 
@@ -352,6 +352,7 @@ describe('cityProblems (P2-11)', () => {
     roadColumn(busy, 10, HIGHWAY_ROW + 1, 31);
     stampPlant(busy).funding = 10;
     for (let y = 5; y <= 29; y += 2) for (const x of [8, 11]) lot(busy, x, y, { kind: 'I', level: 3, w: 2, h: 2 });
+    wire(busy);
     const report = recomputeUtilities(busy);
     expect(report.power.demand).toBeGreaterThan(report.power.supply);
     const short = find(problems(busy), 'power_shortage');
@@ -375,7 +376,7 @@ describe('cityProblems (P2-11)', () => {
     lot(state, 11, 10, { level: 1, density: 'high' });
     lot(state, 20, 25, { level: 1, density: 'low' }); // no road: "Buildings without a road" is its cause
     pinDemand(state, { R: 50 });
-    recomputeUtilities(state);
+    wire(state);
     const list = problems(state);
     const p = find(list, 'density_limit');
     expect(p).toMatchObject({ count: 2, detail: { low: 1, medium: 1 }, actions: [{ kind: 'build', target: 'density' }] });
@@ -396,7 +397,7 @@ describe('cityProblems (P2-11)', () => {
     }
     pinDemand(state, { R: 40, I: 30 });
     state.tick = 3 * 30; // young buildings count too: like the density, the cause does not wait for their age
-    recomputeUtilities(state);
+    wire(state);
     let list = problems(state);
     expect(list.some((p) => p.code === 'density_limit')).toBe(false);
     expect(list.some((p) => p.code === 'power_shortage')).toBe(false);
@@ -411,14 +412,14 @@ describe('cityProblems (P2-11)', () => {
 
     // With a pump the density is what is left: now the summary says so.
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
-    recomputeUtilities(state);
+    wire(state);
     list = problems(state);
     expect(list.some((p) => p.code === 'water_shortage')).toBe(false);
     expect(find(list, 'density_limit')).toMatchObject({ count: 20, detail: { low: 20, medium: 0 } });
 
     // Stage 2 on medium: stage 3 needs high density. Its tile without power: it loses its stage ("without").
     lot(state, 13, 6, { level: 2, density: 'medium' });
-    recomputeUtilities(state);
+    wire(state);
     list = problems(state);
     expect(find(list, 'density_limit')).toMatchObject({ count: 21, detail: { low: 20, medium: 1 } });
     state.world.power[idx(state.world, 13, 6)] = 0;
@@ -520,7 +521,7 @@ describe('cityProblems (P2-11)', () => {
     stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     civic(state, 'police_station', 2, HIGHWAY_ROW + 1);
-    recomputeUtilities(state);
+    wire(state);
     expect(problems(state)).toEqual([]);
   });
 });
@@ -533,7 +534,7 @@ describe('police in the city summary (P3-05: a field, no places)', () => {
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     const near = lot(state, 4, HIGHWAY_ROW + 1, { level: 3 });
     const far = lot(state, 29, HIGHWAY_ROW + 1, { level: 3 });
-    recomputeUtilities(state);
+    wire(state);
     state.stats.population = 5000;
     return { state, near, far };
   }
@@ -577,7 +578,7 @@ describe('the causes of P3-14: strikes, hotspots without fire cover, blackouts, 
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     const near = lot(state, 4, HIGHWAY_ROW + 1, { level: 3 });
     const far = lot(state, 29, HIGHWAY_ROW + 1, { level: 3 });
-    recomputeUtilities(state);
+    wire(state);
     state.stats.population = 5000;
     return { state, near, far };
   }
@@ -677,11 +678,11 @@ describe('the causes of P3-14: strikes, hotspots without fire cover, blackouts, 
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
     const plant = stampPlant(state);
     for (let y = HIGHWAY_ROW + 1; y <= 20; y++) for (const x of [9, 11]) lot(state, x, y, { level: 3, kind: 'I' });
-    recomputeUtilities(state);
+    wire(state);
     expect(state.stats.powerSupply).toBeGreaterThanOrEqual(state.stats.powerDemand);
     expect(problems(state).find((p) => p.code === 'power_shortage')?.detail.blackout ?? 0).toBe(0);
     plant.funding = 1;
-    recomputeUtilities(state);
+    wire(state);
     expect(state.stats.powerSupply).toBeGreaterThan(0);
     expect(state.stats.powerSupply).toBeLessThan(state.stats.powerDemand);
     expect(find(problems(state), 'power_shortage')).toMatchObject({ severity: 'warning', detail: { blackout: 1 }, actions: [{ kind: 'build', target: DEFAULT_POWER_KIND }] });

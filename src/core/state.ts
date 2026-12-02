@@ -162,10 +162,23 @@ export interface CityStats {
   jobFill: number;
   /** Active R/C/I buildings by stage (`big` — merged 2×2), for the UI. */
   buildingsByLevel: PerZone<StageCounts>;
+  /** Power: sums over the power grids (P4-01). */
   powerSupply: number;
   powerDemand: number;
   waterSupply: number;
   waterDemand: number;
+  /**
+   * Proto-4 (P4-01): supply and demand of each power grid as of the last recompute, by grid number − 1 (grids are
+   * numbered by their first tile, row by row: `power-grid.ts`), demand with this month's reservations. Saved, like
+   * the totals, so a loaded city grows exactly as the one that was saved.
+   */
+  powerGrids: PowerGridStats[];
+}
+
+/** One power grid in `CityStats.powerGrids`: MWh a month. */
+export interface PowerGridStats {
+  supply: number;
+  demand: number;
 }
 
 /** City options chosen in the New City dialog (proto-2). */
@@ -252,6 +265,7 @@ export function emptyStats(): CityStats {
     powerDemand: 0,
     waterSupply: 0,
     waterDemand: 0,
+    powerGrids: [],
   };
 }
 

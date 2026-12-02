@@ -161,9 +161,18 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services and a lo
     }
   });
 
-  await test.step('a coal power plant and a water pump; a park and a plaza from the parks palette (K)', async () => {
+  await test.step('a coal power plant, a power line to the homes and a water pump; a park and a plaza from the parks palette (K)', async () => {
     await selectTool(page, 'place-coal_plant');
     await placeAt(page, at(24, -4), 'coal_plant'); // 4×4, across the highway
+    // Power goes by lines, buildings and zones, not along roads (P4-01): a line from the plant to the zones.
+    await selectFamilyTool(page, 'power', 'power-line');
+    const before = await funds(page);
+    await startDrag(page, at(23, -2), at(17, -2));
+    await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(7);
+    const cost = await tooltipCost(page);
+    await page.mouse.up();
+    expect(before - (await funds(page))).toBe(cost);
+    expect((await tileInfo(page, at(20, -2))).powerLine).toBe(1);
     await selectTool(page, 'place-water_pump');
     await placeAt(page, at(14, -2), 'water_pump');
     await page.keyboard.press('k');

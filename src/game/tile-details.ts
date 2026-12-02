@@ -67,7 +67,7 @@ export interface UtilityOutput {
   capacity: number;
   /** Output a month at 100 % funding (the catalog's). */
   nominal: number;
-  /** Producing now (has road access to the network; a pump also needs power). */
+  /** Producing now (a plant: road access and output, P4-01; a pump: on the road network with power from its grid). */
   working: boolean;
 }
 

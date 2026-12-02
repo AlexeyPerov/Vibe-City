@@ -1,13 +1,17 @@
 // zone / dezone over a rectangle (GAME_DESIGN §4, proto-2 §1). Trees stay on zoned tiles until growth
-// builds there. On empty land the zone and its density are one operation.
+// builds there. On empty land the zone and its density are one operation. R/C/I zones conduct power (P4-01): zoning
+// a power line tile takes the line without a refund (the zone carries the power, P4-D05; an undo brings it back),
+// and both commands recompute the power grids.
 
 import { BALANCE } from '../config/balance.ts';
 import { DensityCode, isZoneDensity, isZoneKey, RoadType, ZoneType, zoneTypeOf, type TileIndex } from '../types.ts';
 import { markTileDirty } from '../world/chunks.ts';
 import { DEFAULT_ZONE_DENSITY, setZone } from '../world/density.ts';
 import { forEachInRect } from '../world/world.ts';
+import { afterMapEdit } from './after-edit.ts';
 import { checkRect, IssueList, mapResult } from './area.ts';
 import { heldLandfillIssue } from './cmd-landfill.ts';
+import { clearLine } from './cmd-networks.ts';
 import { DENSITY_DETAIL, zoneChangeCost } from './cmd-density.ts';
 import { rejected, type CommandOf } from './commands.ts';
 import type { CommandHandler } from './registry.ts';
@@ -48,7 +52,9 @@ export const zone: CommandHandler<CommandOf<'zone'>> = {
     for (const i of validation.affected) {
       setZone(world, i, target, cmd.density ?? DEFAULT_ZONE_DENSITY);
       markTileDirty(ctx.changes.dirty, world, 'ground', i);
+      clearLine(world, i, ctx.changes.dirty);
     }
+    afterMapEdit(state, ctx, { tiles: validation.affected, roads: false, buildings: false, conductors: true });
   },
 };
 
@@ -82,5 +88,6 @@ export const dezone: CommandHandler<CommandOf<'dezone'>> = {
       setZone(world, i, ZoneType.None);
       markTileDirty(ctx.changes.dirty, world, 'ground', i);
     }
+    afterMapEdit(state, ctx, { tiles: validation.affected, roads: false, buildings: false, conductors: true });
   },
 };

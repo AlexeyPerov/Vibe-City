@@ -13,6 +13,7 @@ import {
   parseMoney,
   preview,
   screenOf,
+  selectFamilyTool,
   selectTool,
   selectZoneDensity,
   settleChunks,
@@ -200,6 +201,11 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
       expect(before - (await funds(page))).toBe(cost);
       expect((await tileInfo(page, site)).buildingInfo).toMatchObject({ kind, state: 'active' });
     }
+    // Power goes by lines, buildings and zones, not along the highway (P4-01): a short line joins the plant's grid to
+    // the zones and the pump.
+    await selectFamilyTool(page, 'power', 'power-line');
+    await dragTiles(page, at(23, -2), at(21, -2));
+    expect((await tileInfo(page, at(22, -2))).powerLine).toBe(1);
     const s = await snapshot(page);
     expect(s.power.supply).toBeGreaterThan(0);
     expect(s.water.supply).toBeGreaterThan(0);

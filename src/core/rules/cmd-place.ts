@@ -8,8 +8,8 @@
 //   Shift of the placement tools — through the bulldozer's own removal and price (cmd-bulldoze.ts);
 //   without it they are `buildings_in_way`;
 // - roads, the highway, utilities and civic buildings are `occupied` (bulldoze them deliberately), a
-//   landfill that holds waste `landfill_not_empty` (P2-05); with any of these, the R/C/I buildings in
-//   the way are `occupied` too: Shift would not help.
+//   landfill that holds waste `landfill_not_empty` (P2-05), a power line `power_line` (P4-01); with any of
+//   these, the R/C/I buildings in the way are `occupied` too: Shift would not help.
 // Utilities work at once (`active`); civic buildings start as construction sites (cmd-civic.ts).
 // Footprint and price come from the catalog (config/civic.ts); civic kinds still in
 // `PLANNED_PLACEMENTS` answer `not_implemented`.
@@ -24,7 +24,7 @@ import { isCivicKind, isUtilityKind, isZoneKey, RoadType, ZoneType, type Placeab
 import { addBuilding, footprintTiles, stageKeyOf, type Building } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
 import { setZone } from '../world/density.ts';
-import { inBounds } from '../world/world.ts';
+import { inBounds, PowerLineCode } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { IssueList } from './area.ts';
 import { demolishBuildings, demolitionCost } from './cmd-bulldoze.ts';
@@ -39,6 +39,8 @@ export interface PlacementClearance {
   occupied: TileIndex[];
   /** Footprint landfill tiles that still hold waste (P2-05: no tool clears them). */
   held: TileIndex[];
+  /** Footprint tiles under a power line (P4-01: `power_line`, bulldoze the line first). */
+  lines: TileIndex[];
   /** Footprint tiles under R/C/I buildings: replaced only with `replace`. */
   underBuildings: TileIndex[];
   /** Those R/C/I buildings, by id. */
@@ -59,7 +61,7 @@ export interface PlacementClearance {
 
 /** Whether the R/C/I buildings in the way are all that stands between the placement and its footprint. */
 export function canReplace(c: PlacementClearance): boolean {
-  return c.occupied.length === 0 && c.held.length === 0;
+  return c.occupied.length === 0 && c.held.length === 0 && c.lines.length === 0;
 }
 
 /** What placing on `tiles` (a footprint on the map) would meet and clear. Pure: reads the state only. */
@@ -68,6 +70,7 @@ export function placementClearance(state: GameState, tiles: readonly TileIndex[]
   const c: PlacementClearance = {
     occupied: [],
     held: [],
+    lines: [],
     underBuildings: [],
     buildings: [],
     demolished: [],
@@ -103,6 +106,8 @@ export function placementClearance(state: GameState, tiles: readonly TileIndex[]
       }
     } else if (isHeldLandfill(state, i)) {
       c.held.push(i);
+    } else if (world.powerLine[i] !== PowerLineCode.None) {
+      c.lines.push(i);
     } else {
       const zone = world.zone[i] ?? ZoneType.None;
       if (zone === ZoneType.Landfill) c.landfill += 1;
@@ -132,10 +137,12 @@ function clearanceIssues(c: PlacementClearance, tiles: readonly TileIndex[], rep
   // Something no option clears: everything in the way is `occupied` (houses too), in footprint order.
   const occupied = new Set([...c.occupied, ...c.underBuildings]);
   const held = new Set(c.held);
+  const lines = new Set(c.lines);
   const issues = new IssueList();
   for (const i of tiles) {
     if (occupied.has(i)) issues.tile('occupied', i);
     else if (held.has(i)) issues.tile('landfill_not_empty', i);
+    else if (lines.has(i)) issues.tile('power_line', i);
   }
   return issues.toArray();
 }

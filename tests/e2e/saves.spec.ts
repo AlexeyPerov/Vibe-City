@@ -102,8 +102,9 @@ async function buildTown(page: Page, ticks: number): Promise<void> {
     c.dispatch({ type: 'buildRoad', path: Array.from({ length: 13 }, (_, k) => at(6, line - 6 + k)) });
     c.dispatch({ type: 'zone', rect: rect(7, line - 6, 3, 6), zone: 'R' });
     c.dispatch({ type: 'zone', rect: rect(7, line + 1, 3, 6), zone: 'C' });
-    // Nothing is built without power (P3-08): a wind turbine by the highway — clean air, enough for stage 1.
-    c.dispatch({ type: 'placeBuilding', kind: 'wind_turbine', ...at(20, line + 1) });
+    // Nothing is built without power (P3-08): a wind turbine by the highway — clean air, enough for stage 1 — within
+    // 4 tiles of the shops, so their zone carries its power (P4-01: power goes by zones, not along the highway).
+    c.dispatch({ type: 'placeBuilding', kind: 'wind_turbine', ...at(12, line + 1) });
     c.step(days);
   }, ticks);
 }

@@ -4,6 +4,7 @@ import { recomputeRoadNetwork } from '../../core/rules/roads.ts';
 import { validateCommand } from '../../core/rules/validate.ts';
 import { blankGame, HIGHWAY_ROW, stampBuilding } from '../../core/rules/test-helpers.ts';
 import { RoadType } from '../../core/types.ts';
+import { recomputeUtilities } from '../../core/sim/utilities.ts';
 import { DEFAULT_POWER_KIND, DEFAULT_WATER_KIND, defaultKindOf, KIND_ROLES, PLACEABLE_KINDS, placeableSpec } from '../../core/config/civic.ts';
 import { selectionOutline } from './inspect.ts';
 import { PLACED_KIND } from './place.ts';
@@ -34,6 +35,7 @@ describe('tool registry', () => {
       density: '5',
       bulldoze: 'X',
       landfill: 'B',
+      'power-line': 'P', // P4-01: the power family starts with the line
       ...Object.fromEntries(PLACEABLE_KINDS.map((k) => [`place-${k}`, ROLE_KEY[placeableSpec(k).role]])),
     });
     // Every family tool is in exactly one family and has no key of its own; the family's key is its tools' label.
@@ -63,7 +65,9 @@ describe('tool registry', () => {
     for (const f of TOOL_FAMILIES) {
       // The water treatment plant is not in a palette until it cleans water (P4-04).
       const kinds = PLACEABLE_KINDS.filter((k) => placeableSpec(k).role === f.id && k !== 'water_treatment').map((k) => `place-${k}`);
-      expect(f.tools, f.id).toEqual(f.id === 'waste' ? ['landfill', ...kinds] : kinds);
+      // Waste starts with the landfill, power with the power line (P4-01).
+      const lead = f.id === 'waste' ? ['landfill'] : f.id === 'power' ? ['power-line'] : [];
+      expect(f.tools, f.id).toEqual([...lead, ...kinds]);
       expect(f.tools).toContain(f.first);
       expect(f.codes).toEqual([`Key${f.hotkey}`]);
     }
@@ -201,5 +205,31 @@ describe('tool commands', () => {
 
   it('the highway row of the fixture is a highway (sanity)', () => {
     expect(state.world.road[HIGHWAY_ROW * 32]).toBe(RoadType.Highway);
+  });
+});
+
+describe('power line tool (P4-01)', () => {
+  it('drags an L path like the road tool; the tooltip says the upkeep, the skips and what the line connects', () => {
+    const state = blankGame();
+    const tool = TOOLS['power-line'];
+    const target = tool.target(state, drag(2, 10, 6, 12));
+    expect(target.cmd).toEqual({
+      type: 'buildPowerLine',
+      path: [
+        { x: 2, y: 10 }, { x: 3, y: 10 }, { x: 4, y: 10 }, { x: 5, y: 10 }, { x: 6, y: 10 }, { x: 6, y: 11 }, { x: 6, y: 12 },
+      ],
+    });
+    // A turbine by the highway at one end, a house 4 tiles past the other: the line connects them.
+    const y = HIGHWAY_ROW + 2;
+    stampBuilding(state, { kind: 'wind_turbine', x: 0, y, w: 2, h: 1 });
+    stampBuilding(state, { kind: 'R', x: 12, y });
+    stampBuilding(state, { kind: 'R', x: 5, y }); // on the path: skipped
+    recomputeUtilities(state);
+    const line = tool.target(state, drag(2, y, 8, y));
+    const result = validateCommand(state, line.cmd!);
+    const info = tool.inform!(state, { ...line, cmd: line.cmd! }, result);
+    expect(info).toMatchObject({ type: 'line', outlook: { tiles: 6, skipped: 1, grids: 2, powered: 1, newlyPowered: BALANCE.consumption.power.R[1] } });
+    // 6 tiles × 0.10 = 0.60 a month: the line rounds to 1.
+    expect(info?.type === 'line' && info.outlook.upkeep).toBe(1);
   });
 });

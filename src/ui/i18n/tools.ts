@@ -7,13 +7,14 @@ import { BALANCE } from '../../core/config/balance.ts';
 import { kindsOfRole, PLACEABLE_KINDS, placeableSpec, type KindRole } from '../../core/config/civic.ts';
 import type { PlacementClearance } from '../../core/rules/cmd-place.ts';
 import type { DesirabilityHarm, FireGain, IndustryHarm, ParkLift, PlacementEffect, PoliceGain, ServiceGain } from '../../core/sim/placement-effects.ts';
-import type { LandfillOutlook, LandfillTerms, PlaceableTerms, PlacementGap, ZoneOutlook } from '../../core/sim/placement.ts';
+import type { LandfillOutlook, LandfillTerms, LineOutlook, LineTerms, PlaceableTerms, PlacementGap, ZoneOutlook } from '../../core/sim/placement.ts';
 import type { AllocatedService, Department, PlaceableKind, ZoneDensity } from '../../core/types.ts';
 import { placeToolOf, type DensityChange, type PlaceToolId, type ToolFamily } from '../../game/tools/index.ts';
-import { formatCount, formatMoney, formatSigned } from '../format.ts';
+import { formatCount, formatMoney, formatMoneyRate, formatSigned } from '../format.ts';
 import { kindName, kindTitle } from './kinds.ts';
 
 const RADIUS = BALANCE.roads.accessRadius;
+const LINE = BALANCE.networks.powerLine;
 const landfill = { ...BALANCE.sanitation.landfill, ...BALANCE.money.landfill };
 const S = BALANCE.sanitation;
 const { zoneCost } = BALANCE.money;
@@ -80,7 +81,7 @@ function kindHint(kind: PlaceableKind): string {
       return parkHint(kind);
     case 'power': {
       const air = airLine(kind);
-      return `${formatCount(k.capacity)} MWh a month for buildings along connected roads; ${air ? lowerFirst(air) : 'no air pollution'}`;
+      return `${formatCount(k.capacity)} MWh a month for its power grid: buildings and zones within ${LINE.reach} tiles of it, of each other or of a power line; needs a road; ${air ? lowerFirst(air) : 'no air pollution'}`;
     }
     case 'water':
       return k.output === null
@@ -97,21 +98,24 @@ const placeTools = (make: (kind: PlaceableKind) => string): Record<PlaceToolId, 
   Object.fromEntries(PLACEABLE_KINDS.map((k) => [placeToolOf(k), make(k)])) as Record<PlaceToolId, string>;
 
 /** Names of the tools without one in en.ts: the density brush, landfill and one per placeable kind (P3-13). */
-export const newToolNames: Record<'density' | 'landfill' | PlaceToolId, string> = {
+export const newToolNames: Record<'density' | 'landfill' | 'power-line' | PlaceToolId, string> = {
   density: 'Density brush',
   landfill: 'Landfill',
+  'power-line': 'Power line',
   ...placeTools(kindTitle),
 };
 
 /** Toolbar and palette tip price lines of those tools. */
-export const newToolCosts: Record<'density' | 'landfill' | PlaceToolId, string> = {
+export const newToolCosts: Record<'density' | 'landfill' | 'power-line' | PlaceToolId, string> = {
   density: `Low ${formatMoney(zoneCost.low)}, medium ${formatMoney(zoneCost.medium)}, high ${formatMoney(zoneCost.high)} per changed tile`,
   landfill: `${formatMoney(landfill.zoneCost)} + ${formatMoney(landfill.upkeepPerTile)}/month per tile`,
+  'power-line': `${formatMoney(LINE.cost)} + ${formatMoneyRate(LINE.upkeep)}/month per tile`,
   ...placeTools(placeablePrice),
 };
 
 /** Tip hint lines of those tools: what it does and needs. */
-export const newToolHints: Record<'density' | 'landfill' | PlaceToolId, string> = {
+export const newToolHints: Record<'density' | 'landfill' | 'power-line' | PlaceToolId, string> = {
+  'power-line': `Drag from a power plant towards your zones; Shift swaps the bend. Power reaches ${LINE.reach} tiles from a plant, a line, a building or a zone, and jumps roads; roads themselves carry none. Zones, buildings and roads on the way are skipped for free`,
   density:
     'Drag over zoned lots to change their density, built or not. Buildings stay; one above the new limit stops growing',
   landfill: `Drag a block of ${landfill.minBlock}×${landfill.minBlock} tiles or more. A tile holds ${formatCount(landfill.capacityPerTile)} units of waste and takes ${formatCount(landfill.intakePerTile)} a month; needs a road. Homes and shops within ${landfill.nimby.radius} tiles dislike it. It cannot be cleared while it holds waste`,
@@ -152,7 +156,7 @@ const familyHints: Record<ToolFamily, string> = {
 
 /** What a placeable kind's capacity counts, after the number, by its role (parks have their own line). */
 const capacityLines: Partial<Record<KindRole, (capacity: string, radius: number, kind: PlaceableKind) => string>> = {
-  power: (c) => `${c} MWh a month along connected roads`,
+  power: (c) => `${c} MWh a month for its power grid`,
   water: (c, _r, kind) =>
     spec(kind).output === null
       ? `Cleans water pollution nearby; draws ${formatCount(spec(kind).powerUse)} MWh of power`
@@ -282,6 +286,23 @@ export const toolTexts = {
     `Landfill: ${formatMoney(l.cost)} a tile, ${upkeepLine(l.upkeep, l.funding, 'waste')} a tile. ` +
     `A tile holds ${formatCount(l.storage)} units and takes ${formatCount(l.intake)} a month`,
   landfillPrice: (l: LandfillTerms): string => `${formatMoney(l.cost)}/tile`,
+  linePrice: (l: LineTerms): string => `${formatMoney(l.cost)}/tile`,
+  lineTileUpkeep: (l: LineTerms): string => `+${formatMoneyRate(l.upkeep)}/mo`,
+  linePaletteLabel: (l: LineTerms): string =>
+    `Power line: ${formatMoney(l.cost)} a tile, +${formatMoneyRate(l.upkeep)}/month a tile at ${l.funding}% power funding. ` +
+    `Power reaches ${l.reach} tiles from it and jumps roads`,
+  /** Power line preview (P4-01): upkeep at the power level, skipped tiles, what the line connects. */
+  lineUpkeep: (o: LineOutlook): string => upkeepLine(o.upkeep, o.funding, 'power'),
+  lineSkipped: (o: LineOutlook): string | null =>
+    o.skipped > 0 ? `${plural(o.skipped, 'tile', 'tiles')} skipped for free: roads are jumped, zones and buildings carry power themselves` : null,
+  lineConnects: (o: LineOutlook): string => {
+    if (o.powered === 0) return `No working power plant within ${LINE.reach} tiles of the line yet: it carries no power until one is connected`;
+    if (o.unpowered > 0) {
+      const what = o.newlyPowered > 0 ? `buildings needing ${formatCount(Math.round(o.newlyPowered))} MWh a month` : `${plural(o.unpowered, 'district', 'districts')} without power`;
+      return `Connects a power plant to ${what} (grid: ${formatCount(Math.round(o.demand))} of ${formatCount(o.supply)} MWh)`;
+    }
+    return `Power reaches ${LINE.reach} tiles around the line (grid: ${formatCount(Math.round(o.demand))} of ${formatCount(o.supply)} MWh)`;
+  },
   /** Landfill preview. */
   landfillUpkeep: (o: LandfillOutlook): string => upkeepLine(o.upkeep, o.funding, 'waste'),
   landfillHolds: (o: LandfillOutlook): string =>
@@ -306,9 +327,11 @@ export const toolTexts = {
         `${plural(o.unconnected, 'tile has', 'tiles have')} a road within ${RADIUS} tiles that does not reach the highway: ${they(o.unconnected)} will not develop until it is connected`,
       );
     }
-    // Nothing is built without power (P3-08): not amber, a plant usually comes next.
+    // Nothing is built without power (P3-08): not amber, a line or a plant usually comes next (P4-01).
     if (o.unpowered > 0) {
-      lines.push(`${plural(o.unpowered, 'tile has', 'tiles have')} no power yet: nothing is built until a power plant feeds the roads`);
+      lines.push(
+        `${plural(o.unpowered, 'tile has', 'tiles have')} no power yet: nothing is built until a power plant or a power line is within ${LINE.reach} tiles of the zone`,
+      );
     }
     return lines;
   },

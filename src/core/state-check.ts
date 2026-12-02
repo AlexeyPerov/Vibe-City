@@ -6,6 +6,7 @@
 import { BALANCE } from './config/balance.ts';
 import { catalogSpec, placeableSpec } from './config/civic.ts';
 import { ledgerIssue, loanIssue, monthReportIssue } from './contracts.ts';
+import { labelGrids } from './sim/power-grid.ts';
 import { isTaxRate } from './sim/taxes.ts';
 import type { GameState } from './state.ts';
 import { fundingMax, isFundingLevel } from './state.ts';
@@ -169,6 +170,26 @@ export function economyV3Issue(state: GameState): string | null {
  * funding, loans, ledger and report rows, strikes, tax memory, ordinances, options, the incident RNG and
  * the waste store. `null` when it all holds.
  */
+/**
+ * The power grids of the stats (P4-01): one `{ supply, demand }` of finite numbers ≥ 0 per grid, and as many grids
+ * as the conductors of the world make — the tile labels are derived from them on load.
+ */
+export function powerGridsIssue(state: GameState): string | null {
+  const grids: unknown = state.stats.powerGrids;
+  if (!Array.isArray(grids)) return 'expected an array';
+  for (let k = 0; k < grids.length; k++) {
+    const g = grids[k] as Partial<Record<string, unknown>> | null;
+    if (typeof g !== 'object' || g === null || Object.keys(g).length !== 2) return `[${k}]: expected { supply, demand }`;
+    for (const key of ['supply', 'demand'] as const) {
+      const v = g[key];
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return `[${k}].${key}: expected a finite number ≥ 0`;
+    }
+  }
+  const count = labelGrids(state.world).count;
+  if (grids.length !== count) return `expected ${count} grids for the conductors of the map, got ${grids.length}`;
+  return null;
+}
+
 export function stateIssue(state: GameState): string | null {
   const world = zoneLayersIssue(state.world);
   if (world) return `state.world.layers.${world}`;
@@ -178,6 +199,8 @@ export function stateIssue(state: GameState): string | null {
     const issue = buildingIssue(b);
     if (issue) return `state.buildings (id ${b.id}): ${issue}`;
   }
+  const grids = powerGridsIssue(state);
+  if (grids) return `state.stats.powerGrids: ${grids}`;
   const funding = fundingIssue(state.economy.funding);
   if (funding) return `state.economy.funding: ${funding}`;
   const finance = financeIssue(state);

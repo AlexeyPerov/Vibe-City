@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
-import { HIGHWAY_ROW, run } from '../rules/test-helpers.ts';
+import { HIGHWAY_ROW, run, wire } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { nextFloat, nextInt, seedRng } from '../rng.ts';
 import { DensityCode, ZONE_DENSITIES, ZONE_KEYS, ZoneType } from '../types.ts';
@@ -22,6 +22,7 @@ import { recomputeFields } from './fields.ts';
 import { findMergeSquare } from './growth-merge.ts';
 import { blankGame, lot, pinDemand, place, roadColumn, setDesirability, zoneRect } from './growth-fixtures.ts';
 import { canSpawn, canUpgrade, isZoneBuilding, spawnChance, upgradeChance } from './growth-rules.ts';
+import { gridAt } from './power-grid.ts';
 import { recomputeUtilities } from './utilities.ts';
 
 const G = BALANCE.growth;
@@ -59,6 +60,7 @@ describe('getDevelopmentBlockers: empty tiles', () => {
     // No building without power (proto-3 §7).
     expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'no_power' }]);
     place(state, 'wind_turbine', 24, 5);
+    wire(state); // P4-01: a line from the turbine to the lot
     expect(getDevelopmentBlockers(state, 3, 6)).toEqual([]);
     expect(growthChance(state, 3, 6)).toBeCloseTo(spawnChance(state, 'R', world.desirability[idx(world, 3, 6)] ?? 0));
     // Nor below desirability 50.
@@ -87,7 +89,7 @@ describe('getDevelopmentBlockers: empty tiles', () => {
     expect(unconnectedRoadNear(state.world, { x: 21, y: 23, w: 1, h: 1 })).toBe(true);
     // Connect it: the lot develops.
     roadColumn(state, 20, HIGHWAY_ROW + 1, 19);
-    recomputeUtilities(state);
+    wire(state);
     expect(getDevelopmentBlockers(state, 21, 23)).toEqual([]);
     expect(unconnectedRoadNear(state.world, { x: 21, y: 23, w: 1, h: 1 })).toBe(false);
   });
@@ -100,8 +102,9 @@ describe('getDevelopmentBlockers: buildings', () => {
     pinDemand(state, { R: 50, C: 5 });
     lot(state, 2, 6, { state: 'construction', readyAt: 112 });
     lot(state, 3, 6, { state: 'abandoned' });
-    lot(state, 4, 20, { kind: 'C', state: 'abandoned' });
     lot(state, 5, 6, { level: 3, w: 2, h: 2 });
+    wire(state);
+    lot(state, 4, 20, { kind: 'C', state: 'abandoned' }); // after the wiring: its own grid, without a plant
     recomputeUtilities(state);
     const clear = G.abandonedSelfClear.demandAbove;
     expect(getDevelopmentBlockers(state, 2, 6)).toEqual([{ code: 'under_construction', value: 12 }]);
@@ -122,7 +125,7 @@ describe('getDevelopmentBlockers: buildings', () => {
     state.tick = 4 * DAYS + 10;
     place(state, 'coal_plant', 24, 5);
     lot(state, 3, 6);
-    recomputeUtilities(state);
+    wire(state);
     setDesirability(state, 32, 3, 6);
     const weak = G.upgradeMinDemand - 1;
     pinDemand(state, { R: weak });
@@ -143,7 +146,8 @@ describe('getDevelopmentBlockers: buildings', () => {
 
     // A plant that has nothing to spare for the extra consumption: a shortage with the numbers.
     const extra = BALANCE.consumption.power.R[2] - BALANCE.consumption.power.R[1];
-    state.stats.powerDemand = state.stats.powerSupply - (extra - 1);
+    const grid = state.stats.powerGrids[gridAt(state, idx(state.world, 3, 6)) - 1]!; // P4-01: the house's grid
+    grid.demand = grid.supply - (extra - 1);
     expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'power_shortage', value: extra - 1, required: extra, stage: 2 }]);
   });
 
@@ -151,7 +155,7 @@ describe('getDevelopmentBlockers: buildings', () => {
     const state = blankGame();
     place(state, 'coal_plant', 24, 5);
     lot(state, 3, 6, { level: 2 });
-    recomputeUtilities(state);
+    wire(state);
     setDesirability(state, 80, 3, 6);
     pinDemand(state, { R: 60 });
     state.tick = G.minAgeMonths[3] * DAYS;
@@ -204,12 +208,12 @@ describe('getDevelopmentBlockers: buildings', () => {
     pinDemand(state, { R: 100 });
     lot(state, 3, 6, { level: 3 });
     setDesirability(state, 90, 3, 6);
-    recomputeUtilities(state);
+    wire(state);
     expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'no_merge_partners', stage: 'big' }]);
 
     for (const [x, y] of [[4, 6], [3, 7], [4, 7]] as const) lot(state, x, y, { level: 3 });
     setDesirability(state, 90, 3, 6, 2, 2);
-    recomputeUtilities(state);
+    wire(state);
     expect(getDevelopmentBlockers(state, 3, 6)).toEqual([]);
     expect(growthChance(state, 3, 6)).toBe(G.merge.base);
     pinDemand(state, { R: G.merge.minDemand - 1 });
@@ -228,7 +232,7 @@ describe('density limit in the inspector (P2-01, P2-D51)', () => {
     lot(state, 4, 6, { density: 'medium', level: 2 });
     lot(state, 5, 6, { density: 'medium' });
     setDesirability(state, 90, 3, 6, 3, 1);
-    recomputeUtilities(state);
+    wire(state);
     expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'density_limit', value: DensityCode.low, required: DensityCode.medium, stage: 2 }]);
     expect(growthChance(state, 3, 6)).toBeNull();
     expect(getDevelopmentBlockers(state, 4, 6)).toEqual([{ code: 'density_limit', value: DensityCode.medium, required: DensityCode.high, stage: 3 }]);
@@ -241,12 +245,12 @@ describe('density limit in the inspector (P2-01, P2-D51)', () => {
     pinDemand(state, { R: 100 });
     lot(state, 3, 6, { level: 3, density: 'medium' }); // downzoned after it grew
     setDesirability(state, 90, 3, 6, 2, 2);
-    recomputeUtilities(state);
+    wire(state);
     const big = { code: 'density_limit', value: DensityCode.medium, required: DensityCode.high, stage: 'big' };
     expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'no_merge_partners', stage: 'big' }, big]);
 
     for (const [x, y] of [[4, 6], [3, 7], [4, 7]] as const) lot(state, x, y, { level: 3 });
-    recomputeUtilities(state);
+    wire(state);
     // (4, 7) is high, but every square around it holding four partners includes the medium lot.
     expect(getDevelopmentBlockers(state, 4, 7)).toEqual([big]);
     setZone(state.world, idx(state.world, 3, 6), ZoneType.R, 'high');
@@ -270,7 +274,7 @@ describe('merge reasons', () => {
     const state = servedTown();
     pinDemand(state, { R: 100 });
     for (const [x, y] of [[3, 6], [4, 6], [5, 6], [3, 7], [4, 7], [5, 7]] as const) lot(state, x, y, { level: 3 });
-    recomputeUtilities(state);
+    wire(state);
     setDesirability(state, 90, 3, 6, 3, 2);
     setDesirability(state, 20, 5, 6, 1, 2); // the square to the right of (4, 6): average 55, too low
     setDesirability(state, 0, 3, 6); // the square to the left: 57.5, too low as well
@@ -340,7 +344,7 @@ describe('the five situations of the acceptance criteria', () => {
     // 3. No power: the plant is bulldozed, a stage-1 house by the street loses its stage and cannot grow.
     lot(state, 11, 20);
     setDesirability(state, 70, 11, 20);
-    recomputeUtilities(state);
+    wire(state);
     expect(codes(state, 11, 20)).toEqual([]);
     run(state, { type: 'bulldoze', rect: { x: 28, y: 5, w: 1, h: 1 } });
     expect(codes(state, 11, 20)).toEqual(['no_power', 'no_power', 'no_water']);
@@ -349,7 +353,7 @@ describe('the five situations of the acceptance criteria', () => {
     place(state, 'coal_plant', 28, 5);
     lot(state, 11, 12);
     place(state, 'coal_plant', 12, 10); // tiles 12..15, 10..13: next to the house
-    recomputeUtilities(state);
+    wire(state);
     recomputeFields(state);
     const house = getDevelopmentBlockers(state, 11, 12);
     expect(house).toEqual([
@@ -363,6 +367,7 @@ describe('the five situations of the acceptance criteria', () => {
     const glut = G.spawnMinDemand - 10;
     pinDemand(state, { C: glut });
     zoneRect(state, 'C', 9, 25);
+    wire(state);
     setDesirability(state, 60, 9, 25); // away from the plant's air
     expect(getDevelopmentBlockers(state, 9, 25)).toEqual([{ code: 'zone_demand_negative', value: glut, required: G.spawnMinDemand }]);
   });
@@ -384,7 +389,7 @@ describe('growthReport: the checklist of the next step (P2-D51)', () => {
     state.tick = 9 * DAYS;
     place(state, 'coal_plant', 24, 5);
     lot(state, 3, 6, { density: 'low' });
-    recomputeUtilities(state);
+    wire(state);
     setDesirability(state, 52, 3, 6);
     pinDemand(state, { R: 45 });
     const report = growthReport(state, 3, 6);
@@ -421,7 +426,7 @@ describe('growthReport: the checklist of the next step (P2-D51)', () => {
     pinDemand(state, { R: 100 });
     lot(state, 3, 6, { level: 2, density: 'medium' });
     setDesirability(state, 90, 3, 6, 2, 2);
-    recomputeUtilities(state);
+    wire(state);
     const stage3 = growthReport(state, 3, 6);
     expect(stage3.next).toBe(3);
     expect(lines(stage3)).toEqual(['road: ✓', 'power: ✓', 'water: ✓', 'density: ✗ density_limit', 'demand: ✓', 'desirability: ✓', 'age: ✓']);
@@ -429,14 +434,14 @@ describe('growthReport: the checklist of the next step (P2-D51)', () => {
     // A lone stage 3: the partners first; desirability is a square's average, so it waits for a square.
     lot(state, 8, 6, { level: 3 });
     setDesirability(state, 90, 8, 6);
-    recomputeUtilities(state);
+    wire(state);
     const alone = growthReport(state, 8, 6);
     expect(alone.next).toBe('big');
     expect(lines(alone)).toEqual(['partners: ✗ no_merge_partners', 'road: ✓', 'power: ✓', 'water: ✓', 'density: ✓', 'demand: ✓']);
     // Four partners: the square's average desirability and demand with their merge bounds.
     for (const [x, y] of [[9, 6], [8, 7], [9, 7]] as const) lot(state, x, y, { level: 3 });
     setDesirability(state, 90, 8, 6, 2, 2);
-    recomputeUtilities(state);
+    wire(state);
     const square = growthReport(state, 8, 6);
     expect(lines(square)).toEqual(['partners: ✓', 'road: ✓', 'power: ✓', 'water: ✓', 'density: ✓', 'demand: ✓', 'desirability: ✓']);
     expect(check(square, 'desirability')).toMatchObject({ value: 90, required: G.levelThreshold.R.big });
@@ -448,6 +453,7 @@ describe('growthReport: the checklist of the next step (P2-D51)', () => {
     const state = servedTown();
     pinDemand(state, { R: 50, C: G.spawnMinDemand });
     zoneRect(state, 'R', 3, 6, 1, 1, 'low');
+    wire(state);
     setDesirability(state, 60, 3, 6);
     expect(growthReport(state, 3, 6)).toMatchObject({ status: [], next: 'lot' });
     expect(lines(growthReport(state, 3, 6))).toEqual(['road: ✓', 'power: ✓', 'demand: ✓', 'desirability: ✓']);
@@ -466,7 +472,7 @@ describe('growthReport: the checklist of the next step (P2-D51)', () => {
     expect(growthReport(state, 28, 5)).toEqual({ status: [], ...none }); // the power plant
     lot(state, 6, 6, { state: 'construction', readyAt: 10 });
     lot(state, 7, 6, { level: 3, w: 2, h: 2 });
-    recomputeUtilities(state);
+    wire(state);
     expect(growthReport(state, 6, 6)).toMatchObject({ next: null, checks: [] });
     expect(growthReport(state, 8, 7)).toEqual({ status: [{ code: 'max_level', stage: 'big' }], ...none });
   });
@@ -492,7 +498,7 @@ describe('growthReport: the checklist of the next step (P2-D51)', () => {
         else lot(state, x, y, { kind, density, level: (1 + nextInt(rng, 3)) as 1 | 2 | 3, bornAt: state.tick - nextInt(rng, 20 * DAYS) });
         setDesirability(state, nextInt(rng, 101), x, y);
       }
-      recomputeUtilities(state);
+      wire(state);
       for (let y = 5; y < 30; y++) {
         for (let x = 2; x < 28; x++) {
           const report = growthReport(state, x, y);

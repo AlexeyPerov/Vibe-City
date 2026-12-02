@@ -18,6 +18,8 @@ import type {
 export type Command =
   /** L-shaped path from the road tool. */
   | { type: 'buildRoad'; path: TileCoord[] }
+  /** P4-01: a power line along a path of 4-adjacent tiles (the tool makes it L-shaped). */
+  | { type: 'buildPowerLine'; path: TileCoord[] }
   /**
    * Empty land becomes R/C/I at `density` (default `low`; GAME_DESIGN proto-2 §1): one operation with
    * the zone, priced by the target density per changed tile. Without `density` tiles already in the
@@ -108,6 +110,7 @@ export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;
 /** Every command type; the Record type keeps it in sync with the union at compile time. */
 const COMMAND_TYPES: Record<CommandType, true> = {
   buildRoad: true,
+  buildPowerLine: true,
   zone: true,
   dezone: true,
   bulldoze: true,
@@ -135,7 +138,7 @@ export const PLANNED_COMMANDS: Readonly<Partial<Record<CommandType, string>>> = 
 export const PLANNED_PLACEMENTS: Readonly<Partial<Record<CivicKind, string>>> = {};
 
 /** The build commands an `undo` can reverse (P2-D52): what they did is captured when they apply. */
-export type UndoableCommand = CommandOf<'buildRoad' | 'zone' | 'zoneLandfill' | 'setZoneDensity' | 'placeBuilding'>;
+export type UndoableCommand = CommandOf<'buildRoad' | 'buildPowerLine' | 'zone' | 'zoneLandfill' | 'setZoneDensity' | 'placeBuilding'>;
 
 /**
  * What an accepted build command did, enough to check that the world still shows it and to reverse it
@@ -149,7 +152,7 @@ export interface UndoRecord {
   tick: number;
   /** Tiles it changed (its validation's `affected`), in that order. */
   tiles: TileIndex[];
-  /** Per tile, before the command: `zone + 8 × density code + 64 × tree` (`packTile`). */
+  /** Per tile, before the command: `zone + 8 × density code + 64 × tree + 16384 × power line` (`packTile`). */
   before: number[];
   /** `setZoneDensity` only: per tile, the building on it then (0 for an empty lot) and its stage (0 without one). */
   buildings?: number[];
@@ -193,6 +196,8 @@ export type IssueCode =
    * bulldozer's price) only when it says `replace` — the Shift of the placement tools.
    */
   | 'buildings_in_way'
+  /** P4-01: a power line runs over the tile: a building is not placed on it (bulldoze the line first). */
+  | 'power_line'
   /** P2-05: a landfill tile still holds waste: it cannot be dezoned, bulldozed or built over. */
   | 'landfill_not_empty'
   /** P3-09: a landfill tile would not be in a block of at least 2×2 landfill tiles (BALANCE §16 P). */

@@ -14,6 +14,7 @@ import {
   NEW_PLAYER,
   pickMap,
   preview,
+  selectFamilyTool,
   selectTool,
   settleChunks,
   snapshot,
@@ -84,6 +85,10 @@ test.describe('at 1280×800', () => {
     await page.mouse.down();
     await page.mouse.up();
     expect((await snapshot(page)).power.supply).toBeGreaterThan(0);
+    // Power goes by lines, not along the highway (P4-01): a line from the plant to 4 tiles of the homes.
+    await selectFamilyTool(page, 'power', 'power-line');
+    await dragTiles(page, at(44, -2), at(21, -2));
+    expect((await page.evaluate(() => window.__city!.getSnapshot().stats.powerGrids.length))).toBe(1);
     await selectTool(page, 'inspect');
     // Homes grow while nobody has a job: housing demand heads below zero.
     let months = 0;

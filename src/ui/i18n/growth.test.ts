@@ -44,7 +44,7 @@ describe('growth texts', () => {
     expect(growthTexts.needs(2)).toBe('Stage 2 needs all of these');
     expect(growthTexts.missing(2)).toBe('2 missing');
     expect(c({ code: 'road', blocker: null })).toBe('Road to the highway');
-    expect(c({ code: 'power', blocker: { code: 'no_power', stage: 2 } })).toBe('No power: no working power plant on its roads');
+    expect(c({ code: 'power', blocker: { code: 'no_power', stage: 2 } })).toBe('No power: no working power plant in its grid (connect one with a power line)');
     expect(c({ code: 'density', value: 1, required: 2, blocker: { code: 'density_limit', value: 1, required: 2, stage: 2 } })).toBe(
       'Low density: stage 2 needs medium or high density',
     );

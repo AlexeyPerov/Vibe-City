@@ -188,8 +188,9 @@ test('the city summary ranks causes, jumps to the worst place and offers the fix
   const service = (await snapshot(page)).selected!.building!.zoneInfo!.services.find((v) => v.service === first.service)!;
   expect(service.gap).toBe(first.code === 'service_over_capacity' ? 'over_capacity' : 'out_of_range'); // out of reach, or none yet
 
-  // The fix: the building tool of that service, with its coverage map.
-  await issue.getByTestId('issue-action').first().click();
+  // The fix: the building tool of that service, with its coverage map (a place short of funding offers the budget
+  // first: its build button is the one that builds).
+  await issue.getByTestId('issue-action').nth(first.actions.findIndex((a) => a.kind === 'build')).click();
   await expect(panel).toHaveCount(0);
   const after = await snapshot(page);
   // P3-13: the tool of the kind the fix builds (each kind has its own tool), the family's first.

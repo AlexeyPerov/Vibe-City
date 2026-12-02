@@ -46,7 +46,8 @@ import { fundingOf } from './funding.ts';
 import { allocationGrade, centreDistance2, withinRadius } from './service-allocation.ts';
 import { facilityStatus } from './services.ts';
 import { shortageFactor } from './social-field.ts';
-import { consumptionFactor, hasResource, inNetwork, producerSupply, spareCapacity, type Resource } from './utilities.ts';
+import { gridAt, gridSpare } from './power-grid.ts';
+import { consumptionFactor, hasResource, inWaterNetwork, producerSupply, spareCapacity, type Resource } from './utilities.ts';
 import { cityGenerationMilli, wasteCapacities, wastePlants } from './waste.ts';
 
 const FREE = BALANCE.waste.street.freePerBuilding;
@@ -449,10 +450,10 @@ function nextStageLacks(state: GameState, b: Building): boolean {
   return RESOURCES.some((r) => stageRequires(next, r) && lacksFor(state, b, next, r));
 }
 
-/** The resource is missing on the tile of `b`, or the network has less to spare than stage `next` adds. */
+/** The resource is missing on the tile of `b`, or its network (power: its grid) has less to spare than stage `next` adds. */
 function lacksFor(state: GameState, b: Building, next: 2 | 3, r: Resource): boolean {
   if (state.world[r][b.y * state.world.width + b.x] !== 1) return true;
-  return spareCapacity(state, r) < extraConsumption([b], { ...b, level: next }, r, consumptionFactor(state, r));
+  return spareCapacity(state, r, b) < extraConsumption([b], { ...b, level: next }, r, consumptionFactor(state, r));
 }
 
 /**
@@ -547,18 +548,17 @@ function growthHolds(state: GameState): GrowthHolds {
 
 /**
  * Zoned empty lots with road access whose first building waits for a resource alone (`canSpawn` blocks of one
- * resource, `waitingOnlyFor`). Cheap filter first: a lot whose power layer reads 1 and a network with spare power
+ * resource, `waitingOnlyFor`). Cheap filter first: a lot whose power layer reads 1 in a grid with spare power
  * cannot wait for it.
  */
 function waitingLots(state: GameState, lots: GrowthHolds['lots']): void {
   const { world } = state;
   const { zone, building, access, road } = world;
-  const spare = spareCapacity(state, 'power') >= 1;
   for (let i = 0; i < zone.length; i++) {
     const z = zone[i];
     if (z !== ZoneType.R && z !== ZoneType.C && z !== ZoneType.I) continue;
     if (building[i] !== 0 || access[i] !== 1 || road[i] !== 0) continue;
-    if (world.power[i] === 1 && spare) continue;
+    if (world.power[i] === 1 && gridSpare(state, gridAt(state, i)) >= 1) continue;
     const r = waitingOnlyFor(canSpawn(state, i));
     if (!r) continue;
     lots[r].count += 1;
@@ -572,10 +572,16 @@ function waitingLots(state: GameState, lots: GrowthHolds['lots']): void {
  * 1×1 buildings whose upgrade waits for it alone (`waitingOnlyFor`: the monthly "Buildings need power"
  * hint) and 1×1 at the top stage of their density whose next stage lacks it too — a warning when somebody
  * is without, a note when only growth waits. Its fix is the plant or the pump; raising the density comes
- * after, as `density_limit`, once the resource is there. Then the power plants and pumps that do not work:
- * off the network (`inNetwork`, the rule of `recomputeUtilities`) or, for a pump, without power. Civic
+ * after, as `density_limit`, once the resource is there. Then the power plants and pumps that do not work: a plant
+ * without road access (P3-D22), a pump off the road network of water (`inWaterNetwork`, until P4-02) or without
+ * power from its grid. Civic
  * buildings without power or water are `facility_not_working`; buildings without a road `no_road_access`.
  */
+/** Whether a power grid with a working plant is short of demand: a rolling blackout somewhere (P4-01). */
+function inBlackout(state: GameState): boolean {
+  return state.stats.powerGrids.some((g) => g.supply > 0 && g.demand > g.supply);
+}
+
 function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
   const out: CityProblem[] = [];
   const people: Record<Resource, number> = { power: 0, water: 0 };
@@ -601,7 +607,7 @@ function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
         severity: off.count > 0 ? 'warning' : 'info',
         tally,
         actions: [{ kind: 'build', target: PRODUCER[r] }],
-        detail: { without: off.count, waiting: wait.count, denser: dense.count, lots: lots.count, supply, demand, blackout: r === 'power' && supply > 0 && demand > supply ? 1 : 0 },
+        detail: { without: off.count, waiting: wait.count, denser: dense.count, lots: lots.count, supply, demand, blackout: r === 'power' && inBlackout(state) ? 1 : 0 },
       }),
     );
   }
@@ -610,7 +616,7 @@ function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
   for (const b of state.buildings) {
     const makes = producesFor(b.kind);
     if (b.state !== 'active' || makes === null) continue;
-    if (!inNetwork(state.world, b)) stopped.no_road.push(b);
+    if (makes === 'power' ? !hasRoadAccess(state, b) : !inWaterNetwork(state.world, b)) stopped.no_road.push(b);
     else if (makes === 'water' && !hasResource(state.world, b, 'power')) stopped.no_power.push(b);
     // A power plant at 0 % of its own funding makes nothing (P3-10, AP-17).
     else if (producerSupply(state, b, makes) === 0) stopped.unfunded.push(b);
