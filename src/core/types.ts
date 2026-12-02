@@ -76,11 +76,21 @@ export function isZoneDensity(value: unknown): value is ZoneDensity {
 }
 
 /**
- * Power and water buildings of proto-3 (GAME_DESIGN proto-3 §2, §14): four power plants, the water tower
- * and the pump. They produce for the road network they touch (until proto-4's power lines and pipes).
+ * Power and water buildings (GAME_DESIGN proto-3 §2, §14; proto-4 §1): four power plants, the water tower and
+ * the pump, which produce for the networks, and the water treatment plant (proto-4, P4-00), which produces
+ * nothing and cleans the water (P4-04). Until proto-4's lines and pipes (P4-01, P4-02) the producers feed the
+ * road network they touch.
  */
-export type UtilityKind = 'wind_turbine' | 'gas_plant' | 'coal_plant' | 'oil_plant' | 'water_tower' | 'water_pump';
-export const UTILITY_KINDS: readonly UtilityKind[] = ['wind_turbine', 'gas_plant', 'coal_plant', 'oil_plant', 'water_tower', 'water_pump'];
+export type UtilityKind = 'wind_turbine' | 'gas_plant' | 'coal_plant' | 'oil_plant' | 'water_tower' | 'water_pump' | 'water_treatment';
+export const UTILITY_KINDS: readonly UtilityKind[] = [
+  'wind_turbine',
+  'gas_plant',
+  'coal_plant',
+  'oil_plant',
+  'water_tower',
+  'water_pump',
+  'water_treatment',
+];
 
 export function isUtilityKind(value: unknown): value is UtilityKind {
   return typeof value === 'string' && (UTILITY_KINDS as readonly string[]).includes(value);
@@ -165,14 +175,17 @@ export function buildingClassOf(kind: BuildingKind): BuildingClass {
 }
 
 /**
- * Longest side of a building footprint in tiles (proto-3: SC4 sizes 1 : 1, the largest placeable kinds
- * are 4×4; R/C/I are 1×1 or a merged 2×2). Loaders reject anything larger.
+ * Longest side of a building footprint in tiles (SC4 sizes 1 : 1: the water treatment plant is 7×6 since
+ * proto-4, the other placeable kinds at most 4×4; R/C/I are 1×1 or a merged 2×2). Loaders reject anything larger.
  */
-export const MAX_FOOTPRINT_SIDE = 4;
+export const MAX_FOOTPRINT_SIDE = 7;
 
-/** City departments with a funding level (GAME_DESIGN §4.1). Roads, power and water have none. */
-export type Department = 'police' | 'fire' | 'education' | 'health' | 'parks' | 'waste';
-export const DEPARTMENTS: readonly Department[] = ['police', 'fire', 'education', 'health', 'parks', 'waste'];
+/**
+ * City departments with a funding level (GAME_DESIGN proto-2 §4.1, proto-3 §3, proto-4 §5). Power and water
+ * are departments since proto-4 (P4-00, DECISIONS P4-D07: SC4 utility departments, BALANCE §5); roads have none.
+ */
+export type Department = 'police' | 'fire' | 'education' | 'health' | 'parks' | 'waste' | 'power' | 'water';
+export const DEPARTMENTS: readonly Department[] = ['police', 'fire', 'education', 'health', 'parks', 'waste', 'power', 'water'];
 
 export function isDepartment(value: unknown): value is Department {
   return typeof value === 'string' && (DEPARTMENTS as readonly string[]).includes(value);
@@ -185,6 +198,13 @@ export const SERVICE_KINDS: readonly ServiceKind[] = ['police', 'fire', 'educati
 export function isServiceKind(value: unknown): value is ServiceKind {
   return value === 'police' || value === 'fire' || value === 'education' || value === 'health';
 }
+
+/**
+ * Departments that can strike (`economy.strikes`): the four services (proto-3, P3-02) and the utility
+ * departments power, water and waste (proto-4, DECISIONS P4-D02 answer 4а; their rules — P4-05).
+ */
+export type StrikeDepartment = ServiceKind | 'power' | 'water' | 'waste';
+export const STRIKE_DEPARTMENTS: readonly StrikeDepartment[] = [...SERVICE_KINDS, 'power', 'water', 'waste'];
 
 /**
  * Services that cover the city by a strength field (`core/sim/coverage-field.ts`, GAME_DESIGN proto-3
@@ -256,9 +276,16 @@ export type BuildingLevel = 1 | 2 | 3;
 export type StageKey = BuildingLevel | 'big';
 export const STAGE_KEYS: readonly StageKey[] = [1, 2, 3, 'big'];
 export type BuildingState = 'construction' | 'active' | 'abandoned';
-/** Why a building is abandoned (`none` while it is not): ordinary decline (demand, requirements) or a local fire. */
-export type AbandonCause = 'none' | 'decline' | 'fire';
-export const ABANDON_CAUSES: readonly AbandonCause[] = ['none', 'decline', 'fire'];
+/**
+ * Why a building is abandoned (`none` while it is not): ordinary decline (demand, requirements), a local fire,
+ * and since proto-4 (P4-00) the end of a power plant's life (`explosion`, P4-03) or a pipe burst's sinkhole
+ * (`sinkhole`, P4-05). Only R/C/I decline or burn; any other building is abandoned only as a ruin — exploded or
+ * sunk (DECISIONS P4-D02 answers 2б and 3в).
+ */
+export type AbandonCause = 'none' | 'decline' | 'fire' | 'explosion' | 'sinkhole';
+export const ABANDON_CAUSES: readonly AbandonCause[] = ['none', 'decline', 'fire', 'explosion', 'sinkhole'];
+/** Causes a building other than R/C/I may be abandoned with: a ruin (proto-4). */
+export const RUIN_CAUSES: readonly AbandonCause[] = ['explosion', 'sinkhole'];
 
 /** Map sizes offered by the new-game dialog and `?size=`. */
 export type MapSize = 32 | 64 | 128;

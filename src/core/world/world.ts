@@ -12,6 +12,16 @@ export const LAYER_TYPES = {
   tree: Uint8Array,
   /** Proto-2: `DensityCode` of R/C/I tiles, 0 (`none`) everywhere else (density.ts keeps it in step with `zone`). */
   density: Uint8Array,
+  /**
+   * Proto-4 (P4-00): 1 on a power line tile (`PowerLineCode`), 0 elsewhere. A line lies only on land without a road,
+   * building or zone (DECISIONS P4-D05); its rules come with P4-01.
+   */
+  powerLine: Uint8Array,
+  /**
+   * Proto-4 (P4-00): the underground pipe layer (`PipeCode`) — 0 none, 1 a pipe, 2 a broken pipe (P4-05). Pipes lie
+   * under anything (DECISIONS P4-D06); their rules come with P4-02.
+   */
+  pipe: Uint8Array,
   // Derived layers (still saved, D-13).
   roadMask: Uint8Array,
   roadNet: Uint16Array,
@@ -27,6 +37,11 @@ export type LayerName = keyof typeof LAYER_TYPES;
 export const LAYER_NAMES = Object.keys(LAYER_TYPES) as LayerName[];
 /** Layers proto-2 added: a v1 save has none of them (the v1 → v2 migration derives them, persistence/v1-to-v2.ts). */
 export const PROTO2_LAYERS: readonly LayerName[] = ['density'];
+
+/** Values of the `powerLine` layer. */
+export const PowerLineCode = { None: 0, Line: 1 } as const;
+/** Values of the `pipe` layer: no pipe, a pipe, a broken pipe (a burst, P4-05). */
+export const PipeCode = { None: 0, Pipe: 1, Broken: 2 } as const;
 
 export type World = { readonly width: number; readonly height: number } & {
   readonly [K in LayerName]: InstanceType<(typeof LAYER_TYPES)[K]>;

@@ -48,7 +48,7 @@ const serviceBuilding: Record<ServiceKind, [string, string]> = {
 };
 /** What a service's demand counts (police and fire: the strength of their field, no places since P3-05, P3-06). */
 const serviceUnits: Record<ServiceKind, string> = { police: 'strength', fire: 'strength', education: 'pupils', health: 'patients' };
-const departmentNames: Record<Department, string> = { police: 'Police', fire: 'Fire', education: 'Education', health: 'Health', parks: 'Parks', waste: 'Waste' };
+const departmentNames: Record<Department, string> = { police: 'Police', fire: 'Fire', education: 'Education', health: 'Health', parks: 'Parks', waste: 'Waste', power: 'Power', water: 'Water' };
 
 const kindNames: Record<BuildingKind, string> = {
   R: 'a home',

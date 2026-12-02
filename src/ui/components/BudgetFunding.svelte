@@ -25,7 +25,8 @@
   const snap = $derived(snapshot.current);
   const t = en.budget;
   const { min, step } = BALANCE.funding;
-  const FIXED = ['roads', 'power', 'water', 'ordinances', 'loanInterest'] as const;
+  // Lines without a funding slider: power and water have their departments since proto-4 (P4-00).
+  const FIXED = ['roads', 'ordinances', 'loanInterest'] as const;
   const ICONS: Record<Department, IconName> = {
     police: 'police',
     fire: 'fire',
@@ -33,6 +34,8 @@
     health: 'hospital',
     parks: 'park',
     waste: 'waste',
+    power: 'power',
+    water: 'water',
   };
 
   /** A level the player is dragging or has just set while the command waits for the next tick. */

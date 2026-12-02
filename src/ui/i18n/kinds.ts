@@ -40,6 +40,7 @@ const NAMES: Readonly<Record<PlaceableKind, KindName>> = {
   oil_plant: { one: 'oil power plant', many: 'oil power plants', article: 'an', short: 'Oil' },
   water_tower: { one: 'water tower', many: 'water towers', article: 'a', short: 'Tower' },
   water_pump: { one: 'water pump', many: 'water pumps', article: 'a', short: 'Pump' },
+  water_treatment: { one: 'water treatment plant', many: 'water treatment plants', article: 'a', short: 'Treatment' },
   recycling_center: { one: 'recycling center', many: 'recycling centers', article: 'a', short: 'Recycling' },
   waste_to_energy: { one: 'waste-to-energy plant', many: 'waste-to-energy plants', article: 'a', short: 'Waste-to-energy' },
 };

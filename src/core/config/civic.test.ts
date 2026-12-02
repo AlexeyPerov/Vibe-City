@@ -44,6 +44,8 @@ const GAME_DESIGN_TABLE: Readonly<Record<PlaceableKind, readonly [number, number
   oil_plant: [4, 4, 17000, 600],
   water_tower: [1, 1, 150, 50],
   water_pump: [1, 1, 1400, 350],
+  // GAME_DESIGN proto-4 §1 (BALANCE §15 P).
+  water_treatment: [7, 6, 15000, 350],
   recycling_center: [3, 2, 5000, 350],
   waste_to_energy: [4, 4, 25000, 1000],
 };
@@ -51,7 +53,7 @@ const GAME_DESIGN_TABLE: Readonly<Record<PlaceableKind, readonly [number, number
 describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
   it('has one record for every utility and civic kind, none for R/C/I', () => {
     expect([...PLACEABLE_KINDS].sort()).toEqual([...UTILITY_KINDS, ...CIVIC_KINDS].sort());
-    expect(PLACEABLE_KINDS).toHaveLength(25);
+    expect(PLACEABLE_KINDS).toHaveLength(26); // proto-4 added the water treatment plant (P4-00)
     for (const kind of PLACEABLE_KINDS) expect(placeableSpec(kind).kind).toBe(kind);
     for (const zone of ['R', 'C', 'I', 'landfill', 'power_plant', 'school', 'hospital', 'incinerator']) expect(catalogSpec(zone)).toBeNull();
   });
@@ -91,9 +93,11 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
     for (const kind of UTILITY_KINDS) {
       const s = placeableSpec(kind);
       expect(s.class).toBe('utility');
-      expect(s.department).toBeNull();
+      // Power and water are departments since proto-4 (P4-00, DECISIONS P4-D07).
+      expect(s.department).toBe(s.role);
       expect(s.expenseLine).toBe(s.role);
-      expect(s.output?.resource).toBe(s.role);
+      // Every utility produces its resource, but the water treatment plant, which cleans water (P4-04).
+      expect(s.output?.resource ?? null).toBe(kind === 'water_treatment' ? null : s.role);
     }
     for (const kind of CIVIC_KINDS) {
       const s = placeableSpec(kind);
@@ -104,7 +108,7 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
       // Police, fire, schools and health work without a road (P3-05–P3-07); every other civic kind needs one.
       expect(s.needs.road).toBe(s.service === null);
     }
-    expect(DEPARTMENTS.flatMap(kindsOfDepartment).sort()).toEqual([...CIVIC_KINDS].sort());
+    expect(DEPARTMENTS.flatMap(kindsOfDepartment).sort()).toEqual([...CIVIC_KINDS].sort()); // civic kinds only: utilities are in power and water
     expect(kindsOfRole('parks')).toEqual(['lawn', 'park', 'playground', 'square', 'green', 'plaza', 'large_park', 'large_plaza']);
     expect(kindsOfDepartment('waste')).toEqual(['recycling_center', 'waste_to_energy']);
     expect(utilityKindsOf('power')).toEqual(['wind_turbine', 'gas_plant', 'coal_plant', 'oil_plant']);
@@ -196,14 +200,20 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
         continue;
       }
       if (s.role === 'waste') continue; // they draw water without needing it (P3-09)
+      if (kind === 'water_treatment') {
+        // It needs power, draws water when watered and does not need it (BALANCE §15 P: pipes it does not need).
+        expect(s.needs, kind).toEqual({ road: true, power: true, water: false });
+        expect([s.powerUse, s.waterUse]).toEqual([50, 100]);
+        continue;
+      }
       expect(s.needs.power, kind).toBe(s.powerUse > 0);
       expect(s.needs.water, kind).toBe(s.waterUse > 0);
     }
     for (const kind of [...kindsOfRole('parks'), ...utilityKindsOf('power')]) expect(placeableSpec(kind).needs).toEqual({ road: true, power: false, water: false });
     for (const kind of utilityKindsOf('water')) expect(placeableSpec(kind).needs).toEqual({ road: true, power: true, water: false });
-    // Sources of air (P3-08): the plants that burn fuel, the pump, the waste plants; parks clean.
+    // Sources of air (P3-08): the plants that burn fuel, the pump, the waste plants, the treatment plant (1 / 3, P4-00); parks clean.
     const sources = PLACEABLE_KINDS.filter((k) => (placeableSpec(k).air?.strength ?? 0) > 0);
-    expect(sources.sort()).toEqual(['coal_plant', 'gas_plant', 'oil_plant', 'recycling_center', 'waste_to_energy', 'water_pump']);
+    expect(sources.sort()).toEqual(['coal_plant', 'gas_plant', 'oil_plant', 'recycling_center', 'waste_to_energy', 'water_pump', 'water_treatment']);
     const cleaners = PLACEABLE_KINDS.filter((k) => (placeableSpec(k).air?.strength ?? 0) < 0);
     expect(cleaners.sort()).toEqual(['green', 'large_park', 'lawn', 'park', 'playground']);
   });

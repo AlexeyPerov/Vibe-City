@@ -67,8 +67,8 @@ describe('building classification (P2-00)', () => {
     expect(isZoneDensity('none')).toBe(false);
   });
 
-  it('six departments, four of them services', () => {
-    expect(DEPARTMENTS).toEqual(['police', 'fire', 'education', 'health', 'parks', 'waste']);
+  it('eight departments (power and water since proto-4, P4-00), four of them services', () => {
+    expect(DEPARTMENTS).toEqual(['police', 'fire', 'education', 'health', 'parks', 'waste', 'power', 'water']);
     expect(SERVICE_KINDS.every((s) => (DEPARTMENTS as readonly string[]).includes(s))).toBe(true);
     expect(SERVICE_KINDS.every(isServiceKind)).toBe(true);
     for (const bad of ['parks', 'waste', 'roads', '', null]) expect(isServiceKind(bad), String(bad)).toBe(false);

@@ -119,6 +119,7 @@ describe('stage keys and defaulted fields (P2-00, P3-00)', () => {
       funding: BALANCE.buildingFunding.default,
       fleetFunding: BALANCE.buildingFunding.default,
       output: 0,
+      wear: 0,
     });
     for (const b of s.buildings) expect(buildingFieldsIssue(b)).toBeNull();
   });

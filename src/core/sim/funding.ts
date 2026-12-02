@@ -2,8 +2,12 @@
 // at. Department funding (`economy.funding`, 0–120 %, parks 0–100 %) is the level `setFunding` last gave
 // the department and all its buildings; police, fire, schools, health and power plants (and the
 // waste-to-energy plant) keep a funding of their own (`Building.funding`), schools and health a second one
-// for buses or ambulances (`fleetFunding`). Everything else — parks, recycling, landfills — follows its
-// department; water buildings have no funding (100 %).
+// for buses or ambulances (`fleetFunding`). Everything else — parks, recycling, landfills and, since proto-4
+// (P4-00, DECISIONS P4-D07), water buildings — follows its department. Power plants belong to the `power`
+// department since proto-4: its slider sets them all, as for police (P3-D14).
+//
+// AP-37 (P4-00): the output of water pumps and towers follows the `output` curve of the water department's
+// level, as a power plant's follows its own funding — linear below 100 %, no more above.
 //
 // The curves (`fundingEffect`, AP-17) are pure and shared: the services, the coverage field (P3-05), the
 // places of schools and health (P3-07) and the station output (P3-10) call them, previews too. Below 100 %
@@ -13,7 +17,7 @@
 import { BALANCE } from '../config/balance.ts';
 import { catalogSpec, placeableSpec } from '../config/civic.ts';
 import type { FundingLevels, GameState } from '../state.ts';
-import type { BuildingKind, Department, PlaceableKind, ServiceKind } from '../types.ts';
+import { DEPARTMENTS, type BuildingKind, type Department, type PlaceableKind, type ServiceKind } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 
 /** A curve of `BALANCE.fundingCurves`: police and fire strength and radius, places, bus or ambulance radius, station output. */
@@ -55,6 +59,7 @@ export function fundingCurveOf(kind: PlaceableKind, part: FundingPart = 'staff')
     case 'health':
       return 'places';
     case 'power':
+    case 'water':
       return 'output';
     default:
       return null;
@@ -89,8 +94,8 @@ export function hasFleet(kind: BuildingKind | string): boolean {
 }
 
 /**
- * The (staff) funding a building works and pays at: its own when its kind has one, else its department's;
- * 100 for a kind with neither (water buildings, R/C/I).
+ * The (staff) funding a building works and pays at: its own when its kind has one, else its department's
+ * (water buildings since proto-4, P4-00); 100 for R/C/I.
  */
 export function fundingOf(state: GameState, b: Pick<Building, 'kind' | 'funding'>): number {
   const spec = catalogSpec(b.kind);
@@ -101,8 +106,9 @@ export function fundingOf(state: GameState, b: Pick<Building, 'kind' | 'funding'
 
 /**
  * Funding a new building of `kind` starts with (DECISIONS P3-D14): the level of its department — what
- * `setFunding` last set — for both staff and fleet; `buildingFunding.default` (100) for a power plant
- * and for kinds without funding of their own (their records keep the neutral value, P3-D12).
+ * `setFunding` last set — for both staff and fleet; `buildingFunding.default` (100) for kinds without
+ * funding of their own (their records keep the neutral value, P3-D12). A power plant takes the level of the
+ * `power` department since proto-4 (P4-00, DECISIONS P4-D13): in proto-3 it had no department and started at 100.
  */
 export function initialFunding(funding: Readonly<FundingLevels>, kind: BuildingKind): { funding: number; fleetFunding: number } {
   const spec = catalogSpec(kind);
@@ -152,7 +158,7 @@ export function strikeFactor(state: GameState, service: ServiceKind): number {
 }
 
 /**
- * A fingerprint of every funding level of the city — the six departments and each building's own staff
+ * A fingerprint of every funding level of the city — the eight departments and each building's own staff
  * and fleet funding — for readers that cache what funding changes (markers, maps, HUD details). A funding
  * command changes no tile (no world change, P2-08), so they compare this instead. O(buildings).
  */
@@ -162,5 +168,5 @@ export function fundingKey(state: GameState): string {
   for (const b of state.buildings) {
     if (b.funding !== 100 || b.fleetFunding !== 100) own = (Math.imul(own, 31) + b.id * 1009 + b.funding * 7 + b.fleetFunding) | 0;
   }
-  return `${f.police},${f.fire},${f.education},${f.health},${f.parks},${f.waste}|${own}`;
+  return `${DEPARTMENTS.map((d) => f[d]).join(',')}|${own}`;
 }

@@ -2,13 +2,15 @@
 // Systems never hard-code balance values: they read them from BALANCE.
 // Stage tables use keys 1/2/3 for 1×1 buildings and `big` for merged 2×2 buildings.
 // The proto-2 systems keep their starting numbers in balance-proto2.ts and proto-3 its SC4 numbers in
-// balance-proto3.ts, spread in at the end in that order (a proto-3 key overrides a proto-2 one).
+// balance-proto3.ts and proto-4 its network numbers in balance-proto4.ts, spread in at the end in that order
+// (a later stage's key overrides an earlier one).
 // The numbers here (map, calendar, stage capacities, notification thresholds) are the first prototype's
 // (specs/first-proto GAME_DESIGN, tuned by its T16 balance run), not SimCity 4 numbers: SC4 has no stages or
 // fixed calendar, and the proto-3 review (P3-15, K18) kept them as they are. Stage capacities: first-proto GAME_DESIGN §6.
 
 import { PROTO2_BALANCE } from './balance-proto2.ts';
 import { PROTO3_BALANCE } from './balance-proto3.ts';
+import { PROTO4_BALANCE } from './balance-proto4.ts';
 
 export const BALANCE = {
   // Map generation of the first prototype (GAME_DESIGN first-proto §2): sizes, tree cover, the one highway.
@@ -163,6 +165,7 @@ export const BALANCE = {
 
   ...PROTO2_BALANCE,
   ...PROTO3_BALANCE,
+  ...PROTO4_BALANCE,
 } as const;
 
 export type Balance = typeof BALANCE;

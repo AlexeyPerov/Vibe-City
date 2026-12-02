@@ -32,6 +32,8 @@ const KIND_ICONS: Record<PlaceableKind, IconName> = {
   oil_plant: 'oilPlant',
   water_tower: 'waterTower',
   water_pump: 'waterPump',
+  // Its own icon comes with the palette entry (P4-04, P4-07); the family's until then.
+  water_treatment: 'water',
   recycling_center: 'recycling',
   waste_to_energy: 'incinerator',
 };

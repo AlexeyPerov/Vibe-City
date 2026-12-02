@@ -1,6 +1,6 @@
 import { BALANCE } from '../config/balance.ts';
 import { describe, expect, it } from 'vitest';
-import { placeableSpec } from '../config/civic.ts';
+import { catalogSpec, placeableSpec } from '../config/civic.ts';
 import { hashState } from '../hash.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlant } from '../rules/test-helpers.ts';
 import { fundingMax, type GameState } from '../state.ts';
@@ -11,7 +11,7 @@ import { operatingExpenses } from './finance.ts';
 import { workingParks } from './parks.ts';
 import { coverageSources } from './coverage-field.ts';
 import { allocateServices, facilityStatus } from './services.ts';
-import { recomputeUtilities } from './utilities.ts';
+import { producerSupply, recomputeUtilities } from './utilities.ts';
 import { wasteCapacities, wastePlants } from './waste.ts';
 
 const ROW = HIGHWAY_ROW + 1;
@@ -63,6 +63,11 @@ function actual(state: GameState, d: Department): { upkeep: number; working: num
     // Units a month it can collect: burning and landfill intake (P3-09: recycling lowers generation instead).
     return { upkeep, working: wastePlants(state).filter((p) => p.working).length, capacity: c.incineration + c.intake };
   }
+  if (d === 'power' || d === 'water') {
+    // Proto-4 (P4-00): what the finished plants or water buildings give a month at their funding (`producerSupply`).
+    const supplies = state.buildings.filter((b) => catalogSpec(b.kind)?.department === d && b.state === 'active').map((b) => producerSupply(state, b, d));
+    return { upkeep, working: supplies.filter((x) => x > 0).length, capacity: supplies.reduce((n, x) => n + x, 0) };
+  }
   return { upkeep, working: workingParks(state).length, capacity: null };
 }
 
@@ -107,7 +112,7 @@ describe('departmentEffect (P2-10 funding preview)', () => {
     for (const d of DEPARTMENTS) for (let level = 0; level <= fundingMax(d); level += 5) departmentEffect(state, d, level);
     expect(hashState(state)).toBe(before);
     expect(state.economy.funding).toBe(funding);
-    expect(funding).toEqual({ police: 100, fire: 100, education: 100, health: 100, parks: 100, waste: 100 });
+    expect(funding).toEqual({ police: 100, fire: 100, education: 100, health: 100, parks: 100, waste: 100, power: 100, water: 100 });
     expect(withFunding(state, 'police', 100)).toBe(state);
     expect(withFunding(state, 'police', 40).economy.funding.police).toBe(40);
     expect(() => departmentEffect(state, 'police', 42)).toThrow(RangeError);

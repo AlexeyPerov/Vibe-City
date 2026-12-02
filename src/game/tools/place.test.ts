@@ -29,7 +29,7 @@ const PLACE_TOOL_KINDS = Object.entries(PLACED_KIND) as [ToolId, NonNullable<(ty
 
 describe('civic placement tools (P2-09)', () => {
   it('every catalog kind (P3-13): the catalog footprint at the cursor, the reach frame, and the release charges the previewed price', () => {
-    expect(PLACE_TOOL_KINDS).toHaveLength(25);
+    expect(PLACE_TOOL_KINDS).toHaveLength(26); // with the water treatment plant (P4-00)
     for (const [id, kind] of PLACE_TOOL_KINDS) {
       const state = blankGame({ funds: 100_000 });
       const spec = placeableSpec(kind);

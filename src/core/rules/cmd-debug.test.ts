@@ -26,13 +26,20 @@ describe('debugSpawnBuilding', () => {
     expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'water_pump', x: 0, y: 0 })).toMatchObject({ w: 1, h: 1, level: 1 });
   });
 
-  it('spawns civic buildings at their catalog size (P3-12: the showcase of every kind), never abandoned', () => {
+  it('spawns civic buildings at their catalog size (P3-12: the showcase of every kind); abandoned only as a ruin (P4-00)', () => {
     for (const kind of CIVIC_KINDS) {
       const { w, h } = placeableSpec(kind);
       expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind, x: 0, y: 0 }), kind).toMatchObject({ w, h, level: 1, state: 'active' });
     }
-    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'clinic', x: 0, y: 0, state: 'abandoned' })).toBe('a civic building is never abandoned');
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'clinic', x: 0, y: 0, state: 'abandoned' })).toMatchObject({ state: 'abandoned' });
     const state = blankGame();
+    // A ruin: sunk (any kind) or exploded (a kind that explodes) — the only causes a placed kind is abandoned with.
+    expect(run(state, spawn({ kind: 'clinic', x: 2, y: HIGHWAY_ROW + 3, state: 'abandoned' })).result.ok).toBe(true);
+    expect(run(state, spawn({ kind: 'coal_plant', x: 20, y: HIGHWAY_ROW + 3, state: 'abandoned' })).result.ok).toBe(true);
+    expect(state.buildings.map((b) => [b.kind, b.abandonCause])).toEqual([
+      ['clinic', 'sinkhole'],
+      ['coal_plant', 'explosion'],
+    ]);
     const { result } = run(state, spawn({ kind: 'police_station', x: 10, y: HIGHWAY_ROW + 1 }));
     expect(result.ok).toBe(true);
     const b = state.buildings.find((x) => x.kind === 'police_station')!;

@@ -64,6 +64,8 @@ export const setFunding: CommandHandler<CommandOf<'setFunding'>> = {
     applyDepartmentFunding(state, cmd.department, cmd.level);
     // The park effect follows funding at once (P2-02 keeps it in desirability, which growth reads).
     if (moved && cmd.department === 'parks' && fundingMovesParks(state)) refreshParkEffect(state, ctx);
+    // The output of power plants and water buildings follows their funding (P3-10, AP-37): the networks change at once.
+    if (moved && (cmd.department === 'power' || cmd.department === 'water')) recomputeUtilities(state, ctx.changes.dirty);
   },
 };
 

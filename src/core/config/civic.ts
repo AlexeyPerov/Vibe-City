@@ -1,9 +1,10 @@
-// Catalog of the buildings the player places (ARCHITECTURE proto-3 §1, GAME_DESIGN proto-3 §2): six
-// utilities (four power plants, the water tower and the pump) and nineteen civic kinds (three police
+// Catalog of the buildings the player places (ARCHITECTURE proto-3 §1, GAME_DESIGN proto-3 §2, proto-4 §1): seven
+// utilities (four power plants, the water tower, the pump and — since proto-4 — the water treatment plant) and nineteen civic kinds (three police
 // buildings, two fire stations, two schools, two health buildings, eight parks, recycling and the
 // waste-to-energy plant). One record per kind — footprint, price, upkeep and its budget line, department,
 // the SC4 numbers of its role (strength and radius, places, output, air, park effect, flammability) — built
-// from `BALANCE.catalog` (balance-proto3.ts). Commands, preview, inspector, upkeep and the forecast all read
+// from `BALANCE.catalog` (balance-proto3.ts) and the proto-4 additions (`BALANCE.treatment`, `BALANCE.stations`:
+// life, explosion, water pollution — balance-proto4.ts; DECISIONS proto-4 P4-D13). Commands, preview, inspector, upkeep and the forecast all read
 // it, so they cannot disagree. Several kinds share a service: ask `kindsOf(service)`, never "the" kind.
 //
 // Until their proto-3 owners rewrite the systems, the proto-2 rules read the record's bridge fields
@@ -14,6 +15,7 @@
 // R/C/I are not here: they grow, and their numbers are the stage tables of `BALANCE.buildings`.
 
 import type { AirSource, CoverageNumbers, ParkEffect, ParkNumbers, PlacesNumbers, StationNumbers } from './balance-proto3.ts';
+import type { WaterSource } from './balance-proto4.ts';
 import {
   CIVIC_KINDS,
   isCivicKind,
@@ -73,7 +75,10 @@ export interface PlaceableSpec {
   demolishCost: number;
   /** Budget line that pays the upkeep. */
   expenseLine: ExpenseLine;
-  /** Department whose funding scales upkeep and capacity; `null` for utilities. */
+  /**
+   * Department whose funding scales upkeep and capacity: its role (power plants `power`, water buildings `water`
+   * since proto-4, P4-00, DECISIONS P4-D07; the waste-to-energy plant `waste`). Never `null` since proto-4.
+   */
   department: Department | null;
   /** Has its own funding 0–120 % (`Building.funding`): police, fire, schools, health and power plants (GAME_DESIGN §3). */
   buildingFunding: boolean;
@@ -102,6 +107,15 @@ export interface PlaceableSpec {
   parkEffect: { res: ParkEffect; com: ParkEffect } | null;
   /** SC4 power (MWh) and water (m³) it consumes a month. */
   consumption: { power: number; water: number };
+  /**
+   * SC4 water pollution: strength on the footprint, at the edge of the radius, radius from its edge (P4-00;
+   * effect — P4-04); negative: the treatment plant cleans the water; `null` when SC4 gives none.
+   */
+  waterPollution: WaterSource | null;
+  /** SC4 life expectancy in years at full funding (plants and water buildings, P4-00; wear — P4-03); `null`: it does not wear. */
+  life: number | null;
+  /** Explodes at the end of its life (power plants and the waste-to-energy plant, not the wind turbine); others stop. */
+  explodes: boolean;
   /** The service it provides (police, fire, education, health), if any. */
   service: ServiceKind | null;
 
@@ -159,7 +173,11 @@ interface Common {
  * need neither (P3-05, P3-06: they work without them and show what they lack).
  */
 function base(n: Common, needs: PlaceableSpec['needs'], buildDays: number, draws: { power: boolean; water: boolean } = needs): PlaceableSpec {
-  const department: Department | null = n.role === 'power' || n.role === 'water' ? null : n.role;
+  // Every role is a department since proto-4: power and water too (P4-00, DECISIONS P4-D07).
+  const department: Department = n.role;
+  const ST = BALANCE.stations;
+  const life = (ST.life as Readonly<Record<string, number>>)[n.kind] ?? null;
+  const water = (ST.water as Readonly<Record<string, WaterSource>>)[n.kind];
   return {
     kind: n.kind,
     class: isUtilityKind(n.kind) ? 'utility' : 'civic',
@@ -169,7 +187,7 @@ function base(n: Common, needs: PlaceableSpec['needs'], buildDays: number, draws
     cost: n.cost,
     upkeep: n.upkeep,
     demolishCost: n.demolish,
-    expenseLine: department ?? (n.role === 'power' ? 'power' : 'water'),
+    expenseLine: department,
     department,
     buildingFunding: false,
     fleetShare: 0,
@@ -182,6 +200,9 @@ function base(n: Common, needs: PlaceableSpec['needs'], buildDays: number, draws
     air: null,
     parkEffect: null,
     consumption: { power: n.power, water: n.water },
+    waterPollution: water && water.strength !== 0 ? { ...water } : null,
+    life,
+    explodes: (ST.explodes as readonly string[]).includes(n.kind),
     service: null,
     buildDays,
     needs,
@@ -276,6 +297,14 @@ function stationSpecs(): PlaceableSpec[] {
       capacity: n.output,
     });
   }
+  // The water treatment plant (proto-4, P4-00): a water building with no output that needs power (BALANCE §15 P:
+  // it uses 50 MWh, pipes it does not need) and a road like every station (P3-D22); it draws water when it is
+  // watered, like the services. Its effect on the water comes with P4-04.
+  const { water_treatment: treatment } = BALANCE.treatment;
+  out.push({
+    ...base({ ...treatment, kind: 'water_treatment', role: 'water' }, NEEDS_POWER, BR.buildDays.water, DRAWS_ALL),
+    air: nonzeroAir(treatment.air),
+  });
   const { recycling_center: recycling, waste_to_energy: wte } = CAT.waste;
   const S = BALANCE.sanitation;
   // P3-09: waste buildings other than the landfill stop without power (BALANCE §14 P, research 04 «Водные и мусорные
@@ -336,7 +365,7 @@ export function serviceOfKind(kind: BuildingKind | string): ServiceKind | null {
   return catalogSpec(kind)?.service ?? null;
 }
 
-/** Kinds that produce power or water for the road network: utilities with an output. */
+/** Kinds that produce power or water for the networks: utilities with an output (not the treatment plant). */
 export function producesFor(kind: BuildingKind | string): 'power' | 'water' | null {
   return isUtilityKind(kind) ? (CATALOG[kind].output?.resource ?? null) : null;
 }

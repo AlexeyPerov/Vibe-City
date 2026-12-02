@@ -78,15 +78,21 @@ export function denseCity(target = 3000): GameState {
       const kind = utility ? 'water_pump' : (['R', 'C', 'I'] as const)[nextInt(rng, 3)]!;
       if (!utility) setZone(world, i, ZoneType[kind as 'R' | 'C' | 'I'], 'high');
       const bornAt = nextInt(rng, state.tick);
+      // Drawn in the order of the fields, as before proto-4: the same city.
+      const level = utility ? 1 : ((1 + nextInt(rng, 3)) as BuildingLevel);
+      const variant = utility ? nextU32(rng) : nextInt(rng, 16);
+      const kindState = states[nextInt(rng, states.length)]!;
       addBuilding(state, {
         kind,
         x,
         y,
         w: 1,
         h: 1,
-        level: utility ? 1 : ((1 + nextInt(rng, 3)) as BuildingLevel),
-        variant: utility ? nextU32(rng) : nextInt(rng, 16),
-        state: states[nextInt(rng, states.length)]!,
+        level,
+        variant,
+        state: kindState,
+        // A placed kind is abandoned only as a ruin (proto-4, P4-00): a sunk pump.
+        ...(utility && kindState === 'abandoned' ? { abandonCause: 'sinkhole' as const } : {}),
         readyAt: bornAt + 30,
         bornAt,
         troubleMonths: nextInt(rng, 3),

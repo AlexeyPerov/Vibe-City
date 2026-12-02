@@ -56,8 +56,13 @@ const FIRST_KIND: Readonly<Record<Exclude<ToolFamily, 'waste'>, Parameters<typeo
   water: DEFAULT_WATER_KIND,
 };
 
+/** Kinds in the catalog but not in a palette yet: the water treatment plant cleans water from P4-04, which adds it. */
+const NOT_IN_PALETTE: ReadonlySet<string> = new Set(['water_treatment']);
+
 function familyTools(id: ToolFamily): ToolId[] {
-  const kinds = kindsOfRole(id).map(placeToolOf);
+  const kinds = kindsOfRole(id)
+    .filter((k) => !NOT_IN_PALETTE.has(k))
+    .map(placeToolOf);
   // Waste: the landfill zone first, then its plants.
   return id === 'waste' ? ['landfill', ...kinds] : kinds;
 }

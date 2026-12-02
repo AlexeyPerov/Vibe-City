@@ -1,7 +1,7 @@
 // Save fixtures keep their hashes (fixtures/saves/README.md), and the quick recipes still grow the
 // same cities: optimisations of the simulation must not change what it computes (T19). A balance
 // change legitimately breaks this — rerun the recipes from the README and update the hashes.
-// Since P3-00 every fixture is a v3 file (the only version the game reads, DECISIONS proto-3 P3-D02):
+// Since P4-00 every fixture is a v4 file (the only version the game reads, DECISIONS proto-3 P3-D02, proto-4 P4-D03):
 // the autoplayer cities by their recipes, e2e-town-32 by its commands; the golden v1 saves are gone.
 
 import { readFileSync } from 'node:fs';
@@ -29,15 +29,17 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * of their centre, working without a road, power and water, P3-D19; P3-08: SC4 growth, P3-D20; P3-09: SC4 waste —
  * landfills of 300 a tile in 2×2 blocks with a NIMBY of 32 tiles, P3-D21); P3-11 re-saved them with the same cities
  * (the hotspot notification's cooldown slot is new state); P3-15 regrew them with the proto-3 player (every kind,
- * building funding, loans, ordinances) and the tuned income (AP-01), `e2e-fire` with a fire hotspot.
+ * building funding, loans, ordinances) and the tuned income (AP-01), `e2e-fire` with a fire hotspot. P4-00 re-saved
+ * them in the v4 format (power line and pipe layers, wear, the power and water departments, utility strikes) by the
+ * same recipes: the proto-3 rules, the same cities, new hashes (the new zero fields are hashed).
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: '0b1dd34895f6251f' },
-  'stress-64': { hash: '87d264e7d18cebfb' },
-  'stress-128': { hash: 'f037bd47c6fe3310' },
-  'e2e-start': { hash: '6bf32b606b15c082' },
-  'e2e-fire': { hash: '046b8170f76dde7a' },
-  'e2e-town-32': { hash: '0ec57bbd5bfcf9b4' },
+  'demo-64': { hash: 'd8a04adf489a20dc' },
+  'stress-64': { hash: 'd26e138b6ab0ddae' },
+  'stress-128': { hash: 'f3a8ca427838fe64' },
+  'e2e-start': { hash: '3ff71ad26d5dc2cc' },
+  'e2e-fire': { hash: '9f03abe87c6ca44b' },
+  'e2e-town-32': { hash: '7b8d7d75489bbd76' },
 };
 
 /** The README recipes that take a second or two (stress-128 takes ~5 s and is left to the CLI). */
@@ -53,9 +55,9 @@ const load = (name: string) => deserialize(parseSaveText(read(`${name}.json`)));
 
 describe('save fixtures', () => {
   for (const [name, f] of Object.entries(FIXTURES)) {
-    it(`${name} is a v3 file and loads with hash ${f.hash}`, () => {
+    it(`${name} is a v4 file and loads with hash ${f.hash}`, () => {
       const data = parseSaveText(read(`${name}.json`)) as { version: number; state: { version: number } };
-      expect([data.version, data.state.version]).toEqual([3, 3]);
+      expect([data.version, data.state.version]).toEqual([4, 4]);
       const state = deserialize(data);
       expect(hashState(state)).toBe(f.hash);
       expect(stateIssue(state)).toBeNull();

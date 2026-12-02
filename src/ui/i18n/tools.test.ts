@@ -5,7 +5,7 @@ import { PLACEABLE_KINDS } from '../../core/config/civic.ts';
 import { en } from './en.ts';
 import { kindShort } from './kinds.ts';
 
-const full = { police: 100, fire: 100, education: 100, health: 100, parks: 100, waste: 100 };
+const full = { police: 100, fire: 100, education: 100, health: 100, parks: 100, waste: 100, power: 100, water: 100 };
 
 describe('build tool texts (P2-09)', () => {
   it('every tool and family has a name, a price line and a hint', () => {
@@ -30,7 +30,7 @@ describe('build tool texts (P2-09)', () => {
     expect(en.tools.familyHints.power).toBe('Wind turbine, gas power plant, coal power plant or oil power plant');
     expect(en.tools.familyCosts.police).toBe('$80–$800, plus upkeep');
     expect(en.tools.paletteLabel('Coal power plant', placeableTerms('coal_plant', full), null, en.tools.placementAir('coal_plant'))).toBe(
-      'Coal power plant (4×4): $10,000, +$250/month upkeep at 100% funding. Air pollution +200 on its tiles, fading out at 16 tiles',
+      'Coal power plant (4×4): $10,000, +$250/month upkeep at 100% power funding. Air pollution +200 on its tiles, fading out at 16 tiles',
     );
   });
 
@@ -47,10 +47,11 @@ describe('build tool texts (P2-09)', () => {
     expect(en.tools.placementEffect(placeableTerms('playground', full))).toBe(
       'Lifts homes +60 fading out at 15 tiles (all parks together: homes +24, shops +20 at most)',
     );
-    // A power plant at the 100 % of its own funding it starts with; its output in MWh a month (P3-10); water has no funding.
-    expect(en.tools.placementUpkeep(placeableTerms('coal_plant', full))).toBe('+$250/month upkeep at 100% funding');
+    // A power plant starts at the level of the power department (P4-00); its output in MWh a month (P3-10); water buildings
+    // follow the water department (P4-00).
+    expect(en.tools.placementUpkeep(placeableTerms('coal_plant', full))).toBe('+$250/month upkeep at 100% power funding');
     expect(en.tools.placementEffect(placeableTerms('coal_plant', full))).toBe('6,000 MWh a month along connected roads');
-    expect(en.tools.placementUpkeep(placeableTerms('water_pump', full))).toBe('+$350/month upkeep');
+    expect(en.tools.placementUpkeep(placeableTerms('water_pump', full))).toBe('+$350/month upkeep at 100% water funding');
     expect(en.tools.placementEffect(placeableTerms('water_pump', full))).toBe('20,000 m³ of water a month along connected roads; draws 3 MWh of power');
     expect(en.tools.buildTime(45)).toBe('Ready 45 days after placing');
     expect(en.tools.buildTime(0)).toBeNull();

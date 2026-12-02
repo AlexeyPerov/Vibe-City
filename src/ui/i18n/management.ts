@@ -24,6 +24,8 @@ const departments: Record<Department, string> = {
   health: 'Health',
   parks: 'Parks',
   waste: 'Waste',
+  power: 'Power',
+  water: 'Water',
 };
 
 const expenseLines: Record<ExpenseLine, string> = {
@@ -48,6 +50,8 @@ const capacityUnits: Record<Department, string> = {
   health: 'patients',
   parks: '',
   waste: 'units a month',
+  power: 'MWh a month',
+  water: 'm³ a month',
 };
 
 const capacityHints: Record<Department, string> = {
@@ -57,6 +61,8 @@ const capacityHints: Record<Department, string> = {
   health: `Patients the working clinics and medical centers can treat this month (one in ${Math.round(1 / BALANCE.places.demand.health.R)} residents is a patient)`,
   parks: 'Parks lift the desirability of nearby homes and shops in proportion to funding',
   waste: 'Waste the city can take a month: recycling, incineration and landfill intake',
+  power: 'Power the working plants give a month at this funding (the waste-to-energy plant is in Waste)',
+  water: 'Water the working pumps and towers give a month at this funding: below 100% they pump less, above it no more',
 };
 
 const statuses: Record<FacilityStatus, string> = {

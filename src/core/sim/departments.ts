@@ -12,7 +12,7 @@ import { catalogSpec, placeableSpec } from '../config/civic.ts';
 import { buildingFundingIssue, departmentBuildingsAt } from '../rules/cmd-finance.ts';
 import type { CommandOf, ValidationResult } from '../rules/commands.ts';
 import { isFundingLevel, type GameState, type StrikeState } from '../state.ts';
-import { isFieldService, SERVICE_KINDS, type Department, type PlaceableKind, type ServiceKind } from '../types.ts';
+import { isFieldService, SERVICE_KINDS, STRIKE_DEPARTMENTS, type Department, type PlaceableKind, type ServiceKind, type StrikeDepartment } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { buildingUpkeepOf, effectiveCapacity, operatingExpenses, roundMoney } from './finance.ts';
 import { departmentLevel, fundingEffect, hasFleet, strikeFactor, wholeUnits } from './funding.ts';
@@ -20,6 +20,7 @@ import { coverageSources, stationFactor } from './coverage-field.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { isParkBuilding, workingParks } from './parks.ts';
 import { facilityStatus, serviceFacilities, servicePlaces, serviceRadius } from './services.ts';
+import { producerSupply } from './utilities.ts';
 import { wasteCapacities, wastePlants } from './waste.ts';
 
 /** One department at one funding level. */
@@ -44,15 +45,21 @@ export interface DepartmentEffect {
    * (coverage field, P3-05: funding curve and strike), rounded. Schools and health: the sum of their places
    * this month (P3-07: staff funding curve and strike) in pupils or patients. Waste: units a
    * month it can collect — burning + landfill intake (`wasteCapacities`; recycling lowers generation instead,
-   * P3-09). Parks: `null`, the park effect itself scales with `level`.
+   * P3-09). Power and water (proto-4, P4-00): MWh or m³ a month the finished plants or water buildings give at
+   * `level` (`producerSupply`: the funding curve, before the networks decide who takes it). Parks: `null`, the
+   * park effect itself scales with `level`.
    */
   capacity: number | null;
-  /** The department's strike now (police, fire, schools, health), `null` without one; the preview keeps it. */
+  /** The department's strike now (the services; power, water, waste since proto-4), `null` without one; the preview keeps it. */
   strike: StrikeState | null;
 }
 
 function isServiceDepartment(d: Department): d is ServiceKind {
   return (SERVICE_KINDS as readonly string[]).includes(d);
+}
+
+function isStrikeDepartment(d: Department): d is StrikeDepartment {
+  return (STRIKE_DEPARTMENTS as readonly string[]).includes(d);
 }
 
 /**
@@ -84,7 +91,7 @@ export function departmentEffect(state: GameState, department: Department, level
   if (level !== undefined && !isFundingLevel(level, department)) throw new RangeError(`departmentEffect: ${level} is not a funding level of ${department}`);
   const view = level === undefined ? state : withFunding(state, department, level);
   const shown = level ?? departmentLevel(state, department);
-  const strike = isServiceDepartment(department) ? state.economy.strikes[department] : null;
+  const strike = isStrikeDepartment(department) ? state.economy.strikes[department] : null;
   const upkeep = operatingExpenses(view)[department];
   if (isFieldService(department)) {
     // Police and fire: no places (P3-05, P3-06) — the capacity is the strength of their stations, summed.
@@ -113,6 +120,19 @@ export function departmentEffect(state: GameState, department: Department, level
     const caps = wasteCapacities(view);
     const working = plants.filter((p) => p.working).length;
     return { department, level: shown, upkeep, buildings: plants.length, working, capacity: caps.incineration + caps.intake, strike };
+  }
+  if (department === 'power' || department === 'water') {
+    let buildings = 0;
+    let working = 0;
+    let capacity = 0;
+    for (const b of view.buildings) {
+      if (catalogSpec(b.kind)?.department !== department) continue;
+      buildings += 1;
+      const supply = b.state === 'active' ? producerSupply(view, b, department) : 0;
+      if (supply > 0) working += 1;
+      capacity += supply;
+    }
+    return { department, level: shown, upkeep, buildings, working, capacity, strike };
   }
   const parks = view.buildings.filter(isParkBuilding).length;
   return { department, level: shown, upkeep, buildings: parks, working: workingParks(view).length, capacity: null, strike };

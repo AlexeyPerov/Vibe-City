@@ -7,10 +7,11 @@ benchmarks load with `?load=fixture:<name>` or `__city.load('fixture:<name>')`.
 - `npm run build` copies them to `dist/fixtures/<name>.json`, so the static build loads them too.
 - File names are slot names: `[a-z0-9_-]{1,64}.json`.
 
-**Every file is version 3**, the proto-3 format (P3-00): strict, every part present, the budget history as a
-column table. It is the only version the game reads: old saves are not kept while the game is in active
-development (DECISIONS proto-3 P3-D02) — a v1 or v2 file is refused as `outdated_format`, there are no
-migrations, and the golden v1 saves of proto-2 (`legacy/`) were deleted with the v1 transition.
+**Every file is version 4**, the proto-4 format (P4-00: power line and pipe layers, building wear, the power and
+water departments, utility strikes): strict, every part present, the budget history as a column table. It is the
+only version the game reads: old saves are not kept while the game is in active development (DECISIONS proto-3
+P3-D02, proto-4 P4-D03) — a v1–v3 file is refused as `outdated_format`, there are no migrations, and the golden v1
+saves of proto-2 (`legacy/`) were deleted with the v1 transition.
 
 Each city has one hash: `hashState` of the loaded state (what `__city.hash()` and the console run print).
 
@@ -37,8 +38,8 @@ npm run sim -- --strategy starter --seed 2026 --size 32 --years 0 --months 8 --n
 npm run sim -- --strategy starter --seed 2045 --size 32 --years 0 --months 13 --name "Fire Town" --save fixtures/saves/e2e-fire.json
 ```
 
-State hashes (P3-15): `demo-64` `0b1dd34895f6251f`, `stress-64` `87d264e7d18cebfb`, `stress-128` `f037bd47c6fe3310`,
-`e2e-start` `6bf32b606b15c082`, `e2e-fire` `046b8170f76dde7a`, `e2e-town-32` `0ec57bbd5bfcf9b4`. Hashes of earlier
+State hashes (P4-00): `demo-64` `d8a04adf489a20dc`, `stress-64` `d26e138b6ab0ddae`, `stress-128` `f3a8ca427838fe64`,
+`e2e-start` `3ff71ad26d5dc2cc`, `e2e-fire` `9f03abe87c6ca44b`, `e2e-town-32` `7b8d7d75489bbd76`. Hashes of earlier
 files are in the git history of this file.
 
 History of the recipes. P2-12 gave the planner the proto-2 player; `demo-64` is grown by the `demo` strategy so
@@ -72,7 +73,11 @@ waste-to-energy plant, eight ordinances, schools and plants below 100 %); `stres
 a coal plant and a pump. `e2e-fire` was picked again with a fire hotspot (the P3-17 e2e shows the Hazard map): a search
 of `starter` towns (seeds 2026–2060, 8–30 months, no fire station, a hotspot, exactly one damaging fire next month and
 it a house) gave seed 2045 at 13 months — house 41 at (22, 27), kept. `e2e-town-32` by its commands through
-`GameSession` in Node (the same town: only its funds differ).
+`GameSession` in Node (the same town: only its funds differ). **P4-00** (the v4 format: power line and pipe layers,
+building wear, the power and water departments, utility strikes; the rules are still proto-3's) re-saved every city
+by the same recipes: the same cities (`demo-64` 23 386 residents and 2 093 buildings, 221 KB; `stress-64` 39 617;
+`stress-128` 53 079 and 3 837 buildings), new hashes only because the new zero fields are hashed. `e2e-town-32` by
+its commands through `GameSession` in Node (120 buildings, 600 residents).
 
 ## Recreating `e2e-town-32.json`
 

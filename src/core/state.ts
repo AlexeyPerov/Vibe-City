@@ -6,7 +6,7 @@ import { openLedger, type CashLedger, type LoanState, type MonthReportProto2 } f
 import { fork, seedRng, type RngState } from './rng.ts';
 import { recomputeRoadNetwork } from './rules/roads.ts';
 import { recomputeFields } from './sim/fields.ts';
-import { DEPARTMENTS, SERVICE_KINDS, type Department, type MapSize, type OrdinanceId, type ServiceKind, type StageKey, type ZoneKey } from './types.ts';
+import { DEPARTMENTS, STRIKE_DEPARTMENTS, type Department, type MapSize, type OrdinanceId, type StageKey, type StrikeDepartment, type ZoneKey } from './types.ts';
 import type { Building } from './world/buildings.ts';
 import { generateMap, MAPGEN_SALT } from './world/mapgen.ts';
 import { emptyWasteStore, type WasteStore } from './world/waste-store.ts';
@@ -73,11 +73,14 @@ export interface StrikeState {
   untilTick: number;
 }
 
-/** Strikes by department: the four services can strike (police, fire, education, health). Owner: P3-02. */
-export type StrikeLevels = Record<ServiceKind, StrikeState | null>;
+/**
+ * Strikes by department: the four services (police, fire, education, health; owner P3-02) and since proto-4
+ * the utility departments power, water and waste (`STRIKE_DEPARTMENTS`; storage P4-00, rules P4-05).
+ */
+export type StrikeLevels = Record<StrikeDepartment, StrikeState | null>;
 
 export function noStrikes(): StrikeLevels {
-  return Object.fromEntries(SERVICE_KINDS.map((s) => [s, null])) as StrikeLevels;
+  return Object.fromEntries(STRIKE_DEPARTMENTS.map((s) => [s, null])) as StrikeLevels;
 }
 
 /**
@@ -184,10 +187,11 @@ export interface IncidentState {
 }
 
 /**
- * Version of the state and of the save format that holds it: 3 since proto-3 (P3-00). The loader reads
- * only this version (DECISIONS P3-D02): older files are `outdated_format`, there are no migrations.
+ * Version of the state and of the save format that holds it: 4 since proto-4 (P4-00: power line and pipe
+ * layers, building wear, the power and water departments, utility strikes). The loader reads only this version
+ * (DECISIONS P3-D02, P4-D03): older files are `outdated_format`, there are no migrations.
  */
-export const STATE_VERSION = 3;
+export const STATE_VERSION = 4;
 
 export interface GameState {
   version: typeof STATE_VERSION;

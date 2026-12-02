@@ -62,7 +62,13 @@ describe('funding curves (AP-17)', () => {
       expect(fundingEffect(kind, 60)).toBe(0.6);
       expect(fundingEffect(kind, 120)).toBe(1);
     }
-    for (const kind of ['park', 'plaza', 'recycling_center', 'waste_to_energy', 'water_pump'] as const) {
+    // Water buildings follow the water department on the same `output` curve since proto-4 (AP-37, P4-00).
+    for (const kind of ['water_tower', 'water_pump'] as const) {
+      expect(fundingCurveOf(kind)).toBe('output');
+      expect(fundingEffect(kind, 50)).toBe(0.5);
+      expect(fundingEffect(kind, 120)).toBe(1);
+    }
+    for (const kind of ['park', 'plaza', 'recycling_center', 'waste_to_energy'] as const) {
       expect(fundingCurveOf(kind)).toBeNull();
       expect(fundingEffect(kind, 35)).toBe(0.35);
     }

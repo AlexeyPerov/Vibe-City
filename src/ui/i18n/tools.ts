@@ -83,7 +83,9 @@ function kindHint(kind: PlaceableKind): string {
       return `${formatCount(k.capacity)} MWh a month for buildings along connected roads; ${air ? lowerFirst(air) : 'no air pollution'}`;
     }
     case 'water':
-      return `${formatCount(k.capacity)} m³ of water a month; needs ${formatCount(k.powerUse)} MWh of power itself`;
+      return k.output === null
+        ? `Cleans water pollution: ${formatCount(-(k.waterPollution?.strength ?? 0))} off on its lot, ${formatCount(-(k.waterPollution?.edge ?? 0))} at ${k.waterPollution?.radius ?? 0} tiles; needs ${formatCount(k.powerUse)} MWh of power itself`
+        : `${formatCount(k.capacity)} m³ of water a month; needs ${formatCount(k.powerUse)} MWh of power itself`;
     case 'waste':
       return k.output === null
         ? `Takes ${Math.round(S.recycling.share * 100)}% off the whole city's waste while there are at most ${formatCount(k.capacity)} residents a centre; ${NEEDS_ROAD_POWER}`
@@ -151,7 +153,10 @@ const familyHints: Record<ToolFamily, string> = {
 /** What a placeable kind's capacity counts, after the number, by its role (parks have their own line). */
 const capacityLines: Partial<Record<KindRole, (capacity: string, radius: number, kind: PlaceableKind) => string>> = {
   power: (c) => `${c} MWh a month along connected roads`,
-  water: (c, _r, kind) => `${c} m³ of water a month along connected roads; draws ${formatCount(spec(kind).powerUse)} MWh of power`,
+  water: (c, _r, kind) =>
+    spec(kind).output === null
+      ? `Cleans water pollution nearby; draws ${formatCount(spec(kind).powerUse)} MWh of power`
+      : `${c} m³ of water a month along connected roads; draws ${formatCount(spec(kind).powerUse)} MWh of power`,
   police: (c, r) => `Strength ${c} at its centre, fading out at ${formatCount(r)} tiles`,
   fire: (c, r, kind) => `Strength ${c} at its centre, fading to ${Math.round((100 * spec(kind).strengthEdge) / spec(kind).strength)}% of it at ${formatCount(r)} tiles`,
   education: (c, r) => `Teaches ${c} pupils within ${formatCount(r)} tiles of its centre`,
@@ -169,6 +174,8 @@ const departmentNames: Record<Department, string> = {
   health: 'health',
   parks: 'parks',
   waste: 'waste',
+  power: 'power',
+  water: 'water',
 };
 
 /** What a placeable building would lack to work once finished (warnings, never a refusal). */

@@ -46,8 +46,8 @@ describe('save format: round trip', () => {
   it('a new game survives serialize → text → deserialize with the same hash and fields', () => {
     const state = createNewGame({ seed: 123, size: 64, name: 'Fresh', createdAt: '2026-01-01T00:00:00.000Z' });
     const file = serialize(state, SAVED_AT);
-    expect(SAVE_VERSION).toBe(3);
-    expect(file).toMatchObject({ format: 'city-builder-save', version: 3, savedAt: SAVED_AT, name: 'Fresh', state: { version: 3 } });
+    expect(SAVE_VERSION).toBe(4);
+    expect(file).toMatchObject({ format: 'city-builder-save', version: 4, savedAt: SAVED_AT, name: 'Fresh', state: { version: 4 } });
     expect(Object.keys(file.state).sort()).toEqual(
       ['buildings', 'cooldowns', 'economy', 'flags', 'growth', 'incidents', 'meta', 'nextBuildingId', 'options', 'rng', 'stats', 'tick', 'version', 'waste', 'world'],
     );
@@ -260,8 +260,8 @@ describe('save format: errors', () => {
     expectSaveError(() => deserialize(next), 'future_version', /newer/);
   });
 
-  it('an older version — the first prototype’s v1, proto-2’s v2, anything below 3: outdated_format, no migration (P3-D02)', () => {
-    for (const version of [0, 1, 2]) {
+  it('an older version — the first prototype’s v1, proto-2’s v2, proto-3’s v3, anything below 4: outdated_format, no migration (P3-D02, P4-D03)', () => {
+    for (const version of [0, 1, 2, 3]) {
       expectSaveError(() => deserialize({ ...editable(file), version }), 'outdated_format', new RegExp(`${OUTDATED_MESSAGE}.*version ${version}`));
       // Whatever the state of an old file looks like, the version decides first.
       expectSaveError(() => deserialize({ format: 'city-builder-save', version, state: { version, world: {} } }), 'outdated_format');
@@ -558,5 +558,124 @@ describe('save format v3: strict parts (P2-07, P3-00)', () => {
     const text = JSON.stringify(good);
     deserialize(good);
     expect(JSON.stringify(good)).toBe(text);
+  });
+});
+
+/**
+ * The v3 town with every proto-4 storage part set to a non-default value (ARCHITECTURE proto-4 §2): a power line and
+ * pipes (whole and broken), plant wear, an exploded gas plant, a sunk house and a sunk school, the power and water
+ * departments below 100 %, utility strikes.
+ */
+function townV4(): GameState {
+  const state = townV3();
+  const { world } = state;
+  const bare = freeSpot(state, 1, 1);
+  world.powerLine[bare.y * world.width + bare.x] = 1;
+  world.pipe[0] = 1;
+  world.pipe[1] = 2;
+  world.pipe[world.width * 10 + 10] = 1; // under whatever stands there: pipes ignore the surface
+  state.buildings.find((b) => b.kind === 'coal_plant')!.wear = 123_456;
+  const gas = freeSpot(state, 4, 4);
+  const ruin = stampPlaceable(state, 'gas_plant', gas.x, gas.y);
+  ruin.state = 'abandoned';
+  ruin.abandonCause = 'explosion';
+  ruin.wear = 1_000_000;
+  const house = state.buildings.find((b) => b.kind === 'R' && b.state === 'active')!;
+  house.state = 'abandoned';
+  house.abandonCause = 'sinkhole';
+  const school = state.buildings.find((b) => b.kind === 'primary_school')!;
+  school.state = 'abandoned';
+  school.abandonCause = 'sinkhole';
+  state.economy.funding.power = 55;
+  state.economy.funding.water = 80;
+  state.economy.strikes.power = { untilTick: state.tick + 12 * 30 };
+  state.economy.strikes.waste = { untilTick: state.tick + 30 };
+  return state;
+}
+
+describe('save format v4: the proto-4 storage round-trips (P4-00)', () => {
+  it('power lines, pipes whole and broken, wear, ruins, the power and water departments and utility strikes survive save → load', () => {
+    const state = townV4();
+    expect(stateIssue(state)).toBeNull();
+    const loaded = deserialize(viaText(serialize(state, SAVED_AT)));
+    expect(hashState(loaded)).toBe(hashState(state));
+    expect(loaded.buildings).toEqual(state.buildings);
+    expect(Array.from(loaded.world.powerLine)).toEqual(Array.from(state.world.powerLine));
+    expect(Array.from(loaded.world.pipe)).toEqual(Array.from(state.world.pipe));
+    expect([...loaded.world.pipe].filter((v) => v === 2)).toHaveLength(1);
+    expect(loaded.buildings.find((b) => b.kind === 'coal_plant')!.wear).toBe(123_456);
+    expect(loaded.buildings.filter((b) => b.abandonCause === 'sinkhole').map((b) => b.kind).sort()).toEqual(['R', 'primary_school']);
+    expect(loaded.buildings.find((b) => b.kind === 'gas_plant')).toMatchObject({ state: 'abandoned', abandonCause: 'explosion', wear: 1_000_000 });
+    expect([loaded.economy.funding.power, loaded.economy.funding.water]).toEqual([55, 80]);
+    expect(loaded.economy.strikes).toEqual(state.economy.strikes);
+  });
+});
+
+describe('save format v4: strict proto-4 parts (P4-00)', () => {
+  const base = serialize(townV4(), SAVED_AT);
+  const edit = (change: (state: JsonObject) => void): JsonObject => {
+    const data = editable(base);
+    change(data.state as JsonObject);
+    return data;
+  };
+  const economy = (s: JsonObject) => s.economy as JsonObject;
+  const layer = (state: JsonObject, name: string, set: (values: Uint8Array) => void) => {
+    const layers = (state.world as { layers: JsonObject }).layers;
+    const values = Uint8Array.from(decodeTyped(layers[name], name));
+    set(values);
+    layers[name] = encodeTyped(values);
+  };
+  const loaded = deserialize(base);
+  const count = loaded.buildings.length;
+  const at = (kind: string) => {
+    const k = loaded.buildings.findIndex((b) => b.kind === kind);
+    if (k < 0) throw new Error(`the v4 town has no ${kind}`);
+    return k;
+  };
+  const roadTile = loaded.world.road.findIndex((v) => v !== 0);
+  /** The building column `name` with row `k` set to `value` (the rest as saved). */
+  const columnWith = (state: JsonObject, name: 'wear' | 'abandonCause' | 'state', k: number, value: number | string) => {
+    const columns = (state.buildings as { columns: JsonObject }).columns;
+    if (name === 'wear') {
+      const values = new Uint32Array(count);
+      loaded.buildings.forEach((b, i) => (values[i] = b.wear));
+      values[k] = value as number;
+      columns.wear = encodeTyped(values);
+    } else {
+      // An enum column: the row's code points into the distinct values (table.ts); rewrite the whole column.
+      const rows = loaded.buildings.map((b) => String(b[name]));
+      rows[k] = value as string;
+      const distinct = [...new Set(rows)];
+      columns[name] = { type: 'enum', values: distinct, codes: encodeTyped(Uint32Array.from(rows.map((r) => distinct.indexOf(r)))) };
+    }
+  };
+
+  it('a missing proto-4 part is corrupted', () => {
+    const cases: [unknown, RegExp][] = [
+      [edit((s) => delete (s.world as { layers: JsonObject }).layers.powerLine), /layers\.powerLine: missing/],
+      [edit((s) => delete (s.world as { layers: JsonObject }).layers.pipe), /layers\.pipe: missing/],
+      [edit((s) => delete (s.buildings as { columns: JsonObject }).columns.wear), /wear: missing/],
+      [edit((s) => delete (economy(s).funding as JsonObject).water), /funding\.water: missing/],
+      [edit((s) => delete (economy(s).strikes as JsonObject).power), /strikes\.power: missing/],
+    ];
+    for (const [data, message] of cases) expectSaveError(() => deserialize(data), 'corrupted', message);
+  });
+
+  it('values out of bounds or inconsistent are corrupted: lines, pipes, wear, ruins, departments, utility strikes', () => {
+    expect(roadTile).toBeGreaterThanOrEqual(0);
+    const cases: [unknown, RegExp][] = [
+      [edit((s) => layer(s, 'powerLine', (v) => (v[0] = 2))), /powerLine\[0\]: expected 0 or 1/],
+      [edit((s) => layer(s, 'powerLine', (v) => (v[roadTile] = 1))), /powerLine\[\d+\]: a power line lies only on bare land/],
+      [edit((s) => layer(s, 'pipe', (v) => (v[3] = 3))), /pipe\[3\]: expected 0, 1 or 2/],
+      [edit((s) => columnWith(s, 'wear', at('coal_plant'), 1_100_001)), /wear: expected a whole number in 0\.\.1100000/],
+      [edit((s) => columnWith(s, 'wear', at('R'), 5)), /wear: a R does not wear/],
+      [edit((s) => columnWith(s, 'wear', at('police_station'), 5)), /wear: a police_station does not wear/],
+      [edit((s) => columnWith(s, 'abandonCause', at('primary_school'), 'explosion')), /a primary_school does not explode/],
+      [edit((s) => columnWith(s, 'abandonCause', at('primary_school'), 'decline')), /abandoned only as a ruin/],
+      [edit((s) => columnWith(s, 'abandonCause', at('R'), 'explosion')), /a R does not explode/],
+      [edit((s) => (economy(s).funding = { ...defaultFunding(), water: 125 })), /funding: water/],
+      [edit((s) => ((economy(s).strikes as JsonObject).water = { untilTick: -1 })), /strikes\.water/],
+    ];
+    for (const [data, message] of cases) expectSaveError(() => deserialize(data), 'corrupted', message);
   });
 });

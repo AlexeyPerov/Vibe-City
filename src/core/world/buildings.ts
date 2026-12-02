@@ -59,6 +59,12 @@ export interface Building {
   fleetFunding: number;
   /** The waste-to-energy plant: power (MWh) it gives next month from the waste burnt in this one; 0 for the rest. Owner: P3-09. */
   output: number;
+  // Proto-4 field (P4-00 storage, ARCHITECTURE proto-4 §2).
+  /**
+   * Share of its life used, in millionths (`wear.scale`: 1 000 000 = 100 %), 0..`wear.max`, for kinds with a life
+   * (`PlaceableSpec.life`: plants and water buildings); 0 for the rest. Owner: P4-03.
+   */
+  wear: number;
 }
 
 /** Fields a new record may leave out: `neutralBuildingFields` fills them in. */
@@ -71,6 +77,7 @@ export const DEFAULTED_BUILDING_FIELDS = [
   'funding',
   'fleetFunding',
   'output',
+  'wear',
 ] as const;
 export type DefaultedBuildingField = (typeof DEFAULTED_BUILDING_FIELDS)[number];
 
@@ -94,6 +101,7 @@ export function neutralBuildingFields(state: BuildingState): Pick<Building, Defa
     funding,
     fleetFunding: funding,
     output: 0,
+    wear: 0,
   };
 }
 
@@ -206,5 +214,6 @@ export function buildingFieldsIssue(b: Pick<Building, DefaultedBuildingField | '
     if (!isBuildingFundingLevel(b[field])) return `${field}: expected ${min}..${max} in steps of ${step}`;
   }
   if (!isWholeIn(b.output, 0, 0xffff_ffff)) return 'output: expected a whole number ≥ 0';
+  if (!isWholeIn(b.wear, 0, BALANCE.wear.max)) return `wear: expected a whole number in 0..${BALANCE.wear.max}`;
   return null;
 }

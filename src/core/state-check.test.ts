@@ -78,7 +78,7 @@ describe('a 2×2 civic building is not a zone building (P2-00)', () => {
 describe('neutral defaults of a new city (P2-00, P3-00)', () => {
   it('full funding, fires on, its own incident stream, no waste, no loans, strikes or ordinances, the tax memory at the default rate', () => {
     const state = createNewGame({ seed: 77, size: 32 });
-    expect(state.version).toBe(3);
+    expect(state.version).toBe(4);
     expect(state.economy.funding).toEqual(defaultFunding());
     expect(Object.values(state.economy.funding)).toEqual(DEPARTMENTS.map(() => 100));
     expect(state.options).toEqual({ localFires: true });
@@ -91,7 +91,7 @@ describe('neutral defaults of a new city (P2-00, P3-00)', () => {
     );
     expect(state.waste).toEqual({ street: [], landfill: [] });
     expect(state.economy.loans).toEqual([]);
-    expect(state.economy.strikes).toEqual({ police: null, fire: null, education: null, health: null });
+    expect(state.economy.strikes).toEqual({ police: null, fire: null, education: null, health: null, power: null, water: null, waste: null });
     expect(state.economy.strikes).toEqual(noStrikes());
     expect(state.economy.taxPeak).toEqual(defaultTaxPeaks());
     expect(state.economy.taxPeak.R).toEqual({ rate: 9, untilTick: 0 });

@@ -20,7 +20,8 @@ import { validateCommand } from './validate.ts';
 import { applyDepartmentFunding } from './cmd-finance.ts';
 
 const M = BALANCE.money;
-const CATALOG_TABLES = Object.values(BALANCE.catalog) as Readonly<Record<string, { cost: number; upkeep: number; demolish: number }>>[];
+// The proto-3 catalog and the proto-4 water treatment plant (P4-00, `BALANCE.treatment`).
+const CATALOG_TABLES = [...Object.values(BALANCE.catalog), BALANCE.treatment] as Readonly<Record<string, { cost: number; upkeep: number; demolish: number }>>[];
 
 /** Preview, then apply: the preview's cost, the money that left and the capital outflow booked must agree. */
 function charged(state: GameState, cmd: Command): number {

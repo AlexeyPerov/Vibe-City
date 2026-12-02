@@ -8,13 +8,16 @@ it, content our own). Player and contributor docs: [`README.md`](README.md) and 
 
 - **Plans and design documents live in `specs/`, which is local only** (in `.gitignore`, not in clones or
   worktrees). The SimCity 4 reference (numbers with sources) is in `specs/reference-sc-4/`. Stages:
-  `specs/first-proto/`, `specs/proto-2/`, `specs/proto-3/`.
+  `specs/first-proto/`, `specs/proto-2/`, `specs/proto-3/`, `specs/proto-4/`.
 - **Proto-3 (SimCity 4 economy and services) is done:** P3-00…P3-18, accepted on the K01–K22 table in
   `specs/proto-3/tasks/P3-18-acceptance.md`, with two points open for the user (a human playtest, FPS on
   the target hardware class). Its `README.md`, `PLAN.md`, `ARCHITECTURE.md`, `GAME_DESIGN.md` and
   `DECISIONS.md` describe the rules the code follows now.
-- **Next is proto-4 (utility networks).** Its goal, scope and open questions are in
-  `specs/proto-3/ROADMAP.md`; the stage's own `specs/proto-4/` set is written when the user starts it.
+- **Proto-4 (utility networks) is in progress: P4-00 is done** (the v4 save format, the power and water
+  departments, the catalog with the water treatment plant). The set is in
+  `specs/proto-4/`: `README.md`, `PLAN.md`, `ARCHITECTURE.md`, `GAME_DESIGN.md`, `DECISIONS.md`,
+  `JOURNAL.md` and tasks P4-00…P4-09 in `specs/proto-4/tasks/`. The user's answers to its five questions
+  are in DECISIONS P4-D02. Until P4-01 is done the code follows proto-3 (power and water along roads).
 - Start a new stage or implement a stage task only when the user explicitly asks for it.
 - Without `specs/`, the code, its tests and `docs/` are the source of truth.
 

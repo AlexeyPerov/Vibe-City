@@ -9,10 +9,26 @@ import { ledgerIssue, loanIssue, monthReportIssue } from './contracts.ts';
 import { isTaxRate } from './sim/taxes.ts';
 import type { GameState } from './state.ts';
 import { fundingMax, isFundingLevel } from './state.ts';
-import { DEPARTMENTS, isOrdinanceId, isZoneKey, SERVICE_KINDS, ZONE_KEYS } from './types.ts';
+import { DEPARTMENTS, isOrdinanceId, isZoneKey, RUIN_CAUSES, STRIKE_DEPARTMENTS, ZONE_KEYS } from './types.ts';
 import { buildingFieldsIssue, type Building } from './world/buildings.ts';
 import { zoneLayersIssue } from './world/density.ts';
 import { wasteStoreIssue } from './world/waste-store.ts';
+import { PipeCode, PowerLineCode, type World } from './world/world.ts';
+
+/**
+ * The proto-4 network layers (P4-00): `powerLine` only 0 or 1 and never under a road, a building or a zone (a line
+ * lies on bare land, DECISIONS P4-D05); `pipe` only 0, 1 or 2 (none, a pipe, broken) — under anything (P4-D06).
+ */
+export function networkLayersIssue(world: World): string | null {
+  const { powerLine, pipe, road, building, zone } = world;
+  for (let i = 0; i < powerLine.length; i++) {
+    const line = powerLine[i]!;
+    if (line > PowerLineCode.Line) return `powerLine[${i}]: expected 0 or 1`;
+    if (line !== PowerLineCode.None && (road[i] !== 0 || building[i] !== 0 || zone[i] !== 0)) return `powerLine[${i}]: a power line lies only on bare land`;
+    if (pipe[i]! > PipeCode.Broken) return `pipe[${i}]: expected 0, 1 or 2`;
+  }
+  return null;
+}
 
 function isUint32(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffff_ffff;
@@ -53,10 +69,17 @@ export function buildingIssue(b: Building): string | null {
   if (!(spec && spec.fleetShare > 0) && b.fleetFunding !== neutral) return `fleetFunding: a ${b.kind} has no buses or ambulances (${neutral})`;
   const most = spec?.class === 'civic' && spec.output ? spec.output.amount : 0;
   if (b.output > most) return most === 0 ? `output: a ${b.kind} makes no output from waste` : `output: at most ${most}`;
+  // Proto-4 (P4-00): wear only on kinds with a life; a placed building abandoned only as a ruin, exploded only if
+  // its kind explodes; R/C/I decline, burn or sink (DECISIONS P4-D02 answers 2б, 3в).
+  if (spec?.life === null || spec === null) {
+    if (b.wear !== 0) return `wear: a ${b.kind} does not wear (0)`;
+  }
+  if (b.abandonCause === 'explosion' && !spec?.explodes) return `abandonCause: a ${b.kind} does not explode`;
+  if (spec && b.state === 'abandoned' && !RUIN_CAUSES.includes(b.abandonCause)) return `abandonCause: a ${b.kind} is abandoned only as a ruin (${RUIN_CAUSES.join(', ')})`;
   return null;
 }
 
-/** Department funding: exactly the six departments, each a valid level. */
+/** Department funding: exactly the eight departments, each a valid level. */
 export function fundingIssue(funding: unknown): string | null {
   if (typeof funding !== 'object' || funding === null) return 'expected an object';
   const keys = Object.keys(funding);
@@ -102,16 +125,16 @@ export function financeIssue(state: GameState): string | null {
 }
 
 /**
- * Proto-3 storage of the economy (ARCHITECTURE proto-3 §2): a strike entry for each of the four services
- * (`null` or `{ untilTick }`), the tax rates and memory of each zone (rates in the tax range, a tick), and the
+ * Proto-3 storage of the economy (ARCHITECTURE proto-3 §2): a strike entry for each department that can strike —
+ * the four services and, since proto-4, power, water and waste (`STRIKE_DEPARTMENTS`; `null` or `{ untilTick }`), the tax rates and memory of each zone (rates in the tax range, a tick), and the
  * enacted ordinances — known ids, sorted, each once.
  */
 export function economyV3Issue(state: GameState): string | null {
   const { strikes, taxPeak, ordinances } = state.economy;
   if (!isPlainRecord(strikes)) return 'state.economy.strikes: expected an object';
-  const strikeKeys = keysIssue(strikes, SERVICE_KINDS);
+  const strikeKeys = keysIssue(strikes, STRIKE_DEPARTMENTS);
   if (strikeKeys) return `state.economy.strikes.${strikeKeys}`;
-  for (const service of SERVICE_KINDS) {
+  for (const service of STRIKE_DEPARTMENTS) {
     const strike = strikes[service];
     if (strike === null) continue;
     if (!isPlainRecord(strike) || keysIssue(strike, ['untilTick']) !== null || !isUint32(strike.untilTick)) {
@@ -149,6 +172,8 @@ export function economyV3Issue(state: GameState): string | null {
 export function stateIssue(state: GameState): string | null {
   const world = zoneLayersIssue(state.world);
   if (world) return `state.world.layers.${world}`;
+  const networks = networkLayersIssue(state.world);
+  if (networks) return `state.world.layers.${networks}`;
   for (const b of state.buildings) {
     const issue = buildingIssue(b);
     if (issue) return `state.buildings (id ${b.id}): ${issue}`;

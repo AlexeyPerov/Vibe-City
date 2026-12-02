@@ -94,7 +94,44 @@ function waterPump(ctx: Ctx): void {
   patch(ctx, 0.22, MARGIN, 0.3, z0, COMMON.path);
 }
 
-export const WATER_WORKS: { water_tower: Archetype; water_pump: Archetype } = {
+/**
+ * The water treatment plant, 7×6 (proto-4, P4-00): a placeholder until its final model (P4-06) — a row of
+ * round settling tanks, a long filter hall and an office, readable from the isometric view.
+ */
+function waterTreatment(ctx: Ctx): void {
+  lot(ctx, 'paved');
+  const W = ctx.w;
+  const H = ctx.h;
+  const wall = pick(ctx, PALETTES.utility.walls);
+  // Filter hall along the front.
+  const hx0 = 0.4;
+  const hx1 = W - 0.4;
+  const hz0 = 0.35;
+  const hz1 = 1.6;
+  const hh = rand(ctx, 0.36, 0.42);
+  ctx.b.box(hx0, LOT_TOP, hz0, hx1, LOT_TOP + hh, hz1, wall, { top: null });
+  const hall = boxWalls(hx0, LOT_TOP, hz0, hx1, LOT_TOP + hh, hz1);
+  const gap = door(ctx, hall[0], 0.6, 0.1, 0.16, ctx.scheme.door);
+  hall.forEach((w, i) => facade(ctx, w, { floors: 1, floorH: hh, density: 5, fillY: 0.45, ...(i === 0 ? { door: gap } : {}) }));
+  ctx.b.hipRoof(hx0 - 0.03, hz0 - 0.03, hx1 + 0.03, hz1 + 0.03, LOT_TOP + hh, 0.16, ctx.scheme.roof);
+  // Settling tanks: two rows of round basins behind the hall.
+  const r = Math.min(0.62, (W - 0.8) / 8);
+  for (const tz of [H * 0.48, H * 0.78]) {
+    for (let k = 0; k < 4; k++) {
+      const tx = 0.4 + r + k * ((W - 0.8 - 2 * r) / 3);
+      ctx.b.cylinder(tx, tz, r, LOT_TOP, LOT_TOP + 0.1, 12, COMMON.concrete, { top: null });
+      ctx.b.cylinder(tx, tz, r - 0.04, LOT_TOP + 0.07, LOT_TOP + 0.072, 12, ctx.abandoned ? COMMON.lawnDark : WATER_BLUE);
+      ctx.b.box(tx - 0.012, LOT_TOP + 0.1, tz - r, tx + 0.012, LOT_TOP + 0.13, tz + r, COMMON.metalDark);
+    }
+  }
+  // Pipes from the tanks to the hall.
+  pipe(ctx, [W * 0.25, hz1], [W * 0.25, H * 0.78], LOT_TOP + 0.05, 0.03, COMMON.metalDark);
+  pipe(ctx, [W * 0.75, hz1], [W * 0.75, H * 0.78], LOT_TOP + 0.05, 0.03, COMMON.metalDark);
+  patch(ctx, 0.5, MARGIN, 1.3, hz0, COMMON.path);
+}
+
+export const WATER_WORKS: { water_tower: Archetype; water_pump: Archetype; water_treatment: Archetype } = {
   water_tower: { name: 'water tower', build: waterTower },
   water_pump: { name: 'water pump', build: waterPump },
+  water_treatment: { name: 'water treatment plant', build: waterTreatment },
 };

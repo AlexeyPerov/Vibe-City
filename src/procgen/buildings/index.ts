@@ -131,6 +131,7 @@ const PLACEABLE_HEIGHT: Readonly<Record<PlaceableKind, number>> = {
   oil_plant: 4.0,
   water_tower: 1.45,
   water_pump: 0.6,
+  water_treatment: 0.8,
 };
 /** No vertex of any building is higher (`heightLimit` of every key); chunk bounds use it (T19). */
 export const MAX_BUILDING_HEIGHT = Math.max(...Object.values(ZONE_HEIGHT), ...Object.values(PLACEABLE_HEIGHT));
@@ -182,6 +183,7 @@ const KIND_CODE: Readonly<Record<BuildingKind, number>> = {
   fire_headquarters: 26,
   secondary_school: 27,
   medical_center: 28,
+  water_treatment: 29,
 };
 const GEOMETRY_SALT = 0x6e0;
 const PAINT_SALT = 0x9a1;

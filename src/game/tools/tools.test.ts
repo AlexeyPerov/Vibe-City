@@ -61,7 +61,8 @@ describe('tool registry', () => {
     expect(PLACED_KIND).toEqual(Object.fromEntries(PLACEABLE_KINDS.map((k) => [`place-${k}`, k])));
     expect(TOOL_FAMILIES.map((f) => f.id)).toEqual(KIND_ROLES);
     for (const f of TOOL_FAMILIES) {
-      const kinds = PLACEABLE_KINDS.filter((k) => placeableSpec(k).role === f.id).map((k) => `place-${k}`);
+      // The water treatment plant is not in a palette until it cleans water (P4-04).
+      const kinds = PLACEABLE_KINDS.filter((k) => placeableSpec(k).role === f.id && k !== 'water_treatment').map((k) => `place-${k}`);
       expect(f.tools, f.id).toEqual(f.id === 'waste' ? ['landfill', ...kinds] : kinds);
       expect(f.tools).toContain(f.first);
       expect(f.codes).toEqual([`Key${f.hotkey}`]);

@@ -40,7 +40,7 @@ function poweredCity(): GameState {
 }
 
 describe('placeableTerms', () => {
-  it('upkeep and capacity at the department funding by the shared finance functions; utilities fixed', () => {
+  it('upkeep and capacity at the department funding by the shared finance functions; utilities too since proto-4', () => {
     const state = blankGame();
     for (const level of [0, 35, 50, 100]) {
       for (const d of DEPARTMENTS) applyDepartmentFunding(state, d, level);
@@ -83,9 +83,14 @@ describe('placeableTerms', () => {
       }
       for (const kind of UTILITY_KINDS) {
         const spec = placeableSpec(kind);
-        // A station starts at 100 % (a power plant of its own funding, P3-02; water has none): its full output (P3-10).
-        const own = spec.buildingFunding ? 100 : null;
-        expect(placeableTerms(kind, state.economy.funding), kind).toMatchObject({ upkeep: spec.upkeep, funding: own, capacity: spec.capacity, nominal: spec.capacity });
+        // Proto-4 (P4-00): power plants and water buildings are in the power and water departments and start at their
+        // level — a plant's own funding too (P4-D13); the output follows the `output` curve (AP-17, AP-37: linear below 100 %).
+        expect(placeableTerms(kind, state.economy.funding), kind).toMatchObject({
+          upkeep: upkeepAtFunding(spec.upkeep, level),
+          funding: level,
+          capacity: spec.output ? Math.floor((spec.output.amount * level) / 100) : effectiveCapacity(spec.capacity, level),
+          nominal: spec.capacity,
+        });
       }
     }
   });

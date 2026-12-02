@@ -66,8 +66,7 @@ export function debugSpawnSpec(cmd: CommandOf<'debugSpawnBuilding'>): DebugSpawn
   if (!zone && level !== 1) return 'utilities have level 1';
   const state = cmd.state ?? 'active';
   if (!STATES.includes(state)) return 'state must be construction, active or abandoned';
-  // Placed kinds are never abandoned by the simulation (P3-00): no record of that state exists for them.
-  if (isCivicKind(kind) && state === 'abandoned') return 'a civic building is never abandoned';
+  // A placed kind is abandoned only as a ruin (proto-4, P4-00): exploded if it explodes, sunk otherwise (`apply`).
   const variant = cmd.variant ?? null;
   if (variant !== null) {
     const max = zone ? BALANCE.buildings.variants : 2 ** 32;
@@ -130,6 +129,7 @@ export const debugSpawnBuilding: CommandHandler<CommandOf<'debugSpawnBuilding'>>
       bornAt: state.tick,
       troubleMonths: 0,
       ...initialFunding(state.economy.funding, spec.kind),
+      ...(spec.state === 'abandoned' && !isZoneKey(spec.kind) ? { abandonCause: placeableSpec(spec.kind).explodes ? ('explosion' as const) : ('sinkhole' as const) } : {}),
     });
     ctx.changes.buildingsAdded.push(building.id);
     afterMapEdit(state, ctx, { tiles, roads: false, buildings: true });

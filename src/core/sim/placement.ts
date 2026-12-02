@@ -37,11 +37,11 @@ export interface PlaceableTerms {
   kind: PlaceableKind;
   /** One-off price (what `placeBuilding` charges). */
   cost: number;
-  /** Monthly upkeep it adds: `upkeepAtFunding` at its department's funding, a power plant's at its own; fixed for water. */
+  /** Monthly upkeep it adds: `upkeepAtFunding` at its department's funding (a power plant's own starts there, P4-00). */
   upkeep: number;
   /**
-   * Funding percent of its department; a power plant's own funding it starts with (100, P3-02); `null` for water
-   * buildings (fixed upkeep, fixed output).
+   * Funding percent of its department — power and water too since proto-4 (P4-00); a power plant's own funding it
+   * starts with (the power department's level). `null` never since proto-4; kept for callers that print none.
    */
   funding: number | null;
   /**
@@ -85,11 +85,10 @@ export function placeableTerms(kind: PlaceableKind, funding: Readonly<FundingLev
     return { kind, cost: spec.cost, upkeep, funding: level, capacity, nominal: spec.strength, radius, buildDays: spec.buildDays };
   }
   if (spec.class === 'utility' && spec.output) {
-    // A station (P3-10): its output a month at the funding it starts with — a power plant its own (100), water 100.
-    const own = spec.buildingFunding ? start.funding : null;
-    const output = wholeUnits(spec.output.amount, fundingEffect(kind, own ?? 100));
-    const upkeep = own === null ? spec.upkeep : roundMoney(kindUpkeepAt(kind, own));
-    return { kind, cost: spec.cost, upkeep, funding: own, capacity: output, nominal: spec.output.amount, radius: 0, buildDays: spec.buildDays };
+    // A station (P3-10): its output a month at the funding it starts with — a power plant the level of the power
+    // department (its own funding starts there, P4-00), a water building the water department's (AP-37).
+    const output = wholeUnits(spec.output.amount, fundingEffect(kind, staff));
+    return { kind, cost: spec.cost, upkeep, funding: staff, capacity: output, nominal: spec.output.amount, radius: 0, buildDays: spec.buildDays };
   }
   if (spec.service) {
     // Schools and health (P3-07): places by the staff funding curve, the radius by the bus or ambulance one.

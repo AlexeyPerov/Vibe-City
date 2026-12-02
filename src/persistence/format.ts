@@ -3,10 +3,11 @@
 // budget history are column tables (table.ts, history-table.ts), everything else is plain JSON copied
 // field by field — so state fields added later are saved without changes here, and one that JSON cannot
 // hold fails `serialize` at once (the round-trip test catches it).
-// Version 3 (P3-00) holds the proto-3 state and is strict: every layer, building column and state part
-// must be there and pass its check (core/state-check.ts). It is the only version this build reads: there
-// are no migrations while the game is in active development (DECISIONS proto-3 P3-D02, P3-D10) — a v1
-// or v2 file is `outdated_format`, a newer one `future_version`.
+// Version 4 (proto-4 P4-00: power line and pipe layers, building wear, the power and water departments, utility
+// strikes) holds the state and is strict: every layer, building column and state part must be there and pass
+// its check (core/state-check.ts). It is the only version this build reads: there are no migrations while the
+// game is in active development (DECISIONS proto-3 P3-D02, P3-D10; proto-4 P4-D03) — a v1–v3 file is
+// `outdated_format`, a newer one `future_version`.
 // Only the building index is derived and rebuilt here; whatever else the game needs from a state
 // (allocations, risks, forecast, maps) is computed from it on demand — loading closes no month, charges
 // nothing and draws no random number.
@@ -57,7 +58,7 @@ export type SerializedState = Omit<GameState, 'world' | 'buildings' | 'buildingI
   world: SerializedWorld;
 };
 
-export interface SaveFileV3 {
+export interface SaveFileV4 {
   format: typeof SAVE_FORMAT;
   version: typeof SAVE_VERSION;
   /** ISO time of saving, set outside the core. */
@@ -70,7 +71,7 @@ export interface SaveFileV3 {
 }
 
 /** The current format. */
-export type SaveFile = SaveFileV3;
+export type SaveFile = SaveFileV4;
 
 export function summarize(state: GameState): SaveSummary {
   return {
@@ -94,7 +95,7 @@ function serializeWorld(world: World): SerializedWorld {
 }
 
 /** A save of `state` (not aliased: later changes of the state do not reach the file). */
-export function serialize(state: GameState, savedAt: string): SaveFileV3 {
+export function serialize(state: GameState, savedAt: string): SaveFileV4 {
   const { world, buildings, buildingIndex: _derived, ...rest } = state;
   const json = copyJson(rest, '') as unknown as Omit<SerializedState, 'world' | 'buildings'>;
   json.economy.history = encodeHistory(state.economy.history, 'state.economy.history');

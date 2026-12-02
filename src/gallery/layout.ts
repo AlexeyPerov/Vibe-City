@@ -106,6 +106,7 @@ export const PLACED_NAMES: Record<PlaceableKind, string> = {
   oil_plant: 'Oil power plant',
   water_tower: 'Water tower',
   water_pump: 'Water pump',
+  water_treatment: 'Water treatment plant',
 };
 
 /** Roles shown in the civic section; parks have their own section, waste plants are in the waste section. */

@@ -12,6 +12,7 @@ import type { Building } from '../world/buildings.ts';
 import { buildingFundingEffect, departmentEffect } from '../sim/departments.ts';
 import { operatingExpenses } from '../sim/finance.ts';
 import { fundingEffect } from '../sim/funding.ts';
+import { recomputeUtilities } from '../sim/utilities.ts';
 import type { Command, CommandOf } from './commands.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
@@ -202,6 +203,52 @@ describe('funding of buildings (P3-02)', () => {
     expect('upkeep' in preview && preview.upkeep).toBe(operatingExpenses(state).education);
     expect(before).toBe(placeableSpec('primary_school').upkeep);
     expect(buildingFundingEffect(state, { type: 'setBuildingFunding', id: 999, funding: 5 })).toMatchObject({ ok: false, issues: [{ code: 'unknown_building' }] });
+  });
+});
+
+describe('power and water departments (P4-00, DECISIONS P4-D07, AP-37)', () => {
+  /** A coal plant and a pump by the highway, a row of houses (proto-3 rules: power and water along roads until P4-01, P4-02). */
+  function utilityTown(): GameState {
+    const state = blankGame({ funds: 100_000 });
+    stampPlaceable(state, 'coal_plant', 26, HIGHWAY_ROW - 4);
+    stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
+    for (let x = 2; x < 10; x++) stampBuilding(state, { kind: 'R', x, y: HIGHWAY_ROW + 1, level: 2 });
+    recomputeUtilities(state);
+    return state;
+  }
+
+  it('a new city funds both at 100 %; water at 50 % halves the pump and its upkeep at once; above 100 % it gives no more', () => {
+    const state = utilityTown();
+    expect([state.economy.funding.power, state.economy.funding.water]).toEqual([100, 100]);
+    expect(state.stats.waterSupply).toBe(20_000);
+    const full = operatingExpenses(state).water;
+    expect(full).toBe(placeableSpec('water_pump').upkeep);
+    expect(run(state, { type: 'setFunding', department: 'water', level: 50 }).result.ok).toBe(true);
+    expect(state.stats.waterSupply).toBe(10_000); // the networks are recomputed by the command (AP-37: linear below 100 %)
+    expect(operatingExpenses(state).water).toBe(full / 2);
+    expect(departmentEffect(state, 'water')).toMatchObject({ level: 50, buildings: 1, working: 1, capacity: 10_000 });
+    expect(run(state, { type: 'setFunding', department: 'water', level: 120 }).result.ok).toBe(true);
+    expect(state.stats.waterSupply).toBe(20_000); // the `output` curve: nothing above 100 %
+    expect(operatingExpenses(state).water).toBe(Math.round(full * 1.2));
+    expect(run(state, { type: 'setFunding', department: 'water', level: 0 }).result.ok).toBe(true);
+    expect(state.stats.waterSupply).toBe(0);
+  });
+
+  it('the power slider sets every plant, which keeps a funding of its own until the next move (P3-D14)', () => {
+    const state = utilityTown();
+    const plant = state.buildings.find((b) => b.kind === 'coal_plant')!;
+    expect(run(state, { type: 'setFunding', department: 'power', level: 50 }).result.ok).toBe(true);
+    expect(plant.funding).toBe(50);
+    expect(state.stats.powerSupply).toBe(3_000); // the proto-3 `output` curve (AP-17)
+    expect(run(state, { type: 'setBuildingFunding', id: plant.id, funding: 80 }).result.ok).toBe(true);
+    expect(state.stats.powerSupply).toBe(4_800);
+    expect(departmentEffect(state, 'power')).toMatchObject({ level: 80, buildings: 1, working: 1, capacity: 4_800 });
+    // A new plant starts at the level of the department (DECISIONS P4-D13), not at 100 %.
+    expect(run(state, { type: 'placeBuilding', kind: 'wind_turbine', x: 20, y: HIGHWAY_ROW - 1 }).result.ok).toBe(true);
+    expect(state.buildings.find((b) => b.kind === 'wind_turbine')!.funding).toBe(50);
+    // Water buildings have no funding of their own (SC4: department only, BALANCE §5).
+    const pump = state.buildings.find((b) => b.kind === 'water_pump')!;
+    expect(run(state, { type: 'setBuildingFunding', id: pump.id, funding: 80 }).result).toMatchObject({ ok: false, issues: [{ code: 'no_own_funding' }] });
   });
 });
 

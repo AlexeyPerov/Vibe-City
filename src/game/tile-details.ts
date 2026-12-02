@@ -224,10 +224,13 @@ function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsC
     upkeepFull = spec.upkeep;
     upkeep = roundMoney(buildingUpkeepOf(state, b));
     if (spec.class === 'utility') {
-      const resource = spec.output?.resource ?? 'power';
-      const i = idx(world, b.x, b.y);
-      const capacity = producerSupply(state, b, resource);
-      output = { resource, capacity, nominal: spec.capacity, working: active && capacity > 0 && world[resource][i] === 1 };
+      // A producer's output; the water treatment plant has none (it cleans water, P4-04: its own lines come with P4-07).
+      if (spec.output) {
+        const resource = spec.output.resource;
+        const i = idx(world, b.x, b.y);
+        const capacity = producerSupply(state, b, resource);
+        output = { resource, capacity, nominal: spec.capacity, working: active && capacity > 0 && world[resource][i] === 1 };
+      }
     } else if (isParkBuilding(b)) {
       park = parkDiagnostics(state, b);
     } else {
