@@ -19,8 +19,8 @@ import type { Building } from '../world/buildings.ts';
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import type { World } from '../world/world.ts';
 import { emitNotification } from './notifications.ts';
-import { commitGrids, distributePower, joinedGrid, reserveGridCapacity, sourceGrids, unpoweredGrids, type PowerGridFlow } from './power-grid.ts';
-import { commitWater, distributeWater, reserveWater, waterNetworkOf, waterSpare, type WaterNetworkFlow } from './water-grid.ts';
+import { commitGrids, distributePower, gridLabels, joinedGrid, reserveGridCapacity, sourceGrids, unpoweredGrids, type PowerGridFlow } from './power-grid.ts';
+import { commitWater, distributeWater, reserveWater, waterFieldOf, waterNetworkOf, waterSpare, type WaterNetworkFlow } from './water-grid.ts';
 import type { Resource, ResourceFlow } from './resources.ts';
 import type { SimSystem } from './tick.ts';
 import { waterPollutionField } from './water-pollution.ts';
@@ -89,17 +89,32 @@ function commitLayer(world: World, layer: Uint8Array, next: Uint8Array, dirty: D
 }
 
 /**
- * Recomputes the `power` and `water` layers, `stats.power*`/`water*` and `stats.powerGrids` from scratch. Tiles
- * whose value changed are marked on the `overlays` channel of `dirty`.
+ * What of the networks' geometry a recompute may keep from the last one: `grids` — the power grid labels (no conductor
+ * changed: zones, power lines, building footprints); `networks` — the water networks and their reach (no pipe or water
+ * building changed). Kept geometry is read from the caches of the last commit (`gridLabels`, `waterFieldOf`).
  */
-export function recomputeUtilities(state: GameState, dirty?: DirtySet): UtilityReport {
+export interface KeepGeometry {
+  grids: boolean;
+  networks: boolean;
+}
+
+/**
+ * Recomputes the `power` and `water` layers, `stats.power*`/`water*` and `stats.powerGrids` from scratch. Tiles
+ * whose value changed are marked on the `overlays` channel of `dirty`. `keep`: what geometry the change left as it was
+ * (P4-09: labelling the grids and the water reach are most of a recompute — ~1 and ~0.8 ms on 128×128); by default
+ * everything is derived again. The month close's second recompute after a fire keeps both (fires only abandon R/C/I
+ * buildings, which still conduct); a command keeps what its edit did not touch (`after-edit.ts`).
+ */
+export function recomputeUtilities(state: GameState, dirty?: DirtySet, keep: KeepGeometry = { grids: false, networks: false }): UtilityReport {
   const { world } = state;
-  const power = distributePower(state);
+  const power = keep.grids ? distributePower(state, gridLabels(state)) : distributePower(state);
   // The power layer first: the treatment plant cleans the water only with power (P4-04), and the water pollution it
   // leaves stops the pumps under too dirty water.
   commitLayer(world, world.power, power.layer, dirty);
   // A water building is a power consumer of its grid: it pumps while it gets power (P3-D22).
-  const water = distributeWater(state, power.served, waterPollutionField(state));
+  const water = keep.networks
+    ? distributeWater(state, power.served, waterPollutionField(state), waterFieldOf(state))
+    : distributeWater(state, power.served, waterPollutionField(state));
   commitLayer(world, world.water, water.layer, dirty);
   commitGrids(state, power);
   commitWater(state, water);

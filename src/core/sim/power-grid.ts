@@ -278,12 +278,12 @@ export interface PowerDistribution {
  * Distributes power grid by grid (GAME_DESIGN proto-4 §2): a plant works when it is finished, has road access
  * (P3-D22) and gives something (`producerSupply` — funding, the waste-to-energy plant's burning); every active
  * consumer draws from its own grid; a grid short of demand with a plant has a rolling blackout of its consumers
- * (AP-24), one without a plant serves nobody. Pure: the caller commits the layer and the stats.
+ * (AP-24), one without a plant serves nobody. Pure: the caller commits the layer and the stats. `labels`: the grids
+ * of the world as it is (computed by default; a caller that knows no conductor changed passes `gridLabels`).
  */
-export function distributePower(state: GameState): PowerDistribution {
+export function distributePower(state: GameState, labels: GridLabels = labelGrids(state.world)): PowerDistribution {
   const { world, buildings } = state;
   const { width, height } = world;
-  const labels = labelGrids(world);
   const { label, count } = labels;
   const grids: PowerGridFlow[] = [];
   for (let g = 1; g <= count; g++) {
@@ -294,11 +294,14 @@ export function distributePower(state: GameState): PowerDistribution {
   const factor = consumptionFactor(state, 'power');
   const use = new Float64Array(buildings.length);
   const members: number[][] = Array.from({ length: count }, () => []);
+  // Each building's role, once: 1 a power producer (the layer pass below reads it again).
+  const plant = new Uint8Array(buildings.length);
   for (let k = 0; k < buildings.length; k++) {
     const b = buildings[k]!;
     const flow = grids[gridOfK(b) - 1];
     if (!flow) continue;
-    if (producedBy(b) === 'power' && b.state === 'active' && hasAccess(world, b)) {
+    if (producedBy(b) === 'power') plant[k] = 1;
+    if (plant[k] === 1 && b.state === 'active' && hasAccess(world, b)) {
       const supply = producerSupply(state, b, 'power');
       if (supply > 0) {
         working[k] = 1;
@@ -337,13 +340,18 @@ export function distributePower(state: GameState): PowerDistribution {
   const size = width * height;
   const poweredSrc = new Uint8Array(size);
   const spareSrc = new Uint8Array(size);
+  const gridPowered = new Uint8Array(count + 1);
+  const gridSpare = new Uint8Array(count + 1);
+  for (const flow of grids) {
+    if (flow.supply <= 0) continue;
+    gridPowered[flow.grid] = 1;
+    if (flow.spare > 0) gridSpare[flow.grid] = 1;
+  }
   for (let i = 0; i < size; i++) {
     const g = label[i]!;
-    if (g === 0) continue;
-    const flow = grids[g - 1]!;
-    if (flow.supply <= 0) continue;
+    if (g === 0 || gridPowered[g] === 0) continue;
     poweredSrc[i] = 1;
-    if (flow.spare > 0) spareSrc[i] = 1;
+    if (gridSpare[g] === 1) spareSrc[i] = 1;
   }
   const powered = dilate(poweredSrc, width, height, POWER_REACH);
   const spare = dilate(spareSrc, width, height, POWER_REACH);
@@ -354,7 +362,7 @@ export function distributePower(state: GameState): PowerDistribution {
     const flow = grids[gridOfK(b) - 1];
     let value: number;
     if (!flow || flow.supply <= 0) value = PowerCode.None;
-    else if (producedBy(b) === 'power') value = working[k] ? PowerCode.On : PowerCode.Short;
+    else if (plant[k] === 1) value = working[k] ? PowerCode.On : PowerCode.Short;
     else if (served[k] !== -1) value = served[k] === 1 ? PowerCode.On : PowerCode.Short;
     else value = flow.spare > 0 ? PowerCode.On : PowerCode.Short;
     for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) layer[y * width + x] = value;

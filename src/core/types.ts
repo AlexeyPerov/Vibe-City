@@ -92,8 +92,10 @@ export const UTILITY_KINDS: readonly UtilityKind[] = [
   'water_treatment',
 ];
 
+const UTILITY_SET: ReadonlySet<string> = new Set(UTILITY_KINDS);
+
 export function isUtilityKind(value: unknown): value is UtilityKind {
-  return typeof value === 'string' && (UTILITY_KINDS as readonly string[]).includes(value);
+  return typeof value === 'string' && UTILITY_SET.has(value);
 }
 
 /**
@@ -144,8 +146,11 @@ export const CIVIC_KINDS: readonly CivicKind[] = [
   'waste_to_energy',
 ];
 
+// Sets, not `includes`: every R/C/I building asks these through `catalogSpec` in the network and service passes (P4-09).
+const CIVIC_SET: ReadonlySet<string> = new Set(CIVIC_KINDS);
+
 export function isCivicKind(value: unknown): value is CivicKind {
-  return typeof value === 'string' && (CIVIC_KINDS as readonly string[]).includes(value);
+  return typeof value === 'string' && CIVIC_SET.has(value);
 }
 
 export type BuildingKind = ZoneKey | UtilityKind | CivicKind;

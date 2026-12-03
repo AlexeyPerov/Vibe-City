@@ -72,6 +72,8 @@ async function closeServices(page: Page): Promise<void> {
 }
 
 test('resource outage: bulldozed water buildings leave homes, schools and clinics dry; they keep working and say so; new ones bring the water back', async ({ page }) => {
+  // demo-64 on software WebGL: past the default minute under a full run beside P4-09's demo-64 network scenarios.
+  test.slow();
   const errors = await boot(page, 'demo-64');
   // demo-64 (P3-15) draws from water towers and a pump: the bulldozer takes them in turn, each comes back as it was.
   const pumps: (Placed & { kind: 'water_pump' | 'water_tower' })[] = [];
@@ -262,6 +264,8 @@ test('service overload: clinics cut to 70% funding run out of places; full fundi
 });
 
 test('street waste: waste funding at 0% leaves waste by the buildings; the summary fix collects the backlog again', async ({ page }) => {
+  // demo-64 on software WebGL: past the default minute under a full run beside P4-09's demo-64 network scenarios.
+  test.slow();
   const errors = await boot(page, 'demo-64');
   const street = async () => (await snapshot(page)).services!.waste.street;
   await page.getByTestId('open-services').click();
@@ -455,29 +459,25 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   expect(errors).toEqual([]);
 });
 
-test('a plant at the end of its life (P4-03): the inspector shows its condition, it explodes at the close, the ruin is bulldozed and a new plant built', async ({ page }) => {
-  const errors = await boot(page, 'e2e-town-32');
+test('a plant at the end of its life (P4-03, e2e-aging): the inspector shows its condition, it explodes at the close, the ruin is bulldozed and a new plant built', async ({ page }) => {
+  // e2e-aging (P4-08): e2e-town-32 with its coal plant set to the last hundredth of its life by the fixture's recipe,
+  // so the test needs no dev command.
+  const errors = await boot(page, 'e2e-aging');
   const site: Tile = { x: 21, y: 24 }; // the town's coal plant, across the highway (fixtures/saves/README.md)
   const [plant] = await buildingsOfKind(page, 'coal_plant');
   expect(plant).toMatchObject({ x: site.x, y: site.y });
   const [house] = await buildingsOfKind(page, 'R');
-  expect((await tileInfo(page, house!)).power).toBe(1);
+  // It gives 2 MWh of its 6 000: the town is dark.
+  expect((await tileInfo(page, house!)).power).not.toBe(1);
 
-  // A year old at a light load: nearly as new.
-  await inspect(page, site);
-  await expect(page.getByTestId('info-condition')).toContainText(/^(99|100)%/);
-  await page.keyboard.press('Escape');
-
-  // Set to the last hundredth of its life (a dev command, as fixture recipes do): it gives almost nothing and costs
-  // almost three times its upkeep; the inspector says so.
-  expect(await page.evaluate((id) => window.__city!.debugSetWear(id, 999_900).ok, plant!.id)).toBe(true);
+  // At the end of its life it gives almost nothing and costs almost three times its upkeep; the inspector says so.
   await inspect(page, site);
   await expect(page.getByTestId('info-condition')).toContainText('0% — less than a year left');
   await expect(page.getByTestId('info-condition')).toContainText('upkeep 300% of a new one');
   await page.keyboard.press('Escape');
 
-  // The month closes: it explodes into a ruin, the town goes dark, the news says what to do.
-  await advance(page, 30);
+  // The month closes (Mar 1, 20 days on): it explodes into a ruin, the news says what to do.
+  await advance(page, 20);
   const news = await notificationsOf(page, 'plant_exploded');
   expect(news).toHaveLength(1);
   expect(news[0]).toMatchObject({ params: { kind: 'coal_plant' }, tile: site });

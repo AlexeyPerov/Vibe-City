@@ -24,16 +24,21 @@ It's open source, so do whatever you like with it: play it, fork it, change it, 
 - Demand and desirability with SimCity 4 factors: air pollution, crime, education, health, parks and
   street waste.
 - Wind, gas, coal and oil power plants with power lines: power runs through lines, buildings and zones in
-  separate grids, with rolling blackouts when a grid runs short; water towers and pumps feeding underground
-  pipes that water 6 tiles around them, with an Underground view.
+  separate grids — never along roads —, with rolling blackouts when a grid runs short; water towers and pumps
+  feeding underground pipes that water 6 tiles around them, with an Underground view.
+- Plants and pumps age with their load and funding: their output falls, their upkeep grows, and a power plant
+  at the end of its life explodes into a ruin. Power plants and industry foul the ground water; a water
+  treatment plant cleans it.
+- Underfunded networks fail: power lines spark and start fires, pipes burst and open sinkholes, and the power
+  and water departments strike.
 - Budget: three tax rates, department and building funding from 0 to 120 %, strikes, loans, 15
   ordinances, a 12-month forecast and 120 months of history.
 - Services: police and fire stations project a strength field; schools and clinics have places within
   their radius.
 - Local fires, flammability and hotspots.
 - Waste goes to recycling, waste-to-energy plants and landfills, or piles up in the street.
-- Twelve data maps, an inspector that answers "Why isn't it growing?", and City issues with one-click
-  fixes.
+- Fourteen data maps, an inspector that answers "Why isn't it growing?" down to the gap in a power line or
+  the pump in dirty water, and City issues with one-click fixes.
 - Procedural 3D buildings, trees and decor; colour-blind-friendly maps.
 - Deterministic simulation, undo, autosave and quick save, export and import of cities.
 
@@ -48,12 +53,13 @@ What a building costs and what it gives is in the tooltip before you place it, a
 - **Building is cheap, running is not.** A police station costs $250 but $125 a month; a primary school
   $300 and $400 a month. The start money lasts for years, and upkeep decides whether the city pays its
   way.
-- **Funding.** Each department (police, fire, education, health, parks, waste) has a slider from 0 to
-  120 %, and each building has its own: schools and clinics have two, for staff and for buses or
+- **Funding.** Each department (police, fire, education, health, parks, waste, power, water) has a slider
+  from 0 to 120 %, and each building has its own: schools and clinics have two, for staff and for buses or
   ambulances. Upkeep follows funding. Below 100 % a building serves less; up to 120 % it gives up to 10 %
   more for 20 % more money. A plant's output follows its funding up to 100 %.
 - **Strikes.** Police and fire underfunded for months, or schools and clinics overcrowded, may go on
-  strike: the department works at 20 % until it recovers or the strike runs out.
+  strike: the department works at 20 % until it recovers or the strike runs out. Power, water and waste
+  strike by their department's slider, for up to a year.
 - **Loans.** Up to 10 loans of $5,000–$200,000 at 8.5 % a year, repaid over 120 months in equal
   payments ($123 a month per $10,000); interest is an expense, borrowed money is not income.
 - **Taxes.** 9 % is neutral. A higher rate takes a share of demand (about a quarter at 12 %), a lower one
@@ -67,15 +73,27 @@ What a building costs and what it gives is in the tooltip before you place it, a
 - **Waste.** Landfills fill up and slowly decompose, a recycling center takes 20 % off the city's waste,
   and a waste-to-energy plant burns it into power the next month. Waste with nowhere to go piles up in the
   street.
-- **Power and water.** Four plant kinds, a water tower and a pump. When power falls short a rolling
-  blackout darkens a different part of the city each month.
+- **Power and water.** Four plant kinds, a water tower, a pump and a water treatment plant. Power lines
+  cost $2 a tile and pipes $11, both $0.10 a month: networks are cheap, plants are not. Power reaches 4
+  tiles from a line, a building or a zone; a pipe waters 6 tiles around it. When power falls short a
+  rolling blackout darkens a different part of the city each month; when water falls short the farthest
+  buildings go dry first. A dirty plant belongs away from homes, at the end of a power line.
+- **Aging.** A coal plant lasts about 75 years at full funding and a normal load: more load or less funding
+  ages it faster. Near the end it gives less and costs up to three times as much; bulldoze it and build a
+  new one before it explodes. Pumps and towers stop instead.
+- **Water pollution.** Plants and industry foul the ground water around them; homes on dirty water lose
+  health, and a pump or tower over water dirtier than 512 stops. A treatment plant cleans 48 tiles around it.
+- **Network funding.** Below 50 % power lines spark and start fires, pipes burst and the sinkholes wreck
+  the buildings around them; above 90 % broken pipes are repaired at the month's end.
 
 ### Limitations
 
 The stage keeps some things simpler than SimCity 4. They are planned for the next milestones (see the
 roadmap):
 
-- Plants do not age, pipes do not burst and water is not polluted yet (later steps of the milestone).
+- Power lines and pipes do not wear tile by tile: sparks and bursts follow the funding only.
+- No buying or selling power and water with neighbours; the treatment plant cleans at once, not over months.
+- A plant is replaced by hand (bulldoze and build): there is no replace button.
 - One kind of resident, shop and factory per zone: no wealth levels, no land value, no age groups.
 - Tax income per head is our own approximation: SimCity 4 does not publish its scale.
 - No traffic or commutes; highway noise and nearby customers are only half modelled.
@@ -91,7 +109,7 @@ npm run dev
 ```
 
 Open http://127.0.0.1:5280. A new city starts with a **First steps** checklist. To jump straight into a
-grown city of about 23,000 people, open http://127.0.0.1:5280/?load=fixture:demo-64.
+grown city of about 20,000 people, open http://127.0.0.1:5280/?load=fixture:demo-64.
 
 To build the static version:
 
@@ -111,7 +129,7 @@ Press `?` in the game for every key and mouse action, or see [Controls](docs/con
 | ✅ | Core loop | Roads, zones, power and water, demand, taxes, budget, saves |
 | ✅ | Growing city | Zone density, parks, public services, waste, loans, diagnostics |
 | ✅ | SimCity 4 economy and services | Prices and upkeep, funding, loans, taxes, ordinances, safety and education fields, air pollution, more buildings |
-| ⏳ | Utility networks | Power lines and pipes, aging plants, water pollution |
+| ✅ | Utility networks | Power lines and pipes, aging plants, water pollution, network incidents |
 | ⏳ | Population | Wealth levels, more building stages, land value, education and health by age |
 | ⏳ | Traffic | Road types, commutes, congestion, public transport, cars on screen |
 | ⏳ | Mayor | Mayor rating, rewards, landmarks, business deals |

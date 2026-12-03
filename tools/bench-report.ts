@@ -7,8 +7,35 @@ import type { SimMapSize } from '../src/core/state.ts';
 import type { StrategyName } from './strategies/index.ts';
 
 /** Load put on a fixture city before it is timed (P2-13): what the month close must still afford. */
-export type Pressure = 'overload' | 'backlog' | 'landfill-full' | 'blackout' | 'ordinances';
-export const PRESSURES: readonly Pressure[] = ['overload', 'backlog', 'landfill-full', 'blackout', 'ordinances'];
+export type Pressure =
+  | 'overload'
+  | 'backlog'
+  | 'landfill-full'
+  | 'blackout'
+  | 'ordinances'
+  | 'lines'
+  | 'water-shortage'
+  | 'aging'
+  | 'incidents'
+  | 'treatment';
+/**
+ * Proto-4 (P4-09): `lines` — power lines over free land (long lines, many tiles); `water-shortage` — the water department
+ * at the level that gives ~90 % of the use (the radius shrinks); `aging` — every plant and water building at 90 % of
+ * its life (output down, upkeep up); `incidents` — power and water at 40 % (sparks, bursts, sinkholes); `treatment` — a
+ * water treatment plant (its −300 over 48 tiles in the water field).
+ */
+export const PRESSURES: readonly Pressure[] = [
+  'overload',
+  'backlog',
+  'landfill-full',
+  'blackout',
+  'ordinances',
+  'lines',
+  'water-shortage',
+  'aging',
+  'incidents',
+  'treatment',
+];
 
 /**
  * A city to time: grown by the autoplayer until it saturates (`strategy`), or a save fixture
@@ -149,9 +176,24 @@ export interface ScenarioResult extends Scenario {
   fields: FieldResult[];
   hotspots: HotspotResult;
   edits: EditResult[];
+  /** Proto-4 (P4-09): the networks recomputed after each network edit, and a rebuild of the water pollution field. */
+  networks: NetworkBench;
   save: SaveResult;
   saveParts: SavePartsResult;
   hash: string;
+}
+
+/**
+ * The networks of a city (P4-09, PLAN proto-4 §8): `recompute` — the power and water recompute (`recomputeUtilities`)
+ * after each network edit (a line or a pipe of 30 tiles, a zone strip that conducts, a line tile bulldozed, a plant
+ * placed); `waterField` — a full rebuild of the water pollution field (what a source change costs); the city's line and
+ * pipe tiles.
+ */
+export interface NetworkBench {
+  recompute: Stats;
+  waterField: number;
+  lineTiles: number;
+  pipeTiles: number;
 }
 
 /** Allocation of one service on a synthetic map with many facilities (P2-13): pairs grow with the radius, not with F × C. */
@@ -190,6 +232,8 @@ export function printScenario(r: ScenarioResult, log: (s: string) => void): void
     log(`  ${f.service.padEnd(9)} field: ${String(f.sources).padStart(3)} stations, ~${f.tiles} tiles, rebuild ${f.ms.toFixed(3)} ms`);
   }
   for (const e of r.edits) log(`  edit ${e.name.padEnd(23)} ${ms(e.ms)}   (${e.ms.n} edits)`);
+  const n = r.networks;
+  log(`  networks: ${n.lineTiles} line, ${n.pipeTiles} pipe tiles; recompute after an edit ${ms(n.recompute)}   (${n.recompute.n}); water field rebuild ${n.waterField.toFixed(3)} ms`);
   log(`  save ${r.save.serializeMs.toFixed(1)} ms, load ${r.save.loadMs.toFixed(1)} ms, ${Math.round(r.save.bytes / 1024)} KB; hash ${r.hash}`);
   const p = r.saveParts;
   log(
@@ -234,6 +278,9 @@ export const MONTH_BUDGET_MS: Partial<Record<SimMapSize, number>> = { 64: 10, 12
 
 /** p95 of a month end on 64×64 (proto-2 PLAN §7: the close now allocates services, waste and fires). */
 export const MONTH_BUDGET_MS_64 = MONTH_BUDGET_MS[64]!;
+/** PLAN proto-4 §8: the networks after an edit, p95 — 2 ms on 64, 6 on 128; the water pollution field rebuild — 3 and 10. */
+export const NETWORK_BUDGET_MS: Partial<Record<SimMapSize, number>> = { 64: 2, 128: 6 };
+export const WATER_FIELD_BUDGET_MS: Partial<Record<SimMapSize, number>> = { 64: 3, 128: 10 };
 
 /**
  * PLAN rows a Node run checks (proto-2 PLAN §7): p95 of an ordinary tick ≤ 1 ms on 64 and ≤ 4 ms on 128,
@@ -275,6 +322,20 @@ export function checks(results: readonly ScenarioResult[]): Check[] {
       budget: tick === undefined ? 'no budget' : `≤ ${tick} ms`,
       actual: `${f(r.hotspots.ms)} ms (${r.hotspots.hot} hot tiles, ${r.hotspots.hotspots} hotspots; hazard ${f(r.hotspots.hazardMs)} ms)`,
       pass: tick === undefined ? null : r.hotspots.ms + r.hotspots.hazardMs <= tick,
+    });
+    const net = NETWORK_BUDGET_MS[r.size];
+    out.push({
+      metric: `Networks after an edit p95, ${r.name}`,
+      budget: net === undefined ? 'no budget' : `≤ ${net} ms`,
+      actual: `${f(r.networks.recompute.p95)} ms (${r.networks.recompute.n} edits; ${r.networks.lineTiles} line, ${r.networks.pipeTiles} pipe tiles)`,
+      pass: net === undefined ? null : r.networks.recompute.p95 <= net,
+    });
+    const field = WATER_FIELD_BUDGET_MS[r.size];
+    out.push({
+      metric: `Water pollution field rebuild, ${r.name}`,
+      budget: field === undefined ? 'no budget' : `≤ ${field} ms`,
+      actual: `${f(r.networks.waterField)} ms`,
+      pass: field === undefined ? null : r.networks.waterField <= field,
     });
     if (r.size === 64 || r.size === 128) {
       const scale = r.size === 128 ? 4 : 1;

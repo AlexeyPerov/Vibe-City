@@ -15,6 +15,7 @@ import { stateIssue } from '../src/core/state-check.ts';
 import { defaultFunding } from '../src/core/state.ts';
 import { DensityCode, isRciZone } from '../src/core/types.ts';
 import { PipeCode } from '../src/core/world/world.ts';
+import { footprintWaterPollution, pumpPolluted, waterPollutionField } from '../src/core/sim/water-pollution.ts';
 import { GameSession } from '../src/game/session.ts';
 import { deserialize, parseSaveText } from '../src/persistence/format.ts';
 import { Autoplayer } from './autoplayer.ts';
@@ -50,6 +51,7 @@ const FIXTURES: Record<string, { hash: string }> = {
   'e2e-fire': { hash: '32ea2e0d8b38ba6f' },
   'e2e-town-32': { hash: '20bdf91354ddc818' },
   'e2e-aging': { hash: 'ecebcf442b6b9cdc' },
+  'e2e-networks': { hash: '1bc06eb47e09fbc8' },
 };
 
 /** The README recipes that take a second or two (stress-128 takes ~5 s and is left to the CLI). */
@@ -156,6 +158,19 @@ describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
     expect(session.state.buildingIndex.get(1)!.state).toBe('active');
     session.step(1);
     expect(session.state.buildingIndex.get(1)).toMatchObject({ state: 'abandoned', abandonCause: 'explosion' });
+  });
+
+  it('e2e-networks: four coal plants round a pump foul its water over 512, so it pumps nothing (P4-09)', () => {
+    // The polluted-pump e2e (tests/e2e/networks.spec.ts) builds a treatment plant at (5, 17) and expects the pump back.
+    const state = load('e2e-networks');
+    expect(state.meta.name).toBe('Pump Falls');
+    const pump = state.buildings.find((b) => b.kind === 'water_pump' && b.x === 26 && b.y === 8)!;
+    expect(pump.state).toBe('active');
+    expect(state.buildings.filter((b) => b.kind === 'coal_plant' && b.state === 'active')).toHaveLength(5);
+    const field = waterPollutionField(state);
+    expect(footprintWaterPollution(field, state.world.width, pump)).toBeGreaterThan(BALANCE.waterPollution.pumpStopsAbove);
+    expect(pumpPolluted(field, state.world.width, pump)).toBe(true);
+    expect(state.tick % 30).toBe(0);
   });
 
   it('the stress cities carry many services, landfills and a recycling center', () => {

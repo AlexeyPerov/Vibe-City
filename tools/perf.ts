@@ -36,6 +36,8 @@ const VIEWS: readonly ViewSpec[] = [
   { name: 'mid', zoom: 26, pan: true, speed: 0 },
   { name: 'close', zoom: 10, pan: true, speed: 0 },
   { name: 'overview-3x', zoom: 999, pan: false, speed: 3 },
+  // P4-09: the Underground view (pipes, water buildings) over the whole city, panning; its switch frame is timed.
+  { name: 'underground', zoom: 999, pan: true, speed: 0, overlay: 'underground' },
   // Last: it leaves the panels open (the edits below reload the city).
   { name: 'panels-3x', zoom: 999, pan: false, speed: 3, panels: true },
 ];
@@ -148,7 +150,15 @@ async function main(): Promise<void> {
       const info = await page.evaluate(pageInfo);
       const views: ViewResult[] = [];
       for (const spec of opts.views) {
-        const run = await page.evaluate(runView, { zoom: spec.zoom, seconds: opts.seconds, pan: spec.pan, speed: spec.speed, warmupMs: 1500, panels: spec.panels ?? false });
+        const run = await page.evaluate(runView, {
+          zoom: spec.zoom,
+          seconds: opts.seconds,
+          pan: spec.pan,
+          speed: spec.speed,
+          warmupMs: 1500,
+          panels: spec.panels ?? false,
+          ...(spec.overlay ? { overlay: spec.overlay } : {}),
+        });
         views.push(viewResult(spec, run));
       }
       let edits: EditRun[] = [];

@@ -114,8 +114,12 @@ export function rollingBlackout(
   served: Int8Array,
 ): { blackout: Blackout; first: number | null } {
   const { buildings, world } = state;
-  const anchor = (k: number): number => buildings[k]!.y * world.width + buildings[k]!.x;
-  const ring = [...consumers].sort((p, q) => anchor(p) - anchor(q) || buildings[p]!.id - buildings[q]!.id);
+  // The ring: consumers by anchor tile. Footprints never overlap, so anchors are unique — one pass over the tiles orders
+  // them without a sort (P4-09: a sort with a comparator was ~2 ms of a recompute on a short 128×128).
+  const byTile = new Int32Array(world.width * world.height).fill(-1);
+  for (const k of consumers) byTile[buildings[k]!.y * world.width + buildings[k]!.x] = k;
+  const ring: number[] = [];
+  for (let i = 0; i < byTile.length; i++) if (byTile[i]! >= 0) ring.push(byTile[i]!);
   const month = blackoutMonth(state);
   const phase = blackoutPhase(month);
   const start = phase * demand;

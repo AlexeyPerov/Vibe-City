@@ -14,12 +14,14 @@ A new city opens with a **First steps** checklist at the top right:
 1. Build a road off the highway.
 2. Zone homes.
 3. Zone jobs.
-4. Build a power plant.
-5. Build a water pump.
+4. Power your zones: a plant, and a power line where the plant is more than 4 tiles from them.
+5. Water your zones: a water pump or tower, and pipes to the zones.
 6. Start the clock.
 
 Each step ticks itself off as soon as the city has it, in any order. Every open step has a button
-that picks its tool (with the map that goes with it) or starts the clock. **Skip tutorial** hides the
+that picks its tool (with the map that goes with it) or starts the clock; the power and water steps have two,
+**Plant** and **Line**, **Pump** and **Pipes**, and the line and pipe buttons take the camera to the gap they
+should close. **Skip tutorial** hides the
 checklist. The browser remembers that choice in local storage, not in your saves. **Show first steps** in
 the Controls window (`?`) brings it back.
 

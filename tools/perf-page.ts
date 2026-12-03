@@ -18,6 +18,8 @@ export interface ViewOptions {
    * the HUD's costliest snapshots (service allocation, ranking, inspector). Left open: reload after.
    */
   panels?: boolean;
+  /** P4-09: a map on during the run (the Underground view with its pipes); its switch frame is timed. */
+  overlay?: string;
 }
 
 export interface PerfSample {
@@ -40,6 +42,8 @@ export interface ViewRun {
   chunksRebuilt: number;
   /** Shadow map draws during the run (on demand: camera moves, rebuilt chunks, decor changes). */
   shadowRenders: number;
+  /** With `overlay`: ms from switching the map on to the end of the first frame that shows it. */
+  switchMs: number | null;
 }
 
 /** Measures `seconds` of frames at one zoom, optionally panning and with the clock running. */
@@ -65,6 +69,16 @@ export async function runView(o: ViewOptions): Promise<ViewRun> {
       .filter((b) => b.kind === 'R' && b.state === 'active')
       .sort((a, b) => Math.hypot(a.x - width / 2, a.y - height / 2) - Math.hypot(b.x - width / 2, b.y - height / 2))[0];
     if (home) dev.session.selectTile({ x: home.x, y: home.y });
+  }
+  let switchMs: number | null = null;
+  if (o.overlay) {
+    // The switch the player makes (P4-09, PLAN proto-4 §8: ≤ 100 ms): from the call to the end of the next frame.
+    await frame();
+    const t0 = performance.now();
+    city.setOverlay(o.overlay as Parameters<typeof city.setOverlay>[0]);
+    await frame();
+    await frame();
+    switchMs = performance.now() - t0;
   }
   const w0 = await frame();
   let last = w0;
@@ -95,6 +109,7 @@ export async function runView(o: ViewOptions): Promise<ViewRun> {
     }
   }
   city.setSpeed(0);
+  if (o.overlay) city.setOverlay('none');
   return {
     zoom,
     intervals,
@@ -103,6 +118,7 @@ export async function runView(o: ViewOptions): Promise<ViewRun> {
     ticks: dev.session.state.tick - tick0,
     chunksRebuilt: chunks.stats.rebuiltTotal - rebuilt0,
     shadowRenders: dev.renderer!.lighting.shadowRenders - shadows0,
+    switchMs,
   };
 }
 

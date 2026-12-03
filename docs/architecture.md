@@ -32,8 +32,17 @@ rules, and also bans `Math.random`, the wall clock and browser APIs in `core` an
   command is validated, then applied, with a record for undo. The renderer and the HUD never write state.
 - **Ticks and months.** `stepTick` (`src/core/sim/tick.ts`) advances one game day and is the only thing
   that moves time. Growth and utilities run as the days pass. On the last day of a month, the month close
-  runs its steps in a fixed order: growth, utilities, services and strikes, waste, health, fires, maps and
-  desirability, demand and the budget, then notifications (`SYSTEMS` in `tick.ts`).
+  runs its steps in a fixed order: growth, wear of plants and water buildings, power and water, services and
+  strikes, waste, health, fires and network incidents, maps and desirability, demand and the budget, then
+  notifications (`SYSTEMS` in `tick.ts`).
+- **Networks.** Power and water are networks of tiles, not of roads. `src/core/sim/power-grid.ts` labels the
+  power grids (lines, buildings and R/C/I zones conduct; two conductors at most 4 tiles apart join) and
+  distributes each grid's supply, with a rolling blackout when it is short. `water-grid.ts` builds the water
+  networks from pipes and water buildings and the distance field of their 6-tile reach; when a network is short,
+  the farthest consumers go dry first. `water-pollution.ts` keeps the ground-water field (plants, R/C/I, the
+  treatment plant), `wear.ts` ages plants and water buildings, `network-incidents.ts` draws sparks and pipe bursts
+  at the month close, and `network-diagnosis.ts` explains — read only — why a tile has no power or water. A command
+  recomputes power and water at once, keeping the geometry its edit did not change (`rules/after-edit.ts`).
 - **Determinism.** Randomness comes from seeded RNG streams kept in the state (`src/core/rng.ts`). The same
   seed and the same commands always give the same city. Tests check this with state hashes
   (`src/core/hash.ts`, `src/core/determinism.test.ts`).
@@ -50,9 +59,11 @@ meshes in `render`. Overlays, previews, map colours and the status markers must 
 protanopia, deuteranopia and tritanopia simulation (`src/render/color-vision.ts`).
 
 States that change no tile are drawn without rebuilding the city: status pins and the blackout badges
-are thin instances (`render/facility-markers.ts`, rules in `facility-status.ts`), and smoke is a batch of
-camera-facing discs (`render/vfx.ts`). Only the run-down look of parks is geometry: when parks funding
-crosses 60 %, the building layer rebuilds the chunks that hold parks.
+are thin instances (`render/facility-markers.ts`, rules in `facility-status.ts`), and smoke, sparks, bursts
+and explosions are batches of camera-facing discs (`render/vfx.ts`). Only the run-down look of parks is
+geometry: when parks funding crosses 60 %, the building layer rebuilds the chunks that hold parks. Power lines
+(pylons and sagging wires) are part of the chunk meshes; the pipes are their own layer, shown only on the
+Underground view (`render/underground.ts`), and worn plants and ruins are drawn by their wear stage.
 
 ## UI
 

@@ -247,7 +247,8 @@ export function avgDesirability(state: GameState, zone: ZoneKey): number {
  */
 export function fieldsMonthly(state: GameState, ctx: ApplyContext, month?: MonthClose): void {
   const dirty = ctx.changes.dirty;
-  if (month?.fires.some((f) => f.outcome === 'damaged')) recomputeUtilities(state, dirty);
+  // A fire only abandons R/C/I buildings: they still conduct and touch no pipe, so the grids and networks stand.
+  if (month?.fires.some((f) => f.outcome === 'damaged')) recomputeUtilities(state, dirty, { grids: true, networks: true });
   state.stats = computeStats(state);
   if (month) month.stats = state.stats;
   recomputeFields(state, dirty);

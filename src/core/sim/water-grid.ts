@@ -258,12 +258,17 @@ function hasAccess(world: World, b: Footprint): boolean {
 /**
  * Distributes water network by network (GAME_DESIGN proto-4 §3). `powered`: by position, whether a building gets
  * power (a pump or tower pumps only then); `pollution`: the water pollution field (P4-04) — a pump or tower with more
- * than 512 under it pumps nothing. Pure: the caller commits the layer and the stats.
+ * than 512 under it pumps nothing. Pure: the caller commits the layer and the stats. `field`: the networks' geometry
+ * as it is (computed by default; a caller that knows no pipe or water building moved passes `waterFieldOf`).
  */
-export function distributeWater(state: GameState, powered: Int8Array, pollution: Float64Array = waterPollutionField(state)): WaterDistribution {
+export function distributeWater(
+  state: GameState,
+  powered: Int8Array,
+  pollution: Float64Array = waterPollutionField(state),
+  field: WaterField = waterField(state),
+): WaterDistribution {
   const { world, buildings } = state;
   const { width, height } = world;
-  const field = waterField(state);
   const { count, network, dist, producerNetwork } = field;
   const networks: WaterNetworkFlow[] = [];
   for (let n = 1; n <= count; n++) {
@@ -273,9 +278,31 @@ export function distributeWater(state: GameState, powered: Int8Array, pollution:
   const factor = consumptionFactor(state, 'water');
   const use = new Float64Array(buildings.length);
   const at = new Int8Array(buildings.length).fill(UNWATERED);
+  // Each building's watering and draw, once: the layer below reads them again.
+  const nearest = new Int32Array(buildings.length);
+  const nearestDist = new Int8Array(buildings.length);
+  const draws = new Uint8Array(buildings.length);
   const members: number[][] = Array.from({ length: count }, () => []);
   for (let k = 0; k < buildings.length; k++) {
     const b = buildings[k]!;
+    // `footprintWater` inline (no object a building): the nearest network of the footprint, ties the lower number.
+    let wn = 0;
+    let wd: number = UNWATERED;
+    for (let y = b.y; y < b.y + b.h; y++) {
+      for (let x = b.x; x < b.x + b.w; x++) {
+        if (x < 0 || y < 0 || x >= width || y >= height) continue;
+        const i = y * width + x;
+        const d = dist[i]!;
+        const g = network[i]!;
+        if (d < wd || (d === wd && g !== 0 && g < wn)) {
+          wd = d;
+          wn = g;
+        }
+      }
+    }
+    if (wd === UNWATERED) wn = 0;
+    nearest[k] = wn;
+    nearestDist[k] = wd;
     if (isWaterProducer(b)) {
       const flow = networks[producerNetwork[k]! - 1];
       // Water too dirty under it stops a pump or tower (> 512, BALANCE §17 P, P4-04).
@@ -290,18 +317,18 @@ export function distributeWater(state: GameState, powered: Int8Array, pollution:
     }
     const u = consumptionOf(b, 'water', factor);
     if (u === 0) continue;
-    const w = footprintWater(world, field, b);
-    const flow = networks[w.network - 1];
+    draws[k] = 1;
+    const flow = networks[wn - 1];
     if (!flow) continue; // no network waters it: dry, but no network counts it
     use[k] = u;
-    at[k] = w.dist;
+    at[k] = wd;
     flow.demand += u;
     flow.consumers += 1;
-    members[w.network - 1]!.push(k);
+    members[wn - 1]!.push(k);
   }
 
   const served = new Int8Array(buildings.length).fill(-1);
-  for (let k = 0; k < buildings.length; k++) if (use[k] === 0 && consumptionOf(buildings[k]!, 'water', factor) > 0) served[k] = 0;
+  for (let k = 0; k < buildings.length; k++) if (use[k] === 0 && draws[k] === 1) served[k] = 0;
   const tileOf = (k: number): TileIndex => buildings[k]!.y * width + buildings[k]!.x;
   for (const flow of networks) {
     const list = members[flow.network - 1]!;
@@ -337,14 +364,23 @@ export function distributeWater(state: GameState, powered: Int8Array, pollution:
     if (!flow) return WaterCode.None;
     return flow.supply > 0 && d < flow.radius ? WaterCode.On : WaterCode.Short;
   };
-  for (let i = 0; i < size; i++) layer[i] = tileCode(network[i]!, dist[i]!);
+  const on = new Uint8Array(count + 1);
+  const radius = new Int8Array(count + 1);
+  for (const flow of networks) {
+    on[flow.network] = flow.supply > 0 ? 1 : 0;
+    radius[flow.network] = flow.radius;
+  }
+  for (let i = 0; i < size; i++) {
+    const n = network[i]!;
+    layer[i] = n === 0 || n > count ? WaterCode.None : on[n] === 1 && dist[i]! < radius[n]! ? WaterCode.On : WaterCode.Short;
+  }
   for (let k = 0; k < buildings.length; k++) {
     const b = buildings[k]!;
     let value: number;
-    const w = footprintWater(world, field, b);
-    if (isWaterProducer(b)) value = working[k] ? WaterCode.On : w.network ? WaterCode.Short : WaterCode.None;
-    else if (served[k] !== -1) value = served[k] === 1 ? WaterCode.On : w.network ? WaterCode.Short : WaterCode.None;
-    else value = tileCode(w.network, w.dist);
+    const n = nearest[k]!;
+    if (isWaterProducer(b)) value = working[k] ? WaterCode.On : n ? WaterCode.Short : WaterCode.None;
+    else if (served[k] !== -1) value = served[k] === 1 ? WaterCode.On : n ? WaterCode.Short : WaterCode.None;
+    else value = tileCode(n, nearestDist[k]!);
     for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) layer[y * width + x] = value;
   }
 

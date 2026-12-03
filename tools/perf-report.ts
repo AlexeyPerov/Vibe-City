@@ -10,6 +10,8 @@ export interface ViewSpec {
   speed: 0 | 3;
   /** The summary, the services window and the inspector open during the run (P2-13). */
   panels?: boolean;
+  /** A map on during the run (P4-09: `underground`, pipes and water buildings over the city). */
+  overlay?: string;
 }
 
 export interface ViewResult {
@@ -29,6 +31,8 @@ export interface ViewResult {
   chunksRebuilt: number;
   shadowRenders: number;
   buildingChunkMs: { avg: number; max: number };
+  /** P4-09: the map switched on for the run, ms to its first frame (`null` without one). */
+  switchMs: number | null;
 }
 
 export interface FixtureResult {
@@ -75,6 +79,7 @@ export function viewResult(spec: ViewSpec, run: ViewRun): ViewResult {
     chunksRebuilt: run.chunksRebuilt,
     shadowRenders: run.shadowRenders,
     buildingChunkMs: { avg: run.perf.buildingChunkMs, max: run.perf.buildingChunkMsMax },
+    switchMs: run.switchMs,
   };
 }
 
@@ -90,7 +95,8 @@ export function printFixture(r: FixtureResult): void {
         `${`${f1(v.frameMs.avg)}/${f1(v.frameMs.p99)}/${f1(v.frameMs.max)}`.padEnd(20)} ` +
         `${(v.drawCalls.min === v.drawCalls.max ? String(v.drawCalls.max) : `${v.drawCalls.min}-${v.drawCalls.max}`).padStart(6)} ` +
         `${(v.gpuMs === null ? 'n/a' : v.gpuMs.toFixed(2)).padStart(7)}  ${`${v.cpuMs.toFixed(2)}/${f1(v.cpuMsMax)}`.padStart(14)} ` +
-        `${String(v.ticks).padStart(6)} ${String(v.chunksRebuilt).padStart(7)} ${String(v.shadowRenders).padStart(7)}  ${v.buildingChunkMs.avg.toFixed(2)}/${v.buildingChunkMs.max.toFixed(2)}`,
+        `${String(v.ticks).padStart(6)} ${String(v.chunksRebuilt).padStart(7)} ${String(v.shadowRenders).padStart(7)}  ${v.buildingChunkMs.avg.toFixed(2)}/${v.buildingChunkMs.max.toFixed(2)}` +
+        (v.switchMs === null ? '' : `  switch ${f1(v.switchMs)} ms`),
     );
   }
   for (const e of [...r.edits, ...r.series]) {
@@ -134,6 +140,14 @@ export function checks(results: readonly FixtureResult[], firstScreenMs: number 
     budget: '≥ 30',
     actual: worst128 ? `${f1(worst128.fps)} (1% low ${f1(worst128.fps1Low)})` : '—',
     pass: worst128 ? worst128.fps >= 30 : null,
+  });
+  // P4-09 (PLAN proto-4 §8): the frame that switches the Underground view on, every city.
+  const switches = results.flatMap((r) => r.views.filter((v) => v.switchMs !== null).map((v) => v.switchMs!));
+  out.push({
+    metric: 'Switch to the Underground view (first frame), all cities',
+    budget: '≤ 100 ms',
+    actual: switches.length > 0 ? `${f1(Math.max(...switches))} ms max over ${switches.length}` : '—',
+    pass: switches.length > 0 ? Math.max(...switches) <= 100 : null,
   });
   const funding = results.flatMap((r) => r.series.filter((e) => e.ok && e.name.startsWith('funding')));
   out.push({

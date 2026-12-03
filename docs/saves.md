@@ -45,4 +45,4 @@ and offers only to delete it. A built-up 64×64 city takes about 160–220 KB.
 | `?shadows=0` | Same as `?quality=low` |
 | `?debug=1` | Performance overlay; in the static build also the `window.__city` debug API (always there in dev) |
 
-Try `http://127.0.0.1:5280/?load=fixture:demo-64` for a grown city of about 23,000 people.
+Try `http://127.0.0.1:5280/?load=fixture:demo-64` for a grown city of about 20,000 people.

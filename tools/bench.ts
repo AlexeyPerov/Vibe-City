@@ -8,12 +8,15 @@
 //   at its limit (and on strike sooner or later, P3-02); `backlog` — waste collection unfunded, street backlogs
 //   grow everywhere; `landfill-full` — every landfill tile full, nothing is accepted beyond what decomposes
 //   (P3-09: no landfill air); P3-16: `blackout` — the power plants funded to ~80 % of the demand, a rolling
-//   blackout every month (P3-10); `ordinances` — every ordinance the city may enact in force (P3-04).
+//   blackout every month (P3-10); `ordinances` — every ordinance the city may enact in force (P3-04); P4-09: `lines`,
+//   `water-shortage`, `aging`, `incidents`, `treatment` — the networks under load (`Pressure` in bench-report.ts).
 // Then `--warmup` untimed days (JIT, caches), then `--ticks` days with every system timed: the whole
 // tick, ordinary ticks apart from month ends (PLAN §7 budgets p95 of both), each daily system and each
 // monthly step. Then the service allocation of the city (facilities, admissible pairs against
 // facilities × consumers, time), one-tile edits, save / load and the proto-2 parts of the save on their
-// own. A synthetic allocation-scaling table and the PASS/FAIL table against PLAN §7 close the run; the
+// own; P4-09: network edits (a line or a pipe of 30 tiles, a conducting zone strip, a line tile bulldozed, a plant)
+// with the power and water recompute each costs, and a water pollution field rebuild (PLAN proto-4 §8). A synthetic
+// allocation-scaling table and the PASS/FAIL table against PLAN §7 close the run; the
 // exit code is 1 when a row fails. 256×256 is measured without a budget.
 //
 //   npm run bench                              # grown 64/64/128/256 + demo-64, stress-64, stress-128 with pressures
@@ -40,6 +43,11 @@ import { buildField, COVERAGE_SERVICES, coverageSources } from '../src/core/sim/
 import { findHotspots, fireHazard } from '../src/core/sim/fires.ts';
 import { serviceDemandOf, serviceFacilities } from '../src/core/sim/services.ts';
 import { stepTick, SYSTEMS, type MonthlyStep, type SimSystem } from '../src/core/sim/tick.ts';
+import { keptGeometry, type MapEdit } from '../src/core/rules/after-edit.ts';
+import { recomputeUtilities } from '../src/core/sim/utilities.ts';
+import { withWaterSources } from '../src/core/sim/water-pollution.ts';
+import { wearEnd, wearTableOf } from '../src/core/sim/wear.ts';
+import { PipeCode } from '../src/core/world/world.ts';
 import { isSimMapSize, SIM_MAP_SIZES, type GameState, type SimMapSize } from '../src/core/state.ts';
 import { ALLOCATED_SERVICES, isZoneKey, ORDINANCE_IDS, SERVICE_KINDS, ZoneType, type OrdinanceId, type PlaceableKind } from '../src/core/types.ts';
 import { GameSession } from '../src/game/session.ts';
@@ -49,6 +57,7 @@ import { copyJson } from '../src/persistence/json.ts';
 import { decodeTable, encodeTable } from '../src/persistence/table.ts';
 import { decodeTyped, encodeTyped } from '../src/persistence/typed.ts';
 import { Autoplayer } from './autoplayer.ts';
+import { freeSpot } from './balance-targets.ts';
 import {
   checks,
   PRESSURES,
@@ -68,6 +77,7 @@ import {
   type ServicePairs,
   type FieldResult,
   type HotspotResult,
+  type NetworkBench,
 } from './bench-report.ts';
 import { createStrategy, isStrategyName, type StrategyName } from './strategies/index.ts';
 
@@ -170,6 +180,42 @@ function applyPressure(state: GameState, pressure: Pressure): void {
     // From the second month (an ordinance waits for the city's first month to pass): every one it may enact.
     for (const id of ORDINANCE_IDS) if (!state.economy.ordinances.includes(id)) session.dispatch({ type: 'enactOrdinance', id });
     if (state.economy.ordinances.length < ORDINANCE_IDS.length - 2) throw new Error(`ordinances: only ${state.economy.ordinances.length} in force`);
+  }
+  if (pressure === 'lines') {
+    // Power lines over free land, row by row in runs of up to 30 tiles: a city of long lines (~a tenth of the map).
+    state.economy.funds = Math.max(state.economy.funds, 100_000); // a bench-only city: the lines are paid
+    for (const path of freeRuns(state, 30, Math.round((state.world.width * state.world.height) / 10))) {
+      session.dispatch({ type: 'buildPowerLine', path });
+    }
+  }
+  if (pressure === 'water-shortage') {
+    // The water level (a step of 5) that brings supply nearest 90 % of use: the radius shrinks in every network.
+    let best = { level: 100, gap: Infinity };
+    for (let level = 5; level <= 100; level += 5) {
+      session.dispatch({ type: 'setFunding', department: 'water', level });
+      const gap = Math.abs(state.stats.waterSupply / Math.max(1, state.stats.waterDemand) - 0.9);
+      if (gap < best.gap) best = { level, gap };
+    }
+    session.dispatch({ type: 'setFunding', department: 'water', level: best.level });
+  }
+  if (pressure === 'aging') {
+    // Every plant and water building at 90 % of its life (`debugSetWear`, a dev command as fixture recipes use).
+    const dev = new GameSession(state, { speed: 0, devCommands: true });
+    for (const b of state.buildings) {
+      if (b.state !== 'active' || wearTableOf(b.kind) === null) continue;
+      if (!dev.dispatch({ type: 'debugSetWear', id: b.id, wear: Math.round(0.9 * wearEnd(b.kind)) }).ok) throw new Error(`debugSetWear ${b.id} refused`);
+    }
+  }
+  if (pressure === 'incidents') {
+    for (const department of ['power', 'water'] as const) {
+      if (!session.dispatch({ type: 'setFunding', department, level: 40 }).ok) throw new Error(`setFunding ${department} 40 refused`);
+    }
+  }
+  if (pressure === 'treatment') {
+    const at = freeSpot(state, 'water_treatment');
+    if (!at) throw new Error('treatment: no free spot for a water treatment plant');
+    state.economy.funds = Math.max(state.economy.funds, placeableSpec('water_treatment').cost); // a bench-only city
+    if (!session.dispatch({ type: 'placeBuilding', kind: 'water_treatment', x: at.x, y: at.y }).ok) throw new Error('treatment: placement refused');
   }
   if (pressure === 'landfill-full') {
     // No command fills a landfill: the store is set directly (a bench-only city). Every landfill tile
@@ -401,6 +447,105 @@ function runEdits(state: GameState): EditResult[] {
   ];
 }
 
+/** Runs of free tiles (no road, zone, building or line) along rows, up to `len` tiles each, `total` tiles in all. */
+function freeRuns(state: GameState, len: number, total: number): { x: number; y: number }[][] {
+  const { world } = state;
+  const runs: { x: number; y: number }[][] = [];
+  let sum = 0;
+  for (let y = 0; y < world.height && sum < total; y++) {
+    let piece: { x: number; y: number }[] = [];
+    for (let x = 0; x <= world.width; x++) {
+      const i = y * world.width + x;
+      const free = x < world.width && world.road[i] === 0 && world.zone[i] === ZoneType.None && world.building[i] === 0 && world.powerLine[i] === 0;
+      if (free && piece.length < len && sum + piece.length < total) {
+        piece.push({ x, y });
+        continue;
+      }
+      if (piece.length >= 2) {
+        runs.push(piece);
+        sum += piece.length;
+      }
+      piece = free ? [{ x, y }] : [];
+    }
+  }
+  return runs;
+}
+
+/**
+ * Network edits on a copy of the city (P4-09, PLAN proto-4 §8): lines of up to 30 tiles over free land, pipes of 30
+ * tiles (under anything), zone strips of 4 tiles on free land (zones conduct), line tiles bulldozed (a grid may split),
+ * coal plants (power and the water pollution field). Each edit through `dispatch` is an edit row; the power and water
+ * recompute it triggers — with the geometry it keeps (`keptGeometry`, as `afterMapEdit` calls it) — is timed again on
+ * its own after it. And a full rebuild of the water pollution field.
+ */
+function runNetworks(state: GameState): { edits: EditResult[]; networks: NetworkBench } {
+  const copy = deserialize(JSON.parse(JSON.stringify(serialize(state, ''))));
+  const session = new GameSession(copy, { speed: 0 });
+  copy.economy.funds = 10_000_000; // a bench-only city: every edit affordable
+  const { world } = copy;
+  const recompute: number[] = [];
+  const timed = (cmds: Command[], edit: Omit<MapEdit, 'tiles'>): number[] => {
+    const out: number[] = [];
+    const keep = keptGeometry({ ...edit, tiles: [0] }) ?? undefined;
+    // Warm-up, untimed: the ticks before ran only the full recompute; a game in play runs these paths all the time.
+    for (let k = 0; k < 5; k++) recomputeUtilities(copy, undefined, keep);
+    for (const cmd of cmds) {
+      const t0 = performance.now();
+      const ok = session.dispatch(cmd).ok;
+      out.push(performance.now() - t0);
+      if (!ok) continue;
+      const t1 = performance.now();
+      recomputeUtilities(copy, undefined, keep);
+      recompute.push(performance.now() - t1);
+    }
+    return out;
+  };
+  const lines = freeRuns(copy, 30, 400).filter((r) => r.length >= 10).slice(0, 10);
+  const lineEdits = timed(lines.map((path) => ({ type: 'buildPowerLine', path }) as Command), { roads: false, buildings: false, conductors: true });
+  const rows = Array.from({ length: 10 }, (_, k) => Math.floor(((2 * k + 1) * world.height) / 20));
+  const pipeEdits = timed(
+    rows.map((y) => ({ type: 'buildPipe', path: Array.from({ length: 30 }, (_, k) => ({ x: Math.floor(world.width / 4) + k, y })) }) as Command),
+    { roads: false, buildings: false, pipes: true },
+  );
+  const strips = freeRuns(copy, 4, 800).filter((r) => r.length === 4).slice(0, 10);
+  const zoneEdits = timed(
+    strips.map((r) => ({ type: 'zone', rect: { x: r[0]!.x, y: r[0]!.y, w: 4, h: 1 }, zone: 'I', density: 'low' }) as Command),
+    { roads: false, buildings: false, conductors: true },
+  );
+  const lineTiles: { x: number; y: number }[] = [];
+  for (let i = 0; i < world.powerLine.length && lineTiles.length < 10; i += 7) if (world.powerLine[i] !== 0) lineTiles.push({ x: i % world.width, y: Math.floor(i / world.width) });
+  const cutEdits = timed(
+    lineTiles.map((t) => ({ type: 'bulldoze', rect: { x: t.x, y: t.y, w: 1, h: 1 } }) as Command),
+    { roads: false, buildings: false, conductors: true },
+  );
+  const plants: Command[] = [];
+  for (let k = 0; k < 5; k++) {
+    const at = freeSpot(copy, 'coal_plant');
+    if (!at) break;
+    plants.push({ type: 'placeBuilding', kind: 'coal_plant', x: at.x, y: at.y });
+    session.dispatch(plants.at(-1)!);
+  }
+  // The plants were placed to find the next free spot; their timing: bulldoze and place again.
+  for (const p of plants) if (p.type === 'placeBuilding') session.dispatch({ type: 'bulldoze', rect: { x: p.x, y: p.y, w: 4, h: 4 } });
+  const plantEdits = timed(plants, { roads: false, buildings: true });
+  let lineCount = 0;
+  let pipeCount = 0;
+  for (let i = 0; i < state.world.pipe.length; i++) {
+    if (state.world.powerLine[i] !== 0) lineCount += 1;
+    if (state.world.pipe[i] !== PipeCode.None) pipeCount += 1;
+  }
+  return {
+    edits: [
+      { name: 'power line ≤ 30', ms: stats(lineEdits) },
+      { name: 'pipe 30', ms: stats(pipeEdits) },
+      { name: 'zone strip', ms: stats(zoneEdits) },
+      { name: 'line tile bulldozed', ms: stats(cutEdits) },
+      { name: 'coal plant', ms: stats(plantEdits) },
+    ],
+    networks: { recompute: stats(recompute), waterField: timeIt(() => withWaterSources(state, []), 9), lineTiles: lineCount, pipeTiles: pipeCount },
+  };
+}
+
 /** Save to text and back (median of 5), like a save to a file and a load from it. */
 function runSaveLoad(state: GameState): SaveResult {
   const save: number[] = [];
@@ -479,6 +624,7 @@ function runScenario(sc: Scenario, opts: Opts, log: (s: string) => void): Scenar
   for (let i = 0; i < opts.warmup; i++) stepTick(state);
   const t = runTicks(state, opts.ticks);
   const save = runSaveLoad(state);
+  const net = runNetworks(state);
   const result: ScenarioResult = {
     ...sc,
     size: state.world.width as SimMapSize,
@@ -497,7 +643,8 @@ function runScenario(sc: Scenario, opts: Opts, log: (s: string) => void): Scenar
     services: servicePairs(state),
     fields: fieldRebuilds(state),
     hotspots: hotspotSearch(state),
-    edits: runEdits(state),
+    edits: [...runEdits(state), ...net.edits],
+    networks: net.networks,
     save,
     saveParts: runSaveParts(state, save.bytes),
     hash: hashState(state),

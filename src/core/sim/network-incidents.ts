@@ -231,7 +231,8 @@ export function monthlyPipes(state: GameState, ctx: ApplyContext): { bursts: Til
 export function networkIncidents(state: GameState, ctx: ApplyContext, onFire: ReadonlySet<number> = new Set()): NetworkIncidents {
   const { sparks, fires } = monthlySparks(state, ctx, onFire);
   const { bursts, wrecked, repaired } = monthlyPipes(state, ctx);
-  if (bursts.length > 0 || repaired > 0) recomputeUtilities(state, ctx.changes.dirty);
+  // Pipes changed; the power grids did not — a sinkhole only abandons buildings or leaves ruins, which still conduct.
+  if (bursts.length > 0 || repaired > 0) recomputeUtilities(state, ctx.changes.dirty, { grids: true, networks: false });
   if (sparks.length > 0) {
     const fire = sparks.find((s) => s.outcome !== 'none');
     emitNotification(

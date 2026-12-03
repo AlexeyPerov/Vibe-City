@@ -24,6 +24,7 @@ Each city has one hash: `hashState` of the loaded state (what `__city.hash()` an
 | `e2e-fire.json` | "Fire Town": 32×32, seed 2033, 11 months of the `starter` autoplayer: local fires on (the New City default; since P3-06 from the first month, no population ramp), no fire station, a fire hotspot (the Hazard map); on a month boundary (Dec 1, 2000; 540 residents, 146 buildings). **The month after it loads a random fire burns out house 41 at (12, 19)** (since P4-08) — `tools/fixtures.test.ts` pins it | e2e (P2-14, the local fire of `systems.spec.ts`) |
 | `e2e-town-32.json` | "Fixture Falls": 32×32, seed 2026, a street grid west of the highway, R/C/I zones, a coal plant across the highway and a water pump, 400 days of growth (Feb 11, 2001; 116 buildings, ~620 residents; P3-15) | `tests/e2e/saves.spec.ts` |
 | `e2e-aging.json` | "Aging Falls": `e2e-town-32`'s commands, then its coal plant set to the last hundredth of its life (`debugSetWear` 999 900: condition 0 %, 2 MWh of its 6 000, upkeep ×3, the town dark) and its pump to 900 000 (condition 10 %: 55 % of its output, upkeep ×1.5). **The plant explodes at the first close after the load** (Mar 1, 2001) — `tools/fixtures.test.ts` pins it (P4-08) | e2e (P4-09: aging, the ruin and its replacement) |
+| `e2e-networks.json` | "Pump Falls": `e2e-town-32`'s commands (named "Pump Falls"), then east of the highway a road (21, 8)–(25, 8), four coal plants at (22, 4), (27, 4), (22, 9), (27, 9) and a water pump at (26, 8) between them with a pipe to (26, 10), on a 50 000 loan; on a month boundary (Mar 1, 2001). **The pump stands in water polluted over 512 (≈ 539) and pumps nothing; a water treatment plant at (5, 17) brings it back** — `tools/fixtures.test.ts` pins the first (P4-09) | e2e (P4-09: a pump over dirty water and the treatment plant) |
 
 ## Recreating the autoplayer cities
 
@@ -41,7 +42,7 @@ npm run sim -- --strategy starter --seed 2033 --size 32 --years 0 --months 11 --
 
 State hashes (P4-08): `demo-64` `ba45f8f87d8bf1ee`, `stress-64` `19c287620db6fb85`, `stress-128` `a97115c894a8aa46`,
 `e2e-start` `62533a2b4bb655d8`, `e2e-fire` `32ea2e0d8b38ba6f`, `e2e-town-32` `20bdf91354ddc818`, `e2e-aging`
-`ecebcf442b6b9cdc`. Hashes of earlier files are in the git history of this file.
+`ecebcf442b6b9cdc`; P4-09: `e2e-networks` `1bc06eb47e09fbc8`. Hashes of earlier files are in the git history of this file.
 
 History of the recipes. P2-12 gave the planner the proto-2 player; `demo-64` is grown by the `demo` strategy so
 that the demo shows every system; `stress` never lets services hold zoning back. **P3-00** replaced the
@@ -159,6 +160,28 @@ await c.save('e2e-aging');
 
 then move `saves/e2e-aging.json` here. P4-08 made the file through `GameSession` in Node with the same commands
 (`createdAt` `2026-11-17T12:00:00.000Z`, as `e2e-town-32`).
+
+## Recreating `e2e-networks.json`
+
+`e2e-town-32`'s commands with `setCityName` "Pump Falls", `step(400)`, then (P4-09, through `GameSession` in Node):
+
+```js
+for (const cmd of [
+  { type: 'takeLoan', amount: 50000 },
+  road(21, 8, 25, 8),
+  { type: 'placeBuilding', kind: 'coal_plant', x: 22, y: 4 },
+  { type: 'placeBuilding', kind: 'coal_plant', x: 27, y: 4 },
+  { type: 'placeBuilding', kind: 'coal_plant', x: 22, y: 9 },
+  { type: 'placeBuilding', kind: 'coal_plant', x: 27, y: 9 },
+  { type: 'placeBuilding', kind: 'water_pump', x: 26, y: 8 },
+  { ...road(26, 8, 26, 10), type: 'buildPipe' },
+]) console.assert(c.dispatch(cmd).ok, cmd);
+c.step(110); // to Mar 1, 2001 (tick 510)
+await c.save('e2e-networks');
+```
+
+Four coal plants, not a coal, an oil and a waste-to-energy plant: those three give at most 430 on their footprints at
+SC4's numbers (DECISIONS P4-D21).
 
 ## When the format changes
 
