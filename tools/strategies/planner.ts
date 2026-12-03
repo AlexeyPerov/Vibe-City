@@ -19,10 +19,12 @@
 // and enacts ordinances when crime, health or waste call for them and the budget pays their price.
 //
 // Proto-4 (P4-01): power goes through lines, buildings and zones, never along roads. Each decision it joins every
-// power grid without a working plant to a powered one with the cheapest power line over free land (`lineRoute`:
-// roads are jumped). Where a dirty plant should stand, away from homes with a line, is P4-08's. P4-02: water goes
-// only through pipes — once the city has a pump or tower it lays pipes under the streets of its blocks and joins every
-// water network to the main one (`pipeRoute`); saving on pipes is P4-08's.
+// power grid to the main one with the cheapest power line over free land (`lineRoute`: roads are jumped). P4-02: water
+// goes only through pipes — once the city has a pump or tower it lays pipes and joins every water network to the main
+// one (`pipeRoute`). P4-08 plays the networks as an SC4 mayor: the fuel plants, the waste-to-energy and treatment
+// plants in a plant site far from the first district with free land around it (reached only by its line), a pipe
+// under every second street, plants funded to need with a lean spare (so they age by SC4's tables), a plant at 10 %
+// replaced before it explodes, ruins bulldozed, a treatment plant over dirty water (`NetworkPlan`, DECISIONS P4-D21).
 
 import { BALANCE } from '../../src/core/config/balance.ts';
 import { burnsWaste, defaultKindOf, kindsOf, placeableSpec, producesFor, serviceOfKind, utilityKindsOf } from '../../src/core/config/civic.ts';
@@ -34,17 +36,21 @@ import { fireHazard } from '../../src/core/sim/fires.ts';
 import { loanPaymentDue, loanRefusal, loansPaymentDue, newLoan, totalDebt } from '../../src/core/sim/finance.ts';
 import { isEnacted, ordinanceAvailability, ordinanceCost, ordinanceNumbers } from '../../src/core/sim/ordinances.ts';
 import { isParkBuilding, isParkKind } from '../../src/core/sim/parks.ts';
+import { hasRoadAccess } from '../../src/core/sim/growth-rules.ts';
 import { footprintsDistance } from '../../src/core/sim/service-allocation.ts';
 import { allocateServices, servicePlaces, serviceCoverage, type CityServices } from '../../src/core/sim/services.ts';
 import { cityCrime } from '../../src/core/sim/social.ts';
 import { gridLabels, lineRoute } from '../../src/core/sim/power-grid.ts';
 import { pipeRoute, waterFieldOf } from '../../src/core/sim/water-grid.ts';
 import { producerSupply } from '../../src/core/sim/utilities.ts';
+import { footprintWaterPollution, waterPollutionField } from '../../src/core/sim/water-pollution.ts';
+import { conditionOf, wearTableOf } from '../../src/core/sim/wear.ts';
 import { cityGenerationMilli, wasteCapacities } from '../../src/core/sim/waste.ts';
 import type { GameState, PerZone } from '../../src/core/state.ts';
 import {
   DensityCode,
   isZoneKey,
+  RUIN_CAUSES,
   RoadType,
   SERVICE_KINDS,
   ZONE_KEYS,
@@ -59,11 +65,29 @@ import {
   type ZoneDensity,
   type ZoneKey,
 } from '../../src/core/types.ts';
-import { getBuilding, stageKeyOf } from '../../src/core/world/buildings.ts';
+import { getBuilding, stageKeyOf, type Building } from '../../src/core/world/buildings.ts';
 import type { Strategy, StrategyContext } from '../autoplayer.ts';
-import { blockStreets, createLayout, neighbours, rectTiles, type Block, type Layout } from './layout.ts';
+import { blockStreets, createLayout, neighbours, PITCH, rectTiles, waterStreet, type Block, type Layout } from './layout.ts';
 
-type BlockUse = ZoneKey | 'utility' | 'landfill' | 'civic';
+/**
+ * What the planner put on a block. `plant`: a block of a plant site (P4-08) — the fuel power plants, the waste-to-energy
+ * plant and the water treatment plant, away from homes; `buffer`: a block next to a plant site kept free land, so the
+ * site reaches the city only through its power line and that line always has free land to run over (a road or a zone
+ * takes a line tile, P4-D05 — landfill too, and landfill conducts nothing: on the buffer it would cut the site off).
+ */
+type BlockUse = ZoneKey | 'utility' | 'landfill' | 'civic' | 'plant' | 'buffer';
+
+/**
+ * A plant site (P4-08, GAME_DESIGN proto-4 §15): 2×2 blocks with the streets between them left unbuilt — 13×13 tiles,
+ * room for the plants a city adds as its old ones lose output, their replacements and the 7×6 treatment plant (a block
+ * pair, 13×6, where no 2×2 is free) — reserved at the start far from the first district, its neighbours kept as
+ * `buffer`. `open` once its streets are built.
+ */
+interface PlantSite {
+  blocks: readonly number[];
+  rect: TileRect;
+  open: boolean;
+}
 
 /** Where a zone prefers its blocks: lower score first (ties: block id). */
 export type Placement = 'reasonable' | 'industry-next-to-homes';
@@ -208,6 +232,26 @@ export interface PlannerOptions {
   reserve: number;
   /** Zone no new blocks (a frozen city: scenarios). */
   frozen?: boolean;
+  /**
+   * Proto-4 (P4-08): the networks of an SC4 mayor. `plantSite`: the fuel power plants, the waste-to-energy plant and the
+   * water treatment plant go to a plant site away from homes, joined by a power line (false: utility blocks, as in
+   * proto-3). `plantSpare`: the spare share the plants' own funding leaves over demand (the power plan's spare share
+   * if unset). `replaceAt`: a plant or water building at this condition (%) or below is replaced — a new one beside
+   * it, the old one bulldozed once the new one works (null: never; ruins are always bulldozed). `treatment`: a water
+   * treatment plant once the residents' mean water pollution under their homes or the worst pump's is above these.
+   * `departments`: the power and water departments at `level` % from `fromMonth` (the demo city: below 100 % without
+   * an incident — no sparks or bursts at 50 % and up, repairs above 90 %); unset: they stay at 100 %.
+   */
+  networks?: NetworkPlan;
+}
+
+/** See `PlannerOptions.networks`. */
+export interface NetworkPlan {
+  plantSite: boolean;
+  plantSpare?: number;
+  replaceAt: number | null;
+  treatment: { homesAbove: number; pumpsAbove: number } | null;
+  departments?: { level: number; fromMonth: number };
 }
 
 export const REASONABLE: PlannerOptions = {
@@ -242,6 +286,7 @@ export const REASONABLE: PlannerOptions = {
   maxExpansionsPerDecision: 1,
   decideEveryMonths: 1,
   reserve: 500,
+  networks: { plantSite: true, plantSpare: 0.05, replaceAt: 10, treatment: { homesAbove: 60, pumpsAbove: 384 } },
 };
 
 /** Distance between the centres of two blocks' lots, tiles. */
@@ -265,8 +310,23 @@ function closeness(layout: Layout, block: Block, uses: Map<number, BlockUse>, ki
   return sum;
 }
 
+/** Chebyshev distance between two rectangles' tiles (1: side by side). */
+function rectsDistance(a: TileRect, b: TileRect): number {
+  const dx = Math.max(0, a.x - (b.x + b.w - 1), b.x - (a.x + a.w - 1));
+  const dy = Math.max(0, a.y - (b.y + b.h - 1), b.y - (a.y + a.h - 1));
+  return Math.max(dx, dy);
+}
+
+/** How far homes keep from a plant site: the coal plant's air radius (16, BALANCE §17 P). */
+const SITE_AIR_REACH = placeableSpec('coal_plant').air?.radius ?? 0;
+/** How far pumps keep from a plant site: the widest water pollution of what a site holds (waste-to-energy 19, BALANCE §14 P). */
+const SITE_WATER_REACH = Math.max(...(['coal_plant', 'gas_plant', 'oil_plant', 'waste_to_energy'] as const).map((k) => BALANCE.stations.water[k].radius));
+/** What a block within that reach of a site adds to the score of homes and civic blocks, of utility blocks (pumps). */
+const SITE_AIR_WEIGHT = 100;
+const SITE_WATER_WEIGHT = 100;
+
 /** Lower is better. */
-function blockScore(layout: Layout, placement: Placement, use: BlockUse, block: Block, uses: Map<number, BlockUse>): number {
+function blockScore(layout: Layout, placement: Placement, use: BlockUse, block: Block, uses: Map<number, BlockUse>, sites: readonly TileRect[] = []): number {
   const near = neighbours(layout, block).map((b) => uses.get(b.id));
   const around = neighbours(layout, block, true).map((b) => uses.get(b.id));
   const count = (u: BlockUse): number => near.filter((x) => x === u).length;
@@ -274,6 +334,9 @@ function blockScore(layout: Layout, placement: Placement, use: BlockUse, block: 
   const { ring, along } = block;
   // Homes and shops keep away from landfills, landfills from homes and shops (P3-09: NIMBY within 32 tiles).
   const nimby = (kinds: readonly BlockUse[]): number => NIMBY_WEIGHT * closeness(layout, block, uses, kinds);
+  // Plant sites (P4-08): homes and civic blocks keep out of the fuel plants' air (coal 16 tiles), pumps out of their
+  // water (coal 14, waste-to-energy 19).
+  const nearSite = (reach: number): number => sites.filter((r) => rectsDistance(r, block.rect) <= reach).length;
   switch (use) {
     case 'I':
       // Along the highway (logistics), a little away from the centre and from homes.
@@ -289,14 +352,17 @@ function blockScore(layout: Layout, placement: Placement, use: BlockUse, block: 
       // Quiet streets: not next to the highway, away from industry, plants and landfills.
       return (
         Math.abs(ring - 2) * 4 + along * 3 + (ring === 1 ? 8 : 0) + 25 * Math.min(1, count('I')) +
-        8 * countAround('I') + 40 * countAround('utility') + nimby(['landfill']) - 2 * count('C')
+        8 * countAround('I') + 40 * countAround('utility') + nimby(['landfill']) - 2 * count('C') + SITE_AIR_WEIGHT * nearSite(SITE_AIR_REACH)
       );
     case 'utility':
       // Behind the industry, away from homes and shops.
-      return ring * 10 + along + 30 * countAround('R') + 15 * countAround('C') + 30 * countAround('civic') - 6 * count('I');
+      return ring * 10 + along + 30 * countAround('R') + 15 * countAround('C') + 30 * countAround('civic') - 6 * count('I') + SITE_WATER_WEIGHT * nearSite(SITE_WATER_REACH);
     case 'landfill':
       // Far out, away from homes, shops and civic blocks (the NIMBY), next to the landfill there is.
       return -2 * (ring * 7 + along * 7) + nimby(['R', 'C', 'civic']) - 60 * count('landfill');
+    case 'plant':
+    case 'buffer':
+      return Infinity; // reserved with the site, never picked
   }
 }
 
@@ -380,6 +446,10 @@ export class PlannerStrategy implements Strategy {
   readonly options: PlannerOptions;
   #layout: Layout | null = null;
   readonly #uses = new Map<number, BlockUse>();
+  /** Plant sites (P4-08), in the order reserved. */
+  readonly #sites: PlantSite[] = [];
+  /** Old plant or water building id → the new one replacing it (bulldozed once the new one works). */
+  readonly #replacing = new Map<number, number>();
   readonly #zonedLots: PerZone<number> = { R: 0, C: 0, I: 0 };
 
   constructor(options: PlannerOptions) {
@@ -407,13 +477,24 @@ export class PlannerStrategy implements Strategy {
       }
     }
     for (const z of this.options.startBlocks) this.#expand(ctx, z);
+    if (this.options.power && this.options.networks?.plantSite) this.#reserveSite();
   }
 
   decide(ctx: StrategyContext): void {
+    this.#decide(ctx);
+    // A street or zone of this decision may have cut a power line (a road takes its tile): joined again before the
+    // month plays, or the city would sit a month without its plant site (P4-08).
+    this.#connect(ctx);
+  }
+
+  #decide(ctx: StrategyContext): void {
     this.#bridgeLoan(ctx);
     this.#funding(ctx);
+    this.#ruins(ctx);
+    this.#replace(ctx);
     this.#connect(ctx);
     this.#pipes(ctx);
+    this.#treatment(ctx);
     // A city short of power or water saves up for the plant first: nothing else is bought meanwhile.
     if (!this.#utility(ctx, 'power') || !this.#utility(ctx, 'water')) return;
     this.#landfill(ctx);
@@ -441,7 +522,7 @@ export class PlannerStrategy implements Strategy {
     const out: PerZone<number> = { R: 0, C: 0, I: 0 };
     const min = BALANCE.zoneGrowth.minDesirability;
     for (const [id, use] of this.#uses) {
-      if (use === 'utility' || use === 'landfill' || use === 'civic') continue;
+      if (!isZoneKey(use)) continue;
       const zone = ZoneType[use];
       for (const t of rectTiles(this.layout.blocks[id]!.rect)) {
         const i = t.y * world.width + t.x;
@@ -479,9 +560,10 @@ export class PlannerStrategy implements Strategy {
     const layout = this.layout;
     let best: Block | null = null;
     let bestScore = Infinity;
+    const sites = this.#sites.map((s) => s.rect);
     for (const block of layout.blocks) {
       if (this.#uses.has(block.id) || block.ring < this.options.minRing) continue;
-      const score = blockScore(layout, this.options.placement, use, block, this.#uses);
+      const score = blockScore(layout, this.options.placement, use, block, this.#uses, sites);
       if (score < bestScore) {
         best = block;
         bestScore = score;
@@ -498,8 +580,8 @@ export class PlannerStrategy implements Strategy {
   /** Streets and zoning of a block for `use` (`block`, or the best free one), all or nothing on funds. */
   #claimBlock(ctx: StrategyContext, use: BlockUse, zone = true, block: Block | null = this.#pickBlock(use)): Block | null {
     if (!block) return null;
-    const commands: Command[] = blockStreets(this.layout, block, this.options.connected);
-    if (zone && use !== 'utility' && use !== 'landfill' && use !== 'civic') {
+    const commands: Command[] = this.#streets(block);
+    if (zone && isZoneKey(use)) {
       commands.push({ type: 'zone', rect: block.rect, zone: use, density: this.#isSuburb(block, use) ? this.options.suburbs!.density : this.#densityNow(ctx) });
     }
     if (!this.#afford(ctx, commands)) return null;
@@ -611,23 +693,26 @@ export class PlannerStrategy implements Strategy {
   }
 
   /**
-   * Power lines (P4-01): every power grid without a working plant — a new district, a pump, a plant's own grid away
-   * from the city — gets the cheapest line to a powered grid (`lineRoute`), a few a decision. Zones and buildings
-   * carry the power on from there.
+   * Power lines (P4-01): every power grid but the main one — a new district, a pump, a plant in its site away from the
+   * city (P4-08) — gets the cheapest line (`lineRoute`) to the main grid (the most demand), a few a
+   * decision. Zones and buildings carry the power on from there.
    */
   #connect(ctx: StrategyContext): void {
     const { state } = ctx;
     const grids = state.stats.powerGrids;
-    const powered = (g: number): boolean => (grids[g - 1]?.supply ?? 0) > 0;
     if (!grids.some((g) => g.supply > 0)) return;
+    let main = 1;
+    grids.forEach((g, k) => {
+      if (g.demand > (grids[main - 1]?.demand ?? 0)) main = k + 1;
+    });
     const { label } = gridLabels(state);
-    const seen = new Set<number>();
+    const seen = new Set<number>([main]);
     let lines = 0;
     for (let i = 0; i < label.length && lines < MAX_LINES_PER_DECISION; i++) {
       const g = label[i]!;
-      if (g === 0 || powered(g) || seen.has(g)) continue;
+      if (g === 0 || seen.has(g)) continue;
       seen.add(g);
-      const route = lineRoute(state, g, powered);
+      const route = lineRoute(state, g, (m) => m === main);
       if (!route || route.length === 0) continue;
       const cmd: Command = { type: 'buildPowerLine', path: route };
       const r = ctx.preview(cmd);
@@ -638,34 +723,34 @@ export class PlannerStrategy implements Strategy {
   }
 
   /**
-   * Pipes (P4-02), once the city has a pump or tower: under every street of its blocks (a few streets a decision), and
-   * from every other water network to the main one (`pipeRoute`).
+   * Pipes (P4-02), once the city has a pump or tower. P4-08 saves on them as an SC4 player does: a pipe waters 6
+   * tiles around, so one pipe under every second parallel street waters the blocks on both sides of it
+   * (`waterStreet`), a few blocks a decision; then every other water network is joined to the main one (`pipeRoute`).
    */
   #pipes(ctx: StrategyContext): void {
     const { state } = ctx;
     if (!state.buildings.some((b) => producesFor(b.kind) === 'water')) return;
     const { world } = state;
     let laid = 0;
-    for (const [id] of this.#uses) {
+    for (const [id, use] of this.#uses) {
       if (laid >= MAX_PIPES_PER_DECISION) break;
-      for (const cmd of blockStreets(this.layout, this.layout.blocks[id]!, this.options.connected)) {
-        if (cmd.type !== 'buildRoad' || laid >= MAX_PIPES_PER_DECISION) continue;
-        const path = cmd.path.filter((t) => world.road[t.y * world.width + t.x] !== RoadType.None);
-        if (!path.some((t) => world.pipe[t.y * world.width + t.x] !== 1)) continue;
-        const pipe: Command = { type: 'buildPipe', path: cmd.path };
-        const r = ctx.preview(pipe);
-        if (!r.ok || !this.#canPayEssential(ctx, r.cost)) return;
-        ctx.dispatch(pipe);
-        laid += 1;
-      }
+      if (!isZoneKey(use) && use !== 'civic' && use !== 'utility') continue;
+      const path = waterStreet(this.layout, this.layout.blocks[id]!);
+      if (!path.some((t) => world.pipe[t.y * world.width + t.x] !== 1)) continue;
+      const pipe: Command = { type: 'buildPipe', path };
+      const r = ctx.preview(pipe);
+      if (!r.ok || !this.#canPayEssential(ctx, r.cost)) return;
+      ctx.dispatch(pipe);
+      laid += 1;
     }
-    // Every network joined to the main one (the most supply): a pump feeds the whole city, and a district without one
-    // gets its water (AP-27 shrinks the radius only where a network is short).
+    // Every network joined to the main one (the most demand: its pipes run under the city, so a route always ends on
+    // one — a lone pump or tower has none): a pump feeds the whole city, and a district without one gets its water
+    // (AP-27 shrinks the radius only where a network is short).
     const grids = state.stats.waterGrids;
     if (!grids.some((g) => g.supply > 0)) return;
     let main = 1;
     grids.forEach((g, k) => {
-      if (g.supply > (grids[main - 1]?.supply ?? 0)) main = k + 1;
+      if (g.demand > (grids[main - 1]?.demand ?? 0)) main = k + 1;
     });
     const { network, dist } = waterFieldOf(state);
     const seen = new Set<number>([main]);
@@ -673,8 +758,7 @@ export class PlannerStrategy implements Strategy {
       const n = network[i]!;
       if (dist[i] !== 0 || n === 0 || seen.has(n)) continue;
       seen.add(n);
-      const g = grids[n - 1];
-      if (!g || (g.demand <= 0 && g.supply <= 0)) continue; // nothing to water and nothing to give
+      // Every network, also one under blocks not built yet: with no water they never grow past stage 1 (P4-08).
       const route = pipeRoute(state, n, (m) => m === main);
       if (!route || route.length === 0) continue;
       const cmd: Command = { type: 'buildPipe', path: route };
@@ -707,7 +791,7 @@ export class PlannerStrategy implements Strategy {
     const kind = [...kinds].sort((a, b) => utilityScore(a, need) - utilityScore(b, need))[0]!;
     const cost = placeableSpec(kind).cost;
     if (!(count > 0 ? this.#canPayEssential(ctx, cost) : this.#canPay(ctx, cost))) return false;
-    const spot = this.#utilitySpot(ctx, kind) ?? this.#newUtilitySpot(ctx, kind);
+    const spot = this.#spotFor(ctx, kind);
     if (spot) ctx.dispatch({ type: 'placeBuilding', kind, x: spot.x, y: spot.y });
     return true;
   }
@@ -748,7 +832,7 @@ export class PlannerStrategy implements Strategy {
     const spec = placeableSpec(kind);
     if (this.#recentNet(ctx) < spec.upkeep) return true;
     if (!(plan?.borrow ? this.#canPayEssential(ctx, spec.cost) : this.#canPay(ctx, spec.cost))) return false;
-    const spot = this.#utilitySpot(ctx, kind) ?? this.#newUtilitySpot(ctx, kind);
+    const spot = this.#spotFor(ctx, kind);
     if (spot) ctx.dispatch({ type: 'placeBuilding', kind, x: spot.x, y: spot.y });
     return true;
   }
@@ -926,6 +1010,10 @@ export class PlannerStrategy implements Strategy {
       else if (funding.parks < full && recent.length === 3 && recent.every((m) => m.operatingNet > 0)) ctx.dispatch({ type: 'setFunding', department: 'parks', level: full });
     }
     if (f.buildingFunding) this.#facilityFunding(ctx, f.placesMargin);
+    const departments = this.options.networks?.departments;
+    if (departments && ctx.month >= departments.fromMonth) {
+      for (const d of ['power', 'water'] as const) if (funding[d] !== departments.level) ctx.dispatch({ type: 'setFunding', department: d, level: departments.level });
+    }
     if (f.plantFunding) this.#plantFunding(ctx);
   }
 
@@ -955,13 +1043,20 @@ export class PlannerStrategy implements Strategy {
     }
   }
 
+  /** The city's power demand at the last `plantFunding` (a month ago): how fast it grows. */
+  #lastPowerDemand = 0;
+
   /**
    * The power plants (not the waste-to-energy plant: its funding is what it burns) at the lowest common funding
-   * (50–100 %, step 5) that gives the network its demand with the power plan's spare share.
+   * (50–100 %, step 5) that gives the network its demand with the plan's spare share (`plantSpare`), and twice what the
+   * demand grew in the last month on top (P4-08: a young town grows ~10 % a month, more than a lean spare covers).
    */
   #plantFunding(ctx: StrategyContext): void {
     const { state } = ctx;
-    const spare = this.options.power?.spareShare ?? 0.2;
+    const spare = this.options.networks?.plantSpare ?? this.options.power?.spareShare ?? 0.2;
+    const demand = state.stats.powerDemand;
+    const growth = Math.max(0, demand - this.#lastPowerDemand);
+    this.#lastPowerDemand = demand;
     let full = 0;
     let fixed = 0;
     const plants = [];
@@ -970,12 +1065,13 @@ export class PlannerStrategy implements Strategy {
       if (burnsWaste(b.kind)) fixed += b.output;
       else if (producesFor(b.kind) === 'power') {
         plants.push(b);
-        full += placeableSpec(b.kind as UtilityKind).output?.amount ?? 0;
+        // What it gives at full funding now: its age and a missing road count (P4-08), not the catalog's output.
+        full += producerSupply(state, { ...b, funding: BALANCE.buildingFunding.default }, 'power');
       }
     }
     if (full === 0) return;
     const { step, default: top } = BALANCE.buildingFunding;
-    const share = (state.stats.powerDemand * (1 + spare) - fixed) / full;
+    const share = (demand * (1 + spare) + 2 * growth - fixed) / full;
     const level = Math.min(top, Math.max(FACILITY_FUNDING_FLOOR, Math.ceil((share * 100) / step) * step));
     for (const b of plants) if (b.funding !== level) ctx.dispatch({ type: 'setBuildingFunding', id: b.id, funding: level });
   }
@@ -1083,6 +1179,238 @@ export class PlannerStrategy implements Strategy {
   #newUtilitySpot(ctx: StrategyContext, kind: PlaceableKind): TileCoord | null {
     return this.#claimBlock(ctx, 'utility') ? this.#utilitySpot(ctx, kind) : null;
   }
+
+  /** Where a building of `kind` goes: a plant site for what pollutes (P4-08), else a utility block. */
+  #spotFor(ctx: StrategyContext, kind: PlaceableKind): TileCoord | null {
+    if (this.options.networks?.plantSite && goesToSite(kind)) {
+      const spot = this.#siteSpot(ctx, kind);
+      if (spot) return spot;
+      // No site left with room: a utility block, as in proto-3 (a large treatment plant fits none — then nowhere).
+    }
+    return this.#utilitySpot(ctx, kind) ?? this.#newUtilitySpot(ctx, kind);
+  }
+
+  /** The streets of a block, without the tiles of a plant site (the street through a site stays unbuilt). */
+  #streets(block: Block): Command[] {
+    const commands = blockStreets(this.layout, block, this.options.connected);
+    if (this.#sites.length === 0) return commands;
+    const inSite = (t: TileCoord): boolean => this.#sites.some((s) => rectsDistance(s.rect, { x: t.x, y: t.y, w: 1, h: 1 }) === 0);
+    const out: Command[] = [];
+    for (const cmd of commands) {
+      if (cmd.type !== 'buildRoad') continue;
+      // A street cut by a site goes on as two pieces.
+      let piece: TileCoord[] = [];
+      for (const t of cmd.path) {
+        if (inSite(t)) {
+          if (piece.length > 0) out.push({ type: 'buildRoad', path: piece });
+          piece = [];
+        } else piece.push(t);
+      }
+      if (piece.length > 0) out.push({ type: 'buildRoad', path: piece });
+    }
+    return out;
+  }
+
+  /**
+   * Reserves a plant site (see `PlantSite`): of the free full blocks in 2×2 (else in pairs side by side along x), the
+   * group farthest from the highway's centre (where the city starts), ties by block id; its free neighbours become
+   * `buffer`.
+   */
+  #reserveSite(): PlantSite | null {
+    const { blocks, centre, highway } = this.layout;
+    const origin = highway.axis === 'horizontal' ? { x: centre, y: highway.offset } : { x: highway.offset, y: centre };
+    const depth = PITCH - 1;
+    const free = (b: Block | undefined): b is Block =>
+      b !== undefined && !this.#uses.has(b.id) && b.ring >= this.options.minRing && b.rect.w >= depth && b.rect.h >= depth;
+    const right = (a: Block): Block | undefined => blocks.find((o) => o.rect.y === a.rect.y && o.rect.h === a.rect.h && o.rect.x === a.rect.x + a.rect.w + 1);
+    const below = (a: Block): Block | undefined => blocks.find((o) => o.rect.x === a.rect.x && o.rect.w === a.rect.w && o.rect.y === a.rect.y + a.rect.h + 1);
+    let best: PlantSite | null = null;
+    let bestScore = -Infinity;
+    for (const quads of [true, false]) {
+      for (const a of blocks) {
+        const b = right(a);
+        if (!free(a) || !free(b)) continue;
+        const group = [a, b];
+        if (quads) {
+          const c = below(a);
+          const d = c && right(c);
+          if (!free(c) || !free(d)) continue;
+          group.push(c, d);
+        }
+        const x1 = Math.max(...group.map((g) => g.rect.x + g.rect.w));
+        const y1 = Math.max(...group.map((g) => g.rect.y + g.rect.h));
+        const rect = { x: a.rect.x, y: a.rect.y, w: x1 - a.rect.x, h: y1 - a.rect.y };
+        const cx = rect.x + rect.w / 2;
+        const cy = rect.y + rect.h / 2;
+        const score = Math.max(Math.abs(cx - origin.x), Math.abs(cy - origin.y)) + Math.abs(cx - origin.x) / 100 + Math.abs(cy - origin.y) / 100;
+        if (score > bestScore) {
+          bestScore = score;
+          best = { blocks: group.map((g) => g.id), rect, open: false };
+        }
+      }
+      if (best) break;
+    }
+    if (!best) return null;
+    this.#sites.push(best);
+    for (const id of best.blocks) this.#uses.set(id, 'plant');
+    for (const block of blocks) {
+      if (this.#uses.has(block.id)) continue;
+      if (rectsDistance(block.rect, best.rect) <= 2) this.#uses.set(block.id, 'buffer');
+    }
+    return best;
+  }
+
+  /** Builds the streets of a reserved site (all or nothing on funds). */
+  #openSite(ctx: StrategyContext, site: PlantSite): boolean {
+    if (site.open) return true;
+    const commands = site.blocks.flatMap((id) => this.#streets(this.layout.blocks[id]!));
+    if (!this.#afford(ctx, commands)) return false;
+    for (const cmd of commands) ctx.dispatch(cmd);
+    site.open = true;
+    return true;
+  }
+
+  /**
+   * A free spot for `kind` in a plant site — the farthest from the city's start, where the placement validates — opening
+   * the site or reserving a new one when the sites are full.
+   */
+  #siteSpot(ctx: StrategyContext, kind: PlaceableKind): TileCoord | null {
+    const { w, h } = placeableSpec(kind);
+    for (let pass = 0; pass < 2; pass++) {
+      for (const site of this.#sites) {
+        if (site.rect.w < w || site.rect.h < h) continue;
+        let best: TileCoord | null = null;
+        let bestScore = -Infinity;
+        const { centre, highway } = this.layout;
+        const origin = highway.axis === 'horizontal' ? { x: centre, y: highway.offset } : { x: highway.offset, y: centre };
+        for (let y = site.rect.y; y + h <= site.rect.y + site.rect.h; y++) {
+          for (let x = site.rect.x; x + w <= site.rect.x + site.rect.w; x++) {
+            if (!this.#free(ctx, x, y, w, h) || !hasRoadAccess(ctx.state, { x, y, w, h })) continue;
+            const score = Math.abs(x + w / 2 - origin.x) + Math.abs(y + h / 2 - origin.y);
+            if (score <= bestScore) continue;
+            // The street through the site is not there, so a footprint may stand on its column; it needs road access.
+            if (!this.#openSite(ctx, site)) return null;
+            if (!ctx.preview({ type: 'placeBuilding', kind, x, y }).ok) continue;
+            best = { x, y };
+            bestScore = score;
+          }
+        }
+        if (best) return best;
+      }
+      if (pass === 0 && !this.#reserveSite()) break;
+    }
+    return null;
+  }
+
+  /** Ruins (a plant that exploded, a building a sinkhole wrecked) are bulldozed: a new one comes where it is short. */
+  #ruins(ctx: StrategyContext): void {
+    for (const b of ctx.state.buildings) {
+      if (b.state !== 'abandoned' || isZoneKey(b.kind) || !b.abandonCause || !RUIN_CAUSES.includes(b.abandonCause)) continue;
+      const cmd: Command = { type: 'bulldoze', rect: { x: b.x, y: b.y, w: b.w, h: b.h } };
+      const r = ctx.preview(cmd);
+      if (r.ok && this.#canPayEssential(ctx, r.cost)) ctx.dispatch(cmd);
+    }
+  }
+
+  /**
+   * A plant or water building at `replaceAt` % condition or below (see `NetworkPlan`): a new one of its kind where its
+   * kind goes, then — once the new one works — the old one bulldozed (the network never goes dark for it).
+   */
+  #replace(ctx: StrategyContext): void {
+    const at = this.options.networks?.replaceAt;
+    const { state } = ctx;
+    for (const [old, next] of this.#replacing) {
+      const n = getBuilding(state, next);
+      const o = getBuilding(state, old);
+      if (!o) {
+        this.#replacing.delete(old);
+        continue;
+      }
+      if (!n) {
+        this.#replacing.delete(old); // the new one is gone: decided again below
+        continue;
+      }
+      if (n.state !== 'active') continue;
+      const cmd: Command = { type: 'bulldoze', rect: { x: o.x, y: o.y, w: o.w, h: o.h } };
+      const r = ctx.preview(cmd);
+      if (r.ok && this.#canPayEssential(ctx, r.cost)) {
+        ctx.dispatch(cmd);
+        this.#replacing.delete(old);
+      }
+    }
+    if (at == null) return;
+    for (const b of state.buildings) {
+      if (b.state !== 'active' || this.#replacing.has(b.id) || wearTableOf(b.kind) === null || conditionOf(b) > at) continue;
+      const kind = b.kind as PlaceableKind;
+      if (!this.#canPayEssential(ctx, placeableSpec(kind).cost)) return;
+      const spot = this.#spotFor(ctx, kind);
+      if (!spot) {
+        this.#replaceInPlace(ctx, b);
+        continue;
+      }
+      if (!ctx.dispatch({ type: 'placeBuilding', kind, x: spot.x, y: spot.y }).ok) continue;
+      const id = state.world.building[spot.y * state.world.width + spot.x]!;
+      if (id !== 0) this.#replacing.set(b.id, id);
+    }
+  }
+
+  /**
+   * No land for a new one beside it: the old one is bulldozed and a new one built on its spot — once the others can
+   * carry the network without it for the construction months, or when it is about to give out anyway (at 3 % or below).
+   */
+  #replaceInPlace(ctx: StrategyContext, b: Building): void {
+    const { state } = ctx;
+    const resource = producesFor(b.kind);
+    if (!resource) return;
+    const demand = resource === 'power' ? state.stats.powerDemand : state.stats.waterDemand;
+    const others = fullSupply(state, resource) - producerSupply(state, { ...b, funding: BALANCE.buildingFunding.default }, resource);
+    if (others < demand && conditionOf(b) > IN_PLACE_LAST) return;
+    const kind = b.kind as PlaceableKind;
+    const bulldoze: Command = { type: 'bulldoze', rect: { x: b.x, y: b.y, w: b.w, h: b.h } };
+    const r = ctx.preview(bulldoze);
+    if (!r.ok || !this.#canPayEssential(ctx, r.cost + placeableSpec(kind).cost)) return;
+    ctx.dispatch(bulldoze);
+    ctx.dispatch({ type: 'placeBuilding', kind, x: b.x, y: b.y });
+  }
+
+  /**
+   * A water treatment plant (see `NetworkPlan.treatment`) when the residents' mean water pollution under their homes or
+   * the worst pump's or tower's is above the plan's marks, none works yet and the budget's result carries its upkeep.
+   */
+  #treatment(ctx: StrategyContext): void {
+    const plan = this.options.networks?.treatment;
+    const { state } = ctx;
+    if (!plan || state.buildings.some((b) => b.kind === 'water_treatment' && b.state !== 'abandoned')) return;
+    if (!state.buildings.some((b) => producesFor(b.kind) === 'water' && b.state === 'active')) return;
+    const field = waterPollutionField(state);
+    const { width } = state.world;
+    let pumps = 0;
+    for (const b of state.buildings) if (producesFor(b.kind) === 'water' && b.state === 'active') pumps = Math.max(pumps, footprintWaterPollution(field, width, b));
+    if (homeWaterPollution(state, field) <= plan.homesAbove && pumps <= plan.pumpsAbove) return;
+    const spec = placeableSpec('water_treatment');
+    if (this.#recentNet(ctx) < spec.upkeep || !this.#canPayEssential(ctx, spec.cost)) return;
+    const spot = this.#spotFor(ctx, 'water_treatment');
+    if (spot) ctx.dispatch({ type: 'placeBuilding', kind: 'water_treatment', x: spot.x, y: spot.y });
+  }
+}
+
+/** What goes to a plant site (P4-08): the power plants that pollute the air, the waste-to-energy and treatment plants. */
+function goesToSite(kind: PlaceableKind): boolean {
+  if (kind === 'water_treatment' || burnsWaste(kind)) return true;
+  return producesFor(kind) === 'power' && (placeableSpec(kind).air?.strength ?? 0) > 0;
+}
+
+/** Mean water pollution (positive part) under the active homes, by residents (P4-04 field). */
+function homeWaterPollution(state: GameState, field: Float64Array): number {
+  let residents = 0;
+  let sum = 0;
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || b.kind !== 'R') continue;
+    const n = capacityOf('R', stageKeyOf(b));
+    residents += n;
+    sum += n * Math.max(0, footprintWaterPollution(field, state.world.width, b));
+  }
+  return residents === 0 ? 0 : sum / residents;
 }
 
 /** Pipe paths the planner lays a decision (P4-02): streets of its blocks and joins of networks. */
@@ -1102,6 +1430,8 @@ const NEW_CIVIC_BLOCK_GAIN = 1.5;
 const STATION_RESIDENTS = 2500;
 /** The most debt a bridge loan may bring, in months of the last month's taxes. */
 const BRIDGE_DEBT_MONTHS = 12;
+/** Condition (%) at which a plant with no land beside it is replaced on its spot even if the network goes short meanwhile. */
+const IN_PLACE_LAST = 3;
 /** The lowest building funding the planner sets (schools, clinics, power plants), percent. */
 const FACILITY_FUNDING_FLOOR = 50;
 

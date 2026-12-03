@@ -80,10 +80,14 @@ const PRESETS = {
     name: 'demo',
     description:
       'reasonable, plus a recycling center from 4 000 residents, a waste-to-energy plant from 6 000 (on a loan if need be), ' +
-      'two plazas a civic block, homes from the third ring medium (the demo city)',
+      'two plazas a civic block, homes from the third ring medium, a water treatment plant, power and water at 95 % ' +
+      'in year 11 (the demo city)',
     waste: { ...REASONABLE.waste!, recyclingFrom: 4000, wasteToEnergyFrom: 6000, borrow: true },
     parks: { fromPopulation: 2500, perCivicBlock: 2, spare: 1000 },
     suburbs: { fromRing: 3, density: 'medium' },
+    // Proto-4 (P4-08): a treatment plant sooner than the reasonable player's, and power and water at 95 % in the last
+    // year of its eleven (no sparks, bursts or lost repairs; a utility strike 0.1 % a month).
+    networks: { ...REASONABLE.networks!, treatment: { homesAbove: 25, pumpsAbove: 160 }, departments: { level: 95, fromMonth: 120 } },
   },
   'low-density': {
     ...REASONABLE,

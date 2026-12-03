@@ -420,8 +420,8 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   // fires break out at any size since P3-06 (~600 residents).
   const sim = await page.evaluate(() => window.__city!.getSim());
   expect(sim).toMatchObject({ options: { localFires: true }, firesAllowed: true });
-  const house: Tile = { x: 25, y: 24 }; // pinned by tools/fixtures.test.ts
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 153, kind: 'R', state: 'active' });
+  const house: Tile = { x: 12, y: 19 }; // pinned by tools/fixtures.test.ts
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 41, kind: 'R', state: 'active' });
   await inspect(page, house);
   await expect(page.getByTestId('info-building')).toContainText('Active');
   await page.keyboard.press('Escape');
@@ -432,7 +432,7 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   const fire = await notificationsOf(page, 'fire_damaged');
   expect(fire).toHaveLength(1);
   expect(fire[0]!.tile).toEqual(house);
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 153, state: 'abandoned', abandonCause: 'fire' });
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 41, state: 'abandoned', abandonCause: 'fire' });
 
   // The log keeps it (a toast would be gone after 6 s): its button takes the camera to the house.
   await aimAt(page, { x: 4, y: 4 }, 30);

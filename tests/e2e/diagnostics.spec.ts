@@ -87,13 +87,14 @@ test('the city maps: buttons, legends with units, coverage and result views', as
   // Colour vision (P2-D59): the states where nothing serves a building, and a stopped station, are striped.
   const striped = await legend.locator('[data-testid="legend-item"][data-pattern="stripes"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-key')));
   expect(striped).toEqual(['out_of_range', 'not_working', 'no_road', 'facility_down']);
-  // Every home of the demo city as regrown by P4-04 is in reach of a clinic; some are out of reach of every school
-  // (P3-07): their stripes are on the education map.
+  // Every home of the demo city as regrown by P4-08 is in reach of a school and a clinic (P3-07): the education map has
+  // no stripes (striping itself is overlays.spec's, on the access maps), only homes short of places.
   await page.getByTestId('overlay-health').click();
   await expect(legend).toHaveAttribute('data-mode', 'health');
   await page.getByTestId('overlay-education').click();
   await expect(legend).toHaveAttribute('data-mode', 'education');
-  await expect.poll(async () => (await view(page)).overlay.patterned).toBeGreaterThan(0);
+  await expect.poll(async () => (await view(page)).overlay.mode).toBe('education');
+  expect((await view(page)).overlay.patterned).toBe(0);
   await page.getByTestId('legend-view-result').click();
   await expect(legend).toHaveAttribute('data-view', 'result');
   await expect(legend.locator('[data-testid="legend-scale"][data-key="education"]')).toBeVisible();
@@ -129,9 +130,9 @@ test('the inspector of a fire station and of a landfill tile: status, field, upk
   // A station's upkeep is by its funding slider in the building window (P3-13).
   await expect(info.getByTestId('building-funding-upkeep')).toHaveText(`$${details.upkeep}/mo`);
   await expect(info.getByTestId('info-overloaded')).toHaveCount(0);
-  // The primary school at (46, 35) gives all it has while homes in its reach go short: the overload marker's
-  // rule (demo-64 as regrown by P4-04) — more users than places, its grade below 5.
-  await clickTile(page, { x: 46, y: 35 });
+  // The primary school at (6, 49) gives all it has while homes in its reach go short: the overload marker's
+  // rule (demo-64 as regrown by P4-08: 567 pupils for 500 places) — more users than places, its grade below 5.
+  await clickTile(page, { x: 6, y: 49 });
   await expect(info.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
   const school = (await snapshot(page)).selected!.building!;
   expect(school.kind).toBe('primary_school');

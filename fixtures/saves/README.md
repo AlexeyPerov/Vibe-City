@@ -17,12 +17,13 @@ Each city has one hash: `hashState` of the loaded state (what `__city.hash()` an
 
 | File | What | Used by |
 |---|---|---|
-| `demo-64.json` | "Demo City": 64×64, seed 4, eleven years of the `demo` autoplayer — every system of proto-3: `high` downtown and `medium` suburbs, fifteen plazas, five police stations and six police kiosks, four fire stations, nine primary schools and seven clinics (two of them funded below 100 % to their users), a recycling center, a waste-to-energy plant (5 000 MWh) bought on a 5 000 loan (still owed), eight wind turbines and a coal plant at 50 % funding, nine water towers and a pump, eight ordinances in force, four fire hotspots, 120 months of budget history, landfill blocks (Jan 1, 2011; ~23 400 residents, 2 093 buildings of every stage; P3-15) | visual review, screenshots (T18), e2e |
-| `stress-64.json` | "Stress Town": 64×64, seed 4, twelve years of the `stress` autoplayer: every block zoned `high`, ~1 830 buildings, ~39 600 residents (P3-15), 30 service buildings, plazas, a recycling center and 114 landfill tiles — full by then, with ~21 000 units on the streets (no block left to zone more); nine ordinances; its plants run at 100 % (82 % of their output used) — PLAN §7's "built-up 64×64" | performance (T19, P2-13) |
-| `stress-128.json` | "Stress City": 128×128, seed 3, twelve years of the `stress` autoplayer: every block zoned `high`, ~3 840 buildings, ~53 100 residents (P3-15), 54 service buildings, plazas, a recycling center, a waste-to-energy plant, 164 landfill tiles, a loan still owed. Since P3-15's income (AP-01) the player grows it about half as large as P3-10's in twelve years (fifteen give ~73 000 residents and ~5 000 buildings); P3-16 may lengthen the recipe of the perf city | performance (T19, P2-13) |
-| `e2e-start.json` | "Starter Town": 32×32, seed 2026, eight months of the `starter` autoplayer: street grid by the highway, R/C/I blocks zoned `high`, a wind turbine (at 55 %: the planner funds it to need), a water tower and a 2×2 landfill, 87 buildings (320 residents), ~89 400 in funds, no loan | e2e (T17, the loan flow of `management.spec.ts`) |
-| `e2e-fire.json` | "Fire Town": 32×32, seed 2033, 15 months of the `starter` autoplayer: local fires on (the New City default; since P3-06 from the first month, no population ramp), no fire station, a fire hotspot of 43 tiles centred on (2, 10) (the Hazard map); on a month boundary (Apr 1, 2001; 744 residents, 170 buildings). **The month after it loads a random fire burns out house 153 at (25, 24)** (since P4-01) — `tools/fixtures.test.ts` pins it | e2e (P2-14, the local fire of `systems.spec.ts`) |
-| `e2e-town-32.json` | "Fixture Falls": 32×32, seed 2026, a street grid west of the highway, R/C/I zones, a coal plant across the highway and a water pump, 400 days of growth (Feb 11, 2001; 120 buildings, ~600 residents; P3-15) | `tests/e2e/saves.spec.ts` |
+| `demo-64.json` | "Demo City": 64×64, seed 4, eleven years of the `demo` autoplayer — every system of proto-3 and proto-4: `high` downtown and `medium` suburbs, fourteen plazas, four police stations and a kiosk, four fire stations, seven primary schools and six clinics, a recycling center, a waste-to-energy plant, eight wind turbines by the town and a coal plant in its plant site at the map's edge reached by a power line (33 line tiles), ten water towers on 342 tiles of pipe (one under every second street), a water treatment plant, power and water departments at 95 % (no sparks, bursts or strikes), plants funded to need at 50 %, eight ordinances, three fire hotspots, two loans, 120 months of budget history, landfill blocks (Jan 1, 2011; ~20 100 residents, 1 654 buildings of every stage, 211 KB; P4-08) | visual review, screenshots (T18), e2e |
+| `stress-64.json` | "Stress Town": 64×64, seed 4, twelve years of the `stress` autoplayer: every block zoned `high`, ~1 610 buildings, ~32 600 residents (P4-08), 20 service buildings, plazas, a recycling center, a waste-to-energy plant and 63 landfill tiles, a little waste on the streets; nine ordinances; a coal plant in its site and wind turbines — PLAN §7's "built-up 64×64" | performance (T19, P2-13) |
+| `stress-128.json` | "Stress City": 128×128, seed 3, twelve years of the `stress` autoplayer: every block zoned `high`, ~4 710 buildings, ~65 600 residents (P4-08), 61 service buildings, plazas, a recycling center, a waste-to-energy plant, two coal plants in a site at the far corner (101 line tiles), 1 285 pipe tiles, 225 landfill tiles, a loan still owed | performance (T19, P2-13) |
+| `e2e-start.json` | "Starter Town": 32×32, seed 2026, eight months of the `starter` autoplayer: street grid by the highway, R/C/I blocks zoned `high`, a wind turbine (at 60 %: the planner funds it to need), a water tower on pipes and a landfill, 87 buildings (300 residents), ~88 800 in funds, no loan | e2e (T17, the loan flow of `management.spec.ts`) |
+| `e2e-fire.json` | "Fire Town": 32×32, seed 2033, 11 months of the `starter` autoplayer: local fires on (the New City default; since P3-06 from the first month, no population ramp), no fire station, a fire hotspot (the Hazard map); on a month boundary (Dec 1, 2000; 540 residents, 146 buildings). **The month after it loads a random fire burns out house 41 at (12, 19)** (since P4-08) — `tools/fixtures.test.ts` pins it | e2e (P2-14, the local fire of `systems.spec.ts`) |
+| `e2e-town-32.json` | "Fixture Falls": 32×32, seed 2026, a street grid west of the highway, R/C/I zones, a coal plant across the highway and a water pump, 400 days of growth (Feb 11, 2001; 116 buildings, ~620 residents; P3-15) | `tests/e2e/saves.spec.ts` |
+| `e2e-aging.json` | "Aging Falls": `e2e-town-32`'s commands, then its coal plant set to the last hundredth of its life (`debugSetWear` 999 900: condition 0 %, 2 MWh of its 6 000, upkeep ×3, the town dark) and its pump to 900 000 (condition 10 %: 55 % of its output, upkeep ×1.5). **The plant explodes at the first close after the load** (Mar 1, 2001) — `tools/fixtures.test.ts` pins it (P4-08) | e2e (P4-09: aging, the ruin and its replacement) |
 
 ## Recreating the autoplayer cities
 
@@ -35,12 +36,12 @@ npm run sim -- --strategy demo --seed 4 --years 11 --name "Demo City" --save fix
 npm run sim -- --strategy stress --seed 4 --size 64 --years 12 --name "Stress Town" --quiet --save fixtures/saves/stress-64.json
 npm run sim -- --strategy stress --seed 3 --size 128 --years 12 --name "Stress City" --quiet --save fixtures/saves/stress-128.json
 npm run sim -- --strategy starter --seed 2026 --size 32 --years 0 --months 8 --name "Starter Town" --save fixtures/saves/e2e-start.json
-npm run sim -- --strategy starter --seed 2033 --size 32 --years 1 --months 3 --name "Fire Town" --save fixtures/saves/e2e-fire.json
+npm run sim -- --strategy starter --seed 2033 --size 32 --years 0 --months 11 --name "Fire Town" --save fixtures/saves/e2e-fire.json
 ```
 
-State hashes (P4-04): `demo-64` `043631b7de843db7`, `stress-64` `b0269f0ce70fd0dc`, `stress-128` `1dc8df4919e49541`,
-`e2e-start` `24c90a0b8d0c7300`, `e2e-fire` `42fd3be0e8821f38`, `e2e-town-32` `20bdf91354ddc818`. Hashes of earlier
-files are in the git history of this file.
+State hashes (P4-08): `demo-64` `ba45f8f87d8bf1ee`, `stress-64` `19c287620db6fb85`, `stress-128` `a97115c894a8aa46`,
+`e2e-start` `62533a2b4bb655d8`, `e2e-fire` `32ea2e0d8b38ba6f`, `e2e-town-32` `20bdf91354ddc818`, `e2e-aging`
+`ecebcf442b6b9cdc`. Hashes of earlier files are in the git history of this file.
 
 History of the recipes. P2-12 gave the planner the proto-2 player; `demo-64` is grown by the `demo` strategy so
 that the demo shows every system; `stress` never lets services hold zoning back. **P3-00** replaced the
@@ -98,6 +99,16 @@ end. `e2e-fire` still burns house 153 at (25, 24); `e2e-town-32` is the same tow
 the water treatment plant cleans) regrew every city by the same recipes: `demo-64` 22 505 residents and 2 074
 buildings, `stress-64` ~34 750, `stress-128` ~56 900 (3 750 buildings); no pump of any fixture stands in water over
 512. `e2e-fire` still burns house 153; `e2e-town-32` is the same town (116 buildings, 624 residents).
+**P4-08** (the proto-4 player: fuel plants in a 2×2-block site far from the first district with free land around it,
+joined by a power line; a pipe under every second street; every power grid and water network joined to the main one;
+plants funded to need with 5 % spare plus a month's growth; a plant at 10 % replaced before it explodes; ruins
+bulldozed; a treatment plant over dirty water; the demo's departments at 95 % in its last year) regrew every
+autoplayer city by the same recipes: `demo-64` ~20 100 residents and 1 654 buildings with a treatment plant (211 KB),
+`stress-64` ~32 600, `stress-128` ~65 600 (4 713 buildings). The old `e2e-fire` town burnt nothing on its first close: a
+search of `starter` towns (seeds 2026–2070, 8–30 months, no fire station, a hotspot, exactly one damaging fire next
+month and it a house) gave seed 2027 at 28 months, 2030 at 28, 2032 at 12 and 2033 at 11 — seed 2033 at 11 months,
+house 41 at (12, 19), kept (the same seed, not on the map's edge). `e2e-town-32` is not an autoplayer city: the same
+file and hash. `e2e-aging` is new (its recipe below).
 
 ## Recreating `e2e-town-32.json`
 
@@ -133,6 +144,21 @@ then move `saves/e2e-town-32.json` here. The same commands through `GameSession.
 session and `session.step(400)` in Node give the same city (P3-00 made the file that way; its `createdAt`
 is `2026-11-17T12:00:00.000Z`). The e2e test checks the name, the map size, the date and that the town is
 populated.
+
+## Recreating `e2e-aging.json`
+
+`e2e-town-32`'s commands with `setCityName` "Aging Falls", `session.step(400)`, then two dev commands on the session
+(`devCommands: true`; in the browser `?debug=1` and `__city.debugSetWear`):
+
+```js
+// after the e2e-town-32 commands (city name 'Aging Falls') and c.step(400):
+console.assert(c.debugSetWear(1, 999_900).ok); // the coal plant at (21, 24): its last hundredth
+console.assert(c.debugSetWear(2, 900_000).ok); // the water pump at (2, 11): condition 10 %
+await c.save('e2e-aging');
+```
+
+then move `saves/e2e-aging.json` here. P4-08 made the file through `GameSession` in Node with the same commands
+(`createdAt` `2026-11-17T12:00:00.000Z`, as `e2e-town-32`).
 
 ## When the format changes
 

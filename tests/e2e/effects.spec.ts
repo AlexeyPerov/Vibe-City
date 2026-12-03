@@ -122,10 +122,11 @@ test('a power plant: its smoke over the homes nearby, counted in the tooltip; a 
   const homes = countAfter(await effect.textContent(), 'Pollutes');
   expect(homes).toBeGreaterThan(0);
   expect(homes).toBe(harm!.homes);
-  // Its water pollution (P4-04): the homes on its dirty water and the health it takes, in the harm colour too.
-  const water = page.getByTestId('tool-effect').nth(1);
-  await expect(water).toHaveText(/^Fouls the water of \d+ homes?: up to -\d+ health/);
-  await expect(water).toHaveAttribute('data-effect', 'harm');
+  // Its water pollution (P4-04): the demo city as regrown by P4-08 has a water treatment plant whose −250 reaches 48
+  // tiles, so the plant fouls no home's water here — the preview counts none and the tooltip has no second line.
+  const water = near?.info?.type === 'placement' && near.info.effect?.type === 'pollution' ? near.info.effect.water : null;
+  expect(water?.homes ?? 0).toBe(0);
+  await expect(page.getByTestId('tool-effect')).toHaveCount(1);
   expect(await effect.textContent()).toContain(`up to -${harm!.most} desirability`);
   expect(harm!.tiles.length).toBeGreaterThan(homes); // the footprint is drawn around the plant
 

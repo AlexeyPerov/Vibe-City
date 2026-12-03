@@ -1,8 +1,9 @@
-// PLAN §6 balance targets of proto-3 (K19), seed by seed: the reasonable autoplayer on 64×64 maps with taxes 9%
-// for 15 years, paired scenarios branched off its city, and the `stress` and `no-fire` players
-// (tools/balance-targets.ts). Every seed must hold every target on its own — no averages across seeds — except
-// the strike count, which PLAN §6 states over the five seeds. `npm run sim -- --targets` prints the same numbers
-// as a table (test-results/proto-3/targets.md).
+// PLAN §6 balance targets of proto-3 (K19) and proto-4 (K17, K18), seed by seed: the reasonable autoplayer on 64×64
+// maps with taxes 9% for 15 years, paired scenarios branched off its city, and the `stress` and `no-fire` players
+// (tools/balance-targets.ts). Every seed must hold every target on its own — no averages across seeds — except the
+// counts PLAN §6 states over the five seeds (the police strike; sparks, bursts and the power strike). Replaces P3-15's
+// balance-proto3.scenario.test.ts (P4-08). `npm run sim -- --targets` prints the same numbers as a table
+// (test-results/proto-4/targets.md); the 60-year runs are `--targets --long`, outside `npm test`.
 
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../src/core/config/balance.ts';
@@ -14,16 +15,21 @@ import {
   financeOf,
   fireScenario,
   fundingScenario,
+  incidentScenario,
   growthOf,
   loanScenario,
   neighbourScenario,
+  NETWORK_SEEDS_MIN,
+  networksOf,
   ordinanceScenario,
   powerScenario,
   reasonableRun,
+  shrinkScenario,
   STRIKE_SEEDS_MIN,
   strikeScenario,
   TARGET_SEEDS,
   wasteScenario,
+  waterPollutionScenario,
 } from './balance-targets.ts';
 
 const SLOW = { timeout: 180_000 };
@@ -91,9 +97,8 @@ describe.each(TARGET_SEEDS)('PLAN §6 on 64×64, taxes 9%, seed %i', (seed) => {
   it('fires: with fire cover over 80 % of the city, at most a third of the buildings burn', SLOW, () => {
     const f = fireScenario(seed);
     expect(f.covered).toBeGreaterThanOrEqual(0.8);
-    // Three times fewer burnt with fire cover; since P4-01 (the regrown cities) seed 2 draws 48 against 122 (2.5×):
-    // 2.5× per seed until P4-08 rebalances (DECISIONS proto-4 P4-D14).
-    expect(f.burnt[1]).toBeGreaterThanOrEqual(2.5 * f.burnt[0]);
+    // Three times fewer burnt with fire cover (P4-08's cities hold it again: 4.0–5.6×, DECISIONS proto-4 P4-D21).
+    expect(f.burnt[1]).toBeGreaterThanOrEqual(3 * f.burnt[0]);
   });
 
   it('waste: no street waste in the mature city, recycling −20 %, the waste-to-energy plant gives what it burns', SLOW, () => {
@@ -128,11 +133,79 @@ describe.each(TARGET_SEEDS)('PLAN §6 on 64×64, taxes 9%, seed %i', (seed) => {
     expect(b.massIssues).toBe(0);
     expect(b.continuation).toBe(true);
   });
+
+  // ---------------------------------------------------------------- proto-4 (P4-08)
+
+  it('networks are cheap: lines and pipes ≤ 3 % of the operating expenses in years 8–12', SLOW, () => {
+    expect(networksOf(seed).upkeepShare).toBeLessThanOrEqual(0.03);
+  });
+
+  it('power by SC4: a plant reached only by its line, ≤ 10 % of R lots in fuel plants\' air, ≤ 1 % unpowered', SLOW, () => {
+    const n = networksOf(seed);
+    expect(n.lineOnlyGrids).toBeGreaterThanOrEqual(1);
+    expect(n.homesInAir).toBeLessThanOrEqual(0.1);
+    expect(n.unpoweredShare).toBeLessThanOrEqual(0.01);
+  });
+
+  it('water only through pipes: ≤ 1 % of stage 2+ building-months dry in years 3–15', SLOW, () => {
+    expect(networksOf(seed).dryShare).toBeLessThanOrEqual(0.01);
+  });
+
+  it('water at ~90 %: the radius shrinks — nobody dry is nearer the pipes than somebody watered', SLOW, () => {
+    const w = shrinkScenario(seed);
+    expect(w.share).toBeGreaterThanOrEqual(0.85);
+    expect(w.share).toBeLessThanOrEqual(0.95);
+    expect(w.dry).toBeGreaterThan(0);
+    expect(w.violations).toBe(0);
+  });
+
+  it('wear in 15 years: every plant and water building at ≥ 70 %, upkeep ≤ +5 %, no explosion', SLOW, () => {
+    const n = networksOf(seed);
+    expect(n.minCondition).toBeGreaterThanOrEqual(70);
+    expect(n.maxUpkeepFactor).toBeLessThanOrEqual(1.05);
+    expect(n.explosions).toBe(0);
+  });
+
+  it('the autoplayer provokes no incident: power and water at ≥ 100 %, no spark, burst or utility strike', SLOW, () => {
+    const n = networksOf(seed);
+    expect(n.minFunding).toBeGreaterThanOrEqual(100);
+    expect(n.incidents).toBe(0);
+    expect(n.utilityStrikeMonths).toBe(0);
+  });
+
+  it('water pollution: a coal plant by homes ≥ 100, a treatment plant ≤ 0 and +5 health; a pump over 512 stops until treated', SLOW, () => {
+    const w = waterPollutionScenario(seed);
+    expect(w.pollution).toBeGreaterThanOrEqual(100);
+    expect(w.treated).toBeLessThanOrEqual(0);
+    expect(w.health[0] - w.health[1]).toBeGreaterThanOrEqual(5);
+    // Coal, oil and waste-to-energy give at most 430 together (BALANCE §14 P): a fourth plant takes it over 512 (P4-D21).
+    expect(w.pumpThree).toBeLessThanOrEqual(BALANCE.waterPollution.pumpStopsAbove);
+    expect(w.pump).toBeGreaterThan(BALANCE.waterPollution.pumpStopsAbove);
+    expect(w.pumpStopped).toBe(true);
+    expect(w.pumpWorks).toBe(true);
+  });
+
+  it('incidents: no spark, burst or utility strike at 50 % and up; a strike lasts ≤ 12 closes; repairs at 95 %', SLOW, () => {
+    const i = incidentScenario(seed);
+    expect(i.lineTiles).toBeGreaterThanOrEqual(50);
+    expect(i.sparks.slice(1)).toEqual([0, 0]);
+    expect(i.bursts.slice(1)).toEqual([0, 0]);
+    expect(i.brokenAfterRepair).toBe(0);
+    expect(i.strikeAt100).toBeNull();
+    expect(i.longestStrike).toBeLessThanOrEqual(BALANCE.utilityStrikes.months);
+  });
 });
 
 describe('PLAN §6 over the five seeds', () => {
   it(`police at 50 % strikes within 24 months on at least ${STRIKE_SEEDS_MIN} seeds of five`, SLOW, () => {
     const struck = TARGET_SEEDS.filter((seed) => strikeScenario(seed).at50 !== null);
     expect(struck.length).toBeGreaterThanOrEqual(STRIKE_SEEDS_MIN);
+  });
+
+  it(`power at 40 % sparks, water at 40 % bursts, power at 50 % strikes — each on at least ${NETWORK_SEEDS_MIN} seeds`, SLOW, () => {
+    const runs = TARGET_SEEDS.map((seed) => incidentScenario(seed));
+    expect(runs.filter((r) => r.sparks[0] > 0).length).toBeGreaterThanOrEqual(NETWORK_SEEDS_MIN);
+    expect(runs.filter((r) => r.bursts[0] > 0).length).toBeGreaterThanOrEqual(NETWORK_SEEDS_MIN);
+    expect(runs.filter((r) => r.strikeAt50 !== null).length).toBeGreaterThanOrEqual(NETWORK_SEEDS_MIN);
   });
 });

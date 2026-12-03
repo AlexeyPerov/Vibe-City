@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../src/core/config/balance.ts';
 import { kindsOf, producesFor } from '../src/core/config/civic.ts';
 import { HIGHWAY_NET } from '../src/core/rules/roads.ts';
+import { labelGrids } from '../src/core/sim/power-grid.ts';
 import { createNewGame, type GameState } from '../src/core/state.ts';
 import { RoadType, SERVICE_KINDS } from '../src/core/types.ts';
 import { deserialize, parseSaveText } from '../src/persistence/format.ts';
@@ -69,7 +70,10 @@ describe('autoplayer', () => {
     const player = new Autoplayer({ seed: 2, strategy: createStrategy('reasonable') });
     player.runMonths(1);
     const strategy = player.strategy as PlannerStrategy;
-    expect([...strategy.uses.values()].sort()).toEqual(['C', 'I', 'R', 'R', 'utility']);
+    // P4-08: a plant site (2×2 blocks) and its buffer are reserved at the start, built only when a fuel plant comes.
+    const uses = [...strategy.uses.values()];
+    expect(uses.filter((u) => u !== 'plant' && u !== 'buffer').sort()).toEqual(['C', 'I', 'R', 'R', 'utility']);
+    expect(uses.filter((u) => u === 'plant')).toHaveLength(4);
     const kinds = (resource: 'power' | 'water'): string[] => player.state.buildings.map((b) => b.kind).filter((k) => producesFor(k) === resource);
     expect(kinds('power')).toEqual(['wind_turbine']);
     player.runMonths(11);
@@ -119,6 +123,38 @@ describe('autoplayer', () => {
     expect(low.session.commandLog.some(({ cmd }) => cmd.type === 'setZoneDensity')).toBe(false);
   });
 
+  it('plays the networks of proto-4 (P4-08): a fuel plant in its site joined by a line, a pipe under every second street, old plants replaced', { timeout: 60_000 }, () => {
+    const player = new Autoplayer({ seed: 1, strategy: createStrategy('reasonable') });
+    player.runYears(10);
+    const strategy = player.strategy as PlannerStrategy;
+    const { state } = player;
+    const { world } = state;
+    // The coal plant stands in a plant block, away from homes, and reaches the zones only through power line tiles.
+    const coal = state.buildings.find((b) => b.kind === 'coal_plant' && b.state === 'active')!;
+    expect(coal).toBeDefined();
+    const block = strategy.layout.blocks.find((b) => b.rect.x <= coal.x && coal.x < b.rect.x + b.rect.w + 1 && b.rect.y <= coal.y && coal.y < b.rect.y + b.rect.h + 1)!;
+    expect(strategy.uses.get(block.id)).toBe('plant');
+    const label = (lines: boolean): Int32Array | Uint16Array | Uint32Array | number[] =>
+      labelGrids(lines ? world : { ...world, powerLine: new Uint8Array(world.powerLine.length) }).label;
+    const zonesIn = (labels: ReturnType<typeof label>, g: number): number => labels.filter((l, i) => l === g && world.zone[i]! >= 1 && world.zone[i]! <= 3).length;
+    const at = coal.y * world.width + coal.x;
+    expect(zonesIn(label(false), label(false)[at]!)).toBe(0);
+    expect(zonesIn(label(true), label(true)[at]!)).toBeGreaterThan(0);
+    // Pipes: far fewer tiles than streets (one pipe waters the blocks on both sides of it), and every home watered.
+    const record = player.months.at(-1)!;
+    let roads = 0;
+    for (const r of world.road) if (r === RoadType.Road) roads += 1;
+    expect(record.networks.pipeTiles).toBeLessThan(roads / 2);
+    expect(record.networks.dry).toBe(0);
+    // An old plant (a test poke, as `debugSetWear` would do): a new one is built beside it, the old one bulldozed once
+    // the new one works — power never fails for it.
+    (player.session.state as GameState).buildings.find((b) => b.id === coal.id)!.wear = Math.round(0.95 * BALANCE.wear.scale);
+    player.runMonths(12);
+    expect(player.state.buildings.some((b) => b.id === coal.id)).toBe(false);
+    expect(player.state.buildings.some((b) => b.kind === 'coal_plant' && b.state === 'active')).toBe(true);
+    expect(player.months.slice(-12).every((m) => m.networks.unpowered === 0 && m.networks.explosions === 0)).toBe(true);
+  });
+
   it('the isolated district never touches the highway network', () => {
     const player = new Autoplayer({ seed: 5, strategy: createStrategy('disconnected') });
     player.runMonths(6);
@@ -148,7 +184,9 @@ describe('autoplayer', () => {
 
   it('spends no money it does not have', () => {
     const player = new Autoplayer({ seed: 1, strategy: createStrategy('zero-tax') });
-    player.runYears(5); // broke in its 5th year (P3-03: the SC4 tax term grows a 0 % city a little slower)
+    // Broke in its 6th year (P3-03: the SC4 tax term grows a 0 % city a little slower; P4-08: pipes under every second
+    // street and a plant site cost less, so the money lasts a few months longer).
+    player.runYears(6);
     // Broke from some point on: nothing is built after the treasury hits zero, and no loan comes (no taxes to repay
     // it from); funding changes cost nothing.
     const broke = player.months.findIndex((m) => m.funds < 0);

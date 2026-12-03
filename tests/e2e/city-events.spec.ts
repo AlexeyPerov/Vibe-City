@@ -71,10 +71,10 @@ async function darkBuildings(page: Page): Promise<{ dark: number[]; lit: number 
 
 test('a rolling blackout (e2e-start): the wind turbine cut to 30% in its window; each month another part of the town goes dark', async ({ page }) => {
   const errors = await boot(page, 'e2e-start');
-  // The starter town's one wind turbine, funded by its planner to need (55 %: 110 of its 200 MWh).
+  // The starter town's one wind turbine, funded by its planner to need (60 %: 120 of its 200 MWh; P4-08).
   const [turbine] = await buildingsOfKind(page, 'wind_turbine');
   await inspect(page, turbine!);
-  await expect(page.getByTestId('info-output')).toContainText('110 MWh/month (200 at 100%)');
+  await expect(page.getByTestId('info-output')).toContainText('120 MWh/month (200 at 100%)');
   await page.getByTestId('building-funding-staff').fill('30');
   await expect(page.getByTestId('building-funding-staff-level')).toHaveText('30%');
   await expect(page.getByTestId('info-output')).toContainText('60 MWh/month (200 at 100%)');
@@ -108,9 +108,9 @@ test('a rolling blackout (e2e-start): the wind turbine cut to 30% in its window;
 
 test('a fire hotspot (e2e-fire): the Hazard view of the fire map, the factory in it says its chance and that no station reaches it', async ({ page }) => {
   const errors = await boot(page, 'e2e-fire');
-  // The fixture's factories make one hotspot of 43 tiles centred on (2, 10) (`fireHazard`, P3-06; the
-  // fixture and its hash are pinned by tools/fixtures.test.ts).
-  const centre: Tile = { x: 2, y: 10 };
+  // The fixture's factories make one hotspot of 44 tiles centred on (3, 11) (`fireHazard`, P3-06; the
+  // fixture and its hash are pinned by tools/fixtures.test.ts; P4-08).
+  const centre: Tile = { x: 3, y: 11 };
   await pickMap(page, 'fire');
   const legend = page.getByTestId('overlay-legend');
   await expect(legend).toHaveAttribute('data-mode', 'fire');
@@ -122,7 +122,7 @@ test('a fire hotspot (e2e-fire): the Hazard view of the fire map, the factory in
   const factories = (await buildingsOfKind(page, 'I')).sort((a, b) => dist(a, centre) - dist(b, centre));
   const factory: Placed = factories[0]!;
   await inspect(page, factory);
-  await expect(page.getByTestId('info-hotspot')).toContainText('In a fire hotspot: 43 tiles');
+  await expect(page.getByTestId('info-hotspot')).toContainText('In a fire hotspot: 44 tiles');
   await expect(page.getByTestId('info-hotspot-cover')).toContainText('No fire station reaches it');
   await closeInspector(page);
   expect(errors).toEqual([]);

@@ -51,11 +51,17 @@ and waste flows.
   The autoplayer acts only through game commands: it picks the kind of each service and power or water
   building that brings the most per dollar of upkeep, funds schools, clinics and power plants to what they
   are used for, takes loans when a purchase is short of money and enacts ordinances when crime, health or
-  waste call for them (`tools/strategies/planner.ts`).
+  waste call for them (`tools/strategies/planner.ts`). For the networks it keeps a plant site far from the
+  first district with free land around it and joins its fuel plants to the city with a power line, lays a pipe
+  under every second street (a pipe waters 6 tiles on each side), joins every grid and network to the main one,
+  replaces a plant at 10 % condition before it explodes, bulldozes ruins and builds a water treatment plant when
+  the water under homes or pumps gets dirty.
 - `--targets` checks the balance targets on seeds 1–5 (the reasonable city over 15 years and its paired
-  scenarios: funding, strikes, loans, ordinances, fires, waste, rolling blackouts, pollution and parks) and
-  writes `targets.md`, `targets.json` and monthly CSVs to `test-results/proto-3/`. The same targets run as
-  `tools/balance-proto3.scenario.test.ts` in `npm test`.
+  scenarios: funding, strikes, loans, ordinances, fires, waste, rolling blackouts, pollution and parks, and the
+  networks — their cost, outages, wear, a shrinking water radius, water pollution, sparks, pipe bursts and utility
+  strikes) and writes `targets.md`, `targets.json` and monthly CSVs to `test-results/proto-4/`. The same targets
+  run as `tools/balance-proto4.scenario.test.ts` in `npm test`. `--targets --long` adds the 60-year runs (plants
+  age to the end of their life and are replaced; `long.md`, `long.json`), outside `npm test`.
 
 ## Fixtures
 

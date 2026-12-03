@@ -2,7 +2,8 @@
 // The autoplayer plays a city without rendering; a table by year goes to stdout (growth, then the
 // budget, loans, ordinances, strikes, services, indicators and waste), optionally a monthly CSV and a save
 // file (fixtures/saves/*.json are made this way, see its README). `--targets` measures the PLAN §6
-// balance targets of proto-3 seed by seed with their paired scenarios (tools/balance-targets.ts).
+// balance targets of proto-3 and proto-4 seed by seed with their paired scenarios (tools/balance-targets.ts);
+// `--targets --long` adds the 60-year runs of proto-4 (plants age to the end of their life, outside `npm test`).
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,7 +18,21 @@ import { DEPARTMENTS, SERVICE_KINDS, ZONE_KEYS, zoneKeyOf } from '../src/core/ty
 import { getBuildingAt } from '../src/core/world/buildings.ts';
 import { saveFileText, serialize } from '../src/persistence/format.ts';
 import { Autoplayer, type MonthRecord } from './autoplayer.ts';
-import { formatReport, reasonableRun, seedOk, seedReport, strikesOk, TARGET_SEEDS, TARGET_YEARS } from './balance-targets.ts';
+import {
+  formatLong,
+  formatReport,
+  LONG_YEARS,
+  longOk,
+  longRun,
+  networkSeedsOk,
+  reasonableRun,
+  seedOk,
+  seedReport,
+  strikesOk,
+  TARGET_SEEDS,
+  TARGET_YEARS,
+  type LongResult,
+} from './balance-targets.ts';
 import { createStrategy, isStrategyName, STRATEGY_NAMES, strategyDescription } from './strategies/index.ts';
 
 const HELP = `Usage: npm run sim -- [options]
@@ -34,11 +49,13 @@ const HELP = `Usage: npm run sim -- [options]
   --save <file>       save file of the final city (the game's save format)
   --why               what holds the zoned tiles back at the end (the inspector's reasons)
   --quiet             only the final line
-  --targets           PLAN §6 balance targets of proto-3 instead of one run: the reasonable city on 64×64,
+  --targets           PLAN §6 balance targets of proto-3 and proto-4 instead of one run: the reasonable city on 64×64,
                       taxes 9%, 15 years, its paired scenarios and the stress and no-fire players, per
                       seed. Writes targets.md, targets.json and a monthly CSV per seed to --out
   --seeds <list>      seeds for --targets: 1-5 or 1,3,4 (default: ${TARGET_SEEDS.join(',')})
-  --out <dir>         directory of the --targets files (default: test-results/proto-3)
+  --long              with --targets: also the ${LONG_YEARS}-year runs (plants age out and are replaced): long.md,
+                      long.json and a monthly CSV per seed
+  --out <dir>         directory of the --targets files (default: test-results/proto-4)
   --help              this text`;
 
 function fail(message: string): never {
@@ -135,7 +152,7 @@ const WASTE_FIELDS = [
  * The first prototype's columns (unchanged, in order), then the proto-2 ones (P2-12): the budget (income,
  * expenses and net are the taxes, operating expenses and operating result), expense lines, funding,
  * service coverage and facilities, social means, waste flows and fires; then proto-3's (P3-15): loans
- * outstanding, ordinances in force, departments on strike.
+ * outstanding, ordinances in force, departments on strike; then proto-4's (P4-08): the networks.
  */
 const CSV_HEADER = [
   'month', 'date', 'P', 'Jc', 'Ji', 'demandR', 'demandC', 'demandI', 'funds', 'income', 'expenses', 'net',
@@ -149,6 +166,8 @@ const CSV_HEADER = [
   ...WASTE_FIELDS.map((f) => `waste_${f}`),
   'fires', 'fireDamage', 'burned',
   'loans', 'ordinances', 'strikes',
+  'lineTiles', 'pipeTiles', 'brokenPipes', 'lineUpkeep', 'pipeUpkeep', 'rci', 'unpowered', 'stage2', 'dry',
+  'stations', 'minCondition', 'maxUpkeepFactor', 'sparks', 'bursts', 'explosions', 'utilityStrikes', 'homeWater', 'worstPump',
 ].join(',');
 
 function csvRow(r: MonthRecord): string {
@@ -169,7 +188,17 @@ function csvRow(r: MonthRecord): string {
     ...WASTE_FIELDS.map((f) => r.waste?.[f] ?? 0),
     r.fires, r.fireDamage, r.burned.R + r.burned.C + r.burned.I,
     r.loans, r.ordinances, r.strikes,
+    ...networkCells(r),
   ].join(',');
+}
+
+/** Proto-4's columns (P4-08): the networks of the month (`NetworkRecord`). */
+function networkCells(r: MonthRecord): (string | number)[] {
+  const n = r.networks;
+  return [
+    n.lineTiles, n.pipeTiles, n.brokenPipes, n.lineUpkeep.toFixed(2), n.pipeUpkeep.toFixed(2), n.rci, n.unpowered, n.stage2, n.dry,
+    n.stations, n.minCondition ?? '', n.maxUpkeepFactor.toFixed(3), n.sparks, n.bursts, n.explosions, n.utilityStrikes, n.homeWater.toFixed(1), n.worstPump.toFixed(1),
+  ];
 }
 
 /** Reasons of the inspector over zoned tiles (one per building), most frequent first. */
@@ -205,7 +234,7 @@ function seedsOption(value: string | undefined): number[] {
 }
 
 /** `--targets`: the PLAN §6 report by seed (tools/balance-targets.ts). Exit code 1 when a target fails. */
-function targets(seeds: readonly number[], out: string): void {
+function targets(seeds: readonly number[], out: string, long: boolean): void {
   mkdirSync(out, { recursive: true });
   const started = performance.now();
   const reports = seeds.map((seed) => {
@@ -215,12 +244,26 @@ function targets(seeds: readonly number[], out: string): void {
     console.error(`seed ${seed}: ${seedOk(report) ? 'all targets hold' : 'a target fails'} (hash ${hashState(player.state)})`);
     return report;
   });
-  const title = `# PLAN §6 targets of proto-3: reasonable, 64×64, taxes 9%, ${TARGET_YEARS} years\n\n`;
+  const title = `# PLAN §6 targets of proto-3 and proto-4: reasonable, 64×64, taxes 9%, ${TARGET_YEARS} years\n\n`;
   const table = formatReport(reports);
   writeFileSync(join(out, 'targets.md'), `${title}${table}\n`);
   writeFileSync(join(out, 'targets.json'), `${JSON.stringify({ seeds: reports }, null, 2)}\n`);
   console.log(table);
-  const ok = reports.every(seedOk) && strikesOk(reports);
+  let ok = reports.every(seedOk) && strikesOk(reports) && networkSeedsOk(reports).ok;
+  if (long) {
+    const results: LongResult[] = seeds.map((seed) => {
+      const months: MonthRecord[] = [];
+      const r = longRun(seed, LONG_YEARS, (m) => months.push(m));
+      writeFileSync(join(out, `long-seed${seed}.csv`), `${CSV_HEADER}\n${months.map(csvRow).join('\n')}\n`);
+      console.error(`seed ${seed}: ${LONG_YEARS} years, lowest condition ${r.minCondition}%, ${r.explosions} explosions`);
+      return r;
+    });
+    const longTable = formatLong(results);
+    writeFileSync(join(out, 'long.md'), `# PLAN §6 long run of proto-4: reasonable, 64×64, ${LONG_YEARS} years\n\n${longTable}\n`);
+    writeFileSync(join(out, 'long.json'), `${JSON.stringify({ seeds: results }, null, 2)}\n`);
+    console.log(`\n${longTable}`);
+    ok = ok && longOk(results);
+  }
   console.log(`\n${ok ? 'all targets hold' : 'TARGETS FAIL'} on seeds ${seeds.join(', ')}; files in ${out} (${((performance.now() - started) / 1000).toFixed(1)} s)`);
   if (!ok) process.exitCode = 1;
 }
@@ -241,7 +284,8 @@ function main(): void {
       quiet: { type: 'boolean', default: false },
       targets: { type: 'boolean', default: false },
       seeds: { type: 'string' },
-      out: { type: 'string', default: 'test-results/proto-3' },
+      long: { type: 'boolean', default: false },
+      out: { type: 'string', default: 'test-results/proto-4' },
       help: { type: 'boolean', default: false },
     },
     strict: true,
@@ -251,7 +295,7 @@ function main(): void {
     return;
   }
   if (values.targets) {
-    targets(seedsOption(values.seeds), values.out);
+    targets(seedsOption(values.seeds), values.out, values.long);
     return;
   }
   const name = values.strategy;

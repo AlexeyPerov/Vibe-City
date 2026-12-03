@@ -60,6 +60,11 @@ export const FACILITY_STATUSES: readonly FacilityStatus[] = ['construction', 'no
 export interface DepartmentView extends DepartmentEffect {
   upkeepAtFull: number;
   capacityAtFull: number | null;
+  /**
+   * The department's own level (`economy.funding`): what sparks, bursts, repairs and utility strikes read (P4-05). It
+   * differs from `level` (the mean of its buildings) where plants are funded one by one — trimmed to need (P4-08).
+   */
+  own: number;
 }
 
 /**
@@ -246,7 +251,7 @@ export function departmentViews(state: GameState): DepartmentView[] {
   return DEPARTMENTS.map((d) => {
     const now = departmentEffect(state, d);
     const full = now.level === 100 ? now : departmentEffect(state, d, 100);
-    return { ...now, upkeepAtFull: full.upkeep, capacityAtFull: full.capacity };
+    return { ...now, upkeepAtFull: full.upkeep, capacityAtFull: full.capacity, own: state.economy.funding[d] };
   });
 }
 

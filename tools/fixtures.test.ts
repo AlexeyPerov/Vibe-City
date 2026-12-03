@@ -14,6 +14,7 @@ import { fireHazard } from '../src/core/sim/fires.ts';
 import { stateIssue } from '../src/core/state-check.ts';
 import { defaultFunding } from '../src/core/state.ts';
 import { DensityCode, isRciZone } from '../src/core/types.ts';
+import { PipeCode } from '../src/core/world/world.ts';
 import { GameSession } from '../src/game/session.ts';
 import { deserialize, parseSaveText } from '../src/persistence/format.ts';
 import { Autoplayer } from './autoplayer.ts';
@@ -36,15 +37,19 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * search (seed 2033, 15 months), `e2e-town-32` with a power line from its plant to the town. P4-02 (water only
  * through pipes; the planner lays them) regrew them again, `e2e-town-32` with pipes in its recipe. P4-03 (wear of
  * plants and water buildings: their output falls and upkeep grows with age) regrew them by the same recipes, and so
- * did P4-04 (water pollution: homes' health, pumps over dirty water stop).
+ * did P4-04 (water pollution: homes' health, pumps over dirty water stop). P4-08 (the proto-4 player: fuel plants in a
+ * site away from homes joined by a line, a pipe under every second street, old plants replaced, plant funding to need
+ * with 5 % spare) regrew them by the same recipes, `e2e-fire` from a new search (seed 2033, 11 months), and added
+ * `e2e-aging` (e2e-town-32's commands with its coal plant and pump set near their end by `debugSetWear`).
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: '043631b7de843db7' },
-  'stress-64': { hash: 'b0269f0ce70fd0dc' },
-  'stress-128': { hash: '1dc8df4919e49541' },
-  'e2e-start': { hash: '24c90a0b8d0c7300' },
-  'e2e-fire': { hash: '42fd3be0e8821f38' },
+  'demo-64': { hash: 'ba45f8f87d8bf1ee' },
+  'stress-64': { hash: '19c287620db6fb85' },
+  'stress-128': { hash: 'a97115c894a8aa46' },
+  'e2e-start': { hash: '62533a2b4bb655d8' },
+  'e2e-fire': { hash: '32ea2e0d8b38ba6f' },
   'e2e-town-32': { hash: '20bdf91354ddc818' },
+  'e2e-aging': { hash: 'ecebcf442b6b9cdc' },
 };
 
 /** The README recipes that take a second or two (stress-128 takes ~5 s and is left to the CLI). */
@@ -52,7 +57,7 @@ const RECIPES: { fixture: string; strategy: StrategyName; seed: number; size: 32
   { fixture: 'demo-64', strategy: 'demo', seed: 4, size: 64, months: 11 * 12, name: 'Demo City' },
   { fixture: 'stress-64', strategy: 'stress', seed: 4, size: 64, months: 12 * 12, name: 'Stress Town' },
   { fixture: 'e2e-start', strategy: 'starter', seed: 2026, size: 32, months: 8, name: 'Starter Town' },
-  { fixture: 'e2e-fire', strategy: 'starter', seed: 2033, size: 32, months: 15, name: 'Fire Town' },
+  { fixture: 'e2e-fire', strategy: 'starter', seed: 2033, size: 32, months: 11, name: 'Fire Town' },
 ];
 
 const read = (path: string) => readFileSync(new URL(`../fixtures/saves/${path}`, import.meta.url), 'utf8');
@@ -89,19 +94,33 @@ describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
     expect([...densities].sort()).toEqual([DensityCode.medium, DensityCode.high]);
     for (const kind of [
       'plaza', 'police_station', 'police_post', 'fire_station', 'primary_school', 'clinic', 'recycling_center', 'waste_to_energy',
-      'wind_turbine', 'coal_plant', 'water_tower', 'water_pump',
+      'wind_turbine', 'coal_plant', 'water_tower', 'water_treatment',
     ]) {
       expect(kinds.has(kind), kind).toBe(true);
     }
     expect(state.economy.history.length).toBe(BALANCE.finance.historyMonths);
     expect(state.waste.landfill.reduce((a, c) => a + c.stored, 0)).toBeGreaterThan(5000);
-    // Proto-3 (P3-15): ordinances in force, schools or clinics funded below 100 % to their users. Since P4-01 the demo
+    // Proto-3 (P3-15): ordinances in force, buildings funded below 100 % to need. Since P4-01 the demo
     // player no longer borrows in its eleven years (no loan outstanding; the budget e2e take their own).
     expect(state.economy.ordinances.length).toBeGreaterThanOrEqual(5);
-    expect(state.buildings.some((b) => (kindsOf('education').includes(b.kind as never) || kindsOf('health').includes(b.kind as never)) && b.funding < 100)).toBe(true);
+    // Buildings funded to need below 100 %: since P4-08 its schools and clinics are full in year 11, its plants at 50 %.
+    const toNeed = [...kindsOf('education'), ...kindsOf('health'), 'wind_turbine', 'coal_plant'] as readonly string[];
+    expect(state.buildings.some((b) => toNeed.includes(b.kind) && b.funding < 100)).toBe(true);
+    // Proto-4 (P4-08): the coal plant in its site reached by a power line, pipes, a treatment plant, power and water at
+    // 95 % without an incident, every plant and water building far from its end.
+    const { world } = state;
+    const tiles = (layer: Uint8Array): number => layer.reduce((a, v) => a + (v !== 0 ? 1 : 0), 0);
+    expect(tiles(world.powerLine)).toBeGreaterThan(10);
+    expect(tiles(world.pipe)).toBeGreaterThan(200);
+    expect(state.stats.powerGrids).toHaveLength(1);
+    expect(state.stats.waterGrids).toHaveLength(1);
+    expect([state.economy.funding.power, state.economy.funding.water]).toEqual([95, 95]);
+    expect([state.economy.strikes.power, state.economy.strikes.water]).toEqual([null, null]);
+    expect(world.pipe.includes(PipeCode.Broken)).toBe(false);
+    expect(state.buildings.filter((b) => b.wear > 0).every((b) => b.wear < BALANCE.wear.scale / 5)).toBe(true);
   });
 
-  it('e2e-fire: fires on, no fire station, a fire hotspot, and the month after it loads a local fire burns out house 153 at (25, 24) (P2-14, P3-06, P4-01)', () => {
+  it('e2e-fire: fires on, no fire station, a fire hotspot, and the month after it loads a local fire burns out house 41 at (12, 19) (P2-14, P3-06, P4-08)', () => {
     // The fire e2e (tests/e2e/systems.spec.ts) steps one month and looks for this fire in the log and the
     // inspector: a regrown fixture that burns another building, or none, fails here first.
     const state = load('e2e-fire');
@@ -110,8 +129,8 @@ describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
     // Fires break out at any size since P3-06 (no population ramp); the town has no fire station.
     expect(state.buildings.some((b) => kindsOf('fire').includes(b.kind as never))).toBe(false);
     expect(fireHazard(state).hotspots.length).toBeGreaterThan(0);
-    const house = state.buildingIndex.get(153)!;
-    expect(house).toMatchObject({ kind: 'R', x: 25, y: 24, w: 1, state: 'active' });
+    const house = state.buildingIndex.get(41)!;
+    expect(house).toMatchObject({ kind: 'R', x: 12, y: 19, w: 1, state: 'active' });
     const session = new GameSession(state, { speed: 0 });
     const fires: LocalFireReport[] = [];
     session.onEvents((events) => {
@@ -119,8 +138,24 @@ describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
     });
     session.step(30);
     // Beyond every station's radius: strength 0, nothing to put it out.
-    expect(fires).toEqual([expect.objectContaining({ buildingId: 153, tile: 24 * 32 + 25, outcome: 'damaged', strength: 0, extinguishChance: 0 })]);
-    expect(session.state.buildingIndex.get(153)).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
+    expect(fires).toEqual([expect.objectContaining({ buildingId: 41, tile: 19 * 32 + 12, outcome: 'damaged', strength: 0, extinguishChance: 0 })]);
+    expect(session.state.buildingIndex.get(41)).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
+  });
+
+  it('e2e-aging: the coal plant at the last hundredth of its life and the pump at 10 %; the plant explodes at the first close (P4-08)', () => {
+    // The aging e2e (P4-09) loads it instead of setting the wear itself: a regrown fixture that does otherwise fails here.
+    const state = load('e2e-aging');
+    expect(state.meta.name).toBe('Aging Falls');
+    const coal = state.buildings.find((b) => b.kind === 'coal_plant')!;
+    const pump = state.buildings.find((b) => b.kind === 'water_pump')!;
+    expect(coal).toMatchObject({ id: 1, x: 21, y: 24, wear: 999_900, state: 'active' });
+    expect(pump).toMatchObject({ id: 2, x: 2, y: 11, wear: 900_000, state: 'active' });
+    expect(state.tick).toBe(400); // Feb 11, 2001: the first close is 20 days on
+    const session = new GameSession(state, { speed: 0 });
+    session.step(19);
+    expect(session.state.buildingIndex.get(1)!.state).toBe('active');
+    session.step(1);
+    expect(session.state.buildingIndex.get(1)).toMatchObject({ state: 'abandoned', abandonCause: 'explosion' });
   });
 
   it('the stress cities carry many services, landfills and a recycling center', () => {

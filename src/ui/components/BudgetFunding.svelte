@@ -46,10 +46,21 @@
   }
   let drafts: Partial<Record<Department, Draft>> = $state({});
 
-  function shownLevel(d: DepartmentView): number {
+  function draftOf(d: DepartmentView): Draft | null {
     const draft = drafts[d.department];
-    if (draft && (draft.editing || (draft.tick === snap.tick && snap.pendingCommands > 0))) return draft.value;
-    return d.level;
+    return draft && (draft.editing || (draft.tick === snap.tick && snap.pendingCommands > 0)) ? draft : null;
+  }
+
+  function shownLevel(d: DepartmentView): number {
+    return draftOf(d)?.value ?? d.level;
+  }
+
+  /**
+   * The level the network risks read: the one being set, else the department's own (`own`) — not the mean of its
+   * plants, which the player (or the autoplayer) may fund one by one below it without any risk (P4-05).
+   */
+  function riskLevel(d: DepartmentView): number {
+    return draftOf(d)?.value ?? d.own;
   }
 
   function onInput(d: Department, event: Event & { currentTarget: HTMLInputElement }) {
@@ -78,6 +89,8 @@
   {#each departments as d (d.department)}
     {@const level = shownLevel(d)}
     {@const preview = previewOf(d, level)}
+    <!-- Services strike by the mean of their buildings (P3-D14), the utilities by their own level (AP-36). -->
+    {@const at = d.department === 'power' || d.department === 'water' || d.department === 'waste' ? riskLevel(d) : level}
     {@const name = t.departments[d.department]}
     <div class="dept" data-testid={`funding-row-${d.department}`}>
       <label for={`funding-${d.department}`}><Icon name={ICONS[d.department]} size={20} />{name}</label>
@@ -124,11 +137,10 @@
         {/if}
         {#if d.department === 'power' || d.department === 'water'}
           <!-- The networks at this level (P4-05, P4-07): sparks and bursts below 50 %, repairs above 90 %. -->
-          {@const risk = t.networkRisk(d.department, level)}
-          <p class={level < BALANCE.incidents.spark.below ? 'bad' : 'muted'} data-testid={`funding-risk-${d.department}`}>{risk}</p>
+          <p class={at < BALANCE.incidents.spark.below ? 'bad' : 'muted'} data-testid={`funding-risk-${d.department}`}>{t.networkRisk(d.department, at)}</p>
         {/if}
-        {#if !d.strike && d.buildings > 0 && level < 100 && t.strikeChance(d.department, level) !== null}
-          <p class="muted" data-testid={`funding-strike-chance-${d.department}`}>{t.strikeChance(d.department, level)}</p>
+        {#if !d.strike && d.buildings > 0 && at < 100 && t.strikeChance(d.department, at) !== null}
+          <p class="muted" data-testid={`funding-strike-chance-${d.department}`}>{t.strikeChance(d.department, at)}</p>
         {/if}
         {#if d.department === 'parks' && d.buildings > 0 && level < BALANCE.parks.neglectedBelow}
           <p class="warn" data-testid="funding-run-down">{t.runDown}</p>

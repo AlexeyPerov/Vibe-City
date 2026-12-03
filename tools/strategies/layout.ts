@@ -141,6 +141,23 @@ export function blockStreets(layout: Layout, block: Block, connected = true): Co
 }
 
 /**
+ * The pipe that waters a block (P4-08): a pipe waters 6 tiles around (BALANCE §15 P), a block is PITCH − 1 = 6 lots
+ * deep, so one pipe under every second parallel street waters both blocks beside it — the street at PITCH · r for an
+ * odd ring r, PITCH · (r − 1) for an even one (ring 1's pipe runs at PITCH, not under the highway). An odd outer ring
+ * without its outer street (the map edge) takes its inner one. From the block's cross street to the other, inclusive.
+ */
+export function waterStreet(layout: Layout, block: Block): TileCoord[] {
+  const depth = sideDepth(layout.size, layout.highway, block.side);
+  const r = block.ring;
+  let v = r % 2 === 1 ? PITCH * r : PITCH * (r - 1);
+  if (v > depth) v = PITCH * (r - 1);
+  const uA = layout.centre + PITCH * block.k;
+  const path: TileCoord[] = [];
+  for (let u = Math.max(0, uA); u <= Math.min(layout.size - 1, uA + PITCH); u++) path.push(tileAt(layout.highway, u, block.side * v));
+  return path;
+}
+
+/**
  * Blocks that share a street with `block` on its side of the highway (along and across it); with
  * `diagonal`, the corner neighbours too (the 3×3 of blocks around it).
  */

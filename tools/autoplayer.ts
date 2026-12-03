@@ -4,20 +4,24 @@
 // moves with `session.step`. Used by the console run (tools/sim-cli.ts) and the balance scenarios.
 // Since P2-12 a month record also carries the proto-2 picture: the budget (operating result, cash
 // flow, debt), service coverage, social indicators and risks, the waste mass report and fires; since P3-15
-// the loans, ordinances and strikes of proto-3.
+// the loans, ordinances and strikes of proto-3; since P4-08 the networks of proto-4 (`NetworkRecord`).
 
 import type { LocalFireReport, WasteMassReport } from '../src/core/contracts.ts';
 import type { ExpenseLine } from '../src/core/config/civic.ts';
-import { serviceOfKind } from '../src/core/config/civic.ts';
+import { producesFor, serviceOfKind } from '../src/core/config/civic.ts';
 import type { Command, ValidationResult } from '../src/core/rules/commands.ts';
 import { dateOf } from '../src/core/sim/clock.ts';
 import { capacityOf, monthNet, totalExpenses, totalIncome } from '../src/core/sim/economy.ts';
-import { totalDebt } from '../src/core/sim/finance.ts';
+import { pipeUpkeepOf, powerLineUpkeepOf, totalDebt } from '../src/core/sim/finance.ts';
+import { gridAt } from '../src/core/sim/power-grid.ts';
+import { footprintWaterPollution, waterPollutionField } from '../src/core/sim/water-pollution.ts';
+import { conditionOf, wearTableOf, wearUpkeepFactor } from '../src/core/sim/wear.ts';
+import { PipeCode } from '../src/core/world/world.ts';
 import { isParkBuilding } from '../src/core/sim/parks.ts';
 import { allocateServices, facilityStatus, serviceCoverage, type CityServices } from '../src/core/sim/services.ts';
 import { cityRisks } from '../src/core/sim/social.ts';
 import { createNewGame, type FundingLevels, type GameState, type PerZone, type SimMapSize, type StageCounts } from '../src/core/state.ts';
-import { isZoneKey, SERVICE_KINDS, type ServiceKind } from '../src/core/types.ts';
+import { isServiceKind, isZoneKey, SERVICE_KINDS, STRIKE_DEPARTMENTS, type ServiceKind } from '../src/core/types.ts';
 import { stageKeyOf } from '../src/core/world/buildings.ts';
 import { GameSession } from '../src/game/session.ts';
 
@@ -101,6 +105,38 @@ export interface MonthRecord {
   loans: number;
   ordinances: number;
   strikes: number;
+  /** Proto-4 (P4-08): the power and water networks after the month. */
+  networks: NetworkRecord;
+}
+
+/** The networks of a closed month (P4-08, the targets of PLAN proto-4 §6). */
+export interface NetworkRecord {
+  /** Power line tiles, pipe tiles (whole and broken) and broken pipe tiles. */
+  lineTiles: number;
+  pipeTiles: number;
+  brokenPipes: number;
+  /** This month's upkeep of the lines and pipes at the departments' funding (§, unrounded). */
+  lineUpkeep: number;
+  pipeUpkeep: number;
+  /** Active R/C/I; of them without power for another cause than a rolling blackout of their grid. */
+  rci: number;
+  unpowered: number;
+  /** Active R/C/I of stage 2 and up (and 2×2); of them without water. */
+  stage2: number;
+  dry: number;
+  /** Plants and water buildings that wear (active), their lowest condition (%, null: none) and highest upkeep factor. */
+  stations: number;
+  minCondition: number | null;
+  maxUpkeepFactor: number;
+  /** The month's sparks, pipe bursts and plant explosions. */
+  sparks: number;
+  bursts: number;
+  explosions: number;
+  /** Power, water and waste on strike after the month. */
+  utilityStrikes: number;
+  /** Mean water pollution (positive part) under the active homes by residents, and the worst pump's or tower's. */
+  homeWater: number;
+  worstPump: number;
 }
 
 export interface AutoplayerOptions {
@@ -117,6 +153,82 @@ export interface AutoplayerOptions {
 interface MonthEvents {
   waste: WasteMassReport | null;
   fires: LocalFireReport[];
+  sparks: number;
+  bursts: number;
+  explosions: number;
+}
+
+function noEvents(): MonthEvents {
+  return { waste: null, fires: [], sparks: 0, bursts: 0, explosions: 0 };
+}
+
+/** The networks of the city now (see `NetworkRecord`). */
+export function networkRecord(state: GameState, events: Pick<MonthEvents, 'sparks' | 'bursts' | 'explosions'> = { sparks: 0, bursts: 0, explosions: 0 }): NetworkRecord {
+  const { world, stats } = state;
+  let lineTiles = 0;
+  let pipeTiles = 0;
+  let brokenPipes = 0;
+  for (let i = 0; i < world.pipe.length; i++) {
+    if (world.powerLine[i] !== 0) lineTiles += 1;
+    if (world.pipe[i] !== PipeCode.None) pipeTiles += 1;
+    if (world.pipe[i] === PipeCode.Broken) brokenPipes += 1;
+  }
+  let rci = 0;
+  let unpowered = 0;
+  let stage2 = 0;
+  let dry = 0;
+  let stations = 0;
+  let minCondition: number | null = null;
+  let maxUpkeepFactor = 1;
+  let residents = 0;
+  let homeWater = 0;
+  let worstPump = 0;
+  const field = waterPollutionField(state);
+  for (const b of state.buildings) {
+    if (b.state !== 'active') continue;
+    const anchor = b.y * world.width + b.x;
+    if (isZoneKey(b.kind)) {
+      rci += 1;
+      if (world.power[anchor] !== 1) {
+        const g = stats.powerGrids[gridAt(state, anchor) - 1];
+        if (!(g && g.supply > 0 && g.demand > g.supply)) unpowered += 1;
+      }
+      if (stageKeyOf(b) !== 1) {
+        stage2 += 1;
+        if (world.water[anchor] !== 1) dry += 1;
+      }
+      if (b.kind === 'R') {
+        const n = capacityOf('R', stageKeyOf(b));
+        residents += n;
+        homeWater += n * Math.max(0, footprintWaterPollution(field, world.width, b));
+      }
+      continue;
+    }
+    if (producesFor(b.kind) === 'water') worstPump = Math.max(worstPump, footprintWaterPollution(field, world.width, b));
+    if (wearTableOf(b.kind) === null) continue;
+    stations += 1;
+    const c = conditionOf(b);
+    minCondition = minCondition === null ? c : Math.min(minCondition, c);
+    maxUpkeepFactor = Math.max(maxUpkeepFactor, wearUpkeepFactor(b));
+  }
+  return {
+    lineTiles,
+    pipeTiles,
+    brokenPipes,
+    lineUpkeep: powerLineUpkeepOf(state, lineTiles),
+    pipeUpkeep: pipeUpkeepOf(state, pipeTiles - brokenPipes),
+    rci,
+    unpowered,
+    stage2,
+    dry,
+    stations,
+    minCondition,
+    maxUpkeepFactor,
+    ...events,
+    utilityStrikes: STRIKE_DEPARTMENTS.filter((d) => !isServiceKind(d) && state.economy.strikes[d] !== null).length,
+    homeWater: residents === 0 ? 0 : homeWater / residents,
+    worstPump,
+  };
 }
 
 function abandonedByZone(state: GameState, cause?: 'fire'): PerZone<number> {
@@ -164,7 +276,7 @@ function socialMeans(state: GameState): Pick<MonthRecord, 'education' | 'health'
   return { education: mean(education, residents), health: mean(health, residents), crime: mean(crime, total), fireRisk: mean(fireRisk, total) };
 }
 
-export function monthRecord(state: GameState, month: number, events: MonthEvents = { waste: null, fires: [] }): MonthRecord {
+export function monthRecord(state: GameState, month: number, events: MonthEvents = noEvents()): MonthRecord {
   const report = state.economy.lastMonth;
   const { stats } = state;
   const closed = dateOf(Math.max(0, state.tick - 1));
@@ -208,6 +320,7 @@ export function monthRecord(state: GameState, month: number, events: MonthEvents
     loans: state.economy.loans.length,
     ordinances: state.economy.ordinances.length,
     strikes: SERVICE_KINDS.filter((s) => state.economy.strikes[s] !== null).length,
+    networks: networkRecord(state, events),
   };
 }
 
@@ -218,7 +331,7 @@ export class Autoplayer {
   readonly months: MonthRecord[] = [];
   #started = false;
 
-  #events: MonthEvents = { waste: null, fires: [] };
+  #events: MonthEvents = noEvents();
 
   constructor(options: AutoplayerOptions) {
     const state =
@@ -235,6 +348,9 @@ export class Autoplayer {
       for (const e of events) {
         if (e.kind === 'wasteReport') this.#events.waste = e.report;
         else if (e.kind === 'localFire') this.#events.fires.push(e.fire);
+        else if (e.kind === 'lineSparked') this.#events.sparks += 1;
+        else if (e.kind === 'pipeBurst') this.#events.bursts += 1;
+        else if (e.kind === 'plantExploded') this.#events.explosions += 1;
       }
     });
   }
@@ -266,7 +382,7 @@ export class Autoplayer {
         this.strategy.start(this.#context());
       }
       if (this.month % this.strategy.decideEveryMonths === 0) this.strategy.decide(this.#context());
-      this.#events = { waste: null, fires: [] };
+      this.#events = noEvents();
       // To the next month boundary (a loaded state may stand mid-month).
       this.session.step(DAYS_PER_MONTH - (this.state.tick % DAYS_PER_MONTH));
       const record = monthRecord(this.state, this.month, this.#events);
