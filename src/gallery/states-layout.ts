@@ -4,7 +4,7 @@
 // kept and run down (parks funding below 60 %). Bands go into the screen like the waste section; screen
 // coordinates as in decor-layout.ts: s to the screen right, d into the screen, a world point (x, z) = (s − d, s + d).
 
-import { placedKey, smokeStackTops, zoneKey, type BuildingKey, type CivicKind } from '../procgen/buildings/index.ts';
+import { placedKey, smokeStackTops, zoneKey, type BuildingKey, type CivicKind, type PlaceableKind } from '../procgen/buildings/index.ts';
 import type { Vec3 } from '../procgen/mesh-data.ts';
 import { MARKER_KINDS, type MarkerKind, type SmokeKind } from '../render/facility-status.ts';
 import { PLACED_NAMES, type Caption } from './layout.ts';
@@ -55,17 +55,26 @@ export const SIGN_NAMES: Readonly<Record<MarkerKind | 'dark', string>> = {
   no_water: 'no water',
   unfunded: 'unfunded',
   strike: 'on strike',
+  worn: 'worn out (< 10 %)',
+  polluted: 'polluted water',
+  pipe_broken: 'broken pipe',
   overloaded: 'overloaded',
   dark: 'dark (blackout)',
 };
 
-/** The building each marker stands on: one civic kind per marker, the strike over every striking department's. */
-const MARKER_HOSTS: Readonly<Record<MarkerKind, CivicKind>> = {
+/**
+ * The building each marker stands on: a civic kind per facility marker, a plant or water building per utility marker
+ * (P4-06), the strike over every striking department's.
+ */
+const MARKER_HOSTS: Readonly<Record<MarkerKind, PlaceableKind>> = {
   no_road: 'police_post',
   no_power: 'recycling_center',
   no_water: 'clinic',
   unfunded: 'fire_station',
   strike: 'police_station',
+  worn: 'wind_turbine', // not a smoking kind: the smoke band finds its plants by kind
+  polluted: 'water_pump',
+  pipe_broken: 'water_tower',
   overloaded: 'primary_school',
 };
 /** The other departments that strike (police is the marker band's own). */

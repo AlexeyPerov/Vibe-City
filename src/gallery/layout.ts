@@ -32,7 +32,7 @@ import {
  * and health buildings, `parks` the eight parks — one row per kind at its catalog footprint (stage
  * does not apply; placed buildings are never abandoned).
  */
-export type ZoneFilter = 'all' | ZoneKind | 'utility' | 'civic' | 'parks' | 'decor' | 'waste' | 'states';
+export type ZoneFilter = 'all' | ZoneKind | 'utility' | 'civic' | 'parks' | 'decor' | 'waste' | 'states' | 'networks';
 export type TierFilter = 'all' | ZoneTier;
 /** `neglected`: the parks run down (parks funding below 60 %, P3-12); every other section shows them active. */
 export type StateFilter = 'all' | BuildingState | 'neglected';
@@ -311,7 +311,7 @@ export function parseOptions(search: string): GalleryOptions {
   const zone = p.get('zone');
   if (
     zone === 'all' || zone === 'R' || zone === 'C' || zone === 'I' || zone === 'utility' || zone === 'civic' || zone === 'parks' ||
-    zone === 'decor' || zone === 'waste' || zone === 'states'
+    zone === 'decor' || zone === 'waste' || zone === 'states' || zone === 'networks'
   ) {
     o.zone = zone;
   }

@@ -35,11 +35,13 @@ import { billboardMatrix } from './discs.ts';
 import {
   darkBuildings,
   facilityVisuals,
+  utilityVisuals,
   MARKER_KINDS,
   overloadedServices,
   overloadedWastePlants,
   smokeSources,
   type FacilityVisual,
+  type UtilityVisual,
   type MarkerKind,
   type SmokeKind,
 } from './facility-status.ts';
@@ -86,7 +88,9 @@ interface Host {
 
 /** Every funding level of the city (departments and buildings' own, P3-02). */
 function fundingSignature(state: GameState): string {
-  return fundingKey(state);
+  // Strikes change no tile either: a utility's strike pin (P4-06) follows them.
+  const { strikes } = state.economy;
+  return `${fundingKey(state)}|${strikes.power ? 1 : 0}${strikes.water ? 1 : 0}`;
 }
 
 export class FacilityMarkers {
@@ -97,6 +101,7 @@ export class FacilityMarkers {
   readonly #badges: Host;
   readonly #unsubscribe: Unsubscribe[];
   #visuals: FacilityVisual[] = [];
+  #utilities: UtilityVisual[] = [];
   #dark: number[] = [];
   #emitters: SmokeEmitter[] = [];
   #overloaded = new Set<number>();
@@ -133,6 +138,11 @@ export class FacilityMarkers {
   /** Civic buildings with status and marker, as last computed. */
   get visuals(): readonly FacilityVisual[] {
     return this.#visuals;
+  }
+
+  /** Plants and water buildings with a marker (P4-06), as last computed. */
+  get utilities(): readonly UtilityVisual[] {
+    return this.#utilities;
   }
 
   /** Stack tops of the buildings that smoke now: working thermal plants and waste-to-energy plants. */
@@ -188,6 +198,7 @@ export class FacilityMarkers {
     if (this.#statusDirty) {
       this.#statusDirty = false;
       this.#visuals = facilityVisuals(state, this.#overloaded);
+      this.#utilities = utilityVisuals(state);
       this.#dark = darkBuildings(state);
       this.#emitters = this.#smokeEmitters(state);
       changed = true;
@@ -249,7 +260,7 @@ export class FacilityMarkers {
   #write(state: GameState): void {
     const scale = (this.#worldPerPixel * MARKER_PX) / MARKER_HEIGHT;
     for (const kind of MARKER_KINDS) this.#hosts[kind].count = 0;
-    for (const v of this.#visuals) {
+    for (const v of [...this.#visuals, ...this.#utilities]) {
       if (!v.marker) continue;
       const b = state.buildingIndex.get(v.id);
       if (!b) continue;

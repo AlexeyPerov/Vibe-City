@@ -49,6 +49,15 @@ Wherever nothing serves a building, and over fire hotspots, the map and its lege
   - a grey crossed-out coin: unfunded;
   - an amber **!**: overloaded;
   - a violet **picket sign**: its department is **on strike** and works at 20 %.
+- Plants and water buildings carry pins of their own: a dark rust pin with a cracked plate when one is
+  nearly worn out (under 10 % condition), a teal pin with a muddy drop over a pump or tower in water too
+  polluted to pump, a pale blue pin with a cut pipe when a pipe beside a water building is broken, and the
+  violet picket sign while the power or water department strikes.
+- Plants and water buildings look their age: soot and rust once their condition is below 50 %, more below
+  10 %. A plant that exploded is a scorched ruin; anything a sinkhole swallowed is a crater until you
+  bulldoze it. An explosion, a power line spark and a burst pipe each show a short effect where they happen.
+- Power lines stand on pylons with wires between them. On the **Underground** view the pipes are drawn
+  with their joints, broken tiles red with a white cross, and water buildings outlined.
 - A small **night-blue badge** with a struck-out bolt marks every home, shop or factory left without
   power, in a rolling blackout of its grid or in a grid with no working plant. Civic buildings show their red pin instead.
 - Working coal, oil and gas plants and the waste-to-energy plant **smoke**: coal heavy and dark, oil

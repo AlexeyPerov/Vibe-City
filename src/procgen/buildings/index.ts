@@ -17,7 +17,7 @@ import { placeableSpec } from '../../core/config/civic.ts';
 import { fork, hash32 } from '../../core/rng.ts';
 import { CIVIC_KINDS, isCivicKind, isUtilityKind, MAX_FOOTPRINT_SIDE, UTILITY_KINDS, type CivicKind, type PlaceableKind, type UtilityKind } from '../../core/types.ts';
 import { MeshBuilder, type MeshData, type Vec3 } from '../mesh-data.ts';
-import { abandonColor, burntColor, neglectColor, pickScheme } from '../palette.ts';
+import { abandonColor, burntColor, neglectColor, pickScheme, wearColor } from '../palette.ts';
 import { CIVIC_EDUCATION } from './civic-education.ts';
 import { CIVIC_FIRE } from './civic-fire.ts';
 import { CIVIC_HEALTH } from './civic-care.ts';
@@ -35,6 +35,9 @@ import { RESIDENTIAL_TALL } from './residential-tall.ts';
 import { POWER_PLANTS, powerPlantStackTops, type ThermalPlant } from './utility-power.ts';
 import { wasteToEnergyStackTop } from './civic-waste.ts';
 import { WATER_WORKS } from './utility.ts';
+import { RUIN_HEIGHT, ruinSite, type RuinCause } from './ruins.ts';
+
+export type { RuinCause } from './ruins.ts';
 
 export type { ZoneTier } from './context.ts';
 export { wasteToEnergyStackTop } from './civic-waste.ts';
@@ -64,6 +67,16 @@ export interface BuildingKey {
    * Present only when true; only parks have it.
    */
   readonly neglected?: true;
+  /**
+   * A plant or water building aging (P4-06, wear of P4-03): 1 — condition below 50 %, 2 — below 10 %; soot and rust
+   * on the same mesh (colours only). Present only for a finished kind with a life.
+   */
+  readonly wear?: 1 | 2;
+  /**
+   * What is left of a building the city did not clear (P4-06): a placed kind that exploded or any building a sinkhole
+   * swallowed (P4-05). Drawn as a ruin of its footprint instead of the building. Only with `abandoned`.
+   */
+  readonly ruin?: RuinCause;
 }
 
 /**
@@ -221,6 +234,7 @@ export function buildingTier(key: BuildingKey): BuildingTier {
 
 /** Maximum height of any vertex for this key. */
 export function heightLimit(key: BuildingKey): number {
+  if (key.ruin) return RUIN_HEIGHT;
   return isZone(key.kind) ? ZONE_HEIGHT[buildingTier(key) as ZoneTier] : PLACEABLE_HEIGHT[key.kind];
 }
 
@@ -270,6 +284,11 @@ function validate(key: BuildingKey): void {
   }
   if (key.burnt && key.state !== 'abandoned') bad('only an abandoned building is burnt');
   if (key.neglected && (key.state !== 'active' || !isPark(key.kind))) bad('only a finished park is neglected');
+  if (key.ruin && key.state !== 'abandoned') bad('only an abandoned building is a ruin');
+  if (key.ruin === 'explosion' && isZone(key.kind)) bad('a zone building does not explode');
+  if (key.ruin && key.burnt) bad('a ruin is not burnt');
+  if (key.wear !== undefined && (key.state !== 'active' || !isPlaced(key.kind) || placeableSpec(key.kind).life === null)) bad('only a finished kind with a life wears');
+  if (key.wear !== undefined && key.wear !== 1 && key.wear !== 2) bad('wear must be 1 or 2');
 }
 
 /** Archetype used for an active or abandoned building with this key. */
@@ -293,7 +312,9 @@ export function archetypeCount(kind: ZoneKind, tier: ZoneTier): number {
 /** Display name: archetype, or "construction site". */
 export function describeBuilding(key: BuildingKey): string {
   if (key.state === 'construction') return 'construction site';
+  if (key.ruin) return `${archetypeOf(key).name} (${key.ruin === 'explosion' ? 'exploded' : 'sinkhole'})`;
   if (key.state === 'abandoned') return `${archetypeOf(key).name} (${key.burnt ? 'burnt out' : 'abandoned'})`;
+  if (key.wear) return `${archetypeOf(key).name} (${key.wear === 1 ? 'aging' : 'worn out'})`;
   return key.neglected ? `${archetypeOf(key).name} (run-down)` : archetypeOf(key).name;
 }
 
@@ -327,11 +348,17 @@ export function generateBuilding(key: BuildingKey): MeshData {
     maxHeight: heightLimit(key),
     style: Math.floor((key.variant >>> 0) / archetypeTotal(key)),
   };
-  if (key.state !== 'construction') archetypeOf(key).build(ctx);
+  if (key.ruin) ruinSite(ctx, key.ruin);
+  else if (key.state !== 'construction') archetypeOf(key).build(ctx);
   else if (isPark(key.kind)) landscapingSite(ctx);
   else constructionSite(ctx);
   const mesh = b.build();
-  if (ctx.abandoned) recolor(mesh, key.burnt ? burntColor : abandonColor);
+  // A ruin has its own colours (soot, earth): it is not recoloured as a dusty abandoned building.
+  if (ctx.abandoned && !key.ruin) recolor(mesh, key.burnt ? burntColor : abandonColor);
+  if (key.wear) {
+    const stage = key.wear;
+    recolor(mesh, (c) => wearColor(stage, c));
+  }
   // A run-down park keeps every vertex (P3-12): the renderer recolours a drawn chunk in place when parks funding
   // crosses 60 %, instead of rebuilding it.
   if (key.neglected) recolor(mesh, neglectColor);

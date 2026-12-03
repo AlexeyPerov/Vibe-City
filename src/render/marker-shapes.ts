@@ -28,6 +28,17 @@ const INK = rgb(0x2b2f33);
 const VIOLET = rgb(0x7a4cc9);
 const SIGN = rgb(0xfdf6e3);
 const STICK = rgb(0xc9a86a);
+/**
+ * The utilities' markers (P4-06), apart from the others and from each other for every colour vision: worn out — a dark
+ * rust with a pale cracked plate; polluted water — a teal with a muddy-brown drop; a broken pipe — a pale water blue
+ * with a navy pipe cut in two.
+ */
+const RUST = rgb(0x5a3218);
+const PLATE = rgb(0xf1e4d0);
+const MURK = rgb(0x1aa39a);
+const MUD = rgb(0x3b2a12);
+const PIPE_BLUE = rgb(0x8ee0f0);
+const PIPE_INK = rgb(0x1b2f6b);
 /** The dark badge: night blue with a dim bolt struck out in red. */
 const NIGHT = rgb(0x1f2f57);
 const DIM_BOLT = rgb(0xf2c94c);
@@ -46,6 +57,9 @@ export const MARKER_COLORS: Readonly<Record<MarkerKind, Rgb>> = {
   no_water: RED,
   unfunded: GREY,
   strike: VIOLET,
+  worn: RUST,
+  polluted: MURK,
+  pipe_broken: PIPE_BLUE,
   overloaded: AMBER,
 };
 
@@ -56,6 +70,9 @@ export const GLYPH_COLORS: Readonly<Record<MarkerKind, Rgb>> = {
   no_water: WATER,
   unfunded: YELLOW,
   strike: SIGN,
+  worn: PLATE,
+  polluted: MUD,
+  pipe_broken: PIPE_INK,
   overloaded: INK,
 };
 
@@ -127,6 +144,23 @@ function glyph(f: Flat, kind: MarkerKind): void {
       f.rect(-0.62, -0.02, 0.62, 0.64, SIGN);
       f.rect(-0.46, 0.38, 0.46, 0.5, INK);
       f.rect(-0.34, 0.12, 0.34, 0.24, INK);
+      break;
+    case 'worn':
+      // A plate cracked across: two halves with a jagged gap.
+      f.polygon([[-0.6, -0.55], [0.05, -0.55], [-0.1, -0.05], [0.12, 0.1], [-0.06, 0.6], [-0.6, 0.6]], PLATE);
+      f.polygon([[0.2, -0.55], [0.6, -0.55], [0.6, 0.6], [0.1, 0.6], [0.28, 0.12], [0.06, -0.04]], PLATE);
+      break;
+    case 'polluted':
+      // A muddy drop with a dark smudge.
+      f.circle(0, -0.18, 0.44, 10, MUD);
+      f.polygon([[-0.38, -0.02], [0.38, -0.02], [0, 0.8]], MUD);
+      f.circle(0.1, -0.24, 0.16, 6, MURK);
+      break;
+    case 'pipe_broken':
+      // A pipe cut in two, its ends tilted apart.
+      f.polygon([[-0.72, -0.18], [-0.1, -0.1], [-0.12, 0.2], [-0.72, 0.18]], PIPE_INK);
+      f.polygon([[0.12, -0.24], [0.72, -0.18], [0.72, 0.18], [0.1, 0.06]], PIPE_INK);
+      f.polygon([[-0.04, 0.3], [0.04, 0.3], [0.12, 0.62], [-0.12, 0.62]], PIPE_INK);
       break;
     case 'overloaded':
       f.polygon([[-0.14, -0.12], [0.14, -0.12], [0.18, 0.74], [-0.18, 0.74]], INK);

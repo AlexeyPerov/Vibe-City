@@ -45,6 +45,17 @@ export function burntColor(c: Rgb): Rgb {
   return shade(mix(desaturate(c, 0.75), SOOT, 0.55), 0.62);
 }
 
+const RUST = hex(0x8a5534);
+
+/**
+ * Age of a plant or water building (P4-06, wear of P4-03): stage 1 (condition below 50 %) — a film of soot and rust;
+ * stage 2 (below 10 %) — rusted through and grimy, washed out. The same vertices: only colours change.
+ */
+export function wearColor(stage: 1 | 2, c: Rgb): Rgb {
+  if (stage === 1) return shade(mix(desaturate(c, 0.25), RUST, 0.16), 0.88);
+  return shade(mix(desaturate(c, 0.5), mix(RUST, SOOT, 0.4), 0.38), 0.72);
+}
+
 const STRAW = hex(0xa39a5e);
 const GRIME = hex(0x6d6457);
 

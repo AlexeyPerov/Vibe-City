@@ -28,7 +28,7 @@ import type { MapView, OverlayMode } from '../src/render/overlay-modes.ts';
 const OUT_DIR = 'test-results/shots';
 const DEFAULT_PORT = 5298;
 
-type Scene = 'demo' | 'kinds' | 'services' | 'states' | 'gallery';
+type Scene = 'demo' | 'kinds' | 'services' | 'states' | 'gallery' | 'gallery-networks';
 
 interface ShotSpec {
   name: string;
@@ -60,7 +60,18 @@ const SHOTS: readonly ShotSpec[] = [
   { name: 'states-strike', title: 'Demo: police and fire on strike, run-down parks', scene: 'states', camera: { x: 27, y: 35, zoom: 10 } },
   { name: 'states-industry', title: 'Demo: plants cut back but smoking, strikes', scene: 'states', camera: { x: 30, y: 8, zoom: 20 } },
   { name: 'gallery-states', title: 'Gallery: markers, blackout, smoke, run-down parks', scene: 'gallery', camera: {} },
+  // Proto-4 (P4-06): the power line by the wind farm, the pipes under the city, water pollution, and the gallery's
+  // networks section (line shapes, pipes, wear stages, ruins and craters, the treatment plant).
+  { name: 'lines', title: 'Power line and pylons by the wind farm (P4-06)', scene: 'demo', camera: { x: 33, y: 8, zoom: 8 } },
+  { name: 'map-underground', title: 'Underground view: pipes, water buildings, what they water', scene: 'demo', camera: { x: 32, y: 32, zoom: 999 }, overlay: { mode: 'underground' } },
+  { name: 'map-water-pollution', title: 'Water pollution (signed: cleaned below 0)', scene: 'demo', camera: { x: 32, y: 32, zoom: 999 }, overlay: { mode: 'water_pollution' } },
+  { name: 'gallery-networks', title: 'Gallery: power lines, pipes, wear, ruins, treatment plant', scene: 'gallery-networks', camera: {} },
 ];
+
+/** The gallery page's sections: not the game, no debug API. */
+function isGallery(scene: Scene): boolean {
+  return scene === 'gallery' || scene === 'gallery-networks';
+}
 
 const SCENE_QUERY: Record<Scene, string> = {
   demo: 'load=fixture:demo-64',
@@ -68,6 +79,7 @@ const SCENE_QUERY: Record<Scene, string> = {
   services: 'seed=42&size=64',
   states: 'load=fixture:demo-64',
   gallery: '',
+  'gallery-networks': '',
 };
 
 interface ShotResult {
@@ -197,8 +209,8 @@ function stateShowcase(): boolean[] {
 
 async function openScene(page: Page, base: string, scene: Scene, quality: string | undefined): Promise<void> {
   const q = quality ? `&quality=${quality}` : '';
-  if (scene === 'gallery') {
-    await page.goto(`${base}/gallery.html?zone=states`);
+  if (scene === 'gallery' || scene === 'gallery-networks') {
+    await page.goto(`${base}/gallery.html?zone=${scene === 'gallery' ? 'states' : 'networks'}`);
     await page.waitForFunction(() => window.__gallery?.ready === true, undefined, { timeout: 60_000 });
     return;
   }
@@ -221,7 +233,7 @@ async function openScene(page: Page, base: string, scene: Scene, quality: string
 
 /** Waits until every chunk is built, growth effects are gone and a few more frames were drawn. */
 async function settle(page: Page, scene: Scene): Promise<void> {
-  if (scene !== 'gallery') await page.waitForFunction(
+  if (!isGallery(scene)) await page.waitForFunction(
     () => {
       const r = window.__cityDev!.renderer!;
       return r.chunks.stats.pending === 0 && r.effects.active === 0;
@@ -281,7 +293,7 @@ async function main(): Promise<void> {
         scene = shot.scene;
       }
       const started = Date.now();
-      if (shot.scene !== 'gallery') {
+      if (!isGallery(shot.scene)) {
         const camera = shot.focusDark ? await page.evaluate(darkFocus, shot.camera) : shot.camera;
         await page.evaluate((c) => window.__city!.setCamera(c), camera);
         // A map shows with the HUD (its legend); every other view without.
@@ -294,7 +306,7 @@ async function main(): Promise<void> {
       await settle(page, shot.scene);
       const file = `${opts.set}-${shot.name}.png`;
       await page.screenshot({ path: join(OUT_DIR, file) });
-      const perf = shot.scene === 'gallery' ? { drawCalls: 0, activeMeshes: 0 } : await page.evaluate(() => window.__city!.perf());
+      const perf = isGallery(shot.scene) ? { drawCalls: 0, activeMeshes: 0 } : await page.evaluate(() => window.__city!.perf());
       results.push({ name: shot.name, title: shot.title, file, camera: shot.camera, drawCalls: perf.drawCalls, activeMeshes: perf.activeMeshes });
       console.log(`${file.padEnd(28)} draw calls ${String(perf.drawCalls).padStart(4)}   ${Date.now() - started} ms`);
     }

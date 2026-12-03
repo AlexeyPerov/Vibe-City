@@ -122,7 +122,10 @@ export function monthlySparks(
   const month = monthIndexOf(state.tick);
   for (let i = 0; i < world.powerLine.length; i++) {
     if (world.powerLine[i] !== PowerLineCode.Line) continue;
-    if (incidentDraw(seed, SPARK_SALT, month, i) < chance) sparks.push({ tile: i, buildingId: null, outcome: 'none' });
+    if (incidentDraw(seed, SPARK_SALT, month, i) < chance) {
+      sparks.push({ tile: i, buildingId: null, outcome: 'none' });
+      ctx.events.push({ kind: 'lineSparked', tile: i });
+    }
   }
   if (!state.options.localFires) return { sparks, fires };
   let fireField = field;
@@ -205,6 +208,7 @@ export function monthlyPipes(state: GameState, ctx: ApplyContext): { bursts: Til
   }
   const wrecked = new Set<number>();
   for (const i of bursts) {
+    ctx.events.push({ kind: 'pipeBurst', tile: i });
     world.pipe[i] = PipeCode.Broken;
     markTileDirty(dirty, world, 'networks', i);
     markTileDirty(dirty, world, 'overlays', i);

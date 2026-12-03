@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { fullWorldChange, type SimEvent, type WorldChange } from '../core/events.ts';
 import { blankGame, stampBuilding } from '../core/rules/test-helpers.ts';
 import type { GameState } from '../core/state.ts';
-import { CityVfx, FIRE_MS, fireDiscs, flameStrength, MAX_FIRES, PLUMES, smokeStrength, stackDiscs, STACK_PUFFS, type Fire } from './vfx.ts';
+import { BLAST_MS, blastDiscs, CityVfx, FIRE_MS, fireDiscs, flameStrength, MAX_BLASTS, MAX_FIRES, PLUMES, smokeStrength, stackDiscs, STACK_PUFFS, type Fire } from './vfx.ts';
 
 const fire = (outcome: Fire['outcome']): Fire => ({ rect: { x: 10, y: 10, w: 1, h: 1 }, height: 0.8, outcome, start: 0, seed: 1 });
 
@@ -120,5 +120,50 @@ describe('CityVfx', () => {
     tick(FIRE_MS + 10);
     expect(vfx.fires).toHaveLength(0);
     vfx.dispose();
+  });
+});
+
+describe('network incidents (P4-06)', () => {
+  it('an explosion flashes, then a dark plume lingers and goes; a spark and a fountain are short; all end in their time', () => {
+    const rect = { x: 10, y: 10, w: 4, h: 4 };
+    const explosion = { kind: 'explosion' as const, rect, start: 0, seed: 1 };
+    const early = blastDiscs(explosion, 200);
+    expect(early.some((d) => d.r === 1 && d.a > 0.5)).toBe(true); // fire in the flash
+    const late = blastDiscs(explosion, BLAST_MS.explosion * 0.6);
+    expect(late.every((d) => d.r === d.g && d.r < 0.5)).toBe(true); // only dark smoke left
+    expect(blastDiscs(explosion, BLAST_MS.explosion)).toEqual([]);
+    for (const kind of ['spark', 'burst'] as const) {
+      const b = { kind, rect: { x: 3, y: 4, w: 1, h: 1 }, start: 0, seed: 2 };
+      expect(blastDiscs(b, BLAST_MS[kind] / 3).length).toBeGreaterThan(0);
+      expect(blastDiscs(b, BLAST_MS[kind])).toEqual([]);
+      for (const d of blastDiscs(b, BLAST_MS[kind] / 3)) expect(Math.abs(d.x - 3.5)).toBeLessThan(0.6);
+    }
+    expect(BLAST_MS.spark).toBeLessThan(BLAST_MS.burst);
+  });
+
+  it('CityVfx shows the events of the close, at most MAX_BLASTS at once, and clears on a new game', () => {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    const state = blankGame();
+    let onEvents: ((e: SimEvent[]) => void) | null = null;
+    let onChange: ((c: WorldChange) => void) | null = null;
+    const session = {
+      state,
+      onChange: (cb: (c: WorldChange) => void) => ((onChange = cb), () => {}),
+      onEvents: (cb: (e: SimEvent[]) => void) => ((onEvents = cb), () => {}),
+    };
+    const vfx = new CityVfx(scene, session, { now: () => 0 });
+    onEvents!([{ kind: 'plantExploded', buildingId: 1, rect: { x: 1, y: 1, w: 4, h: 4 } }]);
+    onEvents!(Array.from({ length: MAX_BLASTS + 3 }, (_, k): SimEvent => ({ kind: k % 2 ? 'lineSparked' : 'pipeBurst', tile: k })));
+    expect(vfx.blasts).toHaveLength(MAX_BLASTS);
+    // The explosion keeps its place; sparks gave way to bursts first.
+    expect(vfx.blasts.filter((b) => b.kind === 'explosion')).toHaveLength(1);
+    onEvents!(Array.from({ length: MAX_BLASTS }, (_, k): SimEvent => ({ kind: 'pipeBurst', tile: 100 + k })));
+    expect(vfx.blasts.filter((b) => b.kind === 'explosion')).toHaveLength(1);
+    expect(vfx.blasts.filter((b) => b.kind === 'spark')).toHaveLength(0);
+    onChange!(fullWorldChange());
+    expect(vfx.blasts).toHaveLength(0);
+    vfx.dispose();
+    engine.dispose();
   });
 });

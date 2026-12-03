@@ -6,6 +6,11 @@
 // steam. Purely visual and bounded: at most `MAX_FIRES` fires and `MAX_SMOKE_EMITTERS` stacks are drawn, as
 // camera-facing discs of one batch.
 // The outcome is the simulation's (`localFire` event); nothing here touches the state.
+//
+// Proto-4 (P4-06): the incidents of the networks, each short and capped (`MAX_BLASTS`), from the events of the close —
+// a plant that exploded at the end of its life (`plantExploded`: a flash of fire and a dark plume that lingers over the
+// ruin), a power line that sparked (`lineSparked`: a blue-white crackle at the top of its pylon) and a pipe that burst
+// (`pipeBurst`: a fountain of water out of the ground).
 
 import type { Scene } from '@babylonjs/core/scene';
 import type { LocalFireReport } from '../core/contracts.ts';
@@ -27,7 +32,13 @@ export const FIRE_SMOKE = 8;
 export const STACK_PUFFS = 7;
 /** Stacks smoking at once (the first ones by building id). */
 export const MAX_SMOKE_EMITTERS = 24;
-const CAPACITY = MAX_FIRES * (FLAMES + FIRE_SMOKE) + MAX_SMOKE_EMITTERS * STACK_PUFFS;
+/** Network incidents shown at once (explosions, sparks and bursts together); the oldest gives way. */
+export const MAX_BLASTS = 8;
+/** Discs of the largest incident (an explosion: flash and plume). */
+export const BLAST_DISCS = 16;
+/** How long each incident is shown, ms. */
+export const BLAST_MS: Readonly<Record<BlastKind, number>> = { explosion: 7000, spark: 1400, burst: 3500 };
+const CAPACITY = MAX_FIRES * (FLAMES + FIRE_SMOKE) + MAX_SMOKE_EMITTERS * STACK_PUFFS + MAX_BLASTS * BLAST_DISCS;
 const FLAME_PERIOD = 520;
 const SMOKE_PERIOD = 1700;
 const STACK_PERIOD = 2600;
@@ -57,6 +68,18 @@ export interface Fire {
   /** Building height (flames sit on its upper part). */
   height: number;
   outcome: LocalFireReport['outcome'];
+  start: number;
+  seed: number;
+}
+
+export type BlastKind = 'explosion' | 'spark' | 'burst';
+/** Which incident keeps its place when too many are shown: the explosion first, a spark last. */
+const BLAST_RANK: Readonly<Record<BlastKind, number>> = { spark: 0, burst: 1, explosion: 2 };
+
+/** A network incident being shown: where, when, and the footprint of an exploded plant. */
+export interface Blast {
+  kind: BlastKind;
+  rect: TileRect;
   start: number;
   seed: number;
 }
@@ -147,6 +170,94 @@ export function fireDiscs(fire: Fire, now: number): Disc[] {
   return out;
 }
 
+/** Height of a pylon's top, where a spark crackles (render/chunks/networks.ts `POLE_HEIGHT`). */
+const SPARK_Y = 0.72;
+
+/** Discs of a network incident at `now` (none outside its time). Pure. */
+export function blastDiscs(blast: Blast, now: number): Disc[] {
+  const out: Disc[] = [];
+  const age = now - blast.start;
+  const life = BLAST_MS[blast.kind];
+  const tau = age / life;
+  if (tau < 0 || tau >= 1) return out;
+  const { rect, seed } = blast;
+  const cx = rect.x + rect.w / 2;
+  const cz = rect.y + rect.h / 2;
+  if (blast.kind === 'explosion') {
+    const side = Math.max(rect.w, rect.h);
+    // The flash: a fireball swelling and fading in the first fifth.
+    const flash = tau < 0.2 ? 1 - tau / 0.2 : 0;
+    if (flash > 0) {
+      for (let j = 0; j < 6; j++) {
+        const a = unit(seed, j, 20) * Math.PI * 2;
+        const d = unit(seed, j, 21) * 0.35 * side;
+        out.push({
+          x: cx + Math.cos(a) * d,
+          y: 0.4 + unit(seed, j, 22) * 0.8 + (1 - flash) * 0.8,
+          z: cz + Math.sin(a) * d,
+          radius: (0.35 + 0.5 * (1 - flash)) * Math.sqrt(side),
+          r: 1,
+          g: 0.75 - 0.35 * (1 - flash),
+          b: 0.25,
+          a: 0.95 * flash,
+        });
+      }
+    }
+    // The plume: dark smoke rising over the ruin, thinning out.
+    const smoke = Math.min(1, tau / 0.1) * (1 - tau);
+    for (let j = 0; j < BLAST_DISCS - 6; j++) {
+      const t = (age / 2400 + j / (BLAST_DISCS - 6)) % 1;
+      const grey = 0.2 + 0.25 * t;
+      out.push({
+        x: cx + (unit(seed, j, 23) - 0.5) * 0.4 * side + t * 0.6,
+        y: 0.5 + t * 2.4,
+        z: cz + (unit(seed, j, 24) - 0.5) * 0.4 * side - t * 0.15,
+        radius: (0.2 + 0.45 * t) * Math.sqrt(side),
+        r: grey,
+        g: grey,
+        b: grey,
+        a: 0.75 * smoke * (1 - t),
+      });
+    }
+  } else if (blast.kind === 'spark') {
+    // A crackle: small blue-white flashes jumping around the pylon top, flickering.
+    for (let j = 0; j < 5; j++) {
+      const flicker = unit(seed, j, Math.floor(age / 90)) > 0.45 ? 1 : 0;
+      if (!flicker) continue;
+      out.push({
+        x: cx + (unit(seed, j, 25) - 0.5) * 0.35,
+        y: SPARK_Y + (unit(seed, j, 26) - 0.5) * 0.15,
+        z: cz + (unit(seed, j, 27) - 0.5) * 0.35,
+        radius: 0.04 + 0.05 * unit(seed, j, 28),
+        r: 0.85,
+        g: 0.93,
+        b: 1,
+        a: 0.95 * (1 - tau),
+      });
+    }
+  } else {
+    // A fountain: water thrown up out of the ground and falling back, a puddle growing under it.
+    const strength = Math.min(1, tau / 0.08) * (1 - Math.max(0, tau - 0.6) / 0.4);
+    for (let j = 0; j < 10; j++) {
+      const t = (age / 900 + j / 10) % 1;
+      const a = unit(seed, j, 29) * Math.PI * 2;
+      const d = 0.08 + 0.25 * t;
+      out.push({
+        x: cx + Math.cos(a) * d,
+        y: 0.05 + 4 * 0.55 * t * (1 - t),
+        z: cz + Math.sin(a) * d,
+        radius: 0.05 + 0.04 * (1 - t),
+        r: 0.55,
+        g: 0.78,
+        b: 1,
+        a: 0.85 * strength * (1 - t * 0.6),
+      });
+    }
+    out.push({ x: cx, y: 0.03, z: cz, radius: 0.2 + 0.25 * Math.min(1, tau * 2), r: 0.3, g: 0.45, b: 0.6, a: 0.55 * strength });
+  }
+  return out;
+}
+
 /** Smoke from a working stack in the plume of its kind (`PLUMES`), drifting with the wind (+X). Pure. */
 export function stackDiscs(emitter: SmokeEmitter, now: number): Disc[] {
   const out: Disc[] = [];
@@ -188,6 +299,7 @@ export class CityVfx {
   readonly #now: () => number;
   readonly #unsubscribe: Unsubscribe[];
   readonly #fires: Fire[] = [];
+  readonly #blasts: Blast[] = [];
   #seq = 0;
   #started = 0;
 
@@ -214,6 +326,29 @@ export class CityVfx {
     return this.#started;
   }
 
+  /** Network incidents shown now (explosions, sparks, bursts). */
+  get blasts(): readonly Blast[] {
+    return this.#blasts;
+  }
+
+  /**
+   * Shows a network incident over `rect` from `now`. Past `MAX_BLASTS` the oldest of the least important gives way —
+   * a spark before a burst before an explosion — and a new one less important than all shown is not added: twenty
+   * bursts of one close never hide the plant that blew up in it.
+   */
+  blast(kind: BlastKind, rect: TileRect, now = this.#now()): void {
+    if (this.#blasts.length >= MAX_BLASTS) {
+      let victim = -1;
+      for (let i = 0; i < this.#blasts.length; i++) {
+        const rank = BLAST_RANK[this.#blasts[i]!.kind];
+        if (rank <= BLAST_RANK[kind] && (victim < 0 || rank < BLAST_RANK[this.#blasts[victim]!.kind])) victim = i;
+      }
+      if (victim < 0) return;
+      this.#blasts.splice(victim, 1);
+    }
+    this.#blasts.push({ kind, rect: { ...rect }, start: now, seed: this.#seq++ });
+  }
+
   /** Shows a fire over a building's footprint from `now`. */
   ignite(rect: TileRect, height: number, outcome: Fire['outcome'], now = this.#now()): void {
     if (this.#fires.length >= MAX_FIRES) this.#fires.shift();
@@ -226,11 +361,15 @@ export class CityVfx {
     let live = 0;
     for (const f of this.#fires) if (now - f.start < FIRE_MS) this.#fires[live++] = f;
     this.#fires.length = live;
+    let alive = 0;
+    for (const b of this.#blasts) if (now - b.start < BLAST_MS[b.kind]) this.#blasts[alive++] = b;
+    this.#blasts.length = alive;
     let n = 0;
     const put = (d: Disc): void => {
       if (n < CAPACITY) this.#discs.write(n++, d.x, d.y, d.z, d.radius, d.r, d.g, d.b, d.a);
     };
     for (const f of this.#fires) for (const d of fireDiscs(f, now)) put(d);
+    for (const b of this.#blasts) for (const d of blastDiscs(b, now)) put(d);
     const emitters = this.#emitters();
     for (let k = 0; k < emitters.length && k < MAX_SMOKE_EMITTERS; k++) for (const d of stackDiscs(emitters[k]!, now)) put(d);
     this.#discs.commit(n);
@@ -242,11 +381,19 @@ export class CityVfx {
   }
 
   #onChange(change: WorldChange): void {
-    if (change.full) this.#fires.length = 0;
+    if (change.full) {
+      this.#fires.length = 0;
+      this.#blasts.length = 0;
+    }
   }
 
   #onEvents(events: SimEvent[]): void {
+    const { width } = this.#session.state.world;
+    const tileRect = (i: number): TileRect => ({ x: i % width, y: Math.floor(i / width), w: 1, h: 1 });
     for (const e of events) {
+      if (e.kind === 'plantExploded') this.blast('explosion', e.rect);
+      else if (e.kind === 'lineSparked') this.blast('spark', tileRect(e.tile));
+      else if (e.kind === 'pipeBurst') this.blast('burst', tileRect(e.tile));
       if (e.kind !== 'localFire') continue;
       const b = this.#session.state.buildingIndex.get(e.fire.buildingId);
       if (!b) continue;

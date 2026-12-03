@@ -5,7 +5,7 @@ import type { LocalFireReport, WasteMassReport } from './contracts.ts';
 import type { Command, Issue } from './rules/commands.ts';
 import type { NotificationKey } from './sim/notifications.ts';
 import type { MonthReport } from './state.ts';
-import type { BuildingLevel, ServiceKind, StrikeDepartment, TileIndex, ZoneKey } from './types.ts';
+import type { BuildingLevel, ServiceKind, StrikeDepartment, TileIndex, TileRect, ZoneKey } from './types.ts';
 import { createDirtySet, isDirtyEmpty, mergeDirty, type DirtySet } from './world/chunks.ts';
 
 /**
@@ -80,6 +80,14 @@ export type SimEvent =
   | { kind: 'strikeStarted'; service: StrikeDepartment; untilTick: number }
   /** P3-02: a strike ended at this month close: recovered, its term ran out, or no finished building is left. */
   | { kind: 'strikeEnded'; service: StrikeDepartment; reason: 'recovered' | 'expired' | 'no_buildings' }
+  /**
+   * P4-03 / P4-06: what the networks did at this close, one event per place, for the effects of the renderer (an
+   * explosion over a plant's footprint, a spark at a power line tile, a fountain at a burst pipe tile). The rules
+   * report through notifications; these only say where.
+   */
+  | { kind: 'plantExploded'; buildingId: number; rect: TileRect }
+  | { kind: 'lineSparked'; tile: TileIndex }
+  | { kind: 'pipeBurst'; tile: TileIndex }
   | GrowthEvent;
 
 export function createWorldChange(): WorldChange {

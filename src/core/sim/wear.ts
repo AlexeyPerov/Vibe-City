@@ -99,6 +99,17 @@ export function conditionOf(b: Pick<Building, 'wear'>): number {
   return Math.max(0, Math.round(100 - (100 * b.wear) / W.scale));
 }
 
+/**
+ * The look of its age (P4-06): 0 — as new (condition 50 % or more), 1 — aging (below 50 %), 2 — worn out (below
+ * 10 %); 0 for a kind without a life. The renderer draws soot and rust by it; the wear step redraws a building
+ * when it changes.
+ */
+export function wearStageOf(b: Pick<Building, 'kind' | 'wear'>): 0 | 1 | 2 {
+  if (wearTableOf(b.kind) === null) return 0;
+  const condition = exactCondition(b.wear);
+  return condition < 10 ? 2 : condition < 50 ? 1 : 0;
+}
+
 /** Condition before rounding, for the warning thresholds. */
 function exactCondition(wear: number): number {
   return 100 - (100 * wear) / W.scale;
@@ -179,6 +190,7 @@ function explode(state: GameState, ctx: ApplyContext, b: Building): void {
   b.abandonCause = 'explosion';
   for (const i of footprintTiles(state.world, b)) markTileDirty(ctx.changes.dirty, state.world, 'buildings', i);
   ctx.changes.buildingsChanged.push(b.id);
+  ctx.events.push({ kind: 'plantExploded', buildingId: b.id, rect: { x: b.x, y: b.y, w: b.w, h: b.h } });
 }
 
 /**
@@ -195,7 +207,13 @@ export function wearMonthly(state: GameState, ctx: ApplyContext): void {
     // A plant set to its end by `debugSetWear` explodes at this close; one that stopped stays as it is.
     if (wornOut(b) && !spec.explodes) continue;
     const before = exactCondition(b.wear);
+    const stage = wearStageOf(b);
     b.wear += nextWear(state, b);
+    // Its look of age changed (P4-06): redraw it.
+    if (wearStageOf(b) !== stage) {
+      for (const i of footprintTiles(state.world, b)) markTileDirty(ctx.changes.dirty, state.world, 'buildings', i);
+      ctx.changes.buildingsChanged.push(b.id);
+    }
     const tile = b.y * state.world.width + b.x;
     if (wornOut(b)) {
       if (spec.explodes) {

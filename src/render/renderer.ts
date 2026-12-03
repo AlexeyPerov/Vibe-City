@@ -33,6 +33,7 @@ import { HoverHighlight } from './hover.ts';
 import { createLighting, MAX_CASTER_HEIGHT, type Lighting } from './lighting.ts';
 import { vertexColorMaterial } from './materials.ts';
 import { OverlayLayer } from './overlays.ts';
+import { UndergroundLayer } from './underground.ts';
 import { replacePackedColors } from './mesh-convert.ts';
 import { PerfMonitor } from './perf.ts';
 import { GraphicsControl } from './post.ts';
@@ -73,6 +74,8 @@ export interface Renderer {
   readonly grid: GridOverlay;
   /** Data overlays: access, power, water, pollution, desirability (T15), density (P2-08). */
   readonly overlays: OverlayLayer;
+  /** Pipes and water buildings over the Underground view (P4-06). */
+  readonly underground: UndergroundLayer;
   /** Landfills and street waste (P2-08). */
   readonly waste: WasteLayer;
   /** Status pins over civic buildings that do not work or are overloaded (P2-08). */
@@ -111,7 +114,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
   chunks.addLayer(buildings);
   const waste = new WasteLayer();
   chunks.addLayer(waste);
-  // Power lines (P4-01): a simple strip and poles until P4-06.
+  // Power lines (P4-01): pylons and sagging wires (P4-06).
   chunks.addLayer(new NetworkLayer());
   const decor = new DecorLayer(scene, session, { material, shadows: lighting.shadows });
   const effects = new GrowthEffects(scene, session, { footprintOf: (id) => buildings.footprintOf(id) });
@@ -126,6 +129,8 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
   const hover = new HoverHighlight(scene);
   const grid = new GridOverlay(scene, world.width, world.height);
   const overlays = new OverlayLayer(scene, session);
+  // Pipes on the Underground view (P4-06): drawn only while it is on.
+  const underground = new UndergroundLayer(scene, session);
   const zoning = new OverlayLayer(scene, session, { name: 'zoning', dim: 1, alphaScale: ZONING_ALPHA });
   let zoningOn = false;
   const perf = new PerfMonitor(engine, scene, { visible: options.perfOverlay ?? false });
@@ -175,6 +180,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     }
     const rebuilt = chunks.update(CHUNK_BUDGET_MS);
     overlays.update();
+    if (underground.visible !== (overlays.mode === 'underground')) underground.setVisible(overlays.mode === 'underground');
     // The zoning view gives way to any overlay the player shows (the density map included).
     const zoningMode = zoningOn && overlays.mode === 'none' ? 'density' : 'none';
     if (zoning.mode !== zoningMode) zoning.setMode(zoningMode);
@@ -224,6 +230,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     hover,
     grid,
     overlays,
+    underground,
     waste,
     markers,
     vfx,
@@ -251,6 +258,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
       effects.dispose();
       vfx.dispose();
       markers.dispose();
+      underground.dispose();
       overlays.dispose();
       zoning.dispose();
       decor.dispose();

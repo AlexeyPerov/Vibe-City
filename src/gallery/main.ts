@@ -1,7 +1,8 @@
 // Building gallery (gallery.html): every procedural building key on one page for visual review —
 // zones, utilities, civic buildings and parks at their catalog footprints (proto-3) — plus the decor
 // section (zone filter "Decor", T10), the waste section ("Waste", P2-08, with the waste plants) and the
-// states section ("States", P3-12: markers and the strike, the blackout, smoke, run-down parks).
+// states section ("States", P3-12: markers and the strike, the blackout, smoke, run-down parks) and the networks section
+// ("Networks", P4-06: power lines, pipes on the Underground view, wear, ruins and craters, the treatment plant).
 
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { Color4 } from '@babylonjs/core/Maths/math.color';
@@ -23,6 +24,8 @@ import { layoutBounds, layoutGallery, type GalleryLayout, type GalleryOptions } 
 import { buildStatesScene, type StatesScene } from './states.ts';
 import { layoutStates, statesViewPoints } from './states-layout.ts';
 import { buildWasteScene } from './waste.ts';
+import { buildNetworksScene } from './networks.ts';
+import { layoutNetworks, networksViewPoints } from './networks-layout.ts';
 import { layoutWaste, partsHeight, wasteViewPoints } from './waste-layout.ts';
 
 /** Read by e2e tests and screenshot scripts. */
@@ -197,7 +200,33 @@ function rebuildStates(seed: number, refit: boolean): void {
   publish({ buildings: built.buildings, decor: layout.signs.length, triangles: built.triangles, overBudget: 0 });
 }
 
+function rebuildNetworks(seed: number, refit: boolean): void {
+  clearScene();
+  const started = performance.now();
+  const layout = layoutNetworks(seed);
+  const built = buildNetworksScene(layout, scene, material, lighting.shadows);
+  meshes = built.meshes;
+  for (const b of layout.buildings) {
+    const label = labels.add(new Vector3(b.x + b.key.w, 0, b.z), 'item');
+    label.title = `${b.first}: ${b.second}`;
+    twoLines(label, b.first, b.second);
+  }
+  for (const c of layout.captions) {
+    const label = labels.add(new Vector3(c.x, 0, c.z), c.kind);
+    label.textContent = c.detail ? `${c.text} · ${c.detail}` : c.text;
+  }
+  const genMs = performance.now() - started;
+  view = networksViewPoints(layout, Math.min(built.height, 2.5));
+  if (refit) fitView();
+  stats.textContent = `${built.buildings} buildings · ${built.triangles.toLocaleString('en-US')} triangles · generated in ${genMs.toFixed(0)} ms`;
+  publish({ buildings: built.buildings, decor: 0, triangles: built.triangles, overBudget: 0 });
+}
+
 function rebuild(options: GalleryOptions, refit: boolean): void {
+  if (options.zone === 'networks') {
+    rebuildNetworks(options.offset, refit);
+    return;
+  }
   if (options.zone === 'states') {
     rebuildStates(options.offset, refit);
     return;

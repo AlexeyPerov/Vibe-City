@@ -68,6 +68,9 @@ describe('marker shapes', () => {
       ['unfunded', MARKER_COLORS.unfunded],
       ['strike', MARKER_COLORS.strike],
       ['overloaded', MARKER_COLORS.overloaded],
+      ['worn', MARKER_COLORS.worn],
+      ['polluted', MARKER_COLORS.polluted],
+      ['pipe_broken', MARKER_COLORS.pipe_broken],
       ['dark', BADGE_COLORS.body],
     ];
     const failures: string[] = [];

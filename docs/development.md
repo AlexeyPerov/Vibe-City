@@ -20,7 +20,7 @@
 | `npm run sim -- …` | Plays a city in the console with an autoplayer, no browser |
 | `npm run bench` | Simulation benchmark in Node, PASS/FAIL against the performance budget |
 | `npm run perf` | Frame rate and frame timings in a real browser window |
-| `npm run shots` | Screenshots into `test-results/shots/`: the demo city, its maps, a showcase of every kind and state, the gallery's States section |
+| `npm run shots` | Screenshots into `test-results/shots/`: the demo city, its maps (Underground and water pollution among them), a power line, a showcase of every kind and state, the gallery's States and Networks sections |
 | `npm run clean:local` | Preview cleanup of local test outputs (`--apply` to remove) |
 
 The ports are deliberately not Vite's defaults (5173/4173). If 5280 is taken, Vite picks the next free
@@ -70,7 +70,9 @@ will tell you which ones are out of date.
 template, including parks, services, waste plants, landfill fill stages, street waste and burnt-out
 buildings. **States** (`?zone=states`) shows every status pin (the strike among them), buildings lit and
 dark in a blackout, the smoke of the working plants and parks kept and run-down; the **Run-down** state
-shows the parks below 60 % funding.
+shows the parks below 60 % funding. **Networks** (`?zone=networks`) shows power line shapes (straight, corner, T,
+an end by a zone, a jump over a road), pipes as the Underground view draws them (a broken one among them), the
+look of age of plants and water buildings, ruins after an explosion or a sinkhole, and the water treatment plant.
 
 The debug-only command `debugSpawnBuilding` (`__city.debugSpawn`) places any kind, civic buildings
 included, on free tiles for free: `npm run shots` uses it for its showcases. `debugSetWear`

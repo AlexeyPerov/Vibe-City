@@ -11,16 +11,23 @@
 // that draws power but gets none carries a small "dark" badge (`darkBuildings`; a civic building shows its own `no_power`
 // pin instead); working thermal plants and the waste-to-energy plant smoke (`smokeSources`).
 
-import { serviceOfKind } from '../core/config/civic.ts';
+import { catalogSpec, producesFor, serviceOfKind } from '../core/config/civic.ts';
+import { kindStrikeFactor } from '../core/sim/funding.ts';
+import { wearStageOf } from '../core/sim/wear.ts';
+import { pumpPolluted, waterPollutionField } from '../core/sim/water-pollution.ts';
+import { PipeCode } from '../core/world/world.ts';
 import type { FacilityStatus } from '../core/contracts.ts';
 import { facilityShortages, facilityStatus, type FacilityShortage } from '../core/sim/services.ts';
 import { consumptionOf, hasResource } from '../core/sim/utilities.ts';
 import type { GameState } from '../core/state.ts';
-import { isCivicKind, type BuildingKind, type CivicKind, type TileRect } from '../core/types.ts';
+import { isCivicKind, isUtilityKind, type BuildingKind, type CivicKind, type TileRect } from '../core/types.ts';
 import type { Building } from '../core/world/buildings.ts';
 
-/** Marker kinds, in the order of `FacilityStatus` reasons; then the strike (P3-12); `overloaded` last. */
-export const MARKER_KINDS = ['no_road', 'no_power', 'no_water', 'unfunded', 'strike', 'overloaded'] as const;
+/**
+ * Marker kinds, in the order of `FacilityStatus` reasons; then the strike (P3-12); the utilities' own (P4-06): worn out
+ * (condition below 10 %), standing in polluted water, a broken pipe beside it; `overloaded` last.
+ */
+export const MARKER_KINDS = ['no_road', 'no_power', 'no_water', 'unfunded', 'strike', 'worn', 'polluted', 'pipe_broken', 'overloaded'] as const;
 export type MarkerKind = (typeof MARKER_KINDS)[number];
 
 /**
@@ -34,7 +41,7 @@ export function markerOf(
   shortages: readonly FacilityShortage[] = [],
   striking = false,
 ): MarkerKind | null {
-  // A worn-out utility (P4-03) is no civic building: its look of age is P4-06's.
+  // Utilities have their own markers (`utilityVisuals`, P4-06): a civic building never has these statuses.
   if (status === 'construction' || status === 'worn_out' || status === 'polluted') return null;
   if (status !== 'working') return status;
   if (striking) return 'strike';
@@ -80,6 +87,43 @@ export function facilityVisuals(state: GameState, overloaded: ReadonlySet<number
       smoking: b.kind === 'waste_to_energy' && status === 'working',
       striking,
     });
+  }
+  return out;
+}
+
+/** A utility's marker (P4-06): where it stands and what it shows. */
+export interface UtilityVisual {
+  id: number;
+  rect: TileRect;
+  marker: Extract<MarkerKind, 'worn' | 'polluted' | 'pipe_broken' | 'strike'>;
+}
+
+/** Whether a broken pipe lies on or next to (Chebyshev 1) a footprint: a water building there loses its supply. */
+function brokenPipeBeside(state: GameState, b: Pick<Building, 'x' | 'y' | 'w' | 'h'>): boolean {
+  const { width, height, pipe } = state.world;
+  for (let y = Math.max(0, b.y - 1); y <= Math.min(height - 1, b.y + b.h); y++) {
+    for (let x = Math.max(0, b.x - 1); x <= Math.min(width - 1, b.x + b.w); x++) if (pipe[y * width + x] === PipeCode.Broken) return true;
+  }
+  return false;
+}
+
+/**
+ * The markers over plants and water buildings (P4-06), in id order, the first that applies: worn out (condition below
+ * 10 %, P4-03), a pump or tower standing in water polluted above 512 (P4-04), a broken pipe on or next to a water
+ * building (P4-05), its department on strike (power or water, P4-05). Ruins and sites carry none.
+ */
+export function utilityVisuals(state: GameState): UtilityVisual[] {
+  const out: UtilityVisual[] = [];
+  let field: Float64Array | null = null;
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || !isUtilityKind(b.kind)) continue;
+    const water = catalogSpec(b.kind)?.department === 'water';
+    let marker: UtilityVisual['marker'] | null = null;
+    if (wearStageOf(b) === 2) marker = 'worn';
+    else if (producesFor(b.kind) === 'water' && pumpPolluted((field ??= waterPollutionField(state)), state.world.width, b)) marker = 'polluted';
+    else if (water && brokenPipeBeside(state, b)) marker = 'pipe_broken';
+    else if (kindStrikeFactor(state, b.kind) < 1) marker = 'strike';
+    if (marker) out.push({ id: b.id, rect: { x: b.x, y: b.y, w: b.w, h: b.h }, marker });
   }
   return out;
 }
