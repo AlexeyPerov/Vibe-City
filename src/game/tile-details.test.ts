@@ -73,10 +73,14 @@ describe('describeTile', () => {
       upkeepFull: COAL.upkeep,
       capacityUnit: null,
     });
+    // It takes neither power nor water from the networks: the land section does not warn about either (P4-09 playtest).
+    expect(plant?.takes).toEqual({ power: false, water: false });
     // SC4 MWh a month (P3-10); at 50 % of its own funding half of it (AP-17), the catalog's as `nominal`.
     expect(plant?.output?.capacity).toBe(6000);
     run(state, { type: 'setBuildingFunding', id: state.buildings.find((b) => b.kind === 'coal_plant')!.id, funding: 50 });
     expect(describeTile(state, 4, HIGHWAY_ROW + 2)?.building?.output).toMatchObject({ capacity: 3000, nominal: 6000, working: true });
+    // The slider shows the mean of the plants (50 %); sparks and strikes keep the department's own level (AP-36).
+    expect(describeTile(state, 4, HIGHWAY_ROW + 2)?.building?.funding).toMatchObject({ department: 'power', departmentLevel: 50, departmentOwn: 100 });
     // Halfway through its life (P4-03): 92 % of its output, as new 3 000 at this funding; condition and upkeep follow.
     state.buildings.find((b) => b.kind === 'coal_plant')!.wear = 500_000;
     const aged = describeTile(state, 4, HIGHWAY_ROW + 2)?.building;
@@ -89,6 +93,7 @@ describe('describeTile', () => {
     expect(describeTile(state, 20, 20)?.building).toMatchObject({
       output: { resource: 'water', capacity: PUMP.capacity, nominal: PUMP.capacity, working: false },
       upkeep: PUMP.upkeep,
+      takes: { power: true, water: false },
     });
     expect(describeTile(state, 7, HIGHWAY_ROW + 1)).toMatchObject({ power: true });
     // Every utility kind tells what it produces.

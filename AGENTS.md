@@ -14,8 +14,8 @@ it, content our own). Player and contributor docs: [`README.md`](README.md) and 
   the target hardware class). Its `README.md`, `PLAN.md`, `ARCHITECTURE.md`, `GAME_DESIGN.md` and
   `DECISIONS.md` describe the rules the code follows now.
 - **Proto-4 (utility networks) is done:** P4-00…P4-09, accepted on the K01–K21 table in
-  `specs/proto-4/tasks/P4-09-acceptance.md`, with points open for the user (a human playtest, FPS on the target
-  hardware class, the month end of 64×64 under the `incidents` load, the pump-over-512 target wording). Power goes
+  `specs/proto-4/tasks/P4-09-acceptance.md`, with two points open for the user (a human playtest, FPS on the target
+  hardware class; the rest was closed on 2026-12-03, DECISIONS P4-D23). Power goes
   through power lines, buildings and zones in separate grids — roads conduct nothing —, water only through
   underground pipes (the Underground view); plants and water buildings age and explode or stop; water pollution
   and the treatment plant; sparks, pipe bursts, sinkholes and utility strikes below 50 % funding. Its `README.md`,

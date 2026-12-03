@@ -25,6 +25,12 @@
   const kindColor = $derived(
     b && (b.kind === 'R' || b.kind === 'C' || b.kind === 'I') ? `var(--zone-${b.kind.toLowerCase()})` : 'var(--hud-accent)',
   );
+  /**
+   * Power and water as the land section reads them: a resource the building does not take counts as had, so a coal
+   * plant without water is not a warning (P4-09 playtest); a lot and R/C/I take both.
+   */
+  const hasPower = $derived(tile.power || (b !== null && !b.takes.power));
+  const hasWater = $derived(tile.water || (b !== null && !b.takes.water));
   /** What stands on the tile: the building, the landfill, the road, the lot, trees or open land. */
   const name = $derived(
     b ? t.buildings[b.kind]
@@ -141,8 +147,8 @@
   <InfoSection
     id="land"
     title={d.sections.land}
-    summary={d.landSummary(tile.power, tile.water, tile.desirability)}
-    tone={(b || tile.zone) && !(tile.power && tile.water) ? 'warn' : 'muted'}
+    summary={d.landSummary(hasPower, hasWater, tile.desirability)}
+    tone={(b || tile.zone) && !(hasPower && hasWater) ? 'warn' : 'muted'}
   >
     <div class="flags">
       <span class={['flag', { on: tile.power }]} data-testid="info-power">

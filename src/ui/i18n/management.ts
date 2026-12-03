@@ -449,6 +449,12 @@ export const buildingFundingTexts = {
   },
   department: (department: string, level: number): string =>
     `The ${department} slider of the budget (now ${formatCount(level)}%) sets every building of the department again`,
+  /**
+   * Power and waste plants with their own funding (P4-09 playtest): the risks go by the department's own level, not by
+   * the mean the slider shows — said only when the two differ.
+   */
+  departmentRisks: (department: Department, own: number): string =>
+    `${department === 'power' ? 'Power line sparks and strikes go' : department === 'water' ? 'Pipe bursts and strikes go' : 'Strikes go'} by the department's own level, ${formatCount(own)}%, not by plant funding`,
   strike: (service: string, until: string): string =>
     `${service} on strike until ${until}: every building of it works at ${Math.round(BALANCE.strikes.efficiency * 100)}%`,
   plantNote: 'A power plant keeps its own funding; it is paid from the Power plants line',

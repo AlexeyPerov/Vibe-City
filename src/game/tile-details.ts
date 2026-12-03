@@ -115,6 +115,12 @@ export interface BuildingDetails {
   /** Consumption on the current stage while active. */
   powerUse: number;
   waterUse: number;
+  /**
+   * Whether it takes power or water from the networks at all: R/C/I both; another kind what its catalog draws
+   * (`powerUse`, `waterUse` of the spec) — a coal plant neither, a pump power. The land section warns only about
+   * what it takes (P4-09 playtest: a coal plant read "No water").
+   */
+  takes: { power: boolean; water: boolean };
   /** Whole months since the building appeared. */
   ageMonths: number;
   /** Days left until construction ends; `null` unless under construction. */
@@ -312,6 +318,13 @@ function describeGrowth(state: GameState, x: number, y: number, terms: Desirabil
   };
 }
 
+/** What a kind takes from the networks (`BuildingDetails.takes`). */
+function takesOf(kind: Building['kind']): { power: boolean; water: boolean } {
+  if (isZoneKey(kind)) return { power: true, water: true };
+  const spec = placeableSpec(kind);
+  return { power: spec.powerUse > 0, water: spec.waterUse > 0 };
+}
+
 function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsContext, wasteReport: WasteMassReport | null): BuildingDetails {
   const { world } = state;
   const active = b.state === 'active';
@@ -367,6 +380,7 @@ function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsC
     status: cls === 'civic' ? facilityStatus(state, b) : null,
     powerUse: consumptionOf(b, 'power', consumptionFactor(state, 'power')),
     waterUse: consumptionOf(b, 'water', consumptionFactor(state, 'water')),
+    takes: takesOf(b.kind),
     ageMonths: Math.max(0, monthIndexOf(state.tick) - monthIndexOf(b.bornAt)),
     readyInDays: b.state === 'construction' ? Math.max(0, b.readyAt - state.tick) : null,
     troubleMonths: b.troubleMonths,

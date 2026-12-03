@@ -288,6 +288,12 @@ export interface BuildingFundingView extends BuildingFundingEffect {
   department: Department | null;
   /** The level its department's slider shows (`departmentLevel`): the slider there resets this building. */
   departmentLevel: number | null;
+  /**
+   * Power, water and waste: the department's own level (`economy.funding`), which sparks, bursts and utility strikes
+   * read (AP-36) and a plant's own funding does not move; `null` for the other departments (P4-09 playtest: a plant
+   * at 20 % read "the Power slider (now 20%)" while the risks stayed at 100 %).
+   */
+  departmentOwn: number | null;
   /** Upkeep at 100 % (the catalog). */
   upkeepFull: number;
   /** The department's strike now (police, fire, schools, health), `null` without one (`strike` is its factor). */
@@ -307,6 +313,7 @@ export function buildingFundingView(state: GameState, id: number): BuildingFundi
     kind: spec.kind,
     department: spec.department,
     departmentLevel: spec.department ? departmentLevel(state, spec.department) : null,
+    departmentOwn: spec.department === 'power' || spec.department === 'water' || spec.department === 'waste' ? state.economy.funding[spec.department] : null,
     upkeepFull: spec.upkeep,
     strikeState: service && state.economy.strikes[service] ? { ...state.economy.strikes[service] } : null,
   };

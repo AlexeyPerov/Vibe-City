@@ -44,3 +44,11 @@ describe('network texts (P4-07)', () => {
     expect(notificationFix(n('pipe_burst'))).toMatchObject({ kind: 'budget', tab: 'funding' });
   });
 });
+
+describe('station window texts (P4-09 playtest)', () => {
+  it('a plant funded apart from its department says the risks keep the department`s own level', () => {
+    const t = en.buildingFunding;
+    expect(t.departmentRisks('power', 100)).toBe("Power line sparks and strikes go by the department's own level, 100%, not by plant funding");
+    expect(t.departmentRisks('waste', 40)).toBe("Strikes go by the department's own level, 40%, not by plant funding");
+  });
+});

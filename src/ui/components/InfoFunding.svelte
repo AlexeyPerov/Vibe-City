@@ -119,7 +119,9 @@
     </p>
   {/if}
   <p class="small">
-    {f.department && f.departmentLevel !== null ? t.department(en.budget.departments[f.department], f.departmentLevel) : t.plantNote}. {f.department ? t.hint : t.plantHint}
+    {f.department && f.departmentLevel !== null ? t.department(en.budget.departments[f.department], f.departmentLevel) : t.plantNote}.
+    {#if f.department && f.departmentOwn !== null && f.departmentOwn !== f.departmentLevel}<span data-testid="building-funding-risks">{t.departmentRisks(f.department, f.departmentOwn)}.</span>{/if}
+    {f.department ? t.hint : t.plantHint}
   </p>
 </section>
 
