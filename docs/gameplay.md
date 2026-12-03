@@ -76,7 +76,8 @@ then a water tower and a pump
   no line; one 12 tiles away needs a line of 8 tiles between them. Landfill, trees and bare land carry
   nothing.
 - **The power line tool** works like the road: drag from the plant towards the zones (Shift swaps the
-  bend). A tile costs $2 and $0.10 a month, scaled by the power department's funding. Roads, zones and
+  bend). Its tooltip says what the line would connect — *Connects coal power plant to 214 lots* — and warns
+  when it joins two grids that each have a plant. A tile costs $2 and $0.10 a month, scaled by the power department's funding. Roads, zones and
   buildings on the way are skipped for free. Zoning a line tile or building a road over it removes the
   line without a refund: the zone carries the power. A building is not placed on a line: bulldoze it
   first ($5 a tile). Undo takes a new line back with its price.
@@ -88,6 +89,8 @@ then a water tower and a pump
   6 tiles around itself and feeds every pipe it touches (a pipe under it or beside it). Pipes lie underground,
   under roads, zones and buildings: bulldozing a road or a building leaves them. Nothing else carries water.
 - **The pipe tool** works like the road: drag it ($11 a tile, $0.10 a month by the water department's funding).
+  Its tooltip counts the buildings the pipes would water, and warns when the network's pumps cannot water them
+  all.
   While it is in use the view goes **Underground**: the pipes, the tiles they water (teal) and those piped but
   dry (amber), the surface dimmed; leaving the tool brings back the map you had. Underground is also in the
   maps panel. On that view the bulldozer takes out pipes only ($1 a tile). Undo takes new pipes back with
@@ -173,11 +176,12 @@ in two rows):
   interest) separately from loan money, building costs and loan repayments. Under *Upkeep and interest*
   every expense line is listed: roads, power plants, water, police, fire, education, health, parks, waste
   (with the collection fee), ordinances and loan interest — this month's expected figure and last month's.
-- **Funding** — police, fire, education, health, parks and waste, from 0 to 120 % in steps of 5 (parks go
+- **Funding** — police, fire, education, health, parks, waste, power and water, from 0 to 120 % in steps of 5 (parks go
   up to 100 %); a mark under each slider shows 100 %. While you drag, the row shows the upkeep and the
   capacity after the change. Upkeep scales with funding. Below 100 % buildings lose strength, places or
   reach; above 100 % they gain a little. At 0 % they stop. Funding is free to change, even when you are in
-  debt. A department on strike says until when, and parks below 60 % say they look run down. One building's
+  debt. A department on strike says until when, a department below 100 % its chance of a strike a month, power and
+  water the risks of their level (sparks and bursts below 50 %, repairs above 90 %), and parks below 60 % say they look run down. One building's
   own funding is set in its [building window](services.md#the-building-window).
 - **Underfunded networks are dangerous.** With power funding below 50 % power lines spark: each line tile
   about 1 % a month at 0 %, and a spark can set fire to a home, shop or factory next to it (a fire station

@@ -4,6 +4,7 @@
 
 import { BALANCE } from '../../core/config/balance.ts';
 import type { Blocker, BlockerCode, DesirabilityDrag, GrowthCheck, GrowthCheckCode, GrowthStep } from '../../core/sim/blockers.ts';
+import type { NetworkDiagnosis } from '../../core/sim/network-diagnosis.ts';
 import { DensityCode, densityOf, type StageKey, type ZoneKey } from '../../core/types.ts';
 import { isDataMode, type DensityLevel, type LegendItem, type OverlayCategory, type OverlayKind } from '../../render/overlay-modes.ts';
 import { mapTexts } from './diagnostics.ts';
@@ -38,6 +39,48 @@ const req = (b: Blocker): number => b.required ?? 0;
 /** A `DensityCode` of `density_limit` as a word. */
 const densityName = (code: number): string => densityOf(code) ?? 'none';
 
+/**
+ * Why a tile has no power or water, from the networks (P4-07, `network-diagnosis.ts`): what is wrong and what fixes it,
+ * with the numbers — the line a gap needs, the distance to the nearest pipe, the share of use the pumps cover.
+ */
+export function networkCauseText(d: NetworkDiagnosis): string {
+  switch (d.cause) {
+    case 'rolling_blackout':
+      return `dark this month: a rolling blackout in its grid (${formatAmount(d.demand)} MWh used, ${formatAmount(d.supply)} made)`;
+    case 'power_short':
+      return 'its grid has no power to spare';
+    case 'no_power_reach':
+      return d.distance !== null
+        ? `no powered grid within ${d.reach} tiles: a power line of ${tiles(d.distance)} would connect it`
+        : `no powered grid within ${d.reach} tiles and no way for a power line to it`;
+    case 'grid_without_plant':
+      return 'no working power plant in the city: build one';
+    case 'no_pipe_reach':
+      return d.distance !== null
+        ? `${tiles(d.distance)} from the nearest pipe (water reaches ${d.reach})`
+        : `no pipe nearby (water reaches ${d.reach} tiles from a pipe)`;
+    case 'water_radius_shrunk':
+      return `water radius shrunk: the pumps cover ${formatCount(Math.floor((d.share ?? 0) * 100))}% of use and the farthest go dry (${tiles(d.distance ?? 0)} from the pipes)`;
+    case 'pump_polluted':
+      return `the pumps of its pipes stand in polluted water (they stop above ${BALANCE.waterPollution.pumpStopsAbove})`;
+    case 'pipe_broken':
+      return 'a broken pipe cuts it off from the pumps';
+    case 'network_without_pump':
+      return 'its pipes have no working water pump or tower';
+    case 'water_short':
+      return 'its pipes have no water to spare';
+  }
+}
+
+const tiles = (n: number): string => `${formatCount(n)} ${n === 1 ? 'tile' : 'tiles'}`;
+
+/** A power or water reason with its cause in the networks: "No power for its stage: …", "Stage 2 needs water: …". */
+function networkReason(b: Blocker, resource: 'power' | 'water'): string | null {
+  if (!b.network) return null;
+  const lead = b.decline ? `No ${resource} for its stage` : `${capital(goal(b.stage))} needs ${resource}`;
+  return `${lead}: ${networkCauseText(b.network)}`;
+}
+
 const reasons: Texts = {
   no_zone: () => 'Not zoned: zone it for homes, shops or industry',
   on_road: () => 'A road: buildings grow on the zoned lots beside it',
@@ -51,17 +94,22 @@ const reasons: Texts = {
       ? `Demand for ${noun} is ${formatSigned(v(b))}: below ${formatSigned(req(b))} buildings get abandoned`
       : `No demand for ${noun} (${formatSigned(v(b))})`) + noPower(b),
   low_demand: (b) => `Demand ${formatSigned(v(b))} / ${formatSigned(req(b))} needed for ${goal(b.stage)}${noPower(b)}`,
-  no_power: (b) => `${b.decline ? 'No power for its stage' : `${capital(goal(b.stage))} needs power`}: no working power plant in its grid`,
+  no_power: (b) => networkReason(b, 'power') ?? `${b.decline ? 'No power for its stage' : `${capital(goal(b.stage))} needs power`}: no working power plant in its grid`,
   power_shortage: (b) =>
-    b.value !== undefined
+    b.value === undefined && b.network
+      ? networkReason(b, 'power')!
+      : b.value !== undefined
       ? `Spare power ${formatAmount(v(b))} / ${formatAmount(req(b))} MWh needed for ${goal(b.stage)}`
       : b.decline
         ? 'Dark this month: its grid is short and a rolling blackout cut it off'
         : `${capital(goal(b.stage))} needs power: its grid has none to spare`,
   no_water: (b) =>
+    networkReason(b, 'water') ??
     `${b.decline ? 'No water for its stage' : `${capital(goal(b.stage))} needs water`}: no pipe from a working water pump within ${BALANCE.networks.pipe.reach} tiles (pumps need power)`,
   water_shortage: (b) =>
-    b.value !== undefined
+    b.value === undefined && b.network
+      ? networkReason(b, 'water')!
+      : b.value !== undefined
       ? `Spare water ${formatAmount(v(b))} / ${formatAmount(req(b))} m³ needed for ${goal(b.stage)}`
       : b.decline
         ? 'Not served: the water pumps are at capacity'
@@ -110,17 +158,23 @@ function unmet(c: GrowthCheck, step: GrowthStep, noun: string): string {
     case 'no_merge_partners':
       return 'No 2×2 square of four stage-3 neighbours yet';
     case 'no_power':
-      return 'No power: no working power plant in its grid (connect one with a power line)';
+      return b.network ? `No power: ${networkCauseText(b.network)}` : 'No power: no working power plant in its grid (connect one with a power line)';
     case 'power_shortage':
       return b.value !== undefined
         ? `Not enough spare power: ${formatAmount(v(b))} of ${formatAmount(req(b))} MWh needed`
-        : 'No power: the plants are short (none to spare, or a rolling blackout)';
+        : b.network
+          ? `No power: ${networkCauseText(b.network)}`
+          : 'No power: the plants are short (none to spare, or a rolling blackout)';
     case 'no_water':
-      return `No water: no pipe from a working water pump within ${BALANCE.networks.pipe.reach} tiles (pumps need power)`;
+      return b.network
+        ? `No water: ${networkCauseText(b.network)}`
+        : `No water: no pipe from a working water pump within ${BALANCE.networks.pipe.reach} tiles (pumps need power)`;
     case 'water_shortage':
       return b.value !== undefined
         ? `Not enough spare water: ${formatAmount(v(b))} of ${formatAmount(req(b))} m³ needed`
-        : 'No water: the pumps are at capacity';
+        : b.network
+          ? `No water: ${networkCauseText(b.network)}`
+          : 'No water: the pumps are at capacity';
     case 'low_demand':
       return `Demand for ${noun} ${formatSigned(v(b))} (${need(c, step)})${noPower(b)}`;
     case 'zone_demand_negative':

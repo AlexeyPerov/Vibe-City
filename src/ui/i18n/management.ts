@@ -2,12 +2,13 @@
 // the loan, the conditional forecast, services, waste and parks, and the v1 transition in the top
 // bar. Numbers of the rules come from BALANCE; the figures themselves come from the snapshot.
 
+import { fundingShortfall, strikeChance, utilityStrikeChance } from '../../core/sim/strikes.ts';
 import { BALANCE } from '../../core/config/balance.ts';
 import type { ExpenseLine } from '../../core/config/civic.ts';
 import type { FacilityStatus, ForecastAssumption } from '../../core/contracts.ts';
 import type { Department, PlaceableKind, ServiceKind } from '../../core/types.ts';
 import type { UnservedReason } from '../../game/ui-management.ts';
-import { formatCount, formatMoney } from '../format.ts';
+import { formatCount, formatMoney, formatMoneyRate } from '../format.ts';
 
 const { loans, funding } = BALANCE;
 const plural = (n: number, one: string, many: string): string => `${formatCount(n)} ${n === 1 ? one : many}`;
@@ -30,8 +31,8 @@ const departments: Record<Department, string> = {
 
 const expenseLines: Record<ExpenseLine, string> = {
   roads: 'Road upkeep',
-  power: 'Power plants',
-  water: 'Water pumps',
+  power: 'Power plants and lines',
+  water: 'Water buildings and pipes',
   police: 'Police',
   fire: 'Fire',
   education: 'Education',
@@ -178,8 +179,8 @@ export const budgetTexts = {
   expenseLinesTitle: 'By line',
   expenseLineHints: {
     roads: `Roads: ${formatMoney(BALANCE.money.road.upkeep)} a tile a month (the highway is free)`,
-    power: 'Power plants at their own funding',
-    water: 'Water towers and pumps',
+    power: `Power plants at their own funding (more as they age), and power lines: ${formatMoneyRate(BALANCE.networks.powerLine.upkeep)} a tile a month at the power funding`,
+    water: `Water towers, pumps and treatment plants at the water funding (more as they age), and pipes: ${formatMoneyRate(BALANCE.networks.pipe.upkeep)} a tile a month`,
     waste: 'Recycling, waste-to-energy and landfills at the waste funding, and the collection fee',
     ordinances: 'Ordinances in force',
     loanInterest: 'Interest of every loan; the repaid principal is below',
@@ -192,7 +193,7 @@ export const budgetTexts = {
   // Funding.
   fundingTitle: 'Department funding',
   fundingSlider: (department: string): string => `${department} funding`,
-  fundingHint: `Funding is free to change, also in debt, and upkeep follows it: at 0% buildings stop and cost nothing. Below 100% they serve fewer people; up to ${funding.max}% (parks ${funding.maxOf.parks}%) adds a little for the full price. Underfunded police and fire, and overcrowded schools and clinics, may go on strike.`,
+  fundingHint: `Funding is free to change, also in debt, and upkeep follows it: at 0% buildings stop and cost nothing. Below 100% they serve fewer people; up to ${funding.max}% (parks ${funding.maxOf.parks}%) adds a little for the full price. Underfunded police, fire, power, water and waste, and overcrowded schools and clinics, may go on strike. Below 50% power lines spark and pipes burst.`,
   perMonth: (money: string): string => `${money}/mo`,
   capacityUnits,
   capacityHints,
@@ -210,7 +211,32 @@ export const budgetTexts = {
   strikeHint: (service: Department): string =>
     service === 'education' || service === 'health'
       ? `Overcrowded: it ends once the grade is ${BALANCE.strikes.endGrade} of 5 again, or after ${BALANCE.strikes.months} months`
-      : `Underfunded: it ends once the funding is ${BALANCE.strikes.endFunding}% again, or after ${BALANCE.strikes.months} months`,
+      : service === 'power' || service === 'water' || service === 'waste'
+        ? `Underfunded: it ends once the funding is ${BALANCE.utilityStrikes.endFunding}% again, or after ${BALANCE.utilityStrikes.months} months`
+        : `Underfunded: it ends once the funding is ${BALANCE.strikes.endFunding}% again, or after ${BALANCE.strikes.months} months`,
+  /**
+   * The networks at a power or water level (P4-05, P4-07): below 50 % power lines spark and start fires, pipes burst
+   * and the bursts spread; above 90 % the crews repair broken pipes.
+   */
+  networkRisk: (department: 'power' | 'water', level: number): string => {
+    const { spark, burst, repairAbove } = BALANCE.incidents;
+    if (department === 'power') {
+      return level < spark.below ? `Below ${spark.below}%: power lines spark and start fires` : `Power lines spark below ${spark.below}%`;
+    }
+    if (level < burst.below) return `Below ${burst.below}%: pipes burst, the bursts spread and sinkholes wreck buildings`;
+    return level > repairAbove ? `Above ${repairAbove}%: broken pipes are repaired at the month's end` : `Pipes burst below ${burst.below}%; above ${repairAbove}% broken ones are repaired`;
+  },
+  /** The monthly chance of a strike at a level below 100 % (police, fire: AP-04; power, water, waste: AP-36); `null` where the level does not decide it. */
+  strikeChance: (department: Department, level: number): string | null => {
+    const shortfall = fundingShortfall(level);
+    const chance =
+      department === 'power' || department === 'water' || department === 'waste'
+        ? utilityStrikeChance(shortfall)
+        : department === 'police' || department === 'fire'
+          ? strikeChance(shortfall)
+          : null;
+    return chance === null || chance <= 0 ? null : `Strike chance: ${(chance * 100).toFixed(chance < 0.1 ? 1 : 0)}% a month`;
+  },
   runDown: `Run down: parks below ${BALANCE.parks.neglectedBelow}% look neglected`,
   otherLines: 'Fixed upkeep',
   totalExpenses: 'Upkeep and interest this month',

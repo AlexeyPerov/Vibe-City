@@ -17,6 +17,8 @@ export const BUILD_TOOL: Record<BuildTarget, ToolId> = {
   landfill: 'landfill',
   road: 'road',
   density: 'density',
+  power_line: 'power-line',
+  pipe: 'pipe',
 };
 
 /** The building tool of each service: the kind its family starts with (`defaultKindOf`). */

@@ -3,6 +3,8 @@
 // it already has, the steps can be done in any order, and one that is undone (a road bulldozed, the
 // clock paused) opens again. DOM-free; the UI snapshot carries the result.
 
+import { powerDiagnosis, waterDiagnosis } from '../core/sim/network-diagnosis.ts';
+import type { TileCoord } from '../core/types.ts';
 import { producesFor } from '../core/config/civic.ts';
 import { HIGHWAY_NET } from '../core/rules/roads.ts';
 import { gridAt, gridPowered } from '../core/sim/power-grid.ts';
@@ -74,4 +76,24 @@ export function allStepsDone(progress: FirstStepsProgress): boolean {
 /** The first open step in the checklist's order, `null` when all are done. */
 export function nextStep(progress: FirstStepsProgress): FirstStepId | null {
   return FIRST_STEP_IDS.find((id) => !progress[id]) ?? null;
+}
+
+/**
+ * Where a power line or pipes would connect the zones (P4-07, First steps' Line and Pipes buttons): the first R/C/I lot
+ * without the resource — power: the first tile of the shortest line to a powered grid (`powerDiagnosis`), or the lot
+ * when the city has no plant; water: the nearest pipe to the lot, or the lot. `null` when every lot has it.
+ */
+export function networkGap(state: GameState, resource: 'power' | 'water'): TileCoord | null {
+  const { world } = state;
+  const { zone, width } = world;
+  for (let i = 0; i < zone.length; i++) {
+    const z = zone[i];
+    if (z !== ZoneType.R && z !== ZoneType.C && z !== ZoneType.I) continue;
+    if (world[resource][i] === 1) continue;
+    const lot = { x: i % width, y: Math.floor(i / width), w: 1, h: 1 };
+    const d = resource === 'power' ? powerDiagnosis(state, lot) : waterDiagnosis(state, lot);
+    const target = d?.target ?? i;
+    return { x: target % width, y: Math.floor(target / width) };
+  }
+  return null;
 }

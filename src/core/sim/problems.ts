@@ -47,6 +47,7 @@ import { allocationGrade, centreDistance2, withinRadius } from './service-alloca
 import { facilityStatus } from './services.ts';
 import { shortageFactor } from './social-field.ts';
 import { gridAt, gridSpare } from './power-grid.ts';
+import { powerDiagnosis, waterDiagnosis, type NetworkCause, type NetworkDiagnosis } from './network-diagnosis.ts';
 import { consumptionFactor, hasResource, producerSupply, spareCapacity, type Resource } from './utilities.ts';
 import { wornOut } from './wear.ts';
 import { pumpPolluted, waterPollutionField } from './water-pollution.ts';
@@ -480,6 +481,8 @@ const PRODUCER: Record<Resource, BuildTarget> = { power: DEFAULT_POWER_KIND, wat
 interface GrowthHolds {
   /** On the road network without the resource their own stage needs: they lose the stage (`checkRequirements`). */
   without: Record<Resource, Tally>;
+  /** The same buildings, for their cause in the networks (P4-07). */
+  withoutList: Record<Resource, ZoneBuilding[]>;
   /** 1×1 whose next stage waits for the resource alone (`waitingOnlyFor`: the monthly "Buildings need power"). */
   waiting: Record<Resource, Tally>;
   /**
@@ -507,6 +510,7 @@ function growthHolds(state: GameState): GrowthHolds {
   const tallies = (): Record<Resource, Tally> => ({ power: new Tally(), water: new Tally() });
   const holds: GrowthHolds = {
     without: tallies(),
+    withoutList: { power: [], water: [] },
     waiting: tallies(),
     lots: { power: { count: 0, example: null }, water: { count: 0, example: null } },
     denser: tallies(),
@@ -524,6 +528,7 @@ function growthHolds(state: GameState): GrowthHolds {
       const r = resourceOfBlock(block.code);
       if (r) {
         holds.without[r].add(state, b, 0, peopleOf(b));
+        if (!own.includes(r)) holds.withoutList[r].push(b);
         own.push(r);
       }
     }
@@ -583,12 +588,78 @@ function inBlackout(state: GameState): boolean {
   return state.stats.powerGrids.some((g) => g.supply > 0 && g.demand > g.supply);
 }
 
+/**
+ * The problem of each cause in the networks (P4-07), and its fix. A city without a working plant and a rolling
+ * blackout stay with `power_shortage`, whose title already names them ("Buildings without power", "Rolling
+ * blackout"); a network without any pump and the lack of spare stay with `water_shortage`.
+ */
+const CAUSE_PROBLEMS: Readonly<Partial<Record<NetworkCause, { code: CityProblemCode; actions: ProblemAction[] }>>> = {
+  no_power_reach: { code: 'no_power_reach', actions: [{ kind: 'build', target: 'power_line' }] },
+  no_pipe_reach: { code: 'no_pipe_reach', actions: [{ kind: 'build', target: 'pipe' }] },
+  water_radius_shrunk: { code: 'water_radius_shrunk', actions: [{ kind: 'build', target: DEFAULT_WATER_KIND }] },
+  pump_polluted: { code: 'pump_polluted', actions: [{ kind: 'build', target: 'water_treatment' }] },
+  pipe_broken: { code: 'pipe_broken', actions: [{ kind: 'funding', department: 'water' }, { kind: 'build', target: 'pipe' }] },
+};
+
+/**
+ * The buildings left without power or water for a cause in the networks (P4-07): one entry per cause, its example the
+ * place the fix goes (the gap a line would close, a polluted pump, a broken tile) or else the worst building; the
+ * shortest gap and the lowest share of the pumps in `detail`. What is left — no spare, a network without a pump —
+ * stays with `power_shortage` / `water_shortage`. Returns the entries and the buildings they took.
+ */
+function networkCauseProblems(state: GameState, r: Resource, list: readonly ZoneBuilding[]): { problems: CityProblem[]; taken: Set<number> } {
+  const groups = new Map<NetworkCause, { tally: Tally; target: TileIndex | null; distance: number | null; share: number | null }>();
+  const taken = new Set<number>();
+  // One diagnosis per grid or network for the costly power route: the cause is the grid's, not the building's.
+  const byGrid = new Map<number, NetworkDiagnosis | null>();
+  for (const b of list) {
+    let d: NetworkDiagnosis | null;
+    if (r === 'power') {
+      const g = gridAt(state, b.y * state.world.width + b.x);
+      if (!byGrid.has(g)) byGrid.set(g, powerDiagnosis(state, b));
+      d = byGrid.get(g)!;
+    } else {
+      d = waterDiagnosis(state, b);
+    }
+    if (!d || !CAUSE_PROBLEMS[d.cause]) continue;
+    taken.add(b.id);
+    let group = groups.get(d.cause);
+    if (!group) {
+      group = { tally: new Tally(), target: null, distance: null, share: null };
+      groups.set(d.cause, group);
+    }
+    group.tally.add(state, b, 0, peopleOf(b));
+    if (d.target !== null && (group.distance === null || (d.distance ?? Infinity) < group.distance)) {
+      group.target = d.target;
+      group.distance = d.distance;
+    }
+    if (d.share !== null) group.share = Math.min(group.share ?? 1, d.share);
+    if (d.cause === 'no_pipe_reach' && d.distance !== null) group.distance = Math.min(group.distance ?? Infinity, d.distance);
+  }
+  const problems: CityProblem[] = [];
+  for (const [cause, g] of groups) {
+    const def = CAUSE_PROBLEMS[cause]!;
+    // The fix's place, where the cause has one the player acts on: a gap for a line, a polluted pump, a broken tile.
+    if (g.target !== null && (cause === 'no_power_reach' || cause === 'pump_polluted' || cause === 'pipe_broken')) g.tally.example = g.target;
+    const detail: Record<string, number> = {};
+    if (g.distance !== null) detail.distance = g.distance;
+    if (g.share !== null) detail.share = Math.floor(g.share * 100);
+    problems.push(problem({ code: def.code, severity: 'warning', tally: g.tally, actions: def.actions, detail }));
+  }
+  return { problems, taken };
+}
+
 function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
   const out: CityProblem[] = [];
   const people: Record<Resource, number> = { power: 0, water: 0 };
   const { stats } = state;
   for (const r of RESOURCES) {
-    const off = holds.without[r];
+    // Buildings left without it for a cause in the networks get an entry of that cause (P4-07); the rest stay here.
+    const causes = networkCauseProblems(state, r, holds.withoutList[r]);
+    out.push(...causes.problems);
+    for (const p of causes.problems) people[r] += p.affected;
+    const off = new Tally();
+    for (const b of holds.withoutList[r]) if (!causes.taken.has(b.id)) off.add(state, b, 0, peopleOf(b));
     const wait = holds.waiting[r];
     const dense = holds.denser[r];
     const lots = holds.lots[r];
@@ -601,7 +672,7 @@ function utilityProblems(state: GameState, holds: GrowthHolds): CityProblem[] {
     tally.count = off.count + wait.count + dense.count;
     tally.amount = Math.max(0, demand - supply);
     tally.example = off.example ?? wait.example ?? dense.example ?? lots.example;
-    people[r] = tally.affected;
+    people[r] += tally.affected;
     out.push(
       problem({
         code: r === 'power' ? 'power_shortage' : 'water_shortage',

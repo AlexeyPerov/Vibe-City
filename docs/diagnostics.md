@@ -90,6 +90,12 @@ Below the checklist, foldable sections show:
 A building cut off by a rolling blackout says so in the checklist (*Dark this month*), with the months
 left before it loses its stage.
 
+Every tile also shows its **networks**: the power grid it belongs to (what its plants make and what it uses),
+the water network that waters it and how far its pipes are, a pipe or power line on the tile — and, for a lot or
+a building without power or water, why: *a power line of 7 tiles would connect it*, *8 tiles from the nearest
+pipe (water reaches 6)*, *dark this month: a rolling blackout*, *the pumps cover 84 % of use*, *a broken pipe cuts
+it off*. The growth checklist says the same in its power and water lines.
+
 For other tiles the panel shows:
 - **a public building**: whether it works and why not, its funding, its capacity, how much of the need
   in its reach it serves, and its upkeep; police, fire, schools, health and power plants have their own
@@ -97,6 +103,10 @@ For other tiles the panel shows:
 - **a power plant or water building**: its output now and at 100 %, and its **condition** — the share of its
   life left, the years left at today's load and funding, and what age has done to its output and upkeep;
   a ruin says it exploded and how to replace it;
+- **a power plant or water building** also shows its grid or network and the load on it, how many years of life it
+  ages a year at that load and funding, how much more its upkeep costs for its age, what it would make as new,
+  a strike of its department, the polluted water that stops a pump, and — for a ruin, a plant at its end or below
+  10 % — what bulldozing it and building a new one cost;
 - **a park**: how much it adds to the lots around it;
 - **a landfill tile**: how much it holds and when its zone can be removed.
 
@@ -119,7 +129,13 @@ The list covers:
 - buildings stopped for lack of a road, power, water or funding;
 - a **rolling blackout** (a grid's plants make less power than it uses), or buildings without power or water
   (a grid with no working plant: connect it with a power line);
-- power plants and pumps that do not work (no road, no power for a pump, a plant at 0 % funding);
+- districts **out of a power grid** — a powered grid exists but none reaches within 4 tiles: *Show* flies to the
+  gap and the fix picks the power line tool; buildings **out of reach of the pipes** (the nearest pipe's
+  distance); a **shrunk water radius** (the share of use the pumps cover, the fix a pump); pumps stopped by
+  **polluted water** (the fix a water treatment plant); a **broken pipe** cutting buildings off (raise water
+  funding above 90 % or relay it);
+- power plants and pumps that do not work (no road, no power for a pump, a plant at 0 % funding, worn out,
+  standing in polluted water);
 - waste with nowhere to go;
 - full landfills;
 - density limits;

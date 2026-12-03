@@ -74,14 +74,16 @@
       const lines = [t.lineUpkeep(o), t.lineSkipped(o)].filter((l): l is string => l !== null);
       // A line without a working plant carries nothing yet: a warning, never a refusal.
       if (o.powered === 0) return { lines, effects: [], warnings: [t.lineConnects(o)] };
-      return { lines: [...lines, t.lineConnects(o)], effects: [], warnings: [] };
+      const joins = t.lineJoins(o);
+      return { lines: [...lines, t.lineConnects(o)], effects: [], warnings: joins ? [joins] : [] };
     }
     if (info.type === 'pipe') {
       const o = info.outlook;
       const lines = [t.pipeUpkeep(o), t.pipeSkipped(o)].filter((l): l is string => l !== null);
       // Pipes without a working pump carry nothing yet: a warning, never a refusal.
       if (o.working === 0) return { lines, effects: [], warnings: [t.pipeConnects(o)] };
-      return { lines: [...lines, t.pipeConnects(o)], effects: [], warnings: [] };
+      const dry = t.pipeDry(o);
+      return { lines: [...lines, t.pipeConnects(o)], effects: [], warnings: dry ? [dry] : [] };
     }
     if (info.type === 'zone') {
       return {
@@ -166,7 +168,8 @@
       y: s.cursor.y,
       cost: cost > 0 ? formatMoney(cost) : null,
       tiles: affected.length > 0 ? en.tools.tiles(affected.length) : null,
-      lines: info.lines,
+      // The bulldozer on the Underground view takes pipes only (P4-02, P4-07).
+      lines: p.cmd?.type === 'removePipes' ? [en.tools.removesPipes, ...info.lines] : info.lines,
       effects: info.effects,
       reason: reasonOf(p),
       more: p.reasons.slice(1, 3).map((code) => en.tools.issues[code]),

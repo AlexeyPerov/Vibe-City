@@ -468,6 +468,19 @@ export type CityProblemCode =
   /** The same for water: stage-2 and up and 2×2 R/C/I without water, stage 1 waiting for it, stage 1 on low lots (P3-08). */
   | 'water_shortage'
   /**
+   * Proto-4 (P4-07): R/C/I without the power or water of their stage for a cause in the networks
+   * (`network-diagnosis.ts`), one entry per cause, taken out of `power_shortage` / `water_shortage`: no powered grid
+   * within 4 tiles (a power line connects it: `detail.distance` the line tiles of the shortest gap, the example the
+   * gap); no pipe within 6 tiles (`detail.distance`
+   * the nearest pipe), a shrunk water radius (`detail.share` percent of use the pumps cover), pumps stopped by
+   * polluted water (the example a pump), a broken pipe cutting them off (the example the broken tile).
+   */
+  | 'no_power_reach'
+  | 'no_pipe_reach'
+  | 'water_radius_shrunk'
+  | 'pump_polluted'
+  | 'pipe_broken'
+  /**
    * Power plants and water pumps that do not work for `reason`: `no_road` (not on the network), `no_power`
    * (a pump left without power). `count`: utilities (`detail.plants`, `detail.pumps`); `affected`: the
    * people of the shortage entry of their resource.
@@ -506,6 +519,11 @@ export const CITY_PROBLEM_CODES: readonly CityProblemCode[] = [
   'no_road_access',
   'power_shortage',
   'water_shortage',
+  'no_power_reach',
+  'no_pipe_reach',
+  'water_radius_shrunk',
+  'pump_polluted',
+  'pipe_broken',
   'utility_not_working',
   'waste_unfunded',
   'waste_no_handling',
@@ -518,7 +536,7 @@ export const CITY_PROBLEM_CODES: readonly CityProblemCode[] = [
 export type ProblemSeverity = 'critical' | 'warning' | 'info';
 
 /** Something to build or zone: a placeable kind, landfill zoning, a road or the density brush. */
-export type BuildTarget = PlaceableKind | 'landfill' | 'road' | 'density';
+export type BuildTarget = PlaceableKind | 'landfill' | 'road' | 'density' | 'power_line' | 'pipe';
 
 /** What the player can do about a problem: build something, fund a department, look at the budget. */
 export type ProblemAction =

@@ -303,7 +303,8 @@ test('power line (P4-01): a zone 16 tiles from the plant gets power once a line 
   await expect.poll(async () => (await preview(page))?.severity).toBe('ok');
   const cost = (await preview(page))!.result.cost;
   expect(cost).toBe(13 * 2); // 13 tiles at $2 (BALANCE §4 P)
-  await expect(page.getByTestId('tool-tooltip')).toContainText('Connects a power plant');
+  // What the line would light (P4-07): the plant by name and the six lots of the zone.
+  await expect(page.getByTestId('tool-tooltip')).toContainText('Connects coal power plant to 6 lots');
   await page.mouse.up();
   expect(await funds(page)).toBe(before - cost);
   expect((await tileAt(page, at(20, 3))).powerLine).toBe(1);

@@ -15,6 +15,7 @@ import {
   growthChance,
   growthReport,
   unconnectedRoadNear,
+  type Blocker,
   type GrowthCheck,
   type GrowthReport,
 } from './blockers.ts';
@@ -30,6 +31,9 @@ const B = BALANCE.buildings;
 const DAYS = BALANCE.time.daysPerMonth;
 
 const codes = (state: GameState, x: number, y: number): string[] => getDevelopmentBlockers(state, x, y).map((b) => b.code);
+/** The blockers without their network diagnosis (P4-07, checked in network-diagnosis.test.ts). */
+const blockersOf = (state: GameState, x: number, y: number): Omit<Blocker, 'network'>[] =>
+  getDevelopmentBlockers(state, x, y).map(({ network: _network, ...b }) => b);
 
 /** An isolated road (not connected to the highway) along row `y` from `x0` to `x1`, built by command. */
 function looseRoad(state: GameState, x0: number, x1: number, y: number): void {
@@ -52,28 +56,28 @@ describe('getDevelopmentBlockers: empty tiles', () => {
     const { world } = state;
     const low = G.spawnMinDemand - 5; // below the bound of speculative building (D-43)
     pinDemand(state, { R: 50, C: low, I: 20 });
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'no_zone' }]);
-    expect(getDevelopmentBlockers(state, 3, HIGHWAY_ROW)).toEqual([{ code: 'on_road' }]);
-    expect(getDevelopmentBlockers(state, -1, 6)).toEqual([]);
+    expect(blockersOf(state, 3, 6)).toEqual([{ code: 'no_zone' }]);
+    expect(blockersOf(state, 3, HIGHWAY_ROW)).toEqual([{ code: 'on_road' }]);
+    expect(blockersOf(state, -1, 6)).toEqual([]);
 
     zoneRect(state, 'R', 3, 6);
     // No building without power (proto-3 §7).
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'no_power' }]);
+    expect(blockersOf(state, 3, 6)).toEqual([{ code: 'no_power' }]);
     place(state, 'wind_turbine', 24, 5);
     wire(state); // P4-01: a line from the turbine to the lot
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([]);
+    expect(blockersOf(state, 3, 6)).toEqual([]);
     expect(growthChance(state, 3, 6)).toBeCloseTo(spawnChance(state, 'R', world.desirability[idx(world, 3, 6)] ?? 0));
     // Nor below desirability 50.
     setDesirability(state, 49, 3, 6);
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'low_desirability', value: 49, required: BALANCE.zoneGrowth.minDesirability }]);
+    expect(blockersOf(state, 3, 6)).toEqual([{ code: 'low_desirability', value: 49, required: BALANCE.zoneGrowth.minDesirability }]);
     setDesirability(state, 60, 3, 6);
 
     zoneRect(state, 'R', 3, 20);
-    expect(getDevelopmentBlockers(state, 3, 20)).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }]);
+    expect(blockersOf(state, 3, 20)).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }]);
     expect(growthChance(state, 3, 20)).toBeNull();
 
     zoneRect(state, 'C', 5, 6);
-    expect(getDevelopmentBlockers(state, 5, 6)).toEqual([{ code: 'zone_demand_negative', value: low, required: G.spawnMinDemand }]);
+    expect(blockersOf(state, 5, 6)).toEqual([{ code: 'zone_demand_negative', value: low, required: G.spawnMinDemand }]);
   });
 
   it('a road in reach that does not lead to the highway is "not connected", not "no road"', () => {
@@ -84,13 +88,13 @@ describe('getDevelopmentBlockers: empty tiles', () => {
     zoneRect(state, 'R', 21, 23); // 3 tiles from the loose road
     zoneRect(state, 'R', 21, 24); // 4 tiles: out of reach
     // Off the network a lot has no power either.
-    expect(getDevelopmentBlockers(state, 21, 23)).toEqual([{ code: 'road_not_connected' }, { code: 'no_power' }]);
-    expect(getDevelopmentBlockers(state, 21, 24)).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }]);
+    expect(blockersOf(state, 21, 23)).toEqual([{ code: 'road_not_connected' }, { code: 'no_power' }]);
+    expect(blockersOf(state, 21, 24)).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }]);
     expect(unconnectedRoadNear(state.world, { x: 21, y: 23, w: 1, h: 1 })).toBe(true);
     // Connect it: the lot develops.
     roadColumn(state, 20, HIGHWAY_ROW + 1, 19);
     wire(state);
-    expect(getDevelopmentBlockers(state, 21, 23)).toEqual([]);
+    expect(blockersOf(state, 21, 23)).toEqual([]);
     expect(unconnectedRoadNear(state.world, { x: 21, y: 23, w: 1, h: 1 })).toBe(false);
   });
 });
@@ -107,16 +111,16 @@ describe('getDevelopmentBlockers: buildings', () => {
     lot(state, 4, 20, { kind: 'C', state: 'abandoned' }); // after the wiring: its own grid, without a plant
     recomputeUtilities(state);
     const clear = G.abandonedSelfClear.demandAbove;
-    expect(getDevelopmentBlockers(state, 2, 6)).toEqual([{ code: 'under_construction', value: 12 }]);
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'abandoned', value: 50, required: clear }]);
-    expect(getDevelopmentBlockers(state, 4, 20)).toEqual([
+    expect(blockersOf(state, 2, 6)).toEqual([{ code: 'under_construction', value: 12 }]);
+    expect(blockersOf(state, 3, 6)).toEqual([{ code: 'abandoned', value: 50, required: clear }]);
+    expect(blockersOf(state, 4, 20)).toEqual([
       { code: 'abandoned', value: 5, required: clear },
       { code: 'no_road_access', stage: 1 },
       { code: 'no_power', stage: 1 },
     ]);
-    expect(getDevelopmentBlockers(state, 6, 7)).toEqual([{ code: 'max_level', stage: 'big' }]);
+    expect(blockersOf(state, 6, 7)).toEqual([{ code: 'max_level', stage: 'big' }]);
     expect(growthChance(state, 6, 7)).toBeNull();
-    expect(getDevelopmentBlockers(state, 28, 5)).toEqual([]);
+    expect(blockersOf(state, 28, 5)).toEqual([]);
     expect(growthChance(state, 28, 5)).toBeNull();
   });
 
@@ -130,7 +134,7 @@ describe('getDevelopmentBlockers: buildings', () => {
     const weak = G.upgradeMinDemand - 1;
     pinDemand(state, { R: weak });
     // In the checklist's order: water, then demand, desirability and age.
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([
+    expect(blockersOf(state, 3, 6)).toEqual([
       { code: 'no_water', stage: 2 },
       { code: 'low_demand', value: weak, required: G.upgradeMinDemand, stage: 2 },
       { code: 'low_desirability', value: 32, required: G.levelThreshold.R[2], stage: 2 },
@@ -141,14 +145,14 @@ describe('getDevelopmentBlockers: buildings', () => {
     pinDemand(state, { R: 60 });
     setDesirability(state, G.levelThreshold.R[2], 3, 6);
     state.tick = G.minAgeMonths[2] * DAYS;
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([]);
+    expect(blockersOf(state, 3, 6)).toEqual([]);
     expect(growthChance(state, 3, 6)).toBeCloseTo(upgradeChance(state, 'R'));
 
     // A plant that has nothing to spare for the extra consumption: a shortage with the numbers.
     const extra = BALANCE.consumption.power.R[2] - BALANCE.consumption.power.R[1];
     const grid = state.stats.powerGrids[gridAt(state, idx(state.world, 3, 6)) - 1]!; // P4-01: the house's grid
     grid.demand = grid.supply - (extra - 1);
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'power_shortage', value: extra - 1, required: extra, stage: 2 }]);
+    expect(blockersOf(state, 3, 6)).toEqual([{ code: 'power_shortage', value: extra - 1, required: extra, stage: 2 }]);
   });
 
   it('stage 2 → 3: a stage 2 without water is declining; a pump short of capacity is a water shortage', () => {
@@ -159,16 +163,16 @@ describe('getDevelopmentBlockers: buildings', () => {
     setDesirability(state, 80, 3, 6);
     pinDemand(state, { R: 60 });
     state.tick = G.minAgeMonths[3] * DAYS;
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'no_water', stage: 2, decline: true }, { code: 'no_water', stage: 3 }]);
+    expect(blockersOf(state, 3, 6)).toEqual([{ code: 'no_water', stage: 2, decline: true }, { code: 'no_water', stage: 3 }]);
     expect(growthReport(state, 3, 6).troubleLimit).toBe(BALANCE.zoneGrowth.troubleMonths.resource);
     place(state, 'water_pump', 22, 5);
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([]);
+    expect(blockersOf(state, 3, 6)).toEqual([]);
     expect(growthReport(state, 3, 6).troubleLimit).toBeNull();
     // P4-02: spare water is the network's.
     for (const g of state.stats.waterGrids) g.demand = g.supply;
     // The extra of stage 3 over stage 2 (P3-10: stage 2 already draws water).
     const extra = BALANCE.consumption.water.R[3] - BALANCE.consumption.water.R[2];
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'water_shortage', value: 0, required: extra, stage: 3 }]);
+    expect(blockersOf(state, 3, 6)).toEqual([{ code: 'water_shortage', value: 0, required: extra, stage: 3 }]);
   });
 
   it('a building failing its own stage is declining: those reasons come first, then the checklist of the next stage', () => {
@@ -178,7 +182,7 @@ describe('getDevelopmentBlockers: buildings', () => {
     setDesirability(state, 80, 3, 6);
     pinDemand(state, { R: 60 });
     // Stage 3 needs power and water too: the checklist says so again for its stage.
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([
+    expect(blockersOf(state, 3, 6)).toEqual([
       { code: 'no_power', stage: 2, decline: true },
       { code: 'no_water', stage: 2, decline: true },
       { code: 'no_power', stage: 3 },
@@ -189,12 +193,12 @@ describe('getDevelopmentBlockers: buildings', () => {
     // Off the road network altogether (the road nearby is cut off): the decline names that, two months.
     lot(state, 21, 22);
     looseRoad(state, 20, 22, 20);
-    expect(getDevelopmentBlockers(state, 21, 22)[0]).toEqual({ code: 'road_not_connected', stage: 1, decline: true });
+    expect(blockersOf(state, 21, 22)[0]).toEqual({ code: 'road_not_connected', stage: 1, decline: true });
     expect(growthReport(state, 21, 22).troubleLimit).toBe(2);
 
     // Demand so low that buildings are abandoned: a decline, not a mere "low demand".
     pinDemand(state, { R: -50 });
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([
+    expect(blockersOf(state, 3, 6)).toEqual([
       { code: 'no_power', stage: 2, decline: true },
       { code: 'no_water', stage: 2, decline: true },
       { code: 'zone_demand_negative', value: -50, required: G.abandon.demandBelow, stage: 2, decline: true },
@@ -210,15 +214,15 @@ describe('getDevelopmentBlockers: buildings', () => {
     lot(state, 3, 6, { level: 3 });
     setDesirability(state, 90, 3, 6);
     wire(state);
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'no_merge_partners', stage: 'big' }]);
+    expect(blockersOf(state, 3, 6)).toEqual([{ code: 'no_merge_partners', stage: 'big' }]);
 
     for (const [x, y] of [[4, 6], [3, 7], [4, 7]] as const) lot(state, x, y, { level: 3 });
     setDesirability(state, 90, 3, 6, 2, 2);
     wire(state);
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([]);
+    expect(blockersOf(state, 3, 6)).toEqual([]);
     expect(growthChance(state, 3, 6)).toBe(G.merge.base);
     pinDemand(state, { R: G.merge.minDemand - 1 });
-    expect(getDevelopmentBlockers(state, 4, 7)).toEqual([
+    expect(blockersOf(state, 4, 7)).toEqual([
       { code: 'low_demand', value: G.merge.minDemand - 1, required: G.merge.minDemand, stage: 'big' },
     ]);
   });
@@ -234,10 +238,10 @@ describe('density limit in the inspector (P2-01, P2-D51)', () => {
     lot(state, 5, 6, { density: 'medium' });
     setDesirability(state, 90, 3, 6, 3, 1);
     wire(state);
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'density_limit', value: DensityCode.low, required: DensityCode.medium, stage: 2 }]);
+    expect(blockersOf(state, 3, 6)).toEqual([{ code: 'density_limit', value: DensityCode.low, required: DensityCode.medium, stage: 2 }]);
     expect(growthChance(state, 3, 6)).toBeNull();
-    expect(getDevelopmentBlockers(state, 4, 6)).toEqual([{ code: 'density_limit', value: DensityCode.medium, required: DensityCode.high, stage: 3 }]);
-    expect(getDevelopmentBlockers(state, 5, 6)).toEqual([]);
+    expect(blockersOf(state, 4, 6)).toEqual([{ code: 'density_limit', value: DensityCode.medium, required: DensityCode.high, stage: 3 }]);
+    expect(blockersOf(state, 5, 6)).toEqual([]);
     expect(growthChance(state, 5, 6)).toBe(upgradeChance(state, 'R'));
   });
 
@@ -248,14 +252,14 @@ describe('density limit in the inspector (P2-01, P2-D51)', () => {
     setDesirability(state, 90, 3, 6, 2, 2);
     wire(state);
     const big = { code: 'density_limit', value: DensityCode.medium, required: DensityCode.high, stage: 'big' };
-    expect(getDevelopmentBlockers(state, 3, 6)).toEqual([{ code: 'no_merge_partners', stage: 'big' }, big]);
+    expect(blockersOf(state, 3, 6)).toEqual([{ code: 'no_merge_partners', stage: 'big' }, big]);
 
     for (const [x, y] of [[4, 6], [3, 7], [4, 7]] as const) lot(state, x, y, { level: 3 });
     wire(state);
     // (4, 7) is high, but every square around it holding four partners includes the medium lot.
-    expect(getDevelopmentBlockers(state, 4, 7)).toEqual([big]);
+    expect(blockersOf(state, 4, 7)).toEqual([big]);
     setZone(state.world, idx(state.world, 3, 6), ZoneType.R, 'high');
-    expect(getDevelopmentBlockers(state, 4, 7)).toEqual([]);
+    expect(blockersOf(state, 4, 7)).toEqual([]);
   });
 
   it('a building above its density keeps its decline reasons first, then every unmet condition of the next stage', () => {
@@ -282,7 +286,7 @@ describe('merge reasons', () => {
     setDesirability(state, 50, 3, 7);
     state.world.water[idx(state.world, 5, 6)] = 0; // and on the right a partner without water
     // Tried first: the square with (4, 6) as top-left (two reasons); closest: the one to the left (one).
-    expect(getDevelopmentBlockers(state, 4, 6)).toEqual([
+    expect(blockersOf(state, 4, 6)).toEqual([
       { code: 'low_desirability', value: (0 + 90 + 50 + 90) / 4, required: G.levelThreshold.R.big, stage: 'big' },
     ]);
   });
@@ -297,22 +301,22 @@ describe('housing demand in a town without power (D-43)', () => {
     setDesirability(state, 80, 3, 6, 3, 1);
     pinDemand(state, { R: G.spawnMinDemand - 2, C: G.spawnMinDemand - 2 });
     state.stats.population = 1200; // above noPowerCap.from: the cap is what keeps R down
-    const lotReasons = getDevelopmentBlockers(state, 3, 6);
+    const lotReasons = blockersOf(state, 3, 6);
     expect(lotReasons).toEqual([
       { code: 'no_power' },
       { code: 'zone_demand_negative', value: G.spawnMinDemand - 2, required: G.spawnMinDemand, noPower: true },
     ]);
-    expect(getDevelopmentBlockers(state, 4, 6).every((b) => !b.noPower)).toBe(true);
+    expect(blockersOf(state, 4, 6).every((b) => !b.noPower)).toBe(true);
     pinDemand(state, { R: G.upgradeMinDemand - 1 });
-    expect(getDevelopmentBlockers(state, 5, 6).find((b) => b.code === 'low_demand')).toMatchObject({ noPower: true });
+    expect(blockersOf(state, 5, 6).find((b) => b.code === 'low_demand')).toMatchObject({ noPower: true });
 
     // A small town is not held back by the cap yet; a working plant lifts it.
     state.stats.population = BALANCE.demand.noPowerCap.from;
-    expect(getDevelopmentBlockers(state, 5, 6).find((b) => b.code === 'low_demand')?.noPower).toBeUndefined();
+    expect(blockersOf(state, 5, 6).find((b) => b.code === 'low_demand')?.noPower).toBeUndefined();
     state.stats.population = 1200;
     place(state, 'coal_plant', 24, 5);
     expect(state.stats.powerSupply).toBeGreaterThan(0);
-    expect(getDevelopmentBlockers(state, 5, 6).find((b) => b.code === 'low_demand')?.noPower).toBeUndefined();
+    expect(blockersOf(state, 5, 6).find((b) => b.code === 'low_demand')?.noPower).toBeUndefined();
   });
 });
 
@@ -370,7 +374,7 @@ describe('the five situations of the acceptance criteria', () => {
     zoneRect(state, 'C', 9, 25);
     wire(state);
     setDesirability(state, 60, 9, 25); // away from the plant's air
-    expect(getDevelopmentBlockers(state, 9, 25)).toEqual([{ code: 'zone_demand_negative', value: glut, required: G.spawnMinDemand }]);
+    expect(blockersOf(state, 9, 25)).toEqual([{ code: 'zone_demand_negative', value: glut, required: G.spawnMinDemand }]);
   });
 });
 

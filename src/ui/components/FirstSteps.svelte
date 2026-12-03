@@ -61,7 +61,12 @@
 
   function act(a: FirstStepAction) {
     if (a.kind === 'play') bridge.setSpeed(1);
-    else pickTool({ bridge, tools }, a.tool, CONTEXT_MAP[a.tool] ?? null);
+    else {
+      pickTool({ bridge, tools }, a.tool, CONTEXT_MAP[a.tool] ?? null);
+      // A line or pipes: the camera goes to the gap they would close (P4-07).
+      if (a.tool === 'power-line') bridge.aimNetworkGap('power');
+      else if (a.tool === 'pipe') bridge.aimNetworkGap('water');
+    }
   }
 </script>
 

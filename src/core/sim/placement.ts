@@ -18,18 +18,20 @@ import type { FacilityStatus } from '../contracts.ts';
 import { placementClearance, type PlacementClearance } from '../rules/cmd-place.ts';
 import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { FundingLevels, GameState } from '../state.ts';
-import { RoadType, type PlaceableKind, type TileIndex, type TileRect } from '../types.ts';
+import { isPlaceableKind, isRciZone, RoadType, type PlaceableKind, type TileIndex, type TileRect } from '../types.ts';
 import { footprintTiles, type Building } from '../world/buildings.ts';
-import { PipeCode, type World } from '../world/world.ts';
+import { PipeCode, PowerCode, PowerLineCode, type World } from '../world/world.ts';
 import { effectiveCapacity, exactUpkeepAtFunding, kindUpkeepAt, lineUpkeepChange, pipeUpkeepOf, powerLineUpkeepOf, roundMoney, upkeepAtFunding } from './finance.ts';
 import { sourceBox } from './coverage-field.ts';
 import { edgeSourceBox } from './edge-field.ts';
 import { fundingEffect, initialFunding, wholeUnits } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
 import { servicePlaces, serviceRadius } from './services.ts';
-import { gridsNear, joinedGrid, wouldGetPower } from './power-grid.ts';
+import { distributePower, gridLabels, gridsNear, joinedGrid, wouldGetPower } from './power-grid.ts';
+import { producerSupply } from './resources.ts';
+import { waterPollutionField } from './water-pollution.ts';
 import type { Resource } from './utilities.ts';
-import { waterFieldOf, waterNetworkWorks, wouldGetWater } from './water-grid.ts';
+import { distributeWater, footprintWater, waterFieldOf, waterNetworkWorks, wouldGetWater } from './water-grid.ts';
 
 /** Why a building at a spot would not work once finished: the `facilityStatus` reasons it can know now. */
 export type PlacementGap = Extract<FacilityStatus, 'no_road' | 'no_power' | 'no_water' | 'unfunded'>;
@@ -371,6 +373,14 @@ export interface LineOutlook {
   newlyPowered: number;
   /** Joined grids without a working plant (zones, buildings): what the line connects to a plant, if one is there. */
   unpowered: number;
+  /**
+   * What the line would light (P4-07: the networks run again with it, `distributePower`): zoned lots (R/C/I tiles, built
+   * on or not) and buildings that get power with it and have none now.
+   */
+  lots: number;
+  buildings: number;
+  /** The working plant with the most output among the joined grids (what the line connects to), if any. */
+  plant: PlaceableKind | null;
 }
 
 /** What laying a line on `tiles` (the command's `affected`) out of a path of `pathTiles` tiles would do. */
@@ -403,7 +413,40 @@ export function lineOutlook(state: GameState, tiles: readonly TileIndex[], pathT
     demand: joined.demand,
     newlyPowered: powered > 0 ? unpoweredDemand : 0,
     unpowered: grids.length - powered,
+    ...lineWhatIf(state, tiles, grids),
   };
+}
+
+/** The networks run again with the line laid (P4-07): lots and buildings it would light, the plant they would hang on. */
+function lineWhatIf(state: GameState, tiles: readonly TileIndex[], grids: readonly number[]): { lots: number; buildings: number; plant: PlaceableKind | null } {
+  const { world } = state;
+  let plant: PlaceableKind | null = null;
+  let best = 0;
+  const label = gridLabels(state).label;
+  for (const b of state.buildings) {
+    if (b.state !== 'active' || !grids.includes(label[b.y * world.width + b.x] ?? 0)) continue;
+    const supply = producerSupply(state, b, 'power');
+    if (supply > best && isPlaceableKind(b.kind)) {
+      best = supply;
+      plant = b.kind;
+    }
+  }
+  if (tiles.length === 0 || plant === null) return { lots: 0, buildings: 0, plant };
+  const powerLine = Uint8Array.from(world.powerLine);
+  for (const i of tiles) powerLine[i] = PowerLineCode.Line;
+  const view = { ...state, world: { ...world, powerLine } } as GameState;
+  const after = distributePower(view).layer;
+  let lots = 0;
+  for (let i = 0; i < after.length; i++) {
+    if (after[i] !== PowerCode.On || world.power[i] === PowerCode.On || !isRciZone(world.zone[i] ?? 0)) continue;
+    lots += 1;
+  }
+  let buildings = 0;
+  for (const b of state.buildings) {
+    const i = b.y * world.width + b.x;
+    if (b.state === 'active' && after[i] === PowerCode.On && world.power[i] !== PowerCode.On) buildings += 1;
+  }
+  return { lots, buildings, plant };
 }
 
 /** Pipes the `buildPipe` command would lay (P4-02): what the tooltip says beside the price. */
@@ -419,6 +462,12 @@ export interface PipeOutlook {
   /** The water networks the pipes join into one, and how many of them have a working pump or tower. */
   networks: number;
   working: number;
+  /**
+   * The networks run again with the pipes (P4-07, `distributeWater`): buildings that would get water and have none now,
+   * and buildings of the joined network left dry — its pumps short of the use (a shrunk radius).
+   */
+  watered: number;
+  dry: number;
 }
 
 /** What laying pipes on `tiles` (the command's `affected`) out of a path of `pathTiles` tiles would do. */
@@ -445,5 +494,33 @@ export function pipeOutlook(state: GameState, tiles: readonly TileIndex[], pathT
     funding,
     networks: found.size,
     working,
+    ...pipeWhatIf(state, tiles),
   };
+}
+
+/** The networks run again with the pipes laid (P4-07): who gets water, who in the joined network stays dry. */
+function pipeWhatIf(state: GameState, tiles: readonly TileIndex[]): { watered: number; dry: number } {
+  if (tiles.length === 0) return { watered: 0, dry: 0 };
+  const { world, buildings } = state;
+  const pipe = Uint8Array.from(world.pipe);
+  for (const i of tiles) pipe[i] = PipeCode.Pipe;
+  const view = { ...state, world: { ...world, pipe }, stats: { ...state.stats, waterGrids: [] } } as GameState;
+  // Pumps pump while they get power: as the power layer says now (the pipes change no power).
+  const powered = new Int8Array(buildings.length);
+  for (let k = 0; k < buildings.length; k++) powered[k] = world.power[buildings[k]!.y * world.width + buildings[k]!.x] === PowerCode.On ? 1 : -1;
+  const after = distributeWater(view, powered, waterPollutionField(state));
+  const touched = new Set<number>();
+  for (const i of tiles) touched.add(after.field.network[i] ?? 0);
+  let watered = 0;
+  let dry = 0;
+  for (let k = 0; k < buildings.length; k++) {
+    const served = after.served[k];
+    if (served === -1) continue;
+    const b = buildings[k]!;
+    const had = world.water[b.y * world.width + b.x] === PowerCode.On;
+    if (served === 1 && !had) watered += 1;
+    const n = footprintWater(view.world, after.field, b).network;
+    if (served === 0 && touched.has(n)) dry += 1;
+  }
+  return { watered, dry };
 }

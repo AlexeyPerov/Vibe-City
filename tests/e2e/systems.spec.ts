@@ -122,16 +122,17 @@ test('resource outage: bulldozed water buildings leave homes, schools and clinic
   await closeServices(page);
 
   // A month later: nothing stopped, so no alert of stopped buildings; homes and shops left without water are
-  // a cause of the summary, with its fix and the water map (playtest observation 3).
+  // a cause of the summary (playtest observation 3): since P4-07 their cause in the network — the pumps cover too
+  // little, so the water radius shrank — with the share covered, its fix and the water map.
   await advance(page, 30);
   expect(await notificationsOf(page, 'facilities_stopped')).toEqual([]);
   await page.getByTestId('open-issues').click();
-  const shortage = page.getByTestId('issue').and(page.locator('[data-code="water_shortage"]'));
-  await expect(shortage).toContainText('Buildings without water');
+  const shortage = page.getByTestId('issue').and(page.locator('[data-code="water_radius_shrunk"]'));
+  await expect(shortage).toContainText('Water radius shrunk');
   const now = await snapshot(page);
-  const listed = now.issues!.find((p) => p.code === 'water_shortage')!;
-  expect(listed.detail).toMatchObject({ supply: now.water.supply, demand: now.water.demand });
-  expect(listed.detail.without).toBeGreaterThan(0);
+  const listed = now.issues!.find((p) => p.code === 'water_radius_shrunk')!;
+  expect(listed.affected).toBeGreaterThan(0);
+  expect(listed.detail.share).toBeLessThan(100);
   expect(now.issues!.some((p) => p.code === 'facility_not_working' && p.reason === 'no_water')).toBe(false);
   await shortage.getByTestId('issue-action').click();
   await expect(page.getByTestId('city-issues')).toHaveCount(0);
@@ -485,6 +486,8 @@ test('a plant at the end of its life (P4-03): the inspector shows its condition,
   expect((await snapshot(page)).power.supply).toBe(0);
   await inspect(page, site);
   await expect(page.getByTestId('info-ruin')).toHaveText('Ruin: exploded at the end of its life. Bulldoze it and build a new one');
+  // The station window (P4-07): what replacing it costs — the bulldozer below charges exactly that.
+  await expect(page.getByTestId('info-station-replace')).toHaveText('Bulldoze it ($450) and build a new one ($10,000): a new one starts as new');
   await expect(page.getByTestId('info-condition')).toHaveCount(0);
   await page.keyboard.press('Escape');
 

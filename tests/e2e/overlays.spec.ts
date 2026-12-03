@@ -177,7 +177,7 @@ test('the inspector says why a tile does not grow: no road, cut-off road, no pow
   });
   expect(await reasons(page, 35, 35)).toEqual(['no_power', 'zone_demand_negative']);
   await expect(page.getByTestId('growth-blockers')).toContainText('No demand for homes');
-  await expect(page.getByTestId('growth-blockers')).toContainText('No power: no working power plant in its grid');
+  await expect(page.getByTestId('growth-blockers')).toContainText('No power: no working power plant in the city: build one');
   await page.evaluate(() => {
     const c = window.__city!;
     c.dispatch({ type: 'setTaxRate', zone: 'R', rate: 9 });
@@ -218,7 +218,7 @@ test('the inspector says why a tile does not grow: no road, cut-off road, no pow
   const shop = await reasons(page, 27, 31);
   expect(shop).toContain('no_power');
   await expect(info.getByTestId('growth-checklist')).toContainText('Stage 2 needs all of these');
-  await expect(info).toContainText('No power: no working power plant in its grid');
+  await expect(info).toContainText('No power: no working power plant in the city: build one');
   // 6. Not zoned, and a road.
   expect(await reasons(page, 45, 20)).toEqual(['no_zone']);
   expect(await reasons(page, 28, 33)).toEqual(['on_road']);
@@ -269,7 +269,7 @@ test('a low-density house without water: the checklist names water and density, 
   expect(lines.slice(0, 4)).toEqual(['road:ok', 'power:ok', 'water:no_water', 'density:density_limit']);
   const checks = (await snapshot(page)).selected!.growth!.checks;
   expect(lines).toEqual(checks.map((c) => `${c.code}:${c.blocker?.code ?? 'ok'}`));
-  await expect(list.locator('[data-check="water"]')).toContainText('No water: no pipe from a working water pump within 6 tiles');
+  await expect(list.locator('[data-check="water"]')).toContainText('No water: its pipes have no working water pump or tower');
   await expect(list.locator('[data-check="density"]')).toContainText('Low density: stage 2 needs medium or high density');
   await expect(page.getByTestId('growth-missing')).toHaveText(`${checks.filter((c) => c.blocker).length} missing`);
   await page.getByTestId('info-panel').screenshot({ path: 'test-results/shots/inspector-checklist.png' });

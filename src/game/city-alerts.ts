@@ -124,7 +124,8 @@ export function alertConditions(state: GameState, ctx: DiagnosticsContext, probl
         params: { service: p.service, units: p.amount, buildings: p.count, people: p.affected },
         tile: p.exampleTile,
       });
-    } else if (p.code === 'facility_not_working' && p.reason) {
+    } else if ((p.code === 'facility_not_working' || (p.code === 'utility_not_working' && p.reason === 'polluted')) && p.reason) {
+      // Pumps stopped by polluted water (P4-04, P4-07) are announced like civic buildings that stop.
       out.push({
         slot: `stopped:${p.reason}`,
         raise: true,

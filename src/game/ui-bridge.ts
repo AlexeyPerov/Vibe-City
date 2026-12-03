@@ -3,6 +3,7 @@
 // the HUD's commands or a change of a paused world — keeps the log of notifications, and turns HUD
 // actions into session calls and commands. DOM-free: main.ts calls `update(now)` every frame.
 
+import { networkGap } from './first-steps.ts';
 import type { CityProblem, WasteMassReport } from '../core/contracts.ts';
 import type { SimEvent } from '../core/events.ts';
 import type { Command, ValidationResult } from '../core/rules/commands.ts';
@@ -404,6 +405,12 @@ export class UiBridge {
 
   focusTile(tile: TileCoord): void {
     this.#options.focusTile?.(tile);
+  }
+
+  /** First steps' Line and Pipes (P4-07): the camera to where they would connect the zones (`networkGap`). */
+  aimNetworkGap(resource: 'power' | 'water'): void {
+    const tile = networkGap(this.#session.state, resource);
+    if (tile) this.focusTile(tile);
   }
 
   /**

@@ -8,7 +8,8 @@ import type { ToolId } from '../../game/tools/types.ts';
 import type { SaveErrorCode } from '../../persistence/errors.ts';
 import { formatAmount, formatCount, formatMoney, formatMoneyRate } from '../format.ts';
 import { firstStepsTexts } from './first-steps.ts';
-import { growthTexts, overlayTexts } from './growth.ts';
+import { growthTexts, networkCauseText, overlayTexts } from './growth.ts';
+import type { NetworkDiagnosis } from '../../core/sim/network-diagnosis.ts';
 import { budgetTexts, buildingFundingTexts, servicesTexts } from './management.ts';
 import { demandTexts } from './demand.ts';
 import { alertTexts, inspectorTexts, mapTexts, problemTexts } from './diagnostics.ts';
@@ -311,8 +312,48 @@ export const en = {
     desirability: 'Desirability',
     pollution: 'Pollution',
     waterPollution: 'Water pollution',
+    /** The tile in the networks (P4-07). */
+    gridLine: (g: { supply: number; demand: number } | null): string =>
+      g === null
+        ? 'Power grid: none within reach'
+        : g.supply === 0
+          ? `Power grid without a working plant (${formatAmount(g.demand)} MWh wanted)`
+          : `Power grid: ${formatAmount(g.demand)} of ${formatAmount(g.supply)} MWh used (${formatAmount(Math.max(0, g.supply - g.demand))} spare)`,
+    waterLine: (w: { supply: number; demand: number; distance: number } | null): string =>
+      w === null
+        ? `Water: no pipe within ${BALANCE.networks.pipe.reach} tiles`
+        : `Water: ${w.distance === 0 ? 'on the pipes' : `${w.distance} ${w.distance === 1 ? 'tile' : 'tiles'} from the pipes`}, network ${formatAmount(w.demand)} of ${formatAmount(w.supply)} m³ used`,
+    cause: (d: NetworkDiagnosis): string => {
+      const text = networkCauseText(d);
+      return text.charAt(0).toUpperCase() + text.slice(1);
+    },
+    pipeUnder: (pipe: 'pipe' | 'broken'): string =>
+      pipe === 'broken' ? 'Broken pipe under this tile: water funding above 90% repairs it, or relay it with the pipe tool' : 'Water pipe under this tile',
+    lineHere: 'Power line on this tile',
     /** A pump or tower over water polluted above the SC4 limit (P4-04). */
     pumpPolluted: `The water under it is polluted above ${BALANCE.waterPollution.pumpStopsAbove}: it pumps nothing until a water treatment plant cleans it`,
+  },
+  /** The station window of a plant or water building (P4-07). */
+  station: {
+    title: 'Station',
+    grid: 'Its grid',
+    network: 'Its network',
+    networkValue: (n: { resource: 'power' | 'water'; supply: number; demand: number }): string => {
+      const unit = n.resource === 'power' ? 'MWh' : 'm³';
+      if (n.supply <= 0) return `${formatAmount(n.demand)} ${unit} wanted, nothing made`;
+      return `${formatAmount(n.demand)} of ${formatAmount(n.supply)} ${unit} used (load ${formatCount(Math.round((n.demand / n.supply) * 100))}%)`;
+    },
+    aging: 'Ages',
+    agingValue: (rate: number, load: number): string =>
+      `${rate.toFixed(2)} years of life a year (load ${formatCount(Math.round(load * 100))}%: more load and less funding age it faster)`,
+    upkeepGrowth: 'Upkeep for its age',
+    upkeepGrowthValue: (factor: number): string => `+${formatCount(Math.round((factor - 1) * 100))}% of a new one`,
+    asNew: 'As new, at this funding',
+    asNewValue: (resource: 'power' | 'water', amount: number): string => `${formatCount(amount)} ${resource === 'power' ? 'MWh' : 'm³'}/month`,
+    strike: `Its department is on strike: it works at ${Math.round(BALANCE.utilityStrikes.efficiency * 100)}%`,
+    polluted: (pollution: number): string =>
+      `Stopped: water pollution ${formatCount(pollution)} under it (pumps stop above ${BALANCE.waterPollution.pumpStopsAbove}). A water treatment plant nearby cleans it`,
+    replace: (demolish: string, build: string): string => `Bulldoze it (${demolish}) and build a new one (${build}): a new one starts as new`,
   },
   growth: growthTexts,
   overlays: overlayTexts,

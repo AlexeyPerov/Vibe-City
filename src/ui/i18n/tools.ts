@@ -302,12 +302,23 @@ export const toolTexts = {
     o.skipped > 0 ? `${plural(o.skipped, 'tile', 'tiles')} skipped for free: roads are jumped, zones and buildings carry power themselves` : null,
   lineConnects: (o: LineOutlook): string => {
     if (o.powered === 0) return `No working power plant within ${LINE.reach} tiles of the line yet: it carries no power until one is connected`;
+    const grid = `(grid: ${formatCount(Math.round(o.demand))} of ${formatCount(o.supply)} MWh)`;
+    // What the networks would light with the line (P4-07): lots and buildings that have no power now.
+    if (o.lots > 0 || o.buildings > 0) {
+      const plant = o.plant ? kindTitle(o.plant) : 'A power plant';
+      const what = [o.lots > 0 ? plural(o.lots, 'lot', 'lots') : null, o.buildings > 0 ? plural(o.buildings, 'building', 'buildings') : null].filter(Boolean).join(' and ');
+      return `Connects ${o.plant ? lowerFirst(plant) : 'a power plant'} to ${what} ${grid}`;
+    }
     if (o.unpowered > 0) {
       const what = o.newlyPowered > 0 ? `buildings needing ${formatCount(Math.round(o.newlyPowered))} MWh a month` : `${plural(o.unpowered, 'district', 'districts')} without power`;
-      return `Connects a power plant to ${what} (grid: ${formatCount(Math.round(o.demand))} of ${formatCount(o.supply)} MWh)`;
+      return `Connects a power plant to ${what} ${grid}`;
     }
-    return `Power reaches ${LINE.reach} tiles around the line (grid: ${formatCount(Math.round(o.demand))} of ${formatCount(o.supply)} MWh)`;
+    return `Power reaches ${LINE.reach} tiles around the line ${grid}`;
   },
+  /** A line joining grids that each have a plant (P4-07): they become one grid, their plants share its load. */
+  lineJoins: (o: LineOutlook): string | null => (o.powered >= 2 ? `Joins ${formatCount(o.powered)} powered grids into one: their plants share its load` : null),
+  /** The bulldozer on the Underground view (P4-02): pipes only, nothing above them. */
+  removesPipes: `Removes pipes (${formatMoney(BALANCE.networks.pipe.demolish)} a tile); roads and buildings above stay`,
   /** Pipe preview (P4-02): upkeep at the water level, skipped and relaid tiles, the networks it joins. */
   pipeUpkeep: (o: PipeOutlook): string => upkeepLine(o.upkeep, o.funding, 'water'),
   pipeSkipped: (o: PipeOutlook): string | null => {
@@ -317,8 +328,13 @@ export const toolTexts = {
   },
   pipeConnects: (o: PipeOutlook): string =>
     o.working > 0
-      ? `Waters ${PIPE.reach} tiles around the pipes from a working pump`
+      ? o.watered > 0
+        ? `Waters ${plural(o.watered, 'building', 'buildings')} more, ${PIPE.reach} tiles around the pipes`
+        : `Waters ${PIPE.reach} tiles around the pipes from a working pump`
       : `No working water pump or tower on these pipes yet: they carry no water until one is connected`,
+  /** Pipes that join a network short of water (P4-07): the radius shrinks, the farthest stay dry. */
+  pipeDry: (o: PipeOutlook): string | null =>
+    o.working > 0 && o.dry > 0 ? `Leaves ${plural(o.dry, 'building', 'buildings')} without water: not enough pumps for the network` : null,
   pipePrice: (cost: number): string => `${formatMoney(cost)}/tile`,
   pipeTileUpkeep: (upkeep: number): string => `+${formatMoneyRate(upkeep)}/mo`,
   pipePaletteLabel: (cost: number, upkeep: number, funding: number): string =>

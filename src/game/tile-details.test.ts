@@ -275,3 +275,33 @@ describe('describeTile: proto-2 diagnostics (P2-11)', () => {
     expect(tile.breakdown).toBeNull();
   });
 });
+
+describe('describeTile: networks and the station window (P4-07)', () => {
+  it('a lot out of reach of the power grid and the pipes says how far and why; a line under it is named', () => {
+    const state = blankGame();
+    state.world.access.fill(1);
+    stampPlaceable(state, 'coal_plant', 24, HIGHWAY_ROW - 4);
+    zoneRect(state, 'R', 3, 24, 2, 2);
+    recomputeUtilities(state);
+    const tile = describeTile(state, 3, 24)!;
+    expect(tile.networks.powerCause).toMatchObject({ cause: 'no_power_reach' });
+    expect(tile.networks.waterCause).toMatchObject({ cause: 'no_pipe_reach', distance: null });
+    expect(tile.networks.grid).toMatchObject({ supply: 0 });
+    expect(tile.networks.water).toBeNull();
+    // Bare land needs nothing: no cause.
+    expect(describeTile(state, 15, 15)!.networks.powerCause).toBeNull();
+  });
+
+  it('a plant: its grid and load, how fast it ages; a ruin: what bulldozing and a new one cost', () => {
+    const state = blankGame();
+    const plant = stampPlant(state);
+    wire(state);
+    const station = describeTile(state, plant.x + 1, plant.y + 1)!.building!.station!;
+    expect(station.network).toMatchObject({ resource: 'power', supply: placeableSpec('coal_plant').capacity });
+    expect(station.replace).toBeNull();
+    plant.state = 'abandoned';
+    plant.abandonCause = 'explosion';
+    const ruin = describeTile(state, plant.x + 1, plant.y + 1)!.building!.station!;
+    expect(ruin.replace).toEqual({ demolish: placeableSpec('coal_plant').demolishCost, build: placeableSpec('coal_plant').cost });
+  });
+});

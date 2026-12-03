@@ -29,10 +29,6 @@ const EVENT_KEYS: ReadonlySet<UiNotification['key']> = new Set([
   'loan_repaid',
   'plant_exploded',
   'utility_worn_out',
-  'utility_aging',
-  'power_line_spark',
-  'pipe_burst',
-  'pipes_repaired',
 ]);
 
 /**
@@ -50,6 +46,12 @@ const FAMILIES: Partial<Record<UiNotification['key'], { family: string; subject:
   water_shortage: { family: 'water', subject: [] },
   fire_hotspot: { family: 'hotspot', subject: [] },
   hotspot_appeared: { family: 'hotspot', subject: [] },
+  // Proto-4 (P4-07): one toast per cause — the latest sparks, the pipes (a repair replaces the burst it ends), the age
+  // of each kind of plant (10 % replaces 25 %).
+  power_line_spark: { family: 'sparks', subject: [] },
+  pipe_burst: { family: 'pipes', subject: [] },
+  pipes_repaired: { family: 'pipes', subject: [] },
+  utility_aging: { family: 'aging', subject: ['kind'] },
 };
 
 /** The cause a notification is about (`null`: an event of its own), from its key or family and its subject params. */
@@ -137,6 +139,9 @@ export function notificationFix(n: Pick<UiNotification, 'key' | 'params'>): Noti
     case 'pipe_burst':
       // Both follow the department's level (P4-05): the fix is the funding tab.
       return budget('funding');
+    case 'utility_aging':
+      // Plan its replacement (P4-03): the bulldozer, then a new one.
+      return { kind: 'tool', tool: 'bulldoze', map: null, label: t.bulldoze };
     case 'strike_started':
       // Police and fire strike over funding; schools and clinics over a shortage of places (P3-02).
       return p.service === 'education' || p.service === 'health' ? build(defaultKindOf(p.service)) : budget('funding');

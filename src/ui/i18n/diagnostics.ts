@@ -452,6 +452,8 @@ const buildTargets: Record<BuildTarget, string> = {
   landfill: 'Zone a landfill',
   road: 'Build a road',
   density: 'Raise the density',
+  power_line: 'Build a power line',
+  pipe: 'Lay pipes',
 };
 
 const stoppedTitles: Record<StoppedReason, string> = {
@@ -610,6 +612,17 @@ function problemTitle(p: CityProblem): string {
       return (d.months ?? 0) > 0 ? `Landfills full in ~${months(d.months ?? 0)}` : 'Landfills are full';
     case 'density_limit':
       return 'Density holds growth back';
+    // Proto-4 (P4-07): the causes in the networks.
+    case 'no_power_reach':
+      return 'Districts out of a power grid';
+    case 'no_pipe_reach':
+      return 'Buildings out of reach of the pipes';
+    case 'water_radius_shrunk':
+      return 'Water radius shrunk';
+    case 'pump_polluted':
+      return 'Pumps stopped by polluted water';
+    case 'pipe_broken':
+      return 'A broken pipe cuts the water off';
   }
 }
 
@@ -677,6 +690,20 @@ function problemBody(p: CityProblem): string {
     }
     case 'landfill_filling':
       return `${formatCount(p.amount)} units of room left at the current flow. Zone more before waste piles up on the streets.`;
+    case 'no_power_reach':
+      return `${plural(p.count, 'building has', 'buildings have')} no powered grid within ${BALANCE.networks.powerLine.reach} tiles: power travels through power lines, buildings and zones, never along roads.${
+        (d.distance ?? 0) > 0 ? ` A power line of ${plural(d.distance ?? 0, 'tile', 'tiles')} closes the shortest gap (Show).` : ''
+      }`;
+    case 'no_pipe_reach':
+      return `${plural(p.count, 'building has', 'buildings have')} no pipe within ${BALANCE.networks.pipe.reach} tiles${
+        d.distance !== undefined ? ` (the nearest is ${plural(d.distance, 'tile', 'tiles')} away)` : ''
+      }: water goes only through pipes. Lay pipes towards them.`;
+    case 'water_radius_shrunk':
+      return `The pumps cover ${formatCount(d.share ?? 0)}% of what their network uses: the radius shrinks and ${plural(p.count, 'building', 'buildings')} farthest from the pipes ${p.count === 1 ? 'goes' : 'go'} dry. Build another pump or tower on that network.`;
+    case 'pump_polluted':
+      return `The pumps of ${plural(p.count, "a building's", "these buildings'")} pipes stand in water polluted above ${BALANCE.waterPollution.pumpStopsAbove} and pump nothing. A water treatment plant cleans the water around it; or move the pumps away from plants and industry.`;
+    case 'pipe_broken':
+      return `A broken pipe cuts ${plural(p.count, 'building', 'buildings')} off from the pumps. Water funding above 90% repairs every broken pipe at the month's end; the pipe tool relays it now.`;
     case 'density_limit':
       return `${plural(d.low ?? 0, 'building', 'buildings')} on low and ${formatCount(d.medium ?? 0)} on medium density stand at the top stage they allow, with demand to grow and the power and water their next stage needs.`;
   }

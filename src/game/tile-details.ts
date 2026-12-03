@@ -5,7 +5,17 @@
 // and when it can be dezoned, and the desirability breakdown — all from core/sim/diagnostics.ts and the
 // helpers growth itself uses. Plain data built from the GameState, DOM-free.
 
-import { placeableSpec } from '../core/config/civic.ts';
+import { demolitionCost } from '../core/rules/cmd-bulldoze.ts';
+import { kindStrikeFactor } from '../core/sim/funding.ts';
+import { gridOf } from '../core/sim/power-grid.ts';
+import { producedBy } from '../core/sim/resources.ts';
+import { waterNetworkOf } from '../core/sim/water-grid.ts';
+import { footprintWaterPollution } from '../core/sim/water-pollution.ts';
+import { wearStageOf, wornOut } from '../core/sim/wear.ts';
+import { powerDiagnosis, waterDiagnosis, type NetworkDiagnosis } from '../core/sim/network-diagnosis.ts';
+import { joinedGrid, sourceGrids } from '../core/sim/power-grid.ts';
+import { footprintWater, waterFieldOf } from '../core/sim/water-grid.ts';
+import { catalogSpec, placeableSpec, producesFor } from '../core/config/civic.ts';
 import type { FacilityStatus, WasteMassReport } from '../core/contracts.ts';
 import { HIGHWAY_NET } from '../core/rules/roads.ts';
 import {
@@ -61,7 +71,7 @@ import {
 import { getBuildingAt, stageKeyOf, type Building } from '../core/world/buildings.ts';
 import { buildingFundingView, type BuildingFundingView } from './ui-management.ts';
 import { streetWasteAt } from '../core/world/waste-store.ts';
-import { idx, inBounds } from '../core/world/world.ts';
+import { idx, inBounds, PipeCode, PowerLineCode } from '../core/world/world.ts';
 
 export interface UtilityOutput {
   resource: 'power' | 'water';
@@ -118,6 +128,8 @@ export interface BuildingDetails {
    * network, aging speed and years left; `null` for kinds without a life.
    */
   wear: WearInfo | null;
+  /** Plants, water buildings and the waste-to-energy plant: the station window's figures (P4-07); `null` for other kinds. */
+  station: StationDetails | null;
   /** R/C/I: services, indicators, backlog and density (P2-11); `null` for other kinds. */
   zoneInfo: ZoneDiagnostics | null;
   /** Service buildings and waste plants: status, funding, capacity and load (P2-11). */
@@ -161,6 +173,66 @@ export interface DesirabilityBreakdown {
   layer: number;
 }
 
+/** What the station window shows of a plant or water building beyond its output and condition (P4-07). */
+export interface StationDetails {
+  /** The grid (power plants, the waste-to-energy plant) or water network (water buildings) it serves: supply and use. */
+  network: { resource: 'power' | 'water'; supply: number; demand: number } | null;
+  /** Its department strikes (P4-05): it works at 20 %. */
+  strike: boolean;
+  /** Water pumps and towers: the water pollution under it (the most on its footprint) and whether it stops them (> 512). */
+  pollution: number | null;
+  polluted: boolean;
+  /**
+   * How to replace it (answer B2 "б": bulldoze and build a new one, no single button): shown for a ruin, one at the end
+   * of its life or below 10 % condition — the demolition price of the kind and the price of a new one.
+   */
+  replace: { demolish: number; build: number } | null;
+}
+
+/** The station window's figures of `b` (see `StationDetails`); `null` for a kind that is neither a producer nor has a life. */
+function stationDetails(state: GameState, b: Building): StationDetails | null {
+  const spec = catalogSpec(b.kind);
+  if (!spec) return null;
+  const makes = producedBy(b);
+  if (makes === null && spec.life === null) return null;
+  const { world } = state;
+  const resource: 'power' | 'water' = makes ?? (spec.department === 'water' ? 'water' : 'power');
+  let network: StationDetails['network'] = null;
+  if (resource === 'power') {
+    const g = state.stats.powerGrids[gridOf(state, b) - 1];
+    if (g) network = { resource, supply: g.supply, demand: g.demand };
+  } else {
+    const n = waterNetworkOf(state, b);
+    const g = n > 0 ? state.stats.waterGrids[n - 1] : undefined;
+    if (g) network = { resource, supply: g.supply, demand: g.demand };
+  }
+  const pumps = producesFor(b.kind) === 'water';
+  const field = pumps ? waterPollutionField(state) : null;
+  const ended = b.state === 'abandoned' || wornOut(b) || (spec.life !== null && wearStageOf(b) === 2);
+  return {
+    network,
+    strike: b.state === 'active' && kindStrikeFactor(state, b.kind) < 1,
+    pollution: field ? Math.round(footprintWaterPollution(field, world.width, b)) : null,
+    polluted: field !== null && pumpPolluted(field, world.width, b),
+    replace: ended ? { demolish: demolitionCost(b), build: spec.cost } : null,
+  };
+}
+
+/** The tile in the networks (P4-07): its grid and water network, why it lacks either, the pipe under it. */
+export interface TileNetworks {
+  /** The power grid it belongs to (a conductor's own, else the grids in reach): what its plants make and use. */
+  grid: { supply: number; demand: number } | null;
+  /** The water network that waters it (nearest within reach) and how far its pipes are, in tiles. */
+  water: { supply: number; demand: number; distance: number } | null;
+  /** Why it has no power / water (`network-diagnosis.ts`); `null` when it has it or needs none (bare land, roads). */
+  powerCause: NetworkDiagnosis | null;
+  waterCause: NetworkDiagnosis | null;
+  /** A pipe under the tile, whole or broken (P4-05). */
+  pipe: 'pipe' | 'broken' | null;
+  /** A power line on the tile. */
+  powerLine: boolean;
+}
+
 export interface TileDetails {
   x: number;
   y: number;
@@ -191,6 +263,32 @@ export interface TileDetails {
   building: BuildingDetails | null;
   /** Why the tile does not develop; `null` on utilities, civic buildings and landfills (they never grow). */
   growth: TileGrowth | null;
+  /** Power and water of the tile in their networks (P4-07). */
+  networks: TileNetworks;
+}
+
+/** The tile's networks (see `TileNetworks`); causes only where something needs power or water (a lot or a building that draws). */
+export function tileNetworks(state: GameState, x: number, y: number): TileNetworks {
+  const { world } = state;
+  const i = idx(world, x, y);
+  const building = getBuildingAt(state, x, y);
+  const at = building ?? { x, y, w: 1, h: 1 };
+  const grids = sourceGrids(state, at);
+  const grid = grids.length > 0 ? joinedGrid(state, grids) : null;
+  const w = footprintWater(world, waterFieldOf(state), at);
+  const net = w.network > 0 ? state.stats.waterGrids[w.network - 1] : undefined;
+  const needs = building
+    ? building.state === 'active' && (consumptionOf(building, 'power') > 0 || consumptionOf(building, 'water') > 0)
+    : isRciZone(world.zone[i] ?? 0) && world.road[i] === RoadType.None;
+  const needsWater = building ? consumptionOf(building, 'water') > 0 : needs;
+  return {
+    grid: grid ? { supply: grid.supply, demand: grid.demand } : null,
+    water: net ? { supply: net.supply, demand: net.demand, distance: w.dist } : null,
+    powerCause: needs ? powerDiagnosis(state, at) : null,
+    waterCause: needsWater ? waterDiagnosis(state, at) : null,
+    pipe: world.pipe[i] === PipeCode.Pipe ? 'pipe' : world.pipe[i] === PipeCode.Broken ? 'broken' : null,
+    powerLine: world.powerLine[i] === PowerLineCode.Line,
+  };
 }
 
 /** What the details read besides the state: the moment's allocation and the last waste report. */
@@ -274,6 +372,7 @@ function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsC
     troubleMonths: b.troubleMonths,
     abandonCause: b.abandonCause,
     wear: wearInfo(state, b),
+    station: stationDetails(state, b),
     zoneInfo,
     facility,
     park,
@@ -319,5 +418,6 @@ export function describeTile(state: GameState, x: number, y: number, context: De
     building: building ? describeBuilding(state, building, ctx, context.wasteReport ?? null) : null,
     // Only R/C/I lots grow; utilities, civic buildings and landfills have no development blockers.
     growth: (building && !isZoneKey(building.kind)) || zoneCode === ZoneType.Landfill ? null : describeGrowth(state, x, y, breakdown?.terms ?? null),
+    networks: tileNetworks(state, x, y),
   };
 }

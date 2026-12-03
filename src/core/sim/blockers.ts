@@ -8,6 +8,7 @@
 // the conditions of the step, orders them (what to fix first) and refines `no_road_access` into
 // `road_not_connected`. Diagnostics only: the simulation still stops at the density (proto-2 §1).
 
+import { powerDiagnosis, waterDiagnosis, type NetworkDiagnosis } from './network-diagnosis.ts';
 import { BALANCE } from '../config/balance.ts';
 import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { GameState } from '../state.ts';
@@ -72,6 +73,11 @@ export interface Blocker {
    * working power plant: nobody moves in beyond a few hundred residents (`noPowerCap`, D-43).
    */
   noPower?: true;
+  /**
+   * `no_power`, `power_shortage`, `no_water`, `water_shortage`: why in the networks (P4-07, network-diagnosis.ts), when
+   * the tile has none now; absent when it has the resource but not enough of it to spare for the step.
+   */
+  network?: NetworkDiagnosis;
 }
 
 /** The step a tile's checklist is about: a first building on the lot, stage 2 or 3, a 2×2 merge. */
@@ -79,8 +85,8 @@ export type GrowthStep = 'lot' | 2 | 3 | 'big';
 
 /**
  * The conditions of a growth step in the order the checklist lists them — the order to fix them: four
- * partners of a merge (nothing else matters without them), a road to the highway (power and water come
- * along roads), power and water (one plant serves the whole city; a denser zone is no use without them),
+ * partners of a merge (nothing else matters without them), a road to the highway, power and water (through power
+ * lines, buildings and zones, and pipes, since proto-4; a denser zone is no use without them),
  * the density, then the city around — demand, desirability — and last age, which only takes time.
  */
 export const GROWTH_CHECKS = ['partners', 'road', 'power', 'water', 'density', 'demand', 'desirability', 'age'] as const;
@@ -165,12 +171,23 @@ export function unconnectedRoadNear(world: World, rect: TileRect): boolean {
   return false;
 }
 
-/** `no_road_access` → `road_not_connected` when the road nearby exists but does not reach the highway. */
+/**
+ * `no_road_access` → `road_not_connected` when the road nearby exists but does not reach the highway; power and water
+ * get the cause in the networks (`network`, P4-07): no line in reach, a grid without a plant, a blackout; no pipe in
+ * reach, a shrunk radius, a polluted pump, a broken pipe.
+ */
 function refine(state: GameState, block: GrowthBlock, rect: TileRect): Blocker {
   const out: Blocker = { code: block.code };
   if (block.code === 'no_road_access' && unconnectedRoadNear(state.world, rect)) out.code = 'road_not_connected';
   if (block.value !== undefined) out.value = block.value;
   if (block.required !== undefined) out.required = block.required;
+  if (block.code === 'no_power' || block.code === 'power_shortage') {
+    const d = powerDiagnosis(state, rect);
+    if (d) out.network = d;
+  } else if (block.code === 'no_water' || block.code === 'water_shortage') {
+    const d = waterDiagnosis(state, rect);
+    if (d) out.network = d;
+  }
   return out;
 }
 

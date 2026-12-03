@@ -122,6 +122,14 @@
             {t.strikeUntil(formatMonthYear(dateOf(d.strike.untilTick)))}
           </p>
         {/if}
+        {#if d.department === 'power' || d.department === 'water'}
+          <!-- The networks at this level (P4-05, P4-07): sparks and bursts below 50 %, repairs above 90 %. -->
+          {@const risk = t.networkRisk(d.department, level)}
+          <p class={level < BALANCE.incidents.spark.below ? 'bad' : 'muted'} data-testid={`funding-risk-${d.department}`}>{risk}</p>
+        {/if}
+        {#if !d.strike && d.buildings > 0 && level < 100 && t.strikeChance(d.department, level) !== null}
+          <p class="muted" data-testid={`funding-strike-chance-${d.department}`}>{t.strikeChance(d.department, level)}</p>
+        {/if}
         {#if d.department === 'parks' && d.buildings > 0 && level < BALANCE.parks.neglectedBelow}
           <p class="warn" data-testid="funding-run-down">{t.runDown}</p>
         {/if}

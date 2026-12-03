@@ -11,6 +11,7 @@
   import InfoFunding from './InfoFunding.svelte';
   import InfoLandfill from './InfoLandfill.svelte';
   import InfoSection from './InfoSection.svelte';
+  import InfoStation from './InfoStation.svelte';
   import InfoZone from './InfoZone.svelte';
 
   let { tile }: { tile: TileDetails } = $props();
@@ -121,6 +122,7 @@
         {/if}
       </dl>
       <!-- A ruin (P4-03) does not work, take funding or cost upkeep: only its note says what to do. -->
+      {#if b.station}<InfoStation building={b} />{/if}
       {#if b.class === 'civic' && b.state !== 'abandoned'}<InfoFacility building={b} />{/if}
       {#if b.funding && b.state !== 'abandoned'}<InfoFunding building={{ ...b, funding: b.funding }} />{/if}
     </section>
@@ -153,6 +155,14 @@
         <span class="uses num" data-testid="info-uses">{t.uses}: {t.use(b.powerUse, b.waterUse)}</span>
       {/if}
     </div>
+    <ul class="networks" data-testid="info-networks">
+      <li class="num" data-testid="info-grid">{t.gridLine(tile.networks.grid)}</li>
+      {#if tile.networks.powerCause}<li class="bad" data-testid="info-power-cause">{t.cause(tile.networks.powerCause)}</li>{/if}
+      <li class="num" data-testid="info-water-network">{t.waterLine(tile.networks.water)}</li>
+      {#if tile.networks.waterCause}<li class="bad" data-testid="info-water-cause">{t.cause(tile.networks.waterCause)}</li>{/if}
+      {#if tile.networks.pipe}<li class={tile.networks.pipe === 'broken' ? 'bad' : ''} data-testid="info-pipe">{t.pipeUnder(tile.networks.pipe)}</li>{/if}
+      {#if tile.networks.powerLine}<li data-testid="info-line">{t.lineHere}</li>{/if}
+    </ul>
     <div class="meter" data-testid="info-desirability">
       <span>{t.desirability}</span>
       <span class="track"><span class="fill good-fill" style:width={`${tile.desirability}%`}></span></span>
@@ -190,6 +200,18 @@
 
   .warn {
     color: var(--hud-warn);
+  }
+
+  .networks {
+    margin: 4px 0 6px;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+    color: var(--hud-muted);
+  }
+
+  .networks li + li {
+    margin-top: 2px;
   }
 
   .sub {
