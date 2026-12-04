@@ -143,9 +143,9 @@ function spawnShowcase(): boolean[] {
   let x = 21;
   for (const kind of ['R', 'C', 'I'] as const) {
     for (const level of [1, 2, 3] as const) {
-      ok.push(city.debugSpawn({ kind, x, y: 24, level }).ok);
-      ok.push(city.debugSpawn({ kind, x, y: 26, level, state: 'abandoned' }).ok);
-      ok.push(city.debugSpawn({ kind, x, y: 30, level, state: 'construction' }).ok);
+      ok.push(city.debugSpawn({ kind, x, y: 24, stage: level }).ok);
+      ok.push(city.debugSpawn({ kind, x, y: 26, stage: level, state: 'abandoned' }).ok);
+      ok.push(city.debugSpawn({ kind, x, y: 30, stage: level, state: 'construction' }).ok);
       x++;
     }
   }

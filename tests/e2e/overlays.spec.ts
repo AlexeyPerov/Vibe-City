@@ -39,10 +39,10 @@ async function town(page: Page): Promise<void> {
       c.dispatch({ type: 'zone', rect: { x: 25, y: 34, w: 3, h: 5 }, zone: 'I' }).ok,
       c.dispatch({ type: 'placeBuilding', kind: 'coal_plant', x: 22, y: 35 }).ok, // x 22–25, y 35–38: by the highway
     ];
-    for (let y = 30; y < 39; y++) results.push(c.debugSpawn({ kind: 'R', x: 30, y, level: 1 }).ok);
-    for (let y = 34; y < 39; y++) results.push(c.debugSpawn({ kind: 'R', x: 29, y, level: 1 }).ok);
-    for (let y = 34; y < 39; y++) results.push(c.debugSpawn({ kind: 'I', x: 26, y, level: 2 }).ok);
-    results.push(c.debugSpawn({ kind: 'C', x: 27, y: 31, level: 1 }).ok);
+    for (let y = 30; y < 39; y++) results.push(c.debugSpawn({ kind: 'R', x: 30, y, stage: 1 }).ok);
+    for (let y = 34; y < 39; y++) results.push(c.debugSpawn({ kind: 'R', x: 29, y, stage: 1 }).ok);
+    for (let y = 34; y < 39; y++) results.push(c.debugSpawn({ kind: 'I', x: 26, y, stage: 2 }).ok);
+    results.push(c.debugSpawn({ kind: 'C', x: 27, y: 31, stage: 1 }).ok);
     c.step(30); // fields and demand of the first month
     return results;
   });

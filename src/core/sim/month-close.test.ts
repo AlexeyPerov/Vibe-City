@@ -37,7 +37,7 @@ function town(): GameState {
   stampPlant(state);
   stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
   stampPlaceable(state, 'primary_school', 2, ROW);
-  for (let x = 4; x <= 16; x++) stampBuilding(state, { kind: 'R', x, y: ROW, level: 2 });
+  for (let x = 4; x <= 16; x++) stampBuilding(state, { kind: 'R', x, y: ROW, stage: 2 });
   for (let x = 4; x <= 10; x++) stampBuilding(state, { kind: 'C', x, y: ROW + 1 });
   wire(state); // P4-01, P4-02: power lines and pipes, not the roads
   return state;
@@ -150,7 +150,7 @@ describe('the order of the proto-3 close (ARCHITECTURE proto-3 §5, P3-11)', () 
     stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     const clinic = stampPlaceable(state, 'clinic', 0, ROW);
-    for (let x = 2; x < 26; x++) for (let y = ROW; y < ROW + 3; y++) stampBuilding(state, { kind: 'R', x, y, level: 3 });
+    for (let x = 2; x < 26; x++) for (let y = ROW; y < ROW + 3; y++) stampBuilding(state, { kind: 'R', x, y, stage: 3 });
     stampPlaceable(state, 'fire_station', 0, ROW + 3);
     wire(state); // P4-01, P4-02: power lines and pipes, not the roads
     run(state, { type: 'setFunding', department: 'fire', level: 50 }); // a 10 % chance a month (AP-04)
@@ -314,7 +314,7 @@ describe('growth carries indicators and waste (P2-D19, P2-D20)', () => {
       [10, ROW + 1, 60, 70, 0],
       [11, ROW + 1, 40, 90, 7],
     ].map(([x, y, health, education, waste]) =>
-      stampBuilding(state, { kind: 'R', x: x!, y: y!, level: 3, health, education, waste }),
+      stampBuilding(state, { kind: 'R', x: x!, y: y!, stage: 3, health, education, waste }),
     ) as ZoneBuilding[];
     const mass = totalStoredMass(state.buildings, state.waste);
     const big = mergeBuildings(state, ctx, parts, 10, ROW, { power: 0, water: 0 });

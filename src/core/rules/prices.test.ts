@@ -248,9 +248,9 @@ describe('demolition SC4 does not price: as in proto-2 (AP-14)', () => {
     world.tree[idx(world, 7, 8)] = 2;
     expect(charged(state, { type: 'bulldoze', rect: { x: 3, y: 8, w: 5, h: 1 } })).toBe(2 * 5 + 2 * 5);
 
-    const house = stampBuilding(state, { kind: 'R', x: 10, y: 10, level: 2 });
-    const tower = stampBuilding(state, { kind: 'C', x: 12, y: 10, w: 2, h: 2, level: 3 });
-    const ruin = stampBuilding(state, { kind: 'I', x: 15, y: 10, w: 2, h: 2, level: 3, state: 'abandoned' });
+    const house = stampBuilding(state, { kind: 'R', x: 10, y: 10, stage: 2 });
+    const tower = stampBuilding(state, { kind: 'C', x: 12, y: 10, w: 2, h: 2, stage: 3 });
+    const ruin = stampBuilding(state, { kind: 'I', x: 15, y: 10, w: 2, h: 2, stage: 3, state: 'abandoned' });
     expect([house, tower, ruin].map(demolitionCost)).toEqual([20, 120, 20]);
     expect(charged(state, { type: 'bulldoze', rect: { x: 10, y: 10, w: 7, h: 1 } })).toBe(20 + 120 + 20);
     expect(state.buildings).toEqual([]);

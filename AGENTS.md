@@ -8,7 +8,7 @@ it, content our own). Player and contributor docs: [`README.md`](README.md) and 
 
 - **Plans and design documents live in `specs/`, which is local only** (in `.gitignore`, not in clones or
   worktrees). The SimCity 4 reference (numbers with sources) is in `specs/reference-sc-4/`. Stages:
-  `specs/first-proto/`, `specs/proto-2/`, `specs/proto-3/`, `specs/proto-4/`.
+  `specs/first-proto/`, `specs/proto-2/`, `specs/proto-3/`, `specs/proto-4/`, `specs/proto-5/`.
 - **Proto-3 (SimCity 4 economy and services) is done:** P3-00…P3-18, accepted on the K01–K22 table in
   `specs/proto-3/tasks/P3-18-acceptance.md`, with two points open for the user (a human playtest, FPS on
   the target hardware class). Its `README.md`, `PLAN.md`, `ARCHITECTURE.md`, `GAME_DESIGN.md` and
@@ -21,8 +21,15 @@ it, content our own). Player and contributor docs: [`README.md`](README.md) and 
   and the treatment plant; sparks, pipe bursts, sinkholes and utility strikes below 50 % funding. Its `README.md`,
   `PLAN.md`, `ARCHITECTURE.md`, `GAME_DESIGN.md` (§15: the balance report) and `DECISIONS.md` describe the rules the
   code follows now; the user's answers to its five questions are in DECISIONS P4-D02.
-- **Next: proto-5 (population)** — not planned yet: wealth levels, more building stages, land value, education and
-  health by age (README roadmap). Start it only when the user asks.
+- **Proto-5 (wealth and land) is in progress** — planned on 2026-12-03 in `specs/proto-5/`: 12 developer types, lots
+  and 8 stages, stage thresholds by own-type population, demand caps and SimNation at the map edge, land value, terrain
+  and water with bridges, 12 tax rates (tasks P5-00…P5-10). The user's answers are in DECISIONS P5-D01 (start) and
+  P5-D05 (plan questions, 2026-12-04: the set closest to SC4). **P5-00 is done** (2026-12-04): save format v5 — the
+  `elevation` layer, `GameState.map` (terrain preset, water level), `Building.stage` (was `level`), `developer` (the
+  bridge types R2 / Cs2 / IM until P5-03) and `facing`; the numbers in `src/core/config/balance-proto5.ts`; growth still
+  follows proto-4's rules (P5-D17, P5-D18). The former population stage is split: proto-6 is people (EQ/HQ by age, crime
+  and jails), traffic is now proto-7 and the mayor proto-8 (`specs/proto-3/ROADMAP.md`). Start the next task (P5-01,
+  terrain and water) only when the user asks.
 - Start a new stage or implement a stage task only when the user explicitly asks for it.
 - Without `specs/`, the code, its tests and `docs/` are the source of truth.
 

@@ -39,7 +39,7 @@ function city(): GameState {
   civic(state, 'plaza', 9, ROW);
   civic(state, 'recycling_center', 0, HIGHWAY_ROW - 2); // 3×2 above the highway
   civic(state, 'waste_to_energy', 3, HIGHWAY_ROW - 4); // 4×4: tiles 3..6, 0..3
-  for (let x = 13; x < 20; x++) stampBuilding(state, { kind: 'R', x, y: ROW, level: 2 });
+  for (let x = 13; x < 20; x++) stampBuilding(state, { kind: 'R', x, y: ROW, stage: 2 });
   recomputeUtilities(state);
   expect(run(state, { type: 'zoneLandfill', rect: { x: 20, y: ROW, w: 4, h: 2 } }).result.ok).toBe(true);
   return state;

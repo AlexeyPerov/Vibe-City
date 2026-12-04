@@ -24,7 +24,7 @@ import { consumptionFactor, consumptionOf, reserveCapacity } from './utilities.t
 const B = BALANCE.buildings;
 
 export function buildingRef(b: ZoneBuilding): BuildingRef {
-  return { id: b.id, kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h, level: b.level };
+  return { id: b.id, kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h, stage: b.stage };
 }
 
 /** Appearance of a new or rebuilt building: a bounded range keeps the mesh cache small (D-36). */
@@ -65,7 +65,7 @@ export function spawnBuilding(state: GameState, ctx: ApplyContext, i: TileIndex,
     y,
     w: 1,
     h: 1,
-    level: 1,
+    stage: 1,
     variant: drawVariant(state),
     state: 'construction',
     readyAt: state.tick + B.constructionDays,
@@ -92,25 +92,25 @@ export function completeConstruction(state: GameState, ctx: ApplyContext, b: Zon
 
 /** One stage up at once, with a new look; the extra consumption is reserved for the rest of the month. */
 export function upgradeBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
-  const from = b.level;
+  const from = b.stage;
   const next = (from + 1) as BuildingLevel;
   for (const r of ['power', 'water'] as const) {
     const factor = consumptionFactor(state, r);
-    const extra = consumptionOf({ ...b, level: next }, r, factor) - consumptionOf(b, r, factor);
+    const extra = consumptionOf({ ...b, stage: next }, r, factor) - consumptionOf(b, r, factor);
     if (extra > 0) reserveCapacity(state, r, extra, b);
   }
   if (b.kind === 'R') {
     Object.assign(b, grownIndicators(b, capacityOf('R', from), capacityOf('R', next)));
   }
-  b.level = next;
+  b.stage = next;
   b.variant = drawVariant(state);
   touch(state, ctx, b, { kind: 'buildingUpgraded', building: buildingRef(b), from });
 }
 
 /** One stage down after `troubleMonthsLimit` months without the requirements; the look is kept. */
 export function downgradeBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
-  const from = b.level;
-  b.level = (from - 1) as BuildingLevel;
+  const from = b.stage;
+  b.stage = (from - 1) as BuildingLevel;
   b.troubleMonths = 0;
   touch(state, ctx, b, { kind: 'buildingDowngraded', building: buildingRef(b), from });
 }
@@ -188,7 +188,7 @@ export function mergeBuildings(
     y,
     w: 2,
     h: 2,
-    level: 3,
+    stage: 3,
     variant: drawVariant(state),
     state: 'construction',
     readyAt: state.tick + B.mergeConstructionDays,

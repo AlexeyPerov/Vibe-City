@@ -47,10 +47,10 @@ describe('save format: round trip', () => {
   it('a new game survives serialize → text → deserialize with the same hash and fields', () => {
     const state = createNewGame({ seed: 123, size: 64, name: 'Fresh', createdAt: '2026-01-01T00:00:00.000Z' });
     const file = serialize(state, SAVED_AT);
-    expect(SAVE_VERSION).toBe(4);
-    expect(file).toMatchObject({ format: 'city-builder-save', version: 4, savedAt: SAVED_AT, name: 'Fresh', state: { version: 4 } });
+    expect(SAVE_VERSION).toBe(5);
+    expect(file).toMatchObject({ format: 'city-builder-save', version: 5, savedAt: SAVED_AT, name: 'Fresh', state: { version: 5 } });
     expect(Object.keys(file.state).sort()).toEqual(
-      ['buildings', 'cooldowns', 'economy', 'flags', 'growth', 'incidents', 'meta', 'nextBuildingId', 'options', 'rng', 'stats', 'tick', 'version', 'waste', 'world'],
+      ['buildings', 'cooldowns', 'economy', 'flags', 'growth', 'incidents', 'map', 'meta', 'nextBuildingId', 'options', 'rng', 'stats', 'tick', 'version', 'waste', 'world'],
     );
     const loaded = deserialize(viaText(file));
     expect(hashState(loaded)).toBe(hashState(state));
@@ -212,7 +212,7 @@ describe('save format: round trip', () => {
     const b = deserialize(file);
     a.economy.taxRates.R = 20;
     a.world.road[5] = 1;
-    a.buildings[0]!.level = 3;
+    a.buildings[0]!.stage = 3;
     expect(b.economy.taxRates.R).not.toBe(20);
     expect(hashState(deserialize(file))).toBe(hashState(b));
   });
@@ -261,8 +261,8 @@ describe('save format: errors', () => {
     expectSaveError(() => deserialize(next), 'future_version', /newer/);
   });
 
-  it('an older version — the first prototype’s v1, proto-2’s v2, proto-3’s v3, anything below 4: outdated_format, no migration (P3-D02, P4-D03)', () => {
-    for (const version of [0, 1, 2, 3]) {
+  it('an older version — the first prototype’s v1, proto-2’s v2, proto-3’s v3, proto-4’s v4, anything below 5: outdated_format, no migration (P3-D02, P5-D04)', () => {
+    for (const version of [0, 1, 2, 3, 4]) {
       expectSaveError(() => deserialize({ ...editable(file), version }), 'outdated_format', new RegExp(`${OUTDATED_MESSAGE}.*version ${version}`));
       // Whatever the state of an old file looks like, the version decides first.
       expectSaveError(() => deserialize({ format: 'city-builder-save', version, state: { version, world: {} } }), 'outdated_format');

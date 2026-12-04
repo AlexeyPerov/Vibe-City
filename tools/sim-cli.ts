@@ -213,7 +213,7 @@ function whySummary(player: Autoplayer): string {
       if (!zone) continue;
       const b = getBuildingAt(state, x, y);
       if (b && (b.x !== x || b.y !== y)) continue;
-      const what = b ? `${zone}${b.w > 1 ? '2x2' : b.level}` : `${zone} lot`;
+      const what = b ? `${zone}${b.w > 1 ? '2x2' : b.stage}` : `${zone} lot`;
       const blockers = getDevelopmentBlockers(state, x, y);
       const key = `${what}: ${blockers.length === 0 ? 'growing' : blockers.map((c) => c.code).join('+')}`;
       counts.set(key, (counts.get(key) ?? 0) + 1);

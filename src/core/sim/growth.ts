@@ -95,11 +95,11 @@ export function evaluateBuilding(state: GameState, ctx: ApplyContext, b: ZoneBui
   b.troubleMonths = failing.length === 0 ? 0 : b.troubleMonths + 1;
   if (failing.length > 0 && b.troubleMonths >= troubleLimit(failing)) {
     // A 2×2 is not downgraded, and stage 1 has no stage below: both are abandoned (D-07).
-    if (!big && b.level > 1) downgradeBuilding(state, ctx, b);
+    if (!big && b.stage > 1) downgradeBuilding(state, ctx, b);
     else abandonBuilding(state, ctx, b);
     return;
   }
-  if (!big && b.level < 3) {
+  if (!big && b.stage < 3) {
     const blocks = canUpgrade(state, b);
     if (blocks.length === 0) {
       if (nextFloat(state.rng) < upgradeChance(state, b.kind)) return upgradeBuilding(state, ctx, b);

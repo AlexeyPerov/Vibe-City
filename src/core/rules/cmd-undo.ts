@@ -106,7 +106,7 @@ export function captureUndo(state: GameState, cmd: Command, validation: Validati
   };
   if (cmd.type === 'setZoneDensity') {
     record.buildings = tiles.map((i) => world.building[i] ?? 0);
-    record.levels = record.buildings.map((id) => (id === 0 ? 0 : (state.buildingIndex.get(id)?.level ?? 0)));
+    record.levels = record.buildings.map((id) => (id === 0 ? 0 : (state.buildingIndex.get(id)?.stage ?? 0)));
   }
   if (cmd.type === 'placeBuilding') {
     // R/C/I buildings it replaces (validation let them through only with `replace`, P2-D53).
@@ -287,7 +287,7 @@ function worldIssues(state: GameState, record: UndoRecord, issues: IssueList): v
       tiles.forEach((i, k) => {
         const was = record.buildings![k]!;
         const id = world.building[i] ?? 0;
-        const grown = id !== was ? id !== 0 : id !== 0 && state.buildingIndex.get(id)?.level !== record.levels![k];
+        const grown = id !== was ? id !== 0 : id !== 0 && state.buildingIndex.get(id)?.stage !== record.levels![k];
         if (grown) issues.tile('undo_built', i);
         else if (id !== was || world.zone[i] !== unpackTile(record.before[k]!).zone || world.density[i] !== code) {
           issues.tile('undo_changed', i);

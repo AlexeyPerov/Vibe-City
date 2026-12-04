@@ -449,14 +449,14 @@ function resourceOfBlock(code: GrowthBlockCode): Resource | null {
  * blocks `waitingOnlyFor` looks for. Cheap, so `canUpgrade` runs only for these (P2-13: ~2 ms on 128×128).
  */
 function nextStageLacks(state: GameState, b: Building): boolean {
-  const next = b.level === 1 ? 2 : 3;
+  const next = b.stage === 1 ? 2 : 3;
   return RESOURCES.some((r) => stageRequires(next, r) && lacksFor(state, b, next, r));
 }
 
 /** The resource is missing on the tile of `b`, or its network (power: its grid) has less to spare than stage `next` adds. */
 function lacksFor(state: GameState, b: Building, next: 2 | 3, r: Resource): boolean {
   if (state.world[r][b.y * state.world.width + b.x] !== 1) return true;
-  return spareCapacity(state, r, b) < extraConsumption([b], { ...b, level: next }, r, consumptionFactor(state, r));
+  return spareCapacity(state, r, b) < extraConsumption([b], { ...b, stage: next }, r, consumptionFactor(state, r));
 }
 
 /**
@@ -532,8 +532,8 @@ function growthHolds(state: GameState): GrowthHolds {
         own.push(r);
       }
     }
-    if (b.w > 1 || b.level >= 3) continue;
-    const next = b.level === 1 ? 2 : 3;
+    if (b.w > 1 || b.stage >= 3) continue;
+    const next = b.stage === 1 ? 2 : 3;
     if (densityBlock(state.world, b, next)) {
       if (state.economy.demand[b.kind] < min) continue;
       const lacking = resourcesForNext(state, b, next);
@@ -542,7 +542,7 @@ function growthHolds(state: GameState): GrowthHolds {
         continue;
       }
       holds.density.add(state, b, 1, 0);
-      if (b.level === 1) holds.low += 1;
+      if (b.stage === 1) holds.low += 1;
       else holds.medium += 1;
     } else if (nextStageLacks(state, b)) {
       // One its own stage lacks already counts as `without` (stage 2 needs water since P3-08).

@@ -18,7 +18,7 @@ function town(): GameState {
 describe('power causes (P4-07)', () => {
   it('none while lit; no plant in the city; a district out of reach with the line a gap needs; a rolling blackout', () => {
     const state = town();
-    const far = stampBuilding(state, { x: 10, y: 24, kind: 'R', level: 1 });
+    const far = stampBuilding(state, { x: 10, y: 24, kind: 'R', stage: 1 });
     recomputeUtilities(state);
     expect(powerDiagnosis(state, far)).toMatchObject({ cause: 'grid_without_plant', reach: 4 });
     stampPlaceable(state, 'coal_plant', 24, HIGHWAY_ROW - 4); // tiles 24..27, 0..3: the house is far away
@@ -33,7 +33,7 @@ describe('power causes (P4-07)', () => {
     // Too many factories for one wind turbine: a rolling blackout.
     const small = town();
     stampPlaceable(small, 'wind_turbine', 6, HIGHWAY_ROW - 2);
-    for (let k = 0; k < 12; k++) stampBuilding(small, { x: 2 + 2 * (k % 6), y: HIGHWAY_ROW + 2 + 2 * Math.floor(k / 6), kind: 'I', level: 3, w: 2, h: 2 });
+    for (let k = 0; k < 12; k++) stampBuilding(small, { x: 2 + 2 * (k % 6), y: HIGHWAY_ROW + 2 + 2 * Math.floor(k / 6), kind: 'I', stage: 3, w: 2, h: 2 });
     wirePower(small);
     const dark = small.buildings.filter((b) => b.kind === 'I' && small.world.power[idx(small.world, b.x, b.y)] !== 1);
     expect(dark.length).toBeGreaterThan(0);
@@ -47,8 +47,8 @@ describe('water causes (P4-07)', () => {
     stampPlaceable(state, 'coal_plant', 24, HIGHWAY_ROW - 4);
     const pump = stampPlaceable(state, 'water_pump', 2, 20);
     for (let x = 3; x < 12; x++) state.world.pipe[idx(state.world, x, 20)] = PipeCode.Pipe;
-    const near = stampBuilding(state, { x: 10, y: 22, kind: 'R', level: 2 });
-    const far = stampBuilding(state, { x: 10, y: 29, kind: 'R', level: 2 }); // 9 rows from the pipe
+    const near = stampBuilding(state, { x: 10, y: 22, kind: 'R', stage: 2 });
+    const far = stampBuilding(state, { x: 10, y: 29, kind: 'R', stage: 2 }); // 9 rows from the pipe
     wirePower(state);
     expect(waterDiagnosis(state, near)).toBeNull();
     expect(waterDiagnosis(state, far)).toMatchObject({ cause: 'no_pipe_reach', distance: 9, reach: 6 });
@@ -65,7 +65,7 @@ describe('water causes (P4-07)', () => {
     stampPlaceable(dirty, 'waste_to_energy', 11, 11);
     const p = stampPlaceable(dirty, 'water_pump', 10, 10);
     for (let y = 15; y < 22; y++) dirty.world.pipe[idx(dirty.world, 10, y)] = PipeCode.Pipe;
-    const home = stampBuilding(dirty, { x: 11, y: 20, kind: 'R', level: 2 });
+    const home = stampBuilding(dirty, { x: 11, y: 20, kind: 'R', stage: 2 });
     wirePower(dirty);
     dirty.world.pipe[idx(dirty.world, 10, 11)] = PipeCode.Pipe; // join the pump to the pipe below the plants
     for (let y = 12; y < 15; y++) dirty.world.pipe[idx(dirty.world, 10, y)] = PipeCode.Pipe;
@@ -78,7 +78,7 @@ describe('water causes (P4-07)', () => {
     const state = town();
     stampPlaceable(state, 'coal_plant', 24, HIGHWAY_ROW - 4);
     stampPlaceable(state, 'water_pump', 26, HIGHWAY_ROW + 1);
-    for (let y = 22; y < 26; y++) stampBuilding(state, { x: 4, y, kind: 'R', level: 2 });
+    for (let y = 22; y < 26; y++) stampBuilding(state, { x: 4, y, kind: 'R', stage: 2 });
     recomputeUtilities(state);
     run(state, { type: 'setTaxRate', zone: 'R', rate: 9 });
     const list = cityProblems(state, diagnosticsContext(state));
@@ -99,7 +99,7 @@ describe('line and pipe previews (P4-07)', () => {
     const state = town();
     stampPlaceable(state, 'coal_plant', 24, HIGHWAY_ROW - 4); // tiles 24..27, 0..3
     for (let y = 20; y < 23; y++) for (let x = 2; x < 6; x++) state.world.zone[idx(state.world, x, y)] = 1; // R lots
-    stampBuilding(state, { x: 2, y: 20, kind: 'R', level: 1 });
+    stampBuilding(state, { x: 2, y: 20, kind: 'R', stage: 1 });
     recomputeUtilities(state);
     // A line from beside the plant down and across to the lots: what `lineRoute` lays.
     const route = lineRoute(state, gridAt(state, idx(state.world, 2, 20)), (g) => (state.stats.powerGrids[g - 1]?.supply ?? 0) > 0)!;
@@ -119,7 +119,7 @@ describe('line and pipe previews (P4-07)', () => {
     const state = town();
     stampPlaceable(state, 'coal_plant', 24, HIGHWAY_ROW - 4);
     stampPlaceable(state, 'water_tower', 2, 20); // 2 400 m³
-    const factories = [4, 8, 12, 16].map((x) => stampBuilding(state, { x, y: 22, kind: 'I', level: 3, w: 2, h: 2 })); // 360 m³ each
+    const factories = [4, 8, 12, 16].map((x) => stampBuilding(state, { x, y: 22, kind: 'I', stage: 3, w: 2, h: 2 })); // 360 m³ each
     wirePower(state);
     const path = Array.from({ length: 16 }, (_, k) => idx(state.world, 3 + k, 20));
     const o = pipeOutlook(state, path, path.length);
@@ -130,7 +130,7 @@ describe('line and pipe previews (P4-07)', () => {
     expect(o.watered).toBe(dryBefore);
     expect(o.dry).toBe(0);
     // Twelve more factories on the same pipe: the tower cannot water them all.
-    for (let k = 0; k < 6; k++) stampBuilding(state, { x: 4 + 2 * k, y: 17, kind: 'I', level: 3, w: 2, h: 2 });
+    for (let k = 0; k < 6; k++) stampBuilding(state, { x: 4 + 2 * k, y: 17, kind: 'I', stage: 3, w: 2, h: 2 });
     wirePower(state);
     const more = pipeOutlook(state, path, path.length);
     expect(more.dry).toBeGreaterThan(0);

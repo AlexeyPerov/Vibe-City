@@ -29,9 +29,9 @@ test('every kind, stage and state is drawn; one changed building rebuilds one ch
     let x = 21;
     for (const kind of ['R', 'C', 'I'] as const) {
       for (const level of [1, 2, 3] as const) {
-        ok.push(city.debugSpawn({ kind, x, y: 24, level }).ok);
-        ok.push(city.debugSpawn({ kind, x, y: 26, level, state: 'abandoned' }).ok);
-        ok.push(city.debugSpawn({ kind, x, y: 30, level, state: 'construction' }).ok);
+        ok.push(city.debugSpawn({ kind, x, y: 24, stage: level }).ok);
+        ok.push(city.debugSpawn({ kind, x, y: 26, stage: level, state: 'abandoned' }).ok);
+        ok.push(city.debugSpawn({ kind, x, y: 30, stage: level, state: 'construction' }).ok);
         x++;
       }
     }
@@ -59,7 +59,7 @@ test('every kind, stage and state is drawn; one changed building rebuilds one ch
   expect(await page.evaluate(() => window.__city!.dispatch({ type: 'bulldoze', rect: { x: 22, y: 24, w: 1, h: 1 } }).ok)).toBe(true);
   await settle(page);
   expect((await buildingBuilds(page)) - before).toBe(1);
-  expect(await page.evaluate(() => window.__city!.debugSpawn({ kind: 'R', x: 22, y: 24, level: 3 }).ok)).toBe(true);
+  expect(await page.evaluate(() => window.__city!.debugSpawn({ kind: 'R', x: 22, y: 24, stage: 3 }).ok)).toBe(true);
   await settle(page);
   expect((await buildingBuilds(page)) - before).toBe(2);
   expect(await page.evaluate(() => window.__cityDev!.renderer!.effects.spawned)).toBeGreaterThan(30);

@@ -41,7 +41,7 @@ export interface AirSource {
 }
 
 /** What an active R/C/I building of `kind` and stage emits (AP-12); `null` for anything else. */
-export function zoneAirOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>): { strength: number; radius: number } | null {
+export function zoneAirOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>): { strength: number; radius: number } | null {
   if (b.state !== 'active' || !isZoneKey(b.kind)) return null;
   const table = A.zones[b.kind as ZoneKey];
   const stage = stageKeyOf(b);
@@ -52,7 +52,7 @@ export function zoneAirOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'stat
  * What a building emits by itself as of now: an active R/C/I by stage, an active catalog kind its SC4 `air`
  * (a finished park cleans). Waste plants are not here: they emit only while they work (`wastePollutionSources`).
  */
-export function buildingAirOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>): { strength: number; radius: number } | null {
+export function buildingAirOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>): { strength: number; radius: number } | null {
   if (b.state !== 'active') return null;
   if (isZoneKey(b.kind)) return zoneAirOf(b);
   const spec = catalogSpec(b.kind);

@@ -6,6 +6,8 @@ import type {
   BuildingState,
   CivicKind,
   Department,
+  Developer,
+  Facing,
   OrdinanceId,
   PlaceableKind,
   TileCoord,
@@ -101,7 +103,11 @@ export type Command =
       kind: BuildingKind;
       x: number;
       y: number;
-      level?: BuildingLevel;
+      stage?: BuildingLevel;
+      /** Proto-5 (P5-00): a developer type of the zone (default: the zone's bridge type, DECISIONS P5-D17). */
+      developer?: Developer;
+      /** Proto-5 (P5-00): the side facing the road, 0..3 (default 0). */
+      facing?: Facing;
       /** Zone buildings: 1 or 2 (a merged 2×2); a utility's must match its catalog size. */
       w?: number;
       state?: BuildingState;

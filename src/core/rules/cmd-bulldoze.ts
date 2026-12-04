@@ -25,13 +25,13 @@ import type { ApplyContext, CommandHandler } from './registry.ts';
  * Demolition price of a building (GAME_DESIGN proto-3 §1): placed kinds (utilities, civic) — the SC4
  * `demolish` of their catalog record; R/C/I by stage and footprint, as in proto-2 (AP-14).
  */
-export function demolitionCost(b: Pick<Building, 'kind' | 'level' | 'state' | 'w' | 'h'>): number {
+export function demolitionCost(b: Pick<Building, 'kind' | 'stage' | 'state' | 'w' | 'h'>): number {
   const { demolish } = BALANCE.money;
   const tiles = b.w * b.h;
   const placed = catalogSpec(b.kind);
   if (placed) return placed.demolishCost;
   if (b.state === 'abandoned') return demolish.abandonedPerTile * tiles;
-  return demolish.buildingPerLevelTile * b.level * tiles;
+  return demolish.buildingPerLevelTile * b.stage * tiles;
 }
 
 export const bulldoze: CommandHandler<CommandOf<'bulldoze'>> = {

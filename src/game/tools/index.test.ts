@@ -466,7 +466,7 @@ describe('ToolController', () => {
     const { state } = t.session;
     t.session.dispatch({ type: 'zone', rect: { x: 10, y: 10, w: 2, h: 2 }, zone: 'R' });
     stampBuilding(state, { x: 10, y: 10 });
-    stampBuilding(state, { x: 11, y: 11, level: 2 });
+    stampBuilding(state, { x: 11, y: 11, stage: 2 });
     t.press('KeyE'); // education: the primary school, 2×2 over the four lots
     expect(t.tools.tool).toBe('place-primary_school');
     t.emit('tileHover', pointer(10, 10));
@@ -532,7 +532,7 @@ describe('ToolController', () => {
   it('the density brush paints the chosen density over a built lot; its preview names the change', () => {
     const t = setup();
     t.session.dispatch({ type: 'zone', zone: 'R', rect: { x: 2, y: 8, w: 3, h: 1 }, density: 'high' });
-    stampBuilding(t.session.state, { x: 3, y: 8, level: 3 });
+    stampBuilding(t.session.state, { x: 3, y: 8, stage: 3 });
     t.tools.select('density');
     t.dragTo(2, 8, 4, 8);
     t.frame();
@@ -543,7 +543,7 @@ describe('ToolController', () => {
     t.emit('tileUp', pointer(4, 8));
     expect(before - t.session.state.economy.funds).toBe(p.result.cost);
     expect(t.session.state.world.density[at(3, 8)]).toBe(DensityCode.low);
-    expect(t.session.state.buildings.at(-1)).toMatchObject({ x: 3, y: 8, level: 3 });
+    expect(t.session.state.buildings.at(-1)).toMatchObject({ x: 3, y: 8, stage: 3 });
   });
 
   it('dispose unbinds keys and clears the view', () => {

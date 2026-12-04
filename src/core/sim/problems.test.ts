@@ -240,9 +240,9 @@ describe('cityProblems (P2-11)', () => {
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
     const plant = stampPlaceable(state, 'coal_plant', 20, 25);
     const pump = stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
-    for (let y = 6; y <= 9; y++) lot(state, 11, y, { level: 2 });
-    for (const y of [10, 11]) lot(state, 11, y, { level: 3 });
-    for (let y = 6; y <= 10; y++) lot(state, 9, y, { level: 1 });
+    for (let y = 6; y <= 9; y++) lot(state, 11, y, { stage: 2 });
+    for (const y of [10, 11]) lot(state, 11, y, { stage: 3 });
+    for (let y = 6; y <= 10; y++) lot(state, 9, y, { stage: 1 });
     setDesirability(state, 60, 9, 6, 1, 5);
     pinDemand(state, { R: 50 });
     state.tick = 13 * 30;
@@ -278,7 +278,7 @@ describe('cityProblems (P2-11)', () => {
     const state = blankGame();
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
     const plant = stampPlant(state);
-    lot(state, 11, 8, { level: 1 });
+    lot(state, 11, 8, { stage: 1 });
     wire(state);
     expect(problems(state).some((p) => p.code === 'utility_not_working')).toBe(false);
     plant.funding = 0;
@@ -313,8 +313,8 @@ describe('cityProblems (P2-11)', () => {
     const state = blankGame();
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
     stampPlant(state);
-    for (let y = 6; y <= 8; y++) lot(state, 11, y, { level: 3 });
-    for (let y = 6; y <= 9; y++) lot(state, 9, y, { level: 2 });
+    for (let y = 6; y <= 8; y++) lot(state, 11, y, { stage: 3 });
+    for (let y = 6; y <= 9; y++) lot(state, 9, y, { stage: 2 });
     setDesirability(state, 60, 9, 6, 1, 4);
     pinDemand(state, { R: 50 });
     state.tick = 13 * 30;
@@ -338,7 +338,7 @@ describe('cityProblems (P2-11)', () => {
     const calm = blankGame();
     roadColumn(calm, 10, HIGHWAY_ROW + 1, 20);
     stampPlant(calm);
-    for (let y = 6; y <= 9; y++) lot(calm, 9, y, { level: 1 });
+    for (let y = 6; y <= 9; y++) lot(calm, 9, y, { stage: 1 });
     setDesirability(calm, 60, 9, 6, 1, 4);
     pinDemand(calm, { R: 50 });
     calm.tick = 13 * 30;
@@ -351,7 +351,7 @@ describe('cityProblems (P2-11)', () => {
     const busy = blankGame();
     roadColumn(busy, 10, HIGHWAY_ROW + 1, 31);
     stampPlant(busy).funding = 10;
-    for (let y = 5; y <= 29; y += 2) for (const x of [8, 11]) lot(busy, x, y, { kind: 'I', level: 3, w: 2, h: 2 });
+    for (let y = 5; y <= 29; y += 2) for (const x of [8, 11]) lot(busy, x, y, { kind: 'I', stage: 3, w: 2, h: 2 });
     wire(busy);
     const report = recomputeUtilities(busy);
     expect(report.power.demand).toBeGreaterThan(report.power.supply);
@@ -371,10 +371,10 @@ describe('cityProblems (P2-11)', () => {
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
     stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
-    lot(state, 11, 8, { level: 1, density: 'low' });
-    lot(state, 11, 9, { level: 2, density: 'medium' });
-    lot(state, 11, 10, { level: 1, density: 'high' });
-    lot(state, 20, 25, { level: 1, density: 'low' }); // no road: "Buildings without a road" is its cause
+    lot(state, 11, 8, { stage: 1, density: 'low' });
+    lot(state, 11, 9, { stage: 2, density: 'medium' });
+    lot(state, 11, 10, { stage: 1, density: 'high' });
+    lot(state, 20, 25, { stage: 1, density: 'low' }); // no road: "Buildings without a road" is its cause
     pinDemand(state, { R: 50 });
     wire(state);
     const list = problems(state);
@@ -392,8 +392,8 @@ describe('cityProblems (P2-11)', () => {
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
     stampPlant(state);
     for (let y = 6; y <= 15; y++) {
-      lot(state, 9, y, { level: 1, density: 'low' });
-      lot(state, 11, y, { kind: 'I', level: 1, density: 'low' });
+      lot(state, 9, y, { stage: 1, density: 'low' });
+      lot(state, 11, y, { kind: 'I', stage: 1, density: 'low' });
     }
     pinDemand(state, { R: 40, I: 30 });
     state.tick = 3 * 30; // young buildings count too: like the density, the cause does not wait for their age
@@ -418,7 +418,7 @@ describe('cityProblems (P2-11)', () => {
     expect(find(list, 'density_limit')).toMatchObject({ count: 20, detail: { low: 20, medium: 0 } });
 
     // Stage 2 on medium: stage 3 needs high density. Its tile without power: it loses its stage ("without").
-    lot(state, 13, 6, { level: 2, density: 'medium' });
+    lot(state, 13, 6, { stage: 2, density: 'medium' });
     wire(state);
     list = problems(state);
     expect(find(list, 'density_limit')).toMatchObject({ count: 21, detail: { low: 20, medium: 1 } });
@@ -532,8 +532,8 @@ describe('police in the city summary (P3-05: a field, no places)', () => {
     const state = blankGame();
     stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
-    const near = lot(state, 4, HIGHWAY_ROW + 1, { level: 3 });
-    const far = lot(state, 29, HIGHWAY_ROW + 1, { level: 3 });
+    const near = lot(state, 4, HIGHWAY_ROW + 1, { stage: 3 });
+    const far = lot(state, 29, HIGHWAY_ROW + 1, { stage: 3 });
     wire(state);
     state.stats.population = 5000;
     return { state, near, far };
@@ -576,8 +576,8 @@ describe('the causes of P3-14: strikes, hotspots without fire cover, blackouts, 
     const state = blankGame();
     stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
-    const near = lot(state, 4, HIGHWAY_ROW + 1, { level: 3 });
-    const far = lot(state, 29, HIGHWAY_ROW + 1, { level: 3 });
+    const near = lot(state, 4, HIGHWAY_ROW + 1, { stage: 3 });
+    const far = lot(state, 29, HIGHWAY_ROW + 1, { stage: 3 });
     wire(state);
     state.stats.population = 5000;
     return { state, near, far };
@@ -677,7 +677,7 @@ describe('the causes of P3-14: strikes, hotspots without fire cover, blackouts, 
     const state = blankGame();
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
     const plant = stampPlant(state);
-    for (let y = HIGHWAY_ROW + 1; y <= 20; y++) for (const x of [9, 11]) lot(state, x, y, { level: 3, kind: 'I' });
+    for (let y = HIGHWAY_ROW + 1; y <= 20; y++) for (const x of [9, 11]) lot(state, x, y, { stage: 3, kind: 'I' });
     wire(state);
     expect(state.stats.powerSupply).toBeGreaterThanOrEqual(state.stats.powerDemand);
     expect(problems(state).find((p) => p.code === 'power_shortage')?.detail.blackout ?? 0).toBe(0);

@@ -57,7 +57,7 @@ function serviceTown(): { state: GameState; houses: Building[]; pump: Building }
   const pump = stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
   civic(state, 'primary_school', 2, ROW);
   civic(state, 'clinic', 2, ROW + 2);
-  const houses = [5, 7, 9, 11].map((x) => stampBuilding(state, { kind: 'R', x, y: ROW, level: 3 }));
+  const houses = [5, 7, 9, 11].map((x) => stampBuilding(state, { kind: 'R', x, y: ROW, stage: 3 }));
   recomputeUtilities(state);
   return { state, houses, pump };
 }
@@ -344,9 +344,9 @@ describe('crime bred by homes (P3-05, GAME_DESIGN proto-3 §10, AP-05, AP-06)', 
   it('next to homes: the mean crime of the homes within 3 tiles, weighted by residents', () => {
     const state = crimeTown();
     const shop = stampBuilding(state, { kind: 'C', x: 10, y: ROW + 4 });
-    const small = stampBuilding(state, { kind: 'R', x: 7, y: ROW + 4, level: 1, education: 0 }); // 3 tiles west
-    const big = stampBuilding(state, { kind: 'R', x: 12, y: ROW + 5, level: 3, education: 50 }); // 2 tiles away
-    stampBuilding(state, { kind: 'R', x: 20, y: ROW + 4, level: 3, education: 100 }); // 10 tiles: not in its district
+    const small = stampBuilding(state, { kind: 'R', x: 7, y: ROW + 4, stage: 1, education: 0 }); // 3 tiles west
+    const big = stampBuilding(state, { kind: 'R', x: 12, y: ROW + 5, stage: 3, education: 50 }); // 2 tiles away
+    stampBuilding(state, { kind: 'R', x: 20, y: ROW + 4, stage: 3, education: 100 }); // 10 tiles: not in its district
     const crime = cityCrime(state);
     const [a, b] = [capacityOf('R', 1), capacityOf('R', 3)];
     const mean = (homeCrime(0, 0) * a + homeCrime(50, 0) * b) / (a + b);
@@ -396,7 +396,7 @@ describe('carrying indicators over (GAME_DESIGN §3.3)', () => {
   });
 
   it('a merge takes the residents-weighted mean of its parts; nothing from nothing', () => {
-    const part = (education: number, health: number) => ({ kind: 'R' as const, level: 3 as const, w: 1 as const, h: 1 as const, education, health });
+    const part = (education: number, health: number) => ({ kind: 'R' as const, stage: 3 as const, w: 1 as const, h: 1 as const, education, health });
     expect(mergedIndicators([part(80, 90), part(60, 70), part(40, 50), part(20, 31)])).toEqual({ education: 50, health: 60 });
     expect(mergedIndicators([part(100, 100), part(100, 100), part(100, 100), part(100, 100)])).toEqual({ education: 100, health: 100 });
     expect(mergedIndicators([])).toEqual(S.neutral);
@@ -412,7 +412,7 @@ describe('police in a closing city: a paired scenario (P3-05, K08)', () => {
     stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     const homes: Building[] = [];
-    for (let x = 2; x < 24; x += 2) homes.push(stampBuilding(state, { kind: 'R', x, y: ROW, level: 2, education: 30 }));
+    for (let x = 2; x < 24; x += 2) homes.push(stampBuilding(state, { kind: 'R', x, y: ROW, stage: 2, education: 30 }));
     if (police) civic(state, 'police_station', 10, ROW + 2);
     recomputeUtilities(state);
     state.stats.unemployment = 0.1;

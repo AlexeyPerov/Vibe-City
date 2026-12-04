@@ -210,7 +210,7 @@ describe('undo of placements over zoned lots and buildings (P2-D53)', () => {
     expect([w, h]).toEqual([3, 2]);
     act(state, { type: 'zone', rect: { x: 10, y: ROW, w: 4, h: 2 }, zone: 'R' });
     stampBuilding(state, { x: 10, y: ROW });
-    stampBuilding(state, { x: 11, y: ROW + 1, level: 2 });
+    stampBuilding(state, { x: 11, y: ROW + 1, stage: 2 });
     stampBuilding(state, { x: 13, y: ROW }); // outside the footprint: stays
     const funds = state.economy.funds;
     const record = act(state, { type: 'placeBuilding', kind: 'police_station', x: 10, y: ROW, replace: true });
@@ -242,7 +242,7 @@ describe('undo of placements over zoned lots and buildings (P2-D53)', () => {
     const state = blankGame({ funds: 50_000 });
     const { world } = state;
     act(state, { type: 'zone', rect: { x: 11, y: ROW, w: 2, h: 2 }, zone: 'R', density: 'high' });
-    stampBuilding(state, { x: 11, y: ROW, w: 2, h: 2, level: 3 });
+    stampBuilding(state, { x: 11, y: ROW, w: 2, h: 2, stage: 3 });
     const { result, undo } = applyCommandRecorded(state, { type: 'placeBuilding', kind: 'primary_school', x: 10, y: ROW, replace: true }, newContext());
     expect(result.affected).toHaveLength(6);
     expect(undo).toMatchObject({ demolished: 1, tiles: [idx(world, 10, ROW), idx(world, 11, ROW), idx(world, 10, ROW + 1), idx(world, 11, ROW + 1)] });
@@ -301,9 +301,9 @@ describe('undo (P2-D52): refused once the month has closed or the world has chan
     const house = stampBuilding(state, { x: 8, y: ROW + 1 });
     const dense = act(state, { type: 'setZoneDensity', rect: { x: 8, y: ROW + 1, w: 2, h: 1 }, density: 'medium' });
     expect(undoCodes(state, dense)).toEqual([]);
-    house.level = 2;
+    house.stage = 2;
     expect(undoCodes(state, dense)).toEqual(['undo_built']);
-    house.level = 1;
+    house.stage = 1;
     stampBuilding(state, { x: 9, y: ROW + 1 }); // the empty lot got a house
     expect(undoCodes(state, dense)).toEqual(['undo_built']);
   });

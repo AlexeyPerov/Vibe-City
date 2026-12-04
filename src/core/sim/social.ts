@@ -344,7 +344,7 @@ export function grownIndicators(current: Indicators, from: number, to: number): 
  * Indicators of a 2×2 that replaces `parts` (a merge): the mean of the parts weighted by their
  * residents; neutral when they house nobody. Whole points; nothing is created from nothing.
  */
-export function mergedIndicators(parts: readonly Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'education' | 'health'>[]): Indicators {
+export function mergedIndicators(parts: readonly Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'education' | 'health'>[]): Indicators {
   let weight = 0;
   let education = 0;
   let health = 0;

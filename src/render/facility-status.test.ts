@@ -84,7 +84,7 @@ describe('overload', () => {
   it('flags a service facility at its limit while consumers in its reach go short', () => {
     const state = poweredTown();
     const school = civic(state, 'primary_school', 2, ROW);
-    for (const x of [4, 6, 8, 10, 12, 14, 16]) stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, level: 3 });
+    for (const x of [4, 6, 8, 10, 12, 14, 16]) stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, stage: 3 });
     wire(state);
     // 280 pupils, the school takes 500 at full funding: enough.
     expect(overloadedServices(state, allocateServices(state)).has(school.id)).toBe(false);
@@ -99,7 +99,7 @@ describe('overload', () => {
     const recycling = civic(state, 'recycling_center', 2, ROW);
     const burner = civic(state, 'waste_to_energy', 6, ROW);
     // 2 640 residents out of road reach (they draw nothing): one centre serves 25 000 of them at 100 %.
-    for (let k = 0; k < 12; k++) stampBuilding(state, { kind: 'R', x: 2 * k, y: 20, w: 2, h: 2, level: 3 });
+    for (let k = 0; k < 12; k++) stampBuilding(state, { kind: 'R', x: 2 * k, y: 20, w: 2, h: 2, stage: 3 });
     expect(overloadedWastePlants(state, null).size).toBe(0);
     const full = report({ burned: 300, incinerationCapacity: 300, unprocessed: 40 });
     expect([...overloadedWastePlants(state, full)]).toEqual([burner.id]);

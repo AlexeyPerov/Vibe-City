@@ -198,7 +198,7 @@ export function placedPollution(kind: PlaceableKind): PollutionSource | null {
   if (burnsWaste(kind)) return BURNER_POLLUTION;
   const spec = placeableSpec(kind);
   if (spec.role === 'waste') return spec.air && spec.air.strength > 0 ? { strength: spec.air.strength, radius: spec.air.radius } : null;
-  const air = buildingAirOf({ kind, level: 1, w: spec.w, h: spec.h, state: 'active' });
+  const air = buildingAirOf({ kind, stage: 1, w: spec.w, h: spec.h, state: 'active' });
   return air && air.strength > 0 ? air : null;
 }
 
@@ -220,7 +220,7 @@ export interface IndustryHarm extends DesirabilityHarm {
  */
 export function industryHarm(state: GameState, lots: readonly TileIndex[], density: ZoneDensity = 'low'): IndustryHarm {
   const stage = BALANCE.density.maxStage[density] as 1 | 2 | 3;
-  const source = zoneAirOf({ kind: 'I', level: stage, w: 1, h: 1, state: 'active' });
+  const source = zoneAirOf({ kind: 'I', stage: stage, w: 1, h: 1, state: 'active' });
   const { width, zone } = state.world;
   const fresh = lots.filter((i) => zone[i] !== ZoneType.I);
   if (!source || fresh.length === 0) return { ...emptyHarm(), stage };

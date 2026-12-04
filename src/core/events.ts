@@ -36,8 +36,8 @@ export interface BuildingRef {
   /** 1×1 or a merged 2×2. */
   w: number;
   h: number;
-  /** Stage after the change. */
-  level: BuildingLevel;
+  /** Stage after the change (proto-5 P5-00: was `level`). */
+  stage: BuildingLevel;
 }
 
 /** Growth of zone buildings (sim/growth.ts): one event per building state transition. */

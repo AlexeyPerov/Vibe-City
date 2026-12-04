@@ -22,7 +22,7 @@ function town(seed: number, level: 1 | 3 = 1): GameState {
   state.incidents.rng = fork(seed, INCIDENT_SALT);
   stampPlant(state);
   for (const y of [HIGHWAY_ROW + 1, HIGHWAY_ROW + 2, HIGHWAY_ROW + 3]) {
-    for (let x = 3; x <= 26; x++) if (state.world.building[y * state.world.width + x] === 0) stampBuilding(state, { kind: 'R', x, y, level });
+    for (let x = 3; x <= 26; x++) if (state.world.building[y * state.world.width + x] === 0) stampBuilding(state, { kind: 'R', x, y, stage: level });
   }
   recomputeUtilities(state);
   return state;
@@ -76,7 +76,7 @@ describe('the incidents step (ARCHITECTURE proto-3 §5 step 6)', () => {
     for (const f of burnt) {
       const b = state.buildingIndex.get(f.buildingId)!;
       expect(b).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
-      lost += capacityOf('R', b.level);
+      lost += capacityOf('R', b.stage);
       expect(f.chance).toBeGreaterThan(0);
     }
     expect(report.populationForTaxes - report.populationEnd).toBe(lost);

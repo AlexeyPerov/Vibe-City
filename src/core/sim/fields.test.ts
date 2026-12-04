@@ -60,7 +60,7 @@ describe('pollution (P3-08: SC4 air from the footprint edge)', () => {
     for (const zone of ['R', 'C', 'I'] as const) {
       for (const level of [1, 2, 3] as const) {
         const state = blankGame({ highwayRow: null });
-        stampBuilding(state, { x: 16, y: 16, kind: zone, level });
+        stampBuilding(state, { x: 16, y: 16, kind: zone, stage: level });
         const strength = A.zones[zone].strength[level];
         const radius = A.zones[zone].radius[level];
         expect(airAt(state, 16, 16), `${zone}${level}`).toBe(strength);
@@ -72,8 +72,8 @@ describe('pollution (P3-08: SC4 air from the footprint edge)', () => {
 
   it('only finished sources count; parks clean the air, the waste plant counts only while it burns', () => {
     const state = blankGame({ highwayRow: null });
-    stampBuilding(state, { x: 5, y: 5, kind: 'I', level: 3, state: 'abandoned' });
-    stampBuilding(state, { x: 15, y: 15, kind: 'I', level: 3, w: 2, h: 2, state: 'construction' });
+    stampBuilding(state, { x: 5, y: 5, kind: 'I', stage: 3, state: 'abandoned' });
+    stampBuilding(state, { x: 15, y: 15, kind: 'I', stage: 3, w: 2, h: 2, state: 'construction' });
     stampPlaceable(state, 'coal_plant', 20, 20, { state: 'construction' });
     stampPlaceable(state, 'wind_turbine', 25, 5);
     stampPlaceable(state, 'waste_to_energy', 2, 25); // no road: it does not work, so it does not burn
@@ -146,7 +146,7 @@ describe('pollution (P3-08: SC4 air from the footprint edge)', () => {
     expect(airField(state)).toBe(first);
     state.world.zone[idx(state.world, 1, 1)] = ZoneType.R; // not a source
     expect(airField(state)).toBe(first);
-    stampBuilding(state, { x: 25, y: 25, kind: 'I', level: 2 });
+    stampBuilding(state, { x: 25, y: 25, kind: 'I', stage: 2 });
     const second = airField(state);
     expect(second).not.toBe(first);
     state.world.tree[idx(state.world, 1, 1)] = 1;
@@ -237,13 +237,13 @@ describe('desirability (P3-08: SC4 terms)', () => {
     const state = blankGame();
     zoneAt(state, 'C', 16, 20);
     const customers = (): number => desirabilityTermsAt(state, 16, 20).customers;
-    stampBuilding(state, { x: 22, y: 20, kind: 'R', level: 3 }); // 45 residents, 6 away
-    stampBuilding(state, { x: 23, y: 20, kind: 'R', level: 3 }); // 7 away
-    stampBuilding(state, { x: 16, y: 26, kind: 'R', level: 3, state: 'abandoned' });
-    stampBuilding(state, { x: 15, y: 26, kind: 'R', level: 3, state: 'construction' });
+    stampBuilding(state, { x: 22, y: 20, kind: 'R', stage: 3 }); // 45 residents, 6 away
+    stampBuilding(state, { x: 23, y: 20, kind: 'R', stage: 3 }); // 7 away
+    stampBuilding(state, { x: 16, y: 26, kind: 'R', stage: 3, state: 'abandoned' });
+    stampBuilding(state, { x: 15, y: 26, kind: 'R', stage: 3, state: 'construction' });
     expect(customers()).toBeCloseTo((24 * 45) / D.customers.full);
-    stampBuilding(state, { x: 9, y: 13, kind: 'R', level: 3, w: 2, h: 2 }); // (10, 14): 6 away, 220 residents
-    stampBuilding(state, { x: 9, y: 26, kind: 'R', level: 3, w: 2, h: 2 });
+    stampBuilding(state, { x: 9, y: 13, kind: 'R', stage: 3, w: 2, h: 2 }); // (10, 14): 6 away, 220 residents
+    stampBuilding(state, { x: 9, y: 26, kind: 'R', stage: 3, w: 2, h: 2 });
     expect(customers()).toBe(24);
     zoneAt(state, 'R', 16, 20);
     expect(desirabilityTermsAt(state, 16, 20).customers).toBe(0);
@@ -252,7 +252,7 @@ describe('desirability (P3-08: SC4 terms)', () => {
   it('the total is the clamped, rounded sum of its terms', () => {
     const state = blankGame();
     stampPlaceable(state, 'coal_plant', 4, 14);
-    stampBuilding(state, { x: 12, y: 14, kind: 'R', level: 2, education: 90, health: 80 });
+    stampBuilding(state, { x: 12, y: 14, kind: 'R', stage: 2, education: 90, health: 80 });
     stampPlaceable(state, 'plaza', 14, HIGHWAY_ROW + 2);
     for (const [x, y] of [[13, 14], [10, 15], [20, 9]] as const) {
       zoneAt(state, 'R', x, y);
@@ -371,7 +371,7 @@ function denseCity(size: number): GameState {
       const free = [0, 1, size, size + 1].every((d) => world.building[y * size + x + d] === 0);
       if (k % 3 !== 0 || !free) continue;
       const status = k % 7 === 0 ? 'abandoned' : 'active';
-      stampBuilding(state, { x, y, kind: bigKinds[(k / 3) % 3]!, level: 3, w: 2, h: 2, state: status });
+      stampBuilding(state, { x, y, kind: bigKinds[(k / 3) % 3]!, stage: 3, w: 2, h: 2, state: status });
     }
   }
   const kinds = ['R', 'R', 'C', 'I'] as const;
@@ -381,7 +381,7 @@ function denseCity(size: number): GameState {
       const i = y * size + x;
       if (world.road[i] !== 0 || world.building[i] !== 0 || (x + y) % 3 === 0) continue;
       stampBuilding(state, {
-        x, y, kind: kinds[n % 4]!, level: ((n % 3) + 1) as 1 | 2 | 3, state: n % 17 === 0 ? 'abandoned' : 'active',
+        x, y, kind: kinds[n % 4]!, stage: ((n % 3) + 1) as 1 | 2 | 3, state: n % 17 === 0 ? 'abandoned' : 'active',
       });
       n += 1;
     }

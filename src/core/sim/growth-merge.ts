@@ -44,7 +44,7 @@ export function squareBuildings(state: GameState, kind: ZoneKey, x: number, y: n
   for (let dy = 0; dy < 2; dy++) {
     for (let dx = 0; dx < 2; dx++) {
       const b = getBuildingAt(state, x + dx, y + dy);
-      if (!b || !isZoneBuilding(b) || b.kind !== kind || b.w !== 1 || b.state !== 'active' || b.level !== 3) return null;
+      if (!b || !isZoneBuilding(b) || b.kind !== kind || b.w !== 1 || b.state !== 'active' || b.stage !== 3) return null;
       if (world.zone[(y + dy) * world.width + x + dx] !== zone) return null;
       parts.push(b);
     }
@@ -85,7 +85,7 @@ export function mergeSquareBlocks(state: GameState, kind: ZoneKey, x: number, y:
   }
   const m = mergeBounds(state, kind, x, y);
   for (const block of [boundBlock('low_desirability', m.desirability), boundBlock('low_demand', m.demand)]) if (block) out.push(block);
-  return checkCapacity(state, parts, { kind, level: 3, x, y, w: 2, h: 2 }, out);
+  return checkCapacity(state, parts, { kind, stage: 3, x, y, w: 2, h: 2 }, out);
 }
 
 /**
@@ -101,7 +101,7 @@ export function checkMergeSquare(state: GameState, kind: ZoneKey, x: number, y: 
 
 /** First square containing the building's tile that may merge (in `mergeSquares` order), or null. */
 export function findMergeSquare(state: GameState, b: ZoneBuilding): TileCoord | null {
-  if (b.w !== 1 || b.level !== 3 || b.state !== 'active') return null;
+  if (b.w !== 1 || b.stage !== 3 || b.state !== 'active') return null;
   for (const square of mergeSquares(b.x, b.y)) {
     if (checkMergeSquare(state, b.kind, square.x, square.y).length === 0) return square;
   }
@@ -114,7 +114,7 @@ export function tryMerge(state: GameState, ctx: ApplyContext, b: ZoneBuilding): 
   if (!square || nextFloat(state.rng) >= G.merge.base) return false;
   const parts = squareBuildings(state, b.kind, square.x, square.y);
   if (!parts) return false;
-  const big = { kind: b.kind, level: 3, w: 2, h: 2 } as const;
+  const big = { kind: b.kind, stage: 3, w: 2, h: 2 } as const;
   const extra = {
     power: extraConsumption(parts, big, 'power', consumptionFactor(state, 'power')),
     water: extraConsumption(parts, big, 'water', consumptionFactor(state, 'water')),

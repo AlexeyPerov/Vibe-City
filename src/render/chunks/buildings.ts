@@ -32,11 +32,11 @@ import type { QuarterTurns } from './road-pieces.ts';
  * know (none since P2-08): not drawn.
  */
 export function buildingKeyOf(
-  b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'variant' | 'state'> & Partial<Pick<Building, 'abandonCause' | 'wear'>>,
+  b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'variant' | 'state'> & Partial<Pick<Building, 'abandonCause' | 'wear'>>,
   neglectedParks = false,
 ): BuildingKey | null {
   if (!isRenderableKind(b.kind)) return null;
-  const key: BuildingKey = { kind: b.kind, level: b.level, w: b.w, h: b.h, variant: b.variant, state: b.state };
+  const key: BuildingKey = { kind: b.kind, level: b.stage, w: b.w, h: b.h, variant: b.variant, state: b.state };
   if (b.state === 'abandoned' && b.abandonCause === 'fire') return { ...key, burnt: true };
   // Ruins (P4-06): a plant that exploded, any building a sinkhole swallowed (P4-03, P4-05).
   if (b.state === 'abandoned' && (b.abandonCause === 'explosion' || b.abandonCause === 'sinkhole')) return { ...key, ruin: b.abandonCause };

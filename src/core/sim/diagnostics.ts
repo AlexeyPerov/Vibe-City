@@ -84,7 +84,7 @@ export function fieldOf(ctx: DiagnosticsContext, service: CoverageService): Cove
 }
 
 /** Residents of an active R building, jobs of an active C or I; 0 for anything else. */
-export function peopleOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>): number {
+export function peopleOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>): number {
   if (b.state !== 'active') return 0;
   return b.kind === 'R' || b.kind === 'C' || b.kind === 'I' ? capacityOf(b.kind, stageKeyOf(b)) : 0;
 }

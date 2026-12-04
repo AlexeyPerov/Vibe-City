@@ -58,9 +58,9 @@ export function troubleTown(): TroubleTown {
   const park = civic(state, 'park', 24, 24);
   const police = civic(state, 'police_station', 6, 6);
   const near: Building[] = [];
-  for (let y = 9; y <= 18; y++) for (const x of [8, 12]) near.push(lot(state, x, y, { level: 3 }));
+  for (let y = 9; y <= 18; y++) for (const x of [8, 12]) near.push(lot(state, x, y, { stage: 3 }));
   const far: Building[] = [];
-  for (let y = 24; y <= 29; y++) far.push(lot(state, 12, y, { level: 3, waste: 12 }));
+  for (let y = 24; y <= 29; y++) far.push(lot(state, 12, y, { stage: 3, waste: 12 }));
   const landfillTiles: number[] = [];
   for (const [x, y] of [[8, 20], [9, 20], [8, 21], [9, 21]] as const) {
     const i = y * state.world.width + x;

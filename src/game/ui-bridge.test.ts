@@ -72,8 +72,8 @@ describe('UiBridge snapshot', () => {
 
   it('counts population and jobs live from the buildings standing now', () => {
     const { session, bridge } = setup(0);
-    stampBuilding(session.state, { x: 10, y: 10, kind: 'R', level: 2 });
-    stampBuilding(session.state, { x: 12, y: 10, kind: 'C', level: 1 });
+    stampBuilding(session.state, { x: 10, y: 10, kind: 'R', stage: 2 });
+    stampBuilding(session.state, { x: 12, y: 10, kind: 'C', stage: 1 });
     stampBuilding(session.state, { x: 14, y: 10, kind: 'R', state: 'construction' });
     bridge.refresh();
     expect(bridge.snapshot.population).toBe(20);
@@ -84,7 +84,7 @@ describe('UiBridge snapshot', () => {
 
   it('explains demand (UX review Medium 5): the live city, the bars as they are, a tax change at once', () => {
     const { session, bridge } = setup(0);
-    stampBuilding(session.state, { x: 10, y: 10, kind: 'R', level: 3 });
+    stampBuilding(session.state, { x: 10, y: 10, kind: 'R', stage: 3 });
     session.step(30);
     bridge.refresh();
     const why = bridge.snapshot.demandWhy;

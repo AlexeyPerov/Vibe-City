@@ -98,9 +98,9 @@ describe('zoneDiagnostics (P2-11)', () => {
   it('density: what the lot allows and whether the building stands above it', () => {
     const state = blankGame();
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
-    const low = lot(state, 11, 8, { level: 2, density: 'low' });
-    const medium = lot(state, 11, 9, { level: 2, density: 'medium' });
-    const high = lot(state, 11, 10, { level: 3, density: 'high' });
+    const low = lot(state, 11, 8, { stage: 2, density: 'low' });
+    const medium = lot(state, 11, 9, { stage: 2, density: 'medium' });
+    const high = lot(state, 11, 10, { stage: 3, density: 'high' });
     expect(densityLimit(state, low, low)).toEqual({ density: 'low', maxStage: 1, merge: false, above: true });
     expect(densityLimit(state, medium, medium)).toEqual({ density: 'medium', maxStage: 2, merge: false, above: false });
     expect(densityLimit(state, high, high)).toEqual({ density: 'high', maxStage: 3, merge: true, above: false });

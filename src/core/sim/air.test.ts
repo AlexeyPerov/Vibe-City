@@ -9,9 +9,9 @@ const A = BALANCE.air;
 describe('air sources (GAME_DESIGN proto-3 §8, AP-12)', () => {
   it('an active R/C/I by zone and stage; nothing under construction or abandoned', () => {
     const state = blankGame({ highwayRow: null });
-    const factory = stampBuilding(state, { x: 5, y: 5, kind: 'I', level: 3 });
+    const factory = stampBuilding(state, { x: 5, y: 5, kind: 'I', stage: 3 });
     expect(zoneAirOf(factory)).toEqual({ strength: A.zones.I.strength[3], radius: A.zones.I.radius[3] });
-    const big = stampBuilding(state, { x: 8, y: 8, kind: 'I', level: 3, w: 2, h: 2 });
+    const big = stampBuilding(state, { x: 8, y: 8, kind: 'I', stage: 3, w: 2, h: 2 });
     expect(zoneAirOf(big)).toEqual({ strength: A.zones.I.strength.big, radius: A.zones.I.radius.big });
     expect(zoneAirOf({ ...factory, state: 'construction' })).toBeNull();
     expect(zoneAirOf({ ...factory, state: 'abandoned' })).toBeNull();
@@ -55,9 +55,9 @@ describe('airField and previews', () => {
     stampPlaceable(state, 'coal_plant', 2, 5);
     stampPlaceable(state, 'waste_to_energy', 10, 5);
     stampPlaceable(state, 'large_park', 20, 8);
-    for (let x = 0; x < 12; x++) stampBuilding(state, { x, y: 12, kind: x % 3 === 0 ? 'I' : 'R', level: ([1, 2, 3] as const)[x % 3] });
-    stampBuilding(state, { x: 14, y: 14, kind: 'C', level: 3, w: 2, h: 2 });
-    stampBuilding(state, { x: 18, y: 14, kind: 'R', level: 2, state: 'abandoned' });
+    for (let x = 0; x < 12; x++) stampBuilding(state, { x, y: 12, kind: x % 3 === 0 ? 'I' : 'R', stage: ([1, 2, 3] as const)[x % 3] });
+    stampBuilding(state, { x: 14, y: 14, kind: 'C', stage: 3, w: 2, h: 2 });
+    stampBuilding(state, { x: 18, y: 14, kind: 'R', stage: 2, state: 'abandoned' });
     state.economy.ordinances = ['clean_air', 'landfill_gas'];
     const expected = withAirSources(blankGame(), airSources(state)); // a map with the same highway and no sources
     expect(Array.from(airField(state))).toEqual(Array.from(expected));

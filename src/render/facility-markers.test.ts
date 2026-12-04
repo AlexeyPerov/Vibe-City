@@ -148,7 +148,7 @@ describe('FacilityMarkers', () => {
   it('recomputes overload at most every interval while the city grows, at once on a month close', () => {
     const state = poweredTown();
     const school = civic(state, 'primary_school', 2, ROW);
-    for (const x of [4, 6, 8, 10, 12, 14, 16]) stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, level: 3 });
+    for (const x of [4, 6, 8, 10, 12, 14, 16]) stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, stage: 3 });
     wire(state); // P4-01: lines from the plant to the school and the houses
     // Its staff at 50 % (buses at 100 %, P3-07): 250 places for 280 pupils.
     const halfStaff = () => run(state, { type: 'setBuildingFunding', id: school, funding: 50 });
@@ -163,7 +163,7 @@ describe('FacilityMarkers', () => {
     expect(markers.counts().overloaded).toBe(0);
 
     // More houses: throttled until the interval has passed or a month closes.
-    for (const x of [18, 20, 22, 24]) stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, level: 3 });
+    for (const x of [18, 20, 22, 24]) stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, stage: 3 });
     recomputeUtilities(state);
     halfStaff();
     markers.update();
@@ -255,8 +255,8 @@ describe('FacilityMarkers', () => {
     // A wind turbine (200 MWh) for 20 towers of 12 MWh: 40 MWh short, a few towers dark.
     stampBuilding(state, { kind: 'wind_turbine', x: 2, y: HIGHWAY_ROW - 1, w: 2, h: 1 });
     for (let k = 0; k < 10; k++) {
-      stampBuilding(state, { kind: 'R', x: 2 + 2 * k, y: HIGHWAY_ROW + 1, w: 2, h: 2, level: 3 });
-      stampBuilding(state, { kind: 'R', x: 2 + 2 * k, y: HIGHWAY_ROW - 3, w: 2, h: 2, level: 3 });
+      stampBuilding(state, { kind: 'R', x: 2 + 2 * k, y: HIGHWAY_ROW + 1, w: 2, h: 2, stage: 3 });
+      stampBuilding(state, { kind: 'R', x: 2 + 2 * k, y: HIGHWAY_ROW - 3, w: 2, h: 2, stage: 3 });
     }
     civic(state, 'clinic', 24, HIGHWAY_ROW + 1);
     recomputeUtilities(state);

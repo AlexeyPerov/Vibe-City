@@ -278,7 +278,7 @@ test('density brush: a click takes a whole 2×2, part of one is explained and sk
         // The drag below covers the left column of the 2×2 and the two tiles left of it: no other 2×2 there.
         const below = c.getTile(x - 1, y + 1)!.buildingInfo;
         if (below && below.w !== 1) continue;
-        if (left.density === 3 && lb?.w === 1 && lb.level >= 2) return { big: b, left: { x: x - 1, y }, house: { id: lb.id, level: lb.level } };
+        if (left.density === 3 && lb?.w === 1 && lb.stage >= 2) return { big: b, left: { x: x - 1, y }, house: { id: lb.id, level: lb.stage } };
       }
     }
     return null;
@@ -306,7 +306,7 @@ test('density brush: a click takes a whole 2×2, part of one is explained and sk
   expect(before - (await funds(page))).toBe(partial.result.cost);
   expect((await tileInfo(page, left)).density).toBe(1);
   expect((await tileInfo(page, big)).density).toBe(3); // skipped
-  expect((await tileInfo(page, left)).buildingInfo).toMatchObject({ id: house.id, level: house.level, state: 'active' }); // kept above its new limit
+  expect((await tileInfo(page, left)).buildingInfo).toMatchObject({ id: house.id, stage: house.level, state: 'active' }); // kept above its new limit
 
   // A click on one tile of the 2×2 aims at its whole footprint.
   const corner = { x: big.x + 1, y: big.y + 1 };
@@ -320,7 +320,7 @@ test('density brush: a click takes a whole 2×2, part of one is explained and sk
   expect(whole.result.cost).toBe(4 * 10); // low: $10 a tile
   for (const t of [big, corner]) expect((await tileInfo(page, t)).density).toBe(1);
   // The building is the same: id, stage and size kept above the new limit.
-  expect((await tileInfo(page, corner)).buildingInfo).toMatchObject({ id: big.id, level: big.level, w: 2, state: 'active' });
+  expect((await tileInfo(page, corner)).buildingInfo).toMatchObject({ id: big.id, stage: big.stage, w: 2, state: 'active' });
   expect(errors).toEqual([]);
 });
 

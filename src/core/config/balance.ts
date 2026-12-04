@@ -11,6 +11,7 @@
 import { PROTO2_BALANCE } from './balance-proto2.ts';
 import { PROTO3_BALANCE } from './balance-proto3.ts';
 import { PROTO4_BALANCE } from './balance-proto4.ts';
+import { PROTO5_BALANCE } from './balance-proto5.ts';
 
 export const BALANCE = {
   // Map generation of the first prototype (GAME_DESIGN first-proto §2): sizes, tree cover, the one highway.
@@ -166,6 +167,7 @@ export const BALANCE = {
   ...PROTO2_BALANCE,
   ...PROTO3_BALANCE,
   ...PROTO4_BALANCE,
+  ...PROTO5_BALANCE,
 } as const;
 
 export type Balance = typeof BALANCE;

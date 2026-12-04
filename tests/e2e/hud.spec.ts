@@ -71,7 +71,7 @@ test('budget: the tax slider sets the rate, the next month earns at it, Esc clos
   // A small town so that taxes earn something.
   await page.evaluate(() => {
     const c = window.__city!;
-    for (let i = 0; i < 6; i++) c.debugSpawn({ kind: 'R', x: 2 + i, y: 2, level: 2 });
+    for (let i = 0; i < 6; i++) c.debugSpawn({ kind: 'R', x: 2 + i, y: 2, stage: 2 });
   });
   await page.getByTestId('tool-road').click();
   await page.getByTestId('open-budget').click();
@@ -120,7 +120,7 @@ test('info panel shows the inspected tile; notifications toast, focus the camera
   await page.evaluate(() => {
     const c = window.__city!;
     c.dispatch({ type: 'zone', rect: { x: 20, y: 2, w: 4, h: 4 }, zone: 'I' }); // far from any road
-    c.debugSpawn({ kind: 'C', x: 30, y: 30, level: 3 });
+    c.debugSpawn({ kind: 'C', x: 30, y: 30, stage: 3 });
   });
 
   await clickTile(page, 30, 30);

@@ -22,6 +22,12 @@ export const LAYER_TYPES = {
    * under anything (DECISIONS P4-D06); their rules come with P4-02.
    */
   pipe: Uint8Array,
+  /**
+   * Proto-5 (P5-00): the height of each tile in metres, 0..`terrain.maxHeight` (AP-42); water is every tile below the
+   * map's `waterLevel` (DECISIONS P5-D06). All 0 on a flat map; the generator and the rules come with P5-01. Named
+   * `elevation`, not `height`: `World.height` is the map's side.
+   */
+  elevation: Uint8Array,
   // Derived layers (still saved, D-13).
   roadMask: Uint8Array,
   roadNet: Uint16Array,

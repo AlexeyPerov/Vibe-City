@@ -24,9 +24,9 @@ const FROZEN: readonly SimSystem[] = [wearSystem, utilitiesSystem, fieldsSystem,
 /** Houses, shops and industry next to the highway, utilities, a school, a park site and roads. */
 function town(): GameState {
   const state = blankGame();
-  for (let x = 2; x < 10; x++) stampBuilding(state, { x, y: HIGHWAY_ROW + 1, kind: 'R', level: 2 });
-  for (let x = 10; x < 13; x++) stampBuilding(state, { x, y: HIGHWAY_ROW + 1, kind: 'C', level: 2 });
-  stampBuilding(state, { x: 13, y: HIGHWAY_ROW + 1, kind: 'I', level: 1 });
+  for (let x = 2; x < 10; x++) stampBuilding(state, { x, y: HIGHWAY_ROW + 1, kind: 'R', stage: 2 });
+  for (let x = 10; x < 13; x++) stampBuilding(state, { x, y: HIGHWAY_ROW + 1, kind: 'C', stage: 2 });
+  stampBuilding(state, { x: 13, y: HIGHWAY_ROW + 1, kind: 'I', stage: 1 });
   stampPlaceable(state, 'coal_plant', 14, HIGHWAY_ROW + 1); // 4×4: tiles 14..17
   stampPlaceable(state, 'water_pump', 18, HIGHWAY_ROW + 1);
   stampPlaceable(state, 'primary_school', 19, HIGHWAY_ROW + 1);

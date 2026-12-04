@@ -51,7 +51,7 @@ function factories(count: number, station: { x: number; y: number } | null = nul
   stampPlant(state);
   stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
   if (station) stampPlaceable(state, 'fire_station', station.x, station.y);
-  for (let k = 0; k < count; k++) stampBuilding(state, { kind: 'I', x: 8 + (k % 10), y: HIGHWAY_ROW + 1 + Math.floor(k / 10), level: 1 });
+  for (let k = 0; k < count; k++) stampBuilding(state, { kind: 'I', x: 8 + (k % 10), y: HIGHWAY_ROW + 1 + Math.floor(k / 10), stage: 1 });
   wire(state); // P4-01, P4-02: power lines and pipes, not the roads
   return state;
 }
@@ -64,7 +64,7 @@ function houses(seed: number, options: { water?: boolean; station?: { x: number;
   if (options.water ?? true) stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
   if (options.station) stampPlaceable(state, 'fire_station', options.station.x, options.station.y);
   for (const y of [HIGHWAY_ROW + 1, HIGHWAY_ROW + 2, HIGHWAY_ROW + 3]) {
-    for (let x = 3; x <= 26; x++) if (state.world.building[y * W + x] === 0) stampBuilding(state, { kind: 'R', x, y, level: options.level ?? 1 });
+    for (let x = 3; x <= 26; x++) if (state.world.building[y * W + x] === 0) stampBuilding(state, { kind: 'R', x, y, stage: options.level ?? 1 });
   }
   wire(state); // P4-01, P4-02: power lines and pipes, not the roads
   return state;
@@ -87,13 +87,13 @@ function playMonths(state: GameState, months: number, systems: readonly SimSyste
 
 describe('flammability (GAME_DESIGN §11, AP-10)', () => {
   it('R/C/I by zone and stage, civic and utility kinds from the catalog', () => {
-    const at = (kind: 'R' | 'C' | 'I', level: 1 | 2 | 3, w = 1) => baseFlammability({ kind, level, w, h: w });
+    const at = (kind: 'R' | 'C' | 'I', level: 1 | 2 | 3, w = 1) => baseFlammability({ kind, stage: level, w, h: w });
     expect([at('R', 1), at('R', 2), at('R', 3), at('R', 3, 2)]).toEqual([45, 40, 35, 35]);
     expect([at('C', 1), at('C', 2), at('C', 3)]).toEqual([45, 40, 35]);
     expect([at('I', 1), at('I', 2), at('I', 3), at('I', 3, 2)]).toEqual([80, 70, 70, 70]);
-    expect(baseFlammability({ kind: 'fire_station', level: 1, w: 1, h: 2 })).toBe(32);
-    expect(baseFlammability({ kind: 'coal_plant', level: 1, w: 4, h: 4 })).toBe(100);
-    expect(baseFlammability({ kind: 'park', level: 1, w: 1, h: 1 })).toBe(10);
+    expect(baseFlammability({ kind: 'fire_station', stage: 1, w: 1, h: 2 })).toBe(32);
+    expect(baseFlammability({ kind: 'coal_plant', stage: 1, w: 4, h: 4 })).toBe(100);
+    expect(baseFlammability({ kind: 'park', stage: 1, w: 1, h: 1 })).toBe(10);
   });
 
   it('without water × 1.25, abandoned × 1.5 (both × 1.875), street waste in points, the ordinance, at most 255', () => {
@@ -226,10 +226,10 @@ describe('hotspots on a synthetic map (BALANCE §19 P)', () => {
     const a = fireHazard(state).hotspots;
     expect(fireHazard(state).hotspots).toBe(a);
     // A house nearby (not hot) changes nothing; a factory more does.
-    stampBuilding(state, { kind: 'R', x: 20, y: HIGHWAY_ROW + 1, level: 1 });
+    stampBuilding(state, { kind: 'R', x: 20, y: HIGHWAY_ROW + 1, stage: 1 });
     recomputeUtilities(state);
     expect(fireHazard(state).hotspots).toBe(a);
-    stampBuilding(state, { kind: 'I', x: 18, y: HIGHWAY_ROW + 1, level: 1 });
+    stampBuilding(state, { kind: 'I', x: 18, y: HIGHWAY_ROW + 1, stage: 1 });
     recomputeUtilities(state);
     const b = fireHazard(state).hotspots;
     expect(b).not.toBe(a);

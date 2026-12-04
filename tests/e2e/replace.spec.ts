@@ -36,7 +36,7 @@ async function sites(page: Page): Promise<{ lot: Tile; block: Tile; houses: numb
         const four = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([dx, dy]) => c.getTile(x + dx!, y + dy!)!);
         const houses = four.map((f) => f.buildingInfo);
         // Four houses (P3-08: the regrown starter town has shops and factories in blocks of four too).
-        if (!block && four.every((f) => f.road === 0) && houses.every((b) => b && b.kind === 'R' && b.w === 1 && b.level === 1)) {
+        if (!block && four.every((f) => f.road === 0) && houses.every((b) => b && b.kind === 'R' && b.w === 1 && b.stage === 1)) {
           block = { x, y, houses: houses.map((b) => b!.id) };
         }
       }

@@ -126,7 +126,7 @@ const DEMAND_TABLE: DemandTable = (() => {
  * for construction, abandoned and every non-R/C/I building. Education and health never change what a
  * building needs.
  */
-export function serviceDemandOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>, service: AllocatedService): number {
+export function serviceDemandOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>, service: AllocatedService): number {
   if (b.state !== 'active' || !isZoneKey(b.kind)) return 0;
   return DEMAND_TABLE[service][b.kind][stageKeyOf(b)];
 }

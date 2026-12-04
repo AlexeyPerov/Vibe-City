@@ -44,8 +44,8 @@ describe('water networks (P4-02, GAME_DESIGN proto-4 §3, AP-25, AP-27, AP-28)',
     expect(water(state, 30, 21)).toBe(WaterCode.On);
     expect(water(state, 30, 22)).toBe(WaterCode.None);
     // A house 7 tiles from the pipe: dry; roads, zones and buildings carry nothing.
-    const house = stampBuilding(state, { x: 25, y: 23, level: 2 });
-    stampBuilding(state, { x: 25, y: 22, level: 1 });
+    const house = stampBuilding(state, { x: 25, y: 23, stage: 2 });
+    stampBuilding(state, { x: 25, y: 22, stage: 1 });
     wirePower(state);
     expect(water(state, house.x, house.y)).toBe(WaterCode.None);
   });
@@ -53,7 +53,7 @@ describe('water networks (P4-02, GAME_DESIGN proto-4 §3, AP-25, AP-27, AP-28)',
   it('pipes lie under roads and buildings and work there; bulldozing the road leaves the pipe; removePipes takes it at 1', () => {
     const state = blankGame();
     run(state, { type: 'buildRoad', path: Array.from({ length: 10 }, (_, k) => ({ x: 8, y: HIGHWAY_ROW + 1 + k })) });
-    const house = stampBuilding(state, { x: 9, y: 12, level: 2 });
+    const house = stampBuilding(state, { x: 9, y: 12, stage: 2 });
     const path = Array.from({ length: 12 }, (_, k) => ({ x: 8, y: HIGHWAY_ROW + 1 + k }));
     const laid = run(state, { type: 'buildPipe', path });
     expect(laid.result.ok).toBe(true);
@@ -78,7 +78,7 @@ describe('water networks (P4-02, GAME_DESIGN proto-4 §3, AP-25, AP-27, AP-28)',
     pipes(state, Array.from({ length: 26 }, (_, k) => ({ x: 3 + k, y: 20 })));
     const factories: Building[] = [];
     for (const [x, y] of [[4, 21], [8, 21], [12, 22], [16, 23], [20, 24], [24, 25], [12, 16], [16, 15]] as const) {
-      factories.push(stampBuilding(state, { x, y, kind: 'I', level: 3, w: 2, h: 2 }));
+      factories.push(stampBuilding(state, { x, y, kind: 'I', stage: 3, w: 2, h: 2 }));
     }
     wirePower(state);
     let report = recomputeUtilities(state);
@@ -105,7 +105,7 @@ describe('water networks (P4-02, GAME_DESIGN proto-4 §3, AP-25, AP-27, AP-28)',
     const state = town();
     stampPlaceable(state, 'water_pump', 2, 20);
     stampPlaceable(state, 'water_pump', 20, 20);
-    const between = stampBuilding(state, { x: 14, y: 20, kind: 'I', level: 3 });
+    const between = stampBuilding(state, { x: 14, y: 20, kind: 'I', stage: 3 });
     wirePower(state);
     const field = waterField(state);
     expect(field.count).toBe(2);

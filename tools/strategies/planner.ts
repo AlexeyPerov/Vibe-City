@@ -631,7 +631,7 @@ export class PlannerStrategy implements Strategy {
         below = true;
         const b = getBuilding(state, world.building[i] ?? 0);
         const limit = BALANCE.density.maxStage[code === DensityCode.low ? 'low' : 'medium'];
-        if (b && b.state === 'active' && b.level >= limit) capped += 1;
+        if (b && b.state === 'active' && b.stage >= limit) capped += 1;
       }
       if (!below || zoned === 0 || capped / zoned < UPZONE_CAPPED) continue;
       if (!best || capped / zoned > best.capped) best = { rect, capped: capped / zoned };

@@ -12,7 +12,7 @@ import { consumptionOf, recomputeUtilities } from './sim/utilities.ts';
 import { buildingIssue, fundingIssue, stateIssue } from './state-check.ts';
 import { createNewGame, defaultFunding, defaultTaxPeaks, INCIDENT_SALT, isFundingLevel, noStrikes } from './state.ts';
 import { DEPARTMENTS, ORDINANCE_IDS, ZoneType } from './types.ts';
-import { neutralBuildingFields, type Building } from './world/buildings.ts';
+import { bridgeDeveloperOf, neutralBuildingFields, type Building } from './world/buildings.ts';
 import { idx } from './world/world.ts';
 
 describe('a 2×2 civic building is not a zone building (P2-00)', () => {
@@ -21,7 +21,7 @@ describe('a 2×2 civic building is not a zone building (P2-00)', () => {
     const state = blankGame();
     roadColumn(state, 10, HIGHWAY_ROW + 1, HIGHWAY_ROW + 8);
     zoneRect(state, 'R', 11, HIGHWAY_ROW + 1, 2, 2);
-    stampBuilding(state, { kind: 'R', x: 11, y: HIGHWAY_ROW + 1, w: 2, h: 2, level: 3 });
+    stampBuilding(state, { kind: 'R', x: 11, y: HIGHWAY_ROW + 1, w: 2, h: 2, stage: 3 });
     stampPlaceable(state, 'coal_plant', 5, HIGHWAY_ROW + 2);
     const school = withSchool ? stampPlaceable(state, 'primary_school', 11, HIGHWAY_ROW + 4) : null;
     wire(state); // P4-01, P4-02: power lines and pipes, not the roads
@@ -78,7 +78,9 @@ describe('a 2×2 civic building is not a zone building (P2-00)', () => {
 describe('neutral defaults of a new city (P2-00, P3-00)', () => {
   it('full funding, fires on, its own incident stream, no waste, no loans, strikes or ordinances, the tax memory at the default rate', () => {
     const state = createNewGame({ seed: 77, size: 32 });
-    expect(state.version).toBe(4);
+    expect(state.version).toBe(5);
+    expect(state.map).toEqual({ preset: 'flat', waterLevel: 0 });
+    expect(state.world.elevation.every((h) => h === 0)).toBe(true);
     expect(state.economy.funding).toEqual(defaultFunding());
     expect(Object.values(state.economy.funding)).toEqual(DEPARTMENTS.map(() => 100));
     expect(state.options).toEqual({ localFires: true });
@@ -87,7 +89,7 @@ describe('neutral defaults of a new city (P2-00, P3-00)', () => {
     expect(state.incidents.rng).not.toEqual(seedRng(77));
     expect(state.rng).toEqual(seedRng(77));
     expect(Object.keys(state).sort()).toEqual(
-      ['buildingIndex', 'buildings', 'cooldowns', 'economy', 'flags', 'growth', 'incidents', 'meta', 'nextBuildingId', 'options', 'rng', 'stats', 'tick', 'version', 'waste', 'world'],
+      ['buildingIndex', 'buildings', 'cooldowns', 'economy', 'flags', 'growth', 'incidents', 'map', 'meta', 'nextBuildingId', 'options', 'rng', 'stats', 'tick', 'version', 'waste', 'world'],
     );
     expect(state.waste).toEqual({ street: [], landfill: [] });
     expect(state.economy.loans).toEqual([]);
@@ -123,7 +125,7 @@ describe('state checks (P2-00, P3-00)', () => {
 
   it('buildings: catalog footprints for placed kinds, 2×2 R/C/I only at stage 3', () => {
     const base = { id: 1, x: 0, y: 0, variant: 0, state: 'active', readyAt: 0, bornAt: 0, troubleMonths: 0, ...neutralBuildingFields('active') } as const;
-    const issue = (b: Partial<Building>) => buildingIssue({ ...base, kind: 'R', w: 1, h: 1, level: 1, ...b } as Building);
+    const issue = (b: Partial<Building>) => buildingIssue({ ...base, kind: 'R', w: 1, h: 1, stage: 1, developer: bridgeDeveloperOf(b.kind ?? 'R'), ...b } as Building);
     expect(issue({})).toBeNull();
     expect(issue({ kind: 'primary_school', w: 2, h: 2 })).toBeNull();
     expect(issue({ kind: 'park' })).toBeNull();
@@ -132,18 +134,26 @@ describe('state checks (P2-00, P3-00)', () => {
     expect(issue({ kind: 'primary_school' })).toMatch(/primary_school is 2×2/);
     expect(issue({ kind: 'police_station', w: 2, h: 3 })).toMatch(/police_station is 3×2/);
     expect(issue({ kind: 'park', w: 2, h: 2 })).toMatch(/park is 1×1/);
-    expect(issue({ kind: 'clinic', w: 2, h: 2, level: 3 })).toMatch(/level 1/);
-    expect(issue({ kind: 'C', w: 2, h: 2, level: 2 })).toMatch(/stage 3/);
+    expect(issue({ kind: 'clinic', w: 2, h: 2, stage: 3 })).toMatch(/stage 1/);
+    expect(issue({ kind: 'C', w: 2, h: 2, stage: 2 })).toMatch(/stage 3/);
     expect(issue({ kind: 'I', w: 2, h: 1 })).toMatch(/1×1 or 2×2/);
-    expect(issue({ kind: 'R', w: 3, h: 3, level: 3 })).toMatch(/1×1 or 2×2/);
+    expect(issue({ kind: 'R', w: 3, h: 3, stage: 3 })).toMatch(/1×1 or 2×2/);
     expect(issue({ health: 120 })).toMatch(/health/);
+    // Proto-5 (P5-00): R/C/I have a developer type of their own zone, every other kind none.
+    expect(issue({ developer: 'R3' })).toBeNull();
+    expect(issue({ developer: 'Cs2' })).toMatch(/developer: a R building/);
+    expect(issue({ developer: 'none' })).toMatch(/developer/);
+    expect(issue({ kind: 'I', developer: 'IA' })).toBeNull();
+    expect(issue({ kind: 'C', developer: 'Co3' })).toBeNull();
+    expect(issue({ kind: 'park', developer: 'R2' })).toMatch(/developer: a park has none/);
+    expect(issue({ facing: 4 as Building['facing'] })).toMatch(/facing/);
   });
 
   it('buildings: own funding only where the kind has it, a fleet only at schools and health, output only at the waste plant', () => {
-    const base = { id: 1, x: 0, y: 0, variant: 0, state: 'active', readyAt: 0, bornAt: 0, troubleMonths: 0, level: 1, ...neutralBuildingFields('active') } as const;
+    const base = { id: 1, x: 0, y: 0, variant: 0, state: 'active', readyAt: 0, bornAt: 0, troubleMonths: 0, stage: 1, ...neutralBuildingFields('active') } as const;
     const at = (kind: Building['kind'], b: Partial<Building> = {}) => {
       const spec = kind === 'R' || kind === 'C' || kind === 'I' ? { w: 1, h: 1 } : placeableSpec(kind);
-      return buildingIssue({ ...base, kind, w: spec.w, h: spec.h, ...b } as Building);
+      return buildingIssue({ ...base, kind, w: spec.w, h: spec.h, developer: bridgeDeveloperOf(kind), ...b } as Building);
     };
     for (const funding of [0, 5, 95, 100, 115, 120]) expect(at('police_station', { funding })).toBeNull();
     expect(at('police_station', { funding: 125 })).toMatch(/funding: expected 0\.\.120 in steps of 5/);

@@ -9,6 +9,8 @@ import {
   type BuildingKind,
   type BuildingLevel,
   type BuildingState,
+  type Developer,
+  type Facing,
   type StageKey,
   type TileIndex,
 } from '../types.ts';
@@ -25,8 +27,8 @@ export interface Building {
   /** Footprint in tiles: 1×1 or a merged 2×2 for R/C/I, the catalog size for the rest (up to `MAX_FOOTPRINT_SIDE`). */
   w: number;
   h: number;
-  /** Stage for R/C/I; always 1 for utilities and civic buildings. */
-  level: BuildingLevel;
+  /** Growth stage for R/C/I (proto-5 P5-00: was `level`); always 1 for utilities and civic buildings. */
+  stage: BuildingLevel;
   /** Appearance seed, drawn from the simulation RNG when the building appears. */
   variant: number;
   state: BuildingState;
@@ -65,6 +67,22 @@ export interface Building {
    * (`PlaceableSpec.life`: plants and water buildings); 0 for the rest. Owner: P4-03.
    */
   wear: number;
+  // Proto-5 fields (P5-00 storage, ARCHITECTURE proto-5 §2).
+  /**
+   * Developer type of an R/C/I building (GAME_DESIGN proto-5 §2), `none` for every other kind. Until P5-03 chooses by
+   * demand and desirability, every R/C/I building gets its zone's bridge type (`bridgeDeveloperOf`, DECISIONS P5-D17).
+   */
+  developer: Developer;
+  /** Side that faces the road (proto-5 lots, P5-02); 0 until then and for every kind without a lot. */
+  facing: Facing;
+}
+
+/**
+ * The developer a building of `kind` gets until P5-03 chooses one (DECISIONS P5-D17): R2, Cs2 or IM — the middle
+ * columns, as proto-3's desirability — for R/C/I, `none` for every other kind.
+ */
+export function bridgeDeveloperOf(kind: BuildingKind): Developer {
+  return isZoneKey(kind) ? BALANCE.developers.bridge[kind] : 'none';
 }
 
 /** Fields a new record may leave out: `neutralBuildingFields` fills them in. */
@@ -78,11 +96,15 @@ export const DEFAULTED_BUILDING_FIELDS = [
   'fleetFunding',
   'output',
   'wear',
+  'facing',
 ] as const;
 export type DefaultedBuildingField = (typeof DEFAULTED_BUILDING_FIELDS)[number];
 
-/** A record to add: the defaulted fields take neutral values (`neutralBuildingFields`). */
-export type NewBuilding = Omit<Building, 'id' | DefaultedBuildingField> & Partial<Pick<Building, DefaultedBuildingField>>;
+/**
+ * A record to add: the defaulted fields take neutral values (`neutralBuildingFields`) and a missing `developer` the
+ * bridge type of its kind (`bridgeDeveloperOf`).
+ */
+export type NewBuilding = Omit<Building, 'id' | DefaultedBuildingField | 'developer'> & Partial<Pick<Building, DefaultedBuildingField | 'developer'>>;
 
 /**
  * Neutral defaulted fields of a building in `state`: social indicators at their neutral start, no
@@ -102,6 +124,7 @@ export function neutralBuildingFields(state: BuildingState): Pick<Building, Defa
     fleetFunding: funding,
     output: 0,
     wear: 0,
+    facing: 0,
   };
 }
 
@@ -118,9 +141,9 @@ export interface BuildingStore {
  * its stage, or `big` for a merged 2×2. Only zone buildings have a stage — a 2×2 school or a 4×4 power
  * plant is not `big` — so any other kind throws: callers branch on `buildingClassOf` first.
  */
-export function stageKeyOf(b: Pick<Building, 'kind' | 'w' | 'h' | 'level'>): StageKey {
+export function stageKeyOf(b: Pick<Building, 'kind' | 'w' | 'h' | 'stage'>): StageKey {
   if (!isZoneKey(b.kind)) throw new TypeError(`stageKeyOf: ${b.kind} is not an R/C/I building`);
-  return b.w > 1 || b.h > 1 ? 'big' : b.level;
+  return b.w > 1 || b.h > 1 ? 'big' : b.stage;
 }
 
 export function footprintTiles(world: World, b: Pick<Building, 'x' | 'y' | 'w' | 'h'>): TileIndex[] {
@@ -145,7 +168,7 @@ export function addBuilding(store: BuildingStore, spec: NewBuilding): Building {
   if (taken !== undefined) {
     throw new Error(`Tile ${taken} already belongs to building ${world.building[taken]}`);
   }
-  const building: Building = { ...neutralBuildingFields(spec.state), ...spec, id: store.nextBuildingId };
+  const building: Building = { ...neutralBuildingFields(spec.state), developer: bridgeDeveloperOf(spec.kind), ...spec, id: store.nextBuildingId };
   store.nextBuildingId += 1;
   for (const i of tiles) world.building[i] = building.id;
   store.buildings.push(building);
@@ -215,5 +238,6 @@ export function buildingFieldsIssue(b: Pick<Building, DefaultedBuildingField | '
   }
   if (!isWholeIn(b.output, 0, 0xffff_ffff)) return 'output: expected a whole number ≥ 0';
   if (!isWholeIn(b.wear, 0, BALANCE.wear.max)) return `wear: expected a whole number in 0..${BALANCE.wear.max}`;
+  if (!isWholeIn(b.facing, 0, 3)) return 'facing: expected 0..3 (north, east, south, west)';
   return null;
 }

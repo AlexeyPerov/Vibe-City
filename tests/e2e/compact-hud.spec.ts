@@ -33,7 +33,7 @@ async function inspectHouse(page: Page, skip = 0): Promise<Tile> {
   // has fully grown 2×2 homes nearest its centre, which have no next step).
   const all = await buildingsOfKind(page, 'R');
   const lots = await page.evaluate((list) => list.map((h) => window.__city!.getTile(h.x, h.y)!.buildingInfo!), all);
-  const houses = all.filter((_, k) => lots[k]!.w === 1 && lots[k]!.level === 3);
+  const houses = all.filter((_, k) => lots[k]!.w === 1 && lots[k]!.stage === 3);
   houses.sort((a, b) => Math.hypot(a.x - 32, a.y - 32) - Math.hypot(b.x - 32, b.y - 32));
   const house = houses[skip]!;
   await aimAt(page, house);

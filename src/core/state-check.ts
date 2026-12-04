@@ -11,7 +11,7 @@ import { waterField } from './sim/water-grid.ts';
 import { isTaxRate } from './sim/taxes.ts';
 import type { GameState } from './state.ts';
 import { fundingMax, isFundingLevel } from './state.ts';
-import { DEPARTMENTS, isOrdinanceId, isZoneKey, RUIN_CAUSES, STRIKE_DEPARTMENTS, ZONE_KEYS } from './types.ts';
+import { DEPARTMENTS, isDeveloperType, isMapPreset, isOrdinanceId, isZoneKey, RUIN_CAUSES, STRIKE_DEPARTMENTS, ZONE_KEYS } from './types.ts';
 import { buildingFieldsIssue, type Building } from './world/buildings.ts';
 import { zoneLayersIssue } from './world/density.ts';
 import { wasteStoreIssue } from './world/waste-store.ts';
@@ -50,7 +50,9 @@ function keysIssue(record: Record<string, unknown>, keys: readonly string[]): st
 
 /**
  * Footprint and stage by class (ARCHITECTURE §1): R/C/I are 1×1 or a merged 2×2 of stage 3; utilities
- * and civic buildings have the catalog footprint and level 1. Then the defaulted fields: their bounds,
+ * and civic buildings have the catalog footprint and stage 1. The developer (proto-5, P5-00): a type of the building's
+ * own zone for R/C/I — which types a density allows is checked from P5-03, when growth chooses them (DECISIONS
+ * P5-D17) — and `none` for every other kind. Then the defaulted fields: their bounds,
  * and what the kind allows — its own funding only with `buildingFunding`, a fleet only with a
  * `fleetShare`, an output only on a station that makes it from waste (the waste-to-energy plant).
  */
@@ -58,11 +60,13 @@ export function buildingIssue(b: Building): string | null {
   const spec = catalogSpec(b.kind);
   if (isZoneKey(b.kind)) {
     if (b.w !== b.h || (b.w !== 1 && b.w !== 2)) return 'an R/C/I footprint is 1×1 or 2×2';
-    if (b.w === 2 && b.level !== 3) return 'a 2×2 R/C/I building is stage 3';
+    if (b.w === 2 && b.stage !== 3) return 'a 2×2 R/C/I building is stage 3';
+    if (!isDeveloperType(b.developer) || BALANCE.developers.types[b.developer].zone !== b.kind) return `developer: a ${b.kind} building has a developer type of its zone`;
   } else {
     const s = placeableSpec(b.kind);
     if (b.w !== s.w || b.h !== s.h) return `a ${b.kind} is ${s.w}×${s.h}`;
-    if (b.level !== 1) return `a ${b.kind} has level 1`;
+    if (b.stage !== 1) return `a ${b.kind} has stage 1`;
+    if (b.developer !== 'none') return `developer: a ${b.kind} has none`;
   }
   const fields = buildingFieldsIssue(b);
   if (fields) return fields;
@@ -193,7 +197,24 @@ export function powerGridsIssue(state: GameState, key: 'powerGrids' | 'waterGrid
   return null;
 }
 
+/**
+ * The terrain of the map (proto-5, P5-00): a known preset and a water level in whole metres within the height range
+ * (`terrain.maxHeight`). Heights themselves are a Uint8 layer — any value is in range.
+ */
+export function mapTerrainIssue(state: GameState): string | null {
+  const map: unknown = state.map;
+  if (!isPlainRecord(map)) return 'expected { preset, waterLevel }';
+  const keys = keysIssue(map, ['preset', 'waterLevel']);
+  if (keys) return keys;
+  if (!isMapPreset(map.preset)) return 'preset: unknown terrain preset';
+  const top = BALANCE.terrain.maxHeight;
+  if (typeof map.waterLevel !== 'number' || !Number.isInteger(map.waterLevel) || map.waterLevel < 0 || map.waterLevel > top) return `waterLevel: expected a whole number 0..${top}`;
+  return null;
+}
+
 export function stateIssue(state: GameState): string | null {
+  const terrain = mapTerrainIssue(state);
+  if (terrain) return `state.map.${terrain}`;
   const world = zoneLayersIssue(state.world);
   if (world) return `state.world.layers.${world}`;
   const networks = networkLayersIssue(state.world);

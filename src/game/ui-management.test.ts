@@ -54,7 +54,7 @@ function town(funds = 50_000): GameState {
     for (const y of [ROW, ROW + 3]) {
       if (state.world.building[y * state.world.width + x]) continue;
       state.world.zone[y * state.world.width + x] = x % 3 === 0 ? ZoneType.C : ZoneType.R;
-      stampBuilding(state, { kind: x % 3 === 0 ? 'C' : 'R', x, y, level: 2 });
+      stampBuilding(state, { kind: x % 3 === 0 ? 'C' : 'R', x, y, stage: 2 });
     }
   }
   for (let x = 22; x < 26; x++) {

@@ -38,7 +38,7 @@ function town(seed: number): GameState {
   stampPlant(state);
   stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
   stampPlaceable(state, 'police_station', 0, ROW);
-  for (let x = 4; x < 20; x++) stampBuilding(state, { kind: 'R', x, y: ROW, level: 2 });
+  for (let x = 4; x < 20; x++) stampBuilding(state, { kind: 'R', x, y: ROW, stage: 2 });
   wire(state); // P4-01, P4-02: power lines and pipes, not the roads
   return state;
 }
@@ -215,8 +215,8 @@ describe('schools and health strike over the places grade', () => {
     const state = blankGame({ funds: 1_000_000 });
     const school = stampPlaceable(state, 'primary_school', 0, ROW);
     for (let x = 2; x < 32; x++) {
-      stampBuilding(state, { kind: 'R', x, y: ROW, level: 3 });
-      stampBuilding(state, { kind: 'R', x, y: ROW + 1, level: 3 });
+      stampBuilding(state, { kind: 'R', x, y: ROW, stage: 3 });
+      stampBuilding(state, { kind: 'R', x, y: ROW + 1, stage: 3 });
     }
     run(state, { type: 'setBuildingFunding', id: school.id, funding: 20 });
     const a = allocateService(state, 'education');
@@ -246,7 +246,7 @@ describe('schools and health strike over the places grade', () => {
     stampPlant(state);
     stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
     const clinic = stampPlaceable(state, 'clinic', 0, ROW);
-    for (let x = 2; x < 26; x++) for (let y = ROW; y < ROW + 3; y++) stampBuilding(state, { kind: 'R', x, y, level: 3 });
+    for (let x = 2; x < 26; x++) for (let y = ROW; y < ROW + 3; y++) stampBuilding(state, { kind: 'R', x, y, stage: 3 });
     wire(state); // P4-01, P4-02: power lines and pipes, not the roads
     // Staff at 20 %: 100 places for the patients of ~70 homes (6 each) — a grade near 1, a strike likely soon.
     run(state, { type: 'setBuildingFunding', id: clinic.id, funding: 20 });

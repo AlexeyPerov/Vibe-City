@@ -90,7 +90,7 @@ export interface CityDebugApi {
   dispatch(cmd: Command): ValidationResult;
   /**
    * Debug-only `debugSpawnBuilding` (T12): any building on free tiles, e.g.
-   * `debugSpawn({ kind: 'R', x: 3, y: 4, level: 2 })`. Never used by the main e2e scenario or the autoplayer.
+   * `debugSpawn({ kind: 'R', x: 3, y: 4, stage: 2 })`. Never used by the main e2e scenario or the autoplayer.
    */
   debugSpawn(spec: Omit<CommandOf<'debugSpawnBuilding'>, 'type'>): ValidationResult;
   /** Debug-only `debugSetWear` (P4-03): the share of life of a plant or water building, in millionths. */

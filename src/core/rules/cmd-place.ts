@@ -213,7 +213,7 @@ function placeUtility(state: GameState, ctx: ApplyContext, cmd: CommandOf<'place
     y: cmd.y,
     w,
     h,
-    level: 1,
+    stage: 1,
     variant: nextU32(state.rng),
     state: 'active',
     readyAt: state.tick,

@@ -219,7 +219,7 @@ describe('the news of the month close (step 9, ARCHITECTURE proto-3 §5, P3-11)'
     stampPlant(state);
     stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
     stampPlaceable(state, 'police_station', 0, ROW);
-    for (let x = 4; x < 20; x++) stampBuilding(state, { kind: 'R', x, y: ROW, level: 2 });
+    for (let x = 4; x < 20; x++) stampBuilding(state, { kind: 'R', x, y: ROW, stage: 2 });
     recomputeUtilities(state);
     return state;
   }

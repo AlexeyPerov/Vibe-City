@@ -37,7 +37,7 @@ const bigI = (x: number, y: number): Partial<NewBuilding> & Pick<NewBuilding, 'x
   x,
   y,
   kind: 'I',
-  level: 3,
+  stage: 3,
   w: 2,
   h: 2,
 });
@@ -56,7 +56,7 @@ function closeMonth(state: GameState): ReturnType<typeof stepTick>['events'] {
 
 describe('consumptionOf', () => {
   it('R/C/I draw MWh and m³ by zone and stage (AP-08): power from stage 1, water from stage 2; only active buildings draw', () => {
-    const b = { kind: 'R', level: 1, w: 1, h: 1, state: 'active' } as const;
+    const b = { kind: 'R', stage: 1, w: 1, h: 1, state: 'active' } as const;
     const C = BALANCE.consumption;
     // Stage 1 needs power and draws it; it needs no water and draws none (P3-08, P3-10).
     expect(consumptionOf(b, 'power')).toBe(C.power.R[1]);
@@ -71,18 +71,18 @@ describe('consumptionOf', () => {
       expect(C.power[zone][1] <= C.power[zone][2] && C.power[zone][2] <= C.power[zone][3] && C.power[zone][3] < C.power[zone].big).toBe(true);
       expect(C.water[zone][2] < C.water[zone][3] && C.water[zone][3] < C.water[zone].big).toBe(true);
     }
-    expect(consumptionOf({ ...b, level: 2 }, 'water')).toBe(C.water.R[2]);
-    expect(consumptionOf({ ...b, kind: 'I', level: 3 }, 'water')).toBe(C.water.I[3]);
-    expect(consumptionOf({ ...b, kind: 'C', level: 3, w: 2, h: 2 }, 'power')).toBe(C.power.C.big);
-    expect(consumptionOf({ ...b, level: 3, state: 'construction' }, 'power')).toBe(0);
-    expect(consumptionOf({ ...b, level: 3, state: 'abandoned' }, 'water')).toBe(0);
+    expect(consumptionOf({ ...b, stage: 2 }, 'water')).toBe(C.water.R[2]);
+    expect(consumptionOf({ ...b, kind: 'I', stage: 3 }, 'water')).toBe(C.water.I[3]);
+    expect(consumptionOf({ ...b, kind: 'C', stage: 3, w: 2, h: 2 }, 'power')).toBe(C.power.C.big);
+    expect(consumptionOf({ ...b, stage: 3, state: 'construction' }, 'power')).toBe(0);
+    expect(consumptionOf({ ...b, stage: 3, state: 'abandoned' }, 'water')).toBe(0);
     // A pump draws 3 MWh, a tower 1 (BALANCE §15 P); plants draw nothing.
     expect(consumptionOf({ ...b, kind: 'water_pump' }, 'power')).toBe(3);
     expect(consumptionOf({ ...b, kind: 'water_tower' }, 'power')).toBe(1);
     expect(consumptionOf({ ...b, kind: 'water_pump' }, 'water')).toBe(0);
     expect(consumptionOf({ ...b, kind: 'coal_plant', w: PLANT.w, h: PLANT.h }, 'power')).toBe(0);
     // The ordinances' factor multiplies every consumer.
-    expect(consumptionOf({ ...b, kind: 'I', level: 3 }, 'power', 0.9)).toBeCloseTo(0.9 * C.power.I[3], 10);
+    expect(consumptionOf({ ...b, kind: 'I', stage: 3 }, 'power', 0.9)).toBeCloseTo(0.9 * C.power.I[3], 10);
   });
 
   it('Power Conservation takes 10% off every power consumer, Water Conservation off water; the networks follow at once', () => {
@@ -90,7 +90,7 @@ describe('consumptionOf', () => {
     roadColumn(state, 5, 5, 12);
     place(state, 'coal_plant', 6, 5);
     place(state, 'water_pump', 4, 9);
-    for (let y = 6; y <= 12; y++) stampBuilding(state, { x: 3, y, kind: 'C', level: 3 });
+    for (let y = 6; y <= 12; y++) stampBuilding(state, { x: 3, y, kind: 'C', stage: 3 });
     recomputeUtilities(state);
     const power = state.stats.powerDemand;
     const water = state.stats.waterDemand;
@@ -113,7 +113,7 @@ describe('recomputeUtilities', () => {
     roadColumn(state, 5, 5, 10);
     // A pipe under the road (P4-02): the house is in its network, which has no pump.
     expect(run(state, { type: 'buildPipe', path: Array.from({ length: 6 }, (_, k) => ({ x: 5, y: 5 + k })) }).result.ok).toBe(true);
-    stampBuilding(state, { x: 6, y: 8, kind: 'R', level: 2 });
+    stampBuilding(state, { x: 6, y: 8, kind: 'R', stage: 2 });
     const report = recomputeUtilities(state);
     expect(report.power).toMatchObject({ supply: 0, demand: BALANCE.consumption.power.R[2], spare: 0, served: 0, blackout: null });
     expect(state.world.power.every((v) => v === 0)).toBe(true);
@@ -167,7 +167,7 @@ describe('recomputeUtilities', () => {
     // An isolated road below, with a stage-2 house on it, a few tiles from the plant.
     state.world.road.fill(RoadType.Road, idx(state.world, 15, 12), idx(state.world, 21, 12));
     recomputeRoadNetwork(state.world);
-    const house = stampBuilding(state, { x: 15, y: 11, kind: 'R', level: 2 });
+    const house = stampBuilding(state, { x: 15, y: 11, kind: 'R', stage: 2 });
     const report = recomputeUtilities(state);
 
     expect(state.world.access[idx(state.world, house.x, house.y)]).toBe(0);
@@ -352,7 +352,7 @@ describe('recomputeUtilities', () => {
     const state = blankGame();
     roadColumn(state, 5, 5, 20);
     const pump = place(state, 'water_pump', 6, 15);
-    const house = stampBuilding(state, { x: 4, y: 16, kind: 'R', level: 3 });
+    const house = stampBuilding(state, { x: 4, y: 16, kind: 'R', stage: 3 });
     recomputeUtilities(state);
     expect(state.stats).toMatchObject({
       powerSupply: 0,
@@ -382,7 +382,7 @@ describe('recomputeUtilities', () => {
     const state = blankGame();
     roadColumn(state, 15, 5, 25);
     place(state, 'coal_plant', 16, 5); // tiles (16..19, 5..8)
-    const house = stampBuilding(state, { x: 16, y: 22, kind: 'R', level: 2 });
+    const house = stampBuilding(state, { x: 16, y: 22, kind: 'R', stage: 2 });
     const path = Array.from({ length: 13 }, (_, k) => ({ x: 17, y: 9 + k })); // (17, 9..21)
     expect(run(state, { type: 'buildPowerLine', path }).result.ok).toBe(true);
     expect(tile(state, 'power', house.x, house.y)).toBe(PowerCode.On);
@@ -431,7 +431,7 @@ describe('spare capacity', () => {
     const state = blankGame();
     roadColumn(state, 5, 5, 12);
     place(state, 'coal_plant', 6, 5);
-    stampBuilding(state, { x: 4, y: 10, kind: 'C', level: 2 });
+    stampBuilding(state, { x: 4, y: 10, kind: 'C', stage: 2 });
     recomputeUtilities(state);
     const use = BALANCE.consumption.power.C[2];
     const shop = { x: 4, y: 10 };
@@ -557,7 +557,7 @@ describe('recompute cost', () => {
       for (let x = 0; x < size && n < 3000; x++) {
         const i = y * size + x;
         if (world.road[i] !== 0 || world.building[i] !== 0 || (x + y) % 3 === 0) continue;
-        stampBuilding(state, { x, y, kind: kinds[n % 4]!, level: ((n % 3) + 1) as 1 | 2 | 3 });
+        stampBuilding(state, { x, y, kind: kinds[n % 4]!, stage: ((n % 3) + 1) as 1 | 2 | 3 });
         n += 1;
       }
     }

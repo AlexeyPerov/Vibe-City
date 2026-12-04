@@ -78,7 +78,7 @@ async function levelsOn(page: Page, tiles: Tile[]): Promise<number[]> {
     const out: number[] = [];
     for (const t of list) {
       const b = window.__city!.getTile(t.x, t.y)!.buildingInfo;
-      if (b && ['R', 'C', 'I'].includes(b.kind) && b.x === t.x && b.y === t.y) out.push(b.level);
+      if (b && ['R', 'C', 'I'].includes(b.kind) && b.x === t.x && b.y === t.y) out.push(b.stage);
     }
     return out;
   }, tiles);

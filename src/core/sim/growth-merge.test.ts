@@ -30,7 +30,7 @@ const B = BALANCE.buildings;
 /** Active stage-3 `kind` buildings on every tile of the rect, with power and water, desirability `d`. */
 function stage3Block(state: GameState, kind: ZoneKey, x: number, y: number, w: number, h: number, d = 80): ZoneBuilding[] {
   const out: ZoneBuilding[] = [];
-  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) out.push(lot(state, xx, yy, { kind, level: 3 }));
+  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) out.push(lot(state, xx, yy, { kind, stage: 3 }));
   setDesirability(state, d, x, y, w, h);
   return out;
 }
@@ -67,7 +67,7 @@ describe('merge density (P2-01, GAME_DESIGN proto-2 §1)', () => {
     const { state } = town();
     setZone(state.world, idx(state.world, 4, 5), ZoneType.R, 'medium');
     runMonths(state, 24);
-    expect(zoneBuildings(state).every((b) => b.w === 1 && b.level === 3)).toBe(true);
+    expect(zoneBuildings(state).every((b) => b.w === 1 && b.stage === 3)).toBe(true);
     setZone(state.world, idx(state.world, 4, 5), ZoneType.R, 'high');
     expect(monthsUntil(state, () => zoneBuildings(state).some((b) => b.w === 2), 60)).toBeLessThanOrEqual(60);
   });
@@ -110,7 +110,7 @@ describe('merge squares', () => {
       { code: 'water_shortage', value: 1, required: extraWater },
     ]);
 
-    houses[3]!.level = 2;
+    houses[3]!.stage = 2;
     expect(checkMergeSquare(state, 'R', 4, 5)).toEqual([{ code: 'no_merge_partners' }]);
   });
 });
@@ -124,7 +124,7 @@ describe('merging', () => {
     const months = monthsUntil(state, () => (merged = zoneBuildings(state).find((b) => b.w === 2)) !== undefined, 48);
     expect(months).toBeLessThanOrEqual(48);
     if (!merged) throw new Error('no merge');
-    expect(merged).toMatchObject({ kind: 'R', x: 4, y: 5, w: 2, h: 2, level: 3, state: 'construction' });
+    expect(merged).toMatchObject({ kind: 'R', x: 4, y: 5, w: 2, h: 2, stage: 3, state: 'construction' });
     expect(merged.readyAt).toBe(merged.bornAt + B.mergeConstructionDays);
     expect(zoneBuildings(state)).toEqual([merged]);
     for (const id of ids) expect(state.buildingIndex.has(id)).toBe(false);
@@ -158,7 +158,7 @@ describe('merging', () => {
     }
     const big = zoneBuildings(state).find((b) => b.w === 2)!;
     expect(events).toEqual([
-      { kind: 'buildingMerged', building: { id: big.id, kind: 'R', x: 4, y: 5, w: 2, h: 2, level: 3 }, merged: houses.map((b) => b.id) },
+      { kind: 'buildingMerged', building: { id: big.id, kind: 'R', x: 4, y: 5, w: 2, h: 2, stage: 3 }, merged: houses.map((b) => b.id) },
     ]);
     expect(removed.sort()).toEqual(houses.map((b) => b.id).sort());
     expect(added).toEqual([big.id]);
@@ -166,7 +166,7 @@ describe('merging', () => {
 
   it('bulldozing one tile of a 2×2 removes the whole building; the zones stay', () => {
     const state = blankGame();
-    const tower = lot(state, 4, 5, { level: 3, w: 2, h: 2 });
+    const tower = lot(state, 4, 5, { stage: 3, w: 2, h: 2 });
     const { result, ctx } = run(state, { type: 'bulldoze', rect: { x: 5, y: 6, w: 1, h: 1 } });
     expect(result.ok).toBe(true);
     expect(result.cost).toBe(BALANCE.money.demolish.buildingPerLevelTile * 3 * 4);
@@ -180,13 +180,13 @@ describe('merging', () => {
 
   it('a 2×2 without power and water is abandoned after six months (BALANCE §10)', () => {
     const state = blankGame();
-    const tower = lot(state, 4, 5, { level: 3, w: 2, h: 2 });
+    const tower = lot(state, 4, 5, { stage: 3, w: 2, h: 2 });
     pinDemand(state, { R: 100 });
     runMonths(state, 1); // evaluated once a month, at its top-left tile only
     expect(tower).toMatchObject({ state: 'active', troubleMonths: 1 });
     runMonths(state, BALANCE.zoneGrowth.troubleMonths.resource - 2);
     expect(tower).toMatchObject({ state: 'active', troubleMonths: BALANCE.zoneGrowth.troubleMonths.resource - 1 });
     runMonths(state, 1);
-    expect(tower).toMatchObject({ state: 'abandoned', level: 3, w: 2, troubleMonths: 0 });
+    expect(tower).toMatchObject({ state: 'abandoned', stage: 3, w: 2, troubleMonths: 0 });
   });
 });

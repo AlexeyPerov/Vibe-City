@@ -322,8 +322,8 @@ function buildingReport(state: GameState, b: ZoneBuilding): GrowthReport {
   const status: Blocker[] = failing.map((block) => ({ ...refine(state, block, b), stage, decline: true }));
   if (abandonChance(state, b.kind) > 0) status.push(mark({ code: 'zone_demand_negative', value: demand, required: G.abandon.demandBelow, stage, decline: true }));
   if (stage === 'big') return { status: [...status, { code: 'max_level', stage }], next: null, checks: [], troubleLimit: limit };
-  if (b.level < 3) {
-    const next = b.level === 1 ? 2 : 3;
+  if (b.stage < 3) {
+    const next = b.stage === 1 ? 2 : 3;
     return { status, next, checks: upgradeChecks(state, b, next), troubleLimit: limit };
   }
   return { status, next: 'big', checks: mergeChecks(state, b), troubleLimit: limit };
@@ -395,7 +395,7 @@ export function growthChance(
     return zone ? spawnChance(state, zone, world.desirability[i] ?? 0) : null;
   }
   if (!isZoneBuilding(b) || b.state !== 'active') return null;
-  return b.level < 3 && b.w === 1 ? upgradeChance(state, b.kind) : G.merge.base;
+  return b.stage < 3 && b.w === 1 ? upgradeChance(state, b.kind) : G.merge.base;
 }
 
 /**

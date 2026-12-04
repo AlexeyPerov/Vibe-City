@@ -45,7 +45,7 @@ export interface WaterPollutionSource {
 }
 
 /** What an active R/C/I building pollutes by stage (AP-31); `null` for anything else. */
-export function zoneWaterOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>): { strength: number; edge: number; radius: number } | null {
+export function zoneWaterOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>): { strength: number; edge: number; radius: number } | null {
   if (b.state !== 'active' || !isZoneKey(b.kind)) return null;
   const s = WP.zones[b.kind][stageKeyOf(b)];
   return { strength: s.strength, edge: s.edge, radius: s.radius };

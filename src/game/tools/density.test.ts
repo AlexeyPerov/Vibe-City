@@ -25,9 +25,9 @@ const gesture = (sx: number, sy: number, ex: number, ey: number): ToolGesture =>
 function district() {
   const state = blankGame({ funds: 100_000 });
   run(state, { type: 'zone', rect: { x: 2, y: Y, w: 8, h: 3 }, zone: 'R', density: 'high' });
-  stampBuilding(state, { x: 2, y: Y, level: 3 });
-  stampBuilding(state, { x: 3, y: Y, level: 1 });
-  stampBuilding(state, { x: 5, y: Y, w: 2, h: 2, level: 3 });
+  stampBuilding(state, { x: 2, y: Y, stage: 3 });
+  stampBuilding(state, { x: 3, y: Y, stage: 1 });
+  stampBuilding(state, { x: 5, y: Y, w: 2, h: 2, stage: 3 });
   return state;
 }
 
@@ -51,7 +51,7 @@ describe('density brush (P2-09)', () => {
     expect(spent).toBe(p.result.cost);
     expect(state.world.density[at(2, Y)]).toBe(DensityCode.low);
     // The downzone keeps the building: same stage, same record.
-    expect(state.buildings.find((b) => b.x === 2 && b.y === Y)).toMatchObject({ level: 3, state: 'active' });
+    expect(state.buildings.find((b) => b.x === 2 && b.y === Y)).toMatchObject({ stage: 3, state: 'active' });
   });
 
   it('a 2×2 covered in part: those tiles red with partial_footprint, its whole footprint outlined, the rest applies', () => {

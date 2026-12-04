@@ -367,7 +367,7 @@ function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsC
     id: b.id,
     kind: b.kind,
     class: cls,
-    level: b.level,
+    level: b.stage,
     w: b.w,
     h: b.h,
     stage,

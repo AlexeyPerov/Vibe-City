@@ -83,7 +83,7 @@ describe('sparks set fires (AP-34)', () => {
       state.world.powerLine[idx(state.world, x, 14)] = PowerLineCode.Line;
       state.world.powerLine[idx(state.world, x, 16)] = PowerLineCode.Line;
     }
-    const house = stampBuilding(state, { x: 10, y: 15, kind: 'R', level: 2 });
+    const house = stampBuilding(state, { x: 10, y: 15, kind: 'R', stage: 2 });
     run(state, { type: 'setFunding', department: 'power', level: 0 });
     return { state, house };
   }
@@ -148,7 +148,7 @@ describe('pipes (AP-35, answer B3 «в»)', () => {
     stampPlaceable(state, 'coal_plant', 24, HIGHWAY_ROW - 4);
     stampPlaceable(state, 'water_pump', 2, 20);
     for (let x = 3; x < 30; x++) state.world.pipe[idx(state.world, x, 20)] = PipeCode.Pipe;
-    const far = stampBuilding(state, { x: 28, y: 21, kind: 'R', level: 2 });
+    const far = stampBuilding(state, { x: 28, y: 21, kind: 'R', stage: 2 });
     wirePower(state);
     expect(state.world.water[idx(state.world, far.x, far.y)]).toBe(WaterCode.On);
     state.world.pipe[idx(state.world, 15, 20)] = PipeCode.Broken;
@@ -163,7 +163,7 @@ describe('pipes (AP-35, answer B3 «в»)', () => {
     // One pipe tile at (15, 15) with neighbours all round it.
     const tile = idx(state.world, 15, 15);
     state.world.pipe[tile] = PipeCode.Pipe;
-    const house = stampBuilding(state, { x: 14, y: 14, kind: 'R', level: 2 });
+    const house = stampBuilding(state, { x: 14, y: 14, kind: 'R', stage: 2 });
     const pump = stampPlaceable(state, 'water_pump', 16, 14);
     const school = stampPlaceable(state, 'primary_school', 13, 16); // 2×2 on (13..14, 16..17): (14, 16) is next to the pipe
     const roadTile = idx(state.world, 14, 15);

@@ -14,22 +14,22 @@ const spawn = (spec: Omit<CommandOf<'debugSpawnBuilding'>, 'type'>): Command => 
 describe('debugSpawnBuilding', () => {
   it('fills defaults: 1×1 stage 1 active, a 2×2 zone building is stage 3, utilities take their catalog size', () => {
     expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'R', x: 1, y: 2 })).toEqual({
-      kind: 'R', x: 1, y: 2, w: 1, h: 1, level: 1, state: 'active', variant: null,
+      kind: 'R', x: 1, y: 2, w: 1, h: 1, stage: 1, state: 'active', variant: null, developer: 'R2', facing: 0,
     });
-    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'C', x: 0, y: 0, w: 2 })).toMatchObject({ w: 2, h: 2, level: 3 });
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'C', x: 0, y: 0, w: 2 })).toMatchObject({ w: 2, h: 2, stage: 3 });
     for (const kind of UTILITY_KINDS) {
       const { w, h } = placeableSpec(kind);
-      expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind, x: 0, y: 0 }), kind).toMatchObject({ w, h, level: 1 });
+      expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind, x: 0, y: 0 }), kind).toMatchObject({ w, h, stage: 1 });
     }
     // Not square: the wind turbine is 2×1.
     expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'wind_turbine', x: 0, y: 0 })).toMatchObject({ w: 2, h: 1 });
-    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'water_pump', x: 0, y: 0 })).toMatchObject({ w: 1, h: 1, level: 1 });
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'water_pump', x: 0, y: 0 })).toMatchObject({ w: 1, h: 1, stage: 1 });
   });
 
   it('spawns civic buildings at their catalog size (P3-12: the showcase of every kind); abandoned only as a ruin (P4-00)', () => {
     for (const kind of CIVIC_KINDS) {
       const { w, h } = placeableSpec(kind);
-      expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind, x: 0, y: 0 }), kind).toMatchObject({ w, h, level: 1, state: 'active' });
+      expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind, x: 0, y: 0 }), kind).toMatchObject({ w, h, stage: 1, state: 'active' });
     }
     expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'clinic', x: 0, y: 0, state: 'abandoned' })).toMatchObject({ state: 'abandoned' });
     const state = blankGame();
@@ -53,11 +53,11 @@ describe('debugSpawnBuilding', () => {
       spawn({ kind: 'X' as 'R', x: 1, y: 1 }),
       spawn({ kind: 'R', x: 1.5, y: 1 }),
       spawn({ kind: 'R', x: 1, y: 1, w: 3 }),
-      spawn({ kind: 'R', x: 1, y: 1, w: 2, level: 2 }),
-      spawn({ kind: 'R', x: 1, y: 1, level: 4 as 3 }),
+      spawn({ kind: 'R', x: 1, y: 1, w: 2, stage: 2 }),
+      spawn({ kind: 'R', x: 1, y: 1, stage: 4 as 3 }),
       spawn({ kind: 'water_pump', x: 1, y: 1, w: 2 }),
       spawn({ kind: 'coal_plant', x: 1, y: 1, w: 2 }),
-      spawn({ kind: 'coal_plant', x: 1, y: 1, level: 2 }),
+      spawn({ kind: 'coal_plant', x: 1, y: 1, stage: 2 }),
       spawn({ kind: 'power_plant' as 'coal_plant', x: 1, y: 1 }),
       spawn({ kind: 'R', x: 1, y: 1, state: 'ruined' as 'active' }),
       spawn({ kind: 'R', x: 1, y: 1, variant: BALANCE.buildings.variants }),
@@ -83,7 +83,7 @@ describe('debugSpawnBuilding', () => {
     expect(spent).toBe(0);
     expect(changedTiles(before, state)).toEqual(footprint);
     const b = state.buildings.at(-1)!;
-    expect(b).toMatchObject({ kind: 'C', x: 10, y: 10, w: 2, h: 2, level: 3, state: 'construction' });
+    expect(b).toMatchObject({ kind: 'C', x: 10, y: 10, w: 2, h: 2, stage: 3, state: 'construction' });
     expect(b.readyAt).toBe(state.tick + BALANCE.buildings.mergeConstructionDays);
     expect(b.variant).toBeGreaterThanOrEqual(0);
     expect(b.variant).toBeLessThan(BALANCE.buildings.variants);
@@ -101,8 +101,8 @@ describe('debugSpawnBuilding', () => {
     const state = blankGame();
     const { world } = state;
     expect(run(state, { type: 'zone', rect: { x: 2, y: 6, w: 3, h: 1 }, zone: 'R' }).result.ok).toBe(true);
-    expect(run(state, spawn({ kind: 'R', x: 2, y: 6, level: 2, variant: 9, state: 'abandoned' })).result.ok).toBe(true);
-    expect(state.buildings.at(-1)).toMatchObject({ level: 2, variant: 9, state: 'abandoned', readyAt: state.tick });
+    expect(run(state, spawn({ kind: 'R', x: 2, y: 6, stage: 2, variant: 9, state: 'abandoned' })).result.ok).toBe(true);
+    expect(state.buildings.at(-1)).toMatchObject({ stage: 2, variant: 9, state: 'abandoned', readyAt: state.tick });
     expect(run(state, spawn({ kind: 'coal_plant', x: 3, y: 6 })).result.ok).toBe(true);
     expect(state.buildings.at(-1)).toMatchObject({ kind: 'coal_plant', w: 4, h: 4 });
     expect(world.zone[idx(world, 3, 6)]).toBe(ZoneType.None);

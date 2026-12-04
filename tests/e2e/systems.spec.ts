@@ -386,7 +386,7 @@ test('a 2×2 under a lowered density: the brush takes its footprint, the buildin
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
         const b = c.getTile(x, y)!.buildingInfo;
-        if (b && b.kind === 'R' && b.w === 2 && b.x === x && b.y === y && b.state === 'active') return { x, y, id: b.id, level: b.level };
+        if (b && b.kind === 'R' && b.w === 2 && b.x === x && b.y === y && b.state === 'active') return { x, y, id: b.id, level: b.stage };
       }
     }
     return null;
@@ -411,7 +411,7 @@ test('a 2×2 under a lowered density: the brush takes its footprint, the buildin
 
   // A year on, the same building: not demolished, not shrunk, still above its lots' new limit.
   await advance(page, 360);
-  expect((await tileInfo(page, corner)).buildingInfo).toMatchObject({ id: big!.id, w: 2, h: 2, level: big!.level, state: 'active' });
+  expect((await tileInfo(page, corner)).buildingInfo).toMatchObject({ id: big!.id, w: 2, h: 2, stage: big!.level, state: 'active' });
   for (const t of [big!, corner]) expect((await tileInfo(page, t)).density).toBe(1);
   await inspect(page, corner);
   await expect(page.getByTestId('info-density-above')).toBeVisible();

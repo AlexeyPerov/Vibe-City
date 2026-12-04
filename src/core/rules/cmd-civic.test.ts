@@ -56,7 +56,7 @@ describe('placeBuilding: park and plaza (P2-02)', () => {
     expect(changedTiles(before, state)).toEqual([idx(world, x, y)]);
 
     const b = state.buildings.at(-1)!;
-    expect(b).toMatchObject({ kind: 'park', x, y, w: 1, h: 1, level: 1, state: 'construction', troubleMonths: 0 });
+    expect(b).toMatchObject({ kind: 'park', x, y, w: 1, h: 1, stage: 1, state: 'construction', troubleMonths: 0 });
     expect(b.readyAt).toBe(state.tick + PARK.buildDays);
     expect(b.bornAt).toBe(state.tick);
     expect(b.variant).toBeLessThan(BALANCE.buildings.variants);
@@ -251,7 +251,7 @@ describe('park construction and effect (P2-02)', () => {
   it('bulldozing a park removes the effect at once, charges the demolition and refunds nothing', () => {
     const state = blankGame();
     const y = HIGHWAY_ROW + 2;
-    const neighbour = stampBuilding(state, { x: 14, y, kind: 'R', level: 2 });
+    const neighbour = stampBuilding(state, { x: 14, y, kind: 'R', stage: 2 });
     recomputeFields(state); // the house breathes its own air (P3-08): the layer before the plaza includes it
     const before = state.world.desirability.slice();
     const plaza = finishedPark(state, 'plaza', 10, y);
@@ -306,8 +306,8 @@ describe('parks are neutral to the R/C/I economy (P2-02)', () => {
     const state = blankGame();
     const plain = blankGame();
     for (const s of [state, plain]) {
-      stampBuilding(s, { x: 20, y: 20, kind: 'R', level: 2 });
-      stampBuilding(s, { x: 22, y: 20, kind: 'C', level: 1 });
+      stampBuilding(s, { x: 20, y: 20, kind: 'R', stage: 2 });
+      stampBuilding(s, { x: 22, y: 20, kind: 'C', stage: 1 });
     }
     finishedPark(state, 'park', 10, HIGHWAY_ROW + 2);
     finishedPark(state, 'plaza', 12, HIGHWAY_ROW + 2);

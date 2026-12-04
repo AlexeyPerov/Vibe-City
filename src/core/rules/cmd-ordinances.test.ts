@@ -21,7 +21,7 @@ function closeMonth(state: GameState, commands: Command[] = []): MonthReport {
 /** A blank town with 240 residents (30 stage-1 houses) after its first month closed. */
 function town(): GameState {
   const state = blankGame();
-  for (let x = 0; x < 30; x++) stampBuilding(state, { x, y: HIGHWAY_ROW + 1, level: 1 });
+  for (let x = 0; x < 30; x++) stampBuilding(state, { x, y: HIGHWAY_ROW + 1, stage: 1 });
   closeMonth(state);
   return state;
 }

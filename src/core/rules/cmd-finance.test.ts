@@ -37,7 +37,7 @@ function inDebt(funds: number): GameState {
 /** A town that earns taxes: four active R houses next to the highway. */
 function taxedTown(): GameState {
   const state = blankGame();
-  for (let x = 2; x < 6; x++) stampBuilding(state, { x, y: HIGHWAY_ROW + 1, kind: 'R', level: 1 });
+  for (let x = 2; x < 6; x++) stampBuilding(state, { x, y: HIGHWAY_ROW + 1, kind: 'R', stage: 1 });
   return state;
 }
 
@@ -212,7 +212,7 @@ describe('power and water departments (P4-00, DECISIONS P4-D07, AP-37)', () => {
     const state = blankGame({ funds: 100_000 });
     stampPlaceable(state, 'coal_plant', 26, HIGHWAY_ROW - 4);
     stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
-    for (let x = 2; x < 10; x++) stampBuilding(state, { kind: 'R', x, y: HIGHWAY_ROW + 1, level: 2 });
+    for (let x = 2; x < 10; x++) stampBuilding(state, { kind: 'R', x, y: HIGHWAY_ROW + 1, stage: 2 });
     recomputeUtilities(state);
     return state;
   }

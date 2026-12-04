@@ -46,7 +46,7 @@ describe('placeBuilding', () => {
     expect(changedTiles(before, state)).toEqual(footprint);
 
     const building = state.buildings.at(-1)!;
-    expect(building).toMatchObject({ kind: 'coal_plant', x: 10, y: 10, w: 4, h: 4, level: 1, state: 'active' });
+    expect(building).toMatchObject({ kind: 'coal_plant', x: 10, y: 10, w: 4, h: 4, stage: 1, state: 'active' });
     expect(building.readyAt).toBe(state.tick);
     expect(building.bornAt).toBe(state.tick);
     for (const i of footprint) {
@@ -261,9 +261,9 @@ describe('placeBuilding over zoned lots and buildings (P2-D53)', () => {
   it('R/C/I buildings in the way: refused without replace; with it they go as the bulldozer takes them, at its price on top', () => {
     const state = blankGame();
     const { world } = state;
-    const home = house(state, 10, 10, { level: 2 });
+    const home = house(state, 10, 10, { stage: 2 });
     home.waste = 7;
-    const shop = house(state, 11, 10, { kind: 'C', level: 1 });
+    const shop = house(state, 11, 10, { kind: 'C', stage: 1 });
     const ruin = house(state, 10, 11, { state: 'abandoned', abandonCause: 'fire' });
     const site = house(state, 11, 11, { state: 'construction' });
     const before = snapshotBase(state);
@@ -309,7 +309,7 @@ describe('placeBuilding over zoned lots and buildings (P2-D53)', () => {
   it('a 2×2 only partly under the footprint goes whole; its tiles outside keep their zone and are listed as changed', () => {
     const state = blankGame();
     const { world } = state;
-    const big = house(state, 11, 10, { w: 2, level: 3 });
+    const big = house(state, 11, 10, { w: 2, stage: 3 });
     const before = snapshotBase(state);
     const footprint = [idx(world, 10, 10), idx(world, 11, 10), idx(world, 10, 11), idx(world, 11, 11)];
     const outside = [idx(world, 12, 10), idx(world, 12, 11)];
@@ -358,7 +358,7 @@ describe('placeBuilding over zoned lots and buildings (P2-D53)', () => {
   it('the money is checked for price and demolition together: one dollar short, nothing happens', () => {
     const make = (funds: number) => {
       const state = blankGame({ funds: 100_000 });
-      house(state, 10, 10, { level: 3 });
+      house(state, 10, 10, { stage: 3 });
       state.economy.funds = funds;
       return state;
     };
@@ -384,7 +384,7 @@ describe('placeBuilding over zoned lots and buildings (P2-D53)', () => {
     const a = blankGame();
     const b = blankGame();
     for (const s of [a, b]) {
-      house(s, 10, 10, { level: 2 });
+      house(s, 10, 10, { stage: 2 });
       house(s, 13, 10);
       run(s, { type: 'zone', rect: { x: 10, y: 14, w: 2, h: 2 }, zone: 'C' });
     }

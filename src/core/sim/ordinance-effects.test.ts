@@ -40,10 +40,10 @@ function town(): Town {
   stampPlaceable(state, 'gas_plant', 20, 0);
   stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
   stampPlaceable(state, 'water_pump', 31, HIGHWAY_ROW - 1);
-  for (let x = 0; x < 10; x++) stampBuilding(state, { kind: 'R', x, y: ROW, level: 2 });
-  for (let x = 0; x < 6; x++) stampBuilding(state, { kind: 'R', x, y: ROW + 1, level: 2 });
-  for (let x = 10; x < 13; x++) stampBuilding(state, { kind: 'C', x, y: ROW, level: 2 });
-  for (let x = 13; x < 15; x++) stampBuilding(state, { kind: 'I', x, y: ROW, level: 2 });
+  for (let x = 0; x < 10; x++) stampBuilding(state, { kind: 'R', x, y: ROW, stage: 2 });
+  for (let x = 0; x < 6; x++) stampBuilding(state, { kind: 'R', x, y: ROW + 1, stage: 2 });
+  for (let x = 10; x < 13; x++) stampBuilding(state, { kind: 'C', x, y: ROW, stage: 2 });
+  for (let x = 13; x < 15; x++) stampBuilding(state, { kind: 'I', x, y: ROW, stage: 2 });
   stampPlaceable(state, 'police_post', 15, ROW);
   stampPlaceable(state, 'park', 16, ROW);
   const recycling = stampPlaceable(state, 'recycling_center', 17, ROW);

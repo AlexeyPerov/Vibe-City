@@ -89,7 +89,7 @@ describe('civic placement tools (P2-09)', () => {
     const { world } = state;
     run(state, { type: 'zone', rect: { x: 10, y: NEAR, w: 4, h: 2 }, zone: 'R', density: 'high' });
     stampBuilding(state, { x: 10, y: NEAR });
-    const big = stampBuilding(state, { x: 12, y: NEAR, w: 2, h: 2, level: 3 });
+    const big = stampBuilding(state, { x: 12, y: NEAR, w: 2, h: 2, stage: 3 });
     const footprint = [NEAR * 32 + 11, NEAR * 32 + 12, (NEAR + 1) * 32 + 11, (NEAR + 1) * 32 + 12];
     const demolished = [NEAR * 32 + 12, NEAR * 32 + 13, (NEAR + 1) * 32 + 12, (NEAR + 1) * 32 + 13];
     const spec = placeableSpec('primary_school');
@@ -119,7 +119,7 @@ describe('civic placement tools (P2-09)', () => {
   it('with Shift but short of the total: blocked and named, every tile it would change red, nothing magenta', () => {
     const state = blankGame({ funds: 100_000 });
     run(state, { type: 'zone', rect: { x: 10, y: NEAR, w: 1, h: 1 }, zone: 'R' });
-    stampBuilding(state, { x: 10, y: NEAR, level: 3 });
+    stampBuilding(state, { x: 10, y: NEAR, stage: 3 });
     state.economy.funds = placeableSpec('park').cost; // the park alone, not its demolition
     const p = previewOf(state, 'place-park', 10, NEAR, true);
     expect(p).toMatchObject({ severity: 'blocked', issue: 'insufficient_funds', okTiles: [], demolishTiles: [] });

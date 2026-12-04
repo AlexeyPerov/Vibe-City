@@ -64,7 +64,7 @@ export function stampBuilding(state: GameState, spec: Partial<NewBuilding> & Pic
     kind: 'R',
     w: 1,
     h: 1,
-    level: 1,
+    stage: 1,
     variant: 0,
     state: 'active',
     readyAt: 0,

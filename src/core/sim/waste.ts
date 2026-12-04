@@ -46,13 +46,13 @@ const FIXED = W.fixedPoint;
  * jobs) times `sanitation.generationMilli` of its zone (AP-07). 0 for construction sites, abandoned buildings and
  * other classes.
  */
-export function baseGenerationMilli(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>): number {
+export function baseGenerationMilli(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>): number {
   if (b.state !== 'active' || !isZoneKey(b.kind)) return 0;
   return BALANCE.buildings.capacity[b.kind][stageKeyOf(b)] * S.generationMilli[b.kind];
 }
 
 /** Milli-units a building makes a month at generation factor `factor` (`generationFactors`): rounded to whole milli-units. */
-export function generationMilliOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>, factor = 1): number {
+export function generationMilliOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>, factor = 1): number {
   const base = baseGenerationMilli(b);
   return base === 0 ? 0 : Math.round(base * factor);
 }

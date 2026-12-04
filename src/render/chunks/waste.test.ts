@@ -137,7 +137,7 @@ describe('WasteLayer', () => {
   it('keeps every vertex inside the chunk bounds', () => {
     const state = landfillGame();
     for (const tile of [idx(state.world, 10, 10), idx(state.world, 11, 11)]) setStored(state, tile, CAP);
-    stampBuilding(state, { kind: 'C', x: 14, y: 14, w: 2, h: 2, level: 3, waste: 500 });
+    stampBuilding(state, { kind: 'C', x: 14, y: 14, w: 2, h: 2, stage: 3, waste: 500 });
     const layer = new WasteLayer();
     const rect = chunkRect(state.world, 0);
     const data = layer.build(state, 0, rect)!;

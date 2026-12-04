@@ -156,7 +156,7 @@ describe('determinism', () => {
     for (const state of [a, b]) {
       const zoned = state.buildings.filter((x) => x.kind === 'R' || x.kind === 'C' || x.kind === 'I');
       expect(zoned.length).toBeGreaterThan(20);
-      expect(zoned.some((x) => x.level === 3)).toBe(true);
+      expect(zoned.some((x) => x.stage === 3)).toBe(true);
       expect(state.nextBuildingId - 1).toBeGreaterThan(zoned.length + 3); // cleared (and merged) ids are gone
       expect(state.stats.population).toBeGreaterThan(0);
     }

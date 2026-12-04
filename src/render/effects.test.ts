@@ -96,7 +96,7 @@ describe('GrowthEffects', () => {
     const id = state.buildings.at(-1)!.id;
     footprints.set(id, { x: 10, y: 10, w: 2, h: 2 });
     emit(run(state, { type: 'bulldoze', rect: { x: 10, y: 10, w: 1, h: 1 } }));
-    const building = { id: 7, kind: 'C' as const, x: 3, y: 3, w: 1 as const, h: 1 as const, level: 2 as const };
+    const building = { id: 7, kind: 'C' as const, x: 3, y: 3, w: 1 as const, h: 1 as const, stage: 2 as const };
     emit(run(state, { type: 'setTaxRate', zone: 'R', rate: 8 }), [{ kind: 'buildingUpgraded', building, from: 1 }]);
     expect(fx.spawned).toBe(3);
     tick(16);

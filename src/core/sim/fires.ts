@@ -49,7 +49,7 @@ function clamp(value: number, min: number, max: number): number {
 // ---------------------------------------------------------------- flammability
 
 /** Flammability of a building's kind and stage before modifiers: R/C/I by zone and stage, other kinds from the catalog. */
-export function baseFlammability(b: Pick<Building, 'kind' | 'level' | 'w' | 'h'>): number {
+export function baseFlammability(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h'>): number {
   if (isZoneKey(b.kind)) return F.flammability[b.kind][stageKeyOf(b)];
   return catalogSpec(b.kind)?.flammability ?? 0;
 }

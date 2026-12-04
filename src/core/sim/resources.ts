@@ -79,7 +79,7 @@ export function consumptionFactor(state: GameState, resource: Resource): number 
  * stage 2); civic buildings and utilities their catalog use (a pump draws power); construction and abandoned
  * buildings draw nothing. Pass a modified copy (`{ ...b, level: 2 }`) to price an upgrade (T08).
  */
-export function consumptionOf(b: Pick<Building, 'kind' | 'level' | 'w' | 'h' | 'state'>, resource: Resource, factor = 1): number {
+export function consumptionOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>, resource: Resource, factor = 1): number {
   if (b.state !== 'active') return 0;
   if (isZoneKey(b.kind)) return BALANCE.consumption[resource][b.kind][stageKeyOf(b)] * factor;
   const spec = placeableSpec(b.kind);

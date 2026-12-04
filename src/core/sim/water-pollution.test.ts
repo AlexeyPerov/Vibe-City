@@ -94,8 +94,8 @@ describe('the field (P4-04, P4-D09, BALANCE §17 P)', () => {
 
   it('R/C/I pollute by stage (AP-31); a plant that does not work pollutes nothing; a ruin nothing', () => {
     const state = town();
-    const home = stampBuilding(state, { x: 10, y: 20, kind: 'R', level: 3 });
-    const factory = stampBuilding(state, { x: 20, y: 20, kind: 'I', level: 3, w: 2, h: 2 });
+    const home = stampBuilding(state, { x: 10, y: 20, kind: 'R', stage: 3 });
+    const factory = stampBuilding(state, { x: 20, y: 20, kind: 'I', stage: 3, w: 2, h: 2 });
     expect(buildingWaterOf(state, home)).toEqual(WP.zones.R[3]);
     expect(buildingWaterOf(state, factory)).toEqual(WP.zones.I.big);
     const plant = stampPlaceable(state, 'coal_plant', 2, HIGHWAY_ROW + 2);
@@ -113,15 +113,15 @@ describe('the field kept up to date (P4-04)', () => {
   it('stamping only what changed gives exactly the field built from scratch, as a loaded game builds it', () => {
     const state = town();
     stampPlaceable(state, 'coal_plant', 2, HIGHWAY_ROW + 2);
-    const homes = [8, 9, 10, 11, 12].map((x) => stampBuilding(state, { x, y: HIGHWAY_ROW + 3, kind: 'R', level: 1 }));
+    const homes = [8, 9, 10, 11, 12].map((x) => stampBuilding(state, { x, y: HIGHWAY_ROW + 3, kind: 'R', stage: 1 }));
     stampPlaceable(state, 'water_treatment', 14, HIGHWAY_ROW + 8);
     wirePower(state);
     waterPollutionField(state);
     // Homes grow, one goes, a factory comes, the plant stops: the cached field follows step by step.
-    homes[0]!.level = 3;
+    homes[0]!.stage = 3;
     homes[2]!.state = 'abandoned';
     homes[2]!.abandonCause = 'decline';
-    stampBuilding(state, { x: 20, y: 20, kind: 'I', level: 3, w: 2, h: 2 });
+    stampBuilding(state, { x: 20, y: 20, kind: 'I', stage: 3, w: 2, h: 2 });
     const kept = Float64Array.from(waterPollutionField(state));
     run(state, { type: 'setFunding', department: 'water', level: 30 });
     recomputeUtilities(state);
@@ -170,7 +170,7 @@ describe('effects (BALANCE §17 P, AP-32)', () => {
   it('a home 4 tiles from a coal plant tends to ~11 points less health from its water; a treatment plant takes it off', () => {
     const state = town();
     stampPlaceable(state, 'coal_plant', 2, HIGHWAY_ROW + 2); // tiles 2..5
-    const home = stampBuilding(state, { x: 9, y: HIGHWAY_ROW + 3, kind: 'R', level: 2 }); // 4 tiles past the edge
+    const home = stampBuilding(state, { x: 9, y: HIGHWAY_ROW + 3, kind: 'R', stage: 2 }); // 4 tiles past the edge
     wirePower(state);
     const water = waterPollutionAt(state, home.x, home.y);
     expect(water).toBeGreaterThan(105);
@@ -193,7 +193,7 @@ describe('effects (BALANCE §17 P, AP-32)', () => {
     const state = town();
     stampPlaceable(state, 'coal_plant', 2, HIGHWAY_ROW + 2);
     stampPlaceable(state, 'water_treatment', 14, HIGHWAY_ROW + 8);
-    for (let x = 8; x < 14; x++) stampBuilding(state, { x, y: HIGHWAY_ROW + 3, kind: 'R', level: 1 });
+    for (let x = 8; x < 14; x++) stampBuilding(state, { x, y: HIGHWAY_ROW + 3, kind: 'R', stage: 1 });
     wirePower(state);
     recomputeDesirability(state);
     const before = Uint8Array.from(state.world.desirability);

@@ -1,8 +1,8 @@
 // Save fixtures keep their hashes (fixtures/saves/README.md), and the quick recipes still grow the
 // same cities: optimisations of the simulation must not change what it computes (T19). A balance
 // change legitimately breaks this — rerun the recipes from the README and update the hashes.
-// Since P4-00 every fixture is a v4 file (the only version the game reads, DECISIONS proto-3 P3-D02, proto-4 P4-D03):
-// the autoplayer cities by their recipes, e2e-town-32 by its commands; the golden v1 saves are gone.
+// Since P5-00 every fixture is a v5 file (the only version the game reads, DECISIONS proto-3 P3-D02, proto-5 P5-D04):
+// the autoplayer cities by their recipes, e2e-town-32 and its siblings by their commands; the golden v1 saves are gone.
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -41,17 +41,19 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * did P4-04 (water pollution: homes' health, pumps over dirty water stop). P4-08 (the proto-4 player: fuel plants in a
  * site away from homes joined by a line, a pipe under every second street, old plants replaced, plant funding to need
  * with 5 % spare) regrew them by the same recipes, `e2e-fire` from a new search (seed 2033, 11 months), and added
- * `e2e-aging` (e2e-town-32's commands with its coal plant and pump set near their end by `debugSetWear`).
+ * `e2e-aging` (e2e-town-32's commands with its coal plant and pump set near their end by `debugSetWear`). P5-00 re-saved
+ * every fixture in the v5 format (elevation layer, map terrain, developer, stage and facing of buildings) by the same
+ * recipes: the proto-4 rules, the same cities, new hashes (the new fields are hashed).
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: 'ba45f8f87d8bf1ee' },
-  'stress-64': { hash: '19c287620db6fb85' },
-  'stress-128': { hash: 'a97115c894a8aa46' },
-  'e2e-start': { hash: '62533a2b4bb655d8' },
-  'e2e-fire': { hash: '32ea2e0d8b38ba6f' },
-  'e2e-town-32': { hash: '20bdf91354ddc818' },
-  'e2e-aging': { hash: 'ecebcf442b6b9cdc' },
-  'e2e-networks': { hash: '1bc06eb47e09fbc8' },
+  'demo-64': { hash: '400dcf255d6b4861' },
+  'stress-64': { hash: 'bbb38335811ea5a1' },
+  'stress-128': { hash: 'fa713e49e3c99fcf' },
+  'e2e-start': { hash: '338c9809a124b0ce' },
+  'e2e-fire': { hash: '6d509c66555a1561' },
+  'e2e-town-32': { hash: '1dc05fac182812b0' },
+  'e2e-aging': { hash: 'f4a236210c8a18df' },
+  'e2e-networks': { hash: '579b6ee874ce9364' },
 };
 
 /** The README recipes that take a second or two (stress-128 takes ~5 s and is left to the CLI). */
@@ -67,9 +69,9 @@ const load = (name: string) => deserialize(parseSaveText(read(`${name}.json`)));
 
 describe('save fixtures', () => {
   for (const [name, f] of Object.entries(FIXTURES)) {
-    it(`${name} is a v4 file and loads with hash ${f.hash}`, () => {
+    it(`${name} is a v5 file and loads with hash ${f.hash}`, () => {
       const data = parseSaveText(read(`${name}.json`)) as { version: number; state: { version: number } };
-      expect([data.version, data.state.version]).toEqual([4, 4]);
+      expect([data.version, data.state.version]).toEqual([5, 5]);
       const state = deserialize(data);
       expect(hashState(state)).toBe(f.hash);
       expect(stateIssue(state)).toBeNull();

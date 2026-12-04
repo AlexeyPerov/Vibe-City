@@ -68,7 +68,7 @@ function plant(state: GameState, kind: CivicKind, x: number, extra: Partial<Buil
 }
 
 function bigI(state: GameState, x: number, y = ROW): Building {
-  return stampBuilding(state, { kind: 'I', x, y, w: 2, h: 2, level: 3 });
+  return stampBuilding(state, { kind: 'I', x, y, w: 2, h: 2, stage: 3 });
 }
 
 /** Zones a landfill `w` tiles wide and `h` high (blocks of at least 2×2). */
@@ -93,15 +93,15 @@ function stored(state: GameState): number {
 
 /** Exactly 10 000 residents out of road reach (they draw no power): 45 big homes (220) and 5 of stage 2 (20). */
 function tenThousand(state: GameState): void {
-  for (let k = 0; k < 45; k++) stampBuilding(state, { kind: 'R', x: (k % 15) * 2, y: 10 + Math.floor(k / 15) * 2, w: 2, h: 2, level: 3 });
-  for (let k = 0; k < 5; k++) stampBuilding(state, { kind: 'R', x: k, y: 20, level: 2 });
+  for (let k = 0; k < 45; k++) stampBuilding(state, { kind: 'R', x: (k % 15) * 2, y: 10 + Math.floor(k / 15) * 2, w: 2, h: 2, stage: 3 });
+  for (let k = 0; k < 5; k++) stampBuilding(state, { kind: 'R', x: k, y: 20, stage: 2 });
   expect(cityResidents(state)).toBe(10_000);
 }
 
 describe('generation (GAME_DESIGN §13, AP-07)', () => {
   it('milli-units per resident or job of active R/C/I only, times the factor', () => {
     const at = (kind: 'R' | 'C' | 'I', level: 1 | 2 | 3, big = false, state: Building['state'] = 'active') =>
-      ({ kind, level, w: big ? 2 : 1, h: big ? 2 : 1, state }) as Building;
+      ({ kind, stage: level, w: big ? 2 : 1, h: big ? 2 : 1, state }) as Building;
     expect(generationMilliOf(at('R', 1))).toBe(8 * 40);
     expect(generationMilliOf(at('C', 2))).toBe(10 * 60);
     expect(generationMilliOf(at('I', 3, true))).toBe(BIG_I_MILLI);
@@ -109,7 +109,7 @@ describe('generation (GAME_DESIGN §13, AP-07)', () => {
     expect(generationMilliOf(at('R', 1), 0.9)).toBe(288);
     expect(generationMilliOf(at('R', 3, false, 'construction'))).toBe(0);
     expect(generationMilliOf(at('R', 3, false, 'abandoned'))).toBe(0);
-    expect(generationMilliOf({ kind: 'primary_school', level: 1, w: 2, h: 2, state: 'active' })).toBe(0);
+    expect(generationMilliOf({ kind: 'primary_school', stage: 1, w: 2, h: 2, state: 'active' })).toBe(0);
   });
 
   it('small sources keep a fixed-point remainder: a stage-1 house makes a unit every few months', () => {
@@ -490,7 +490,7 @@ describe('sources that go keep their waste (GAME_DESIGN §5.1)', () => {
       { x: 10, y: ROW + 1 },
       { x: 11, y: ROW + 1 },
     ];
-    const parts = corners.map((at, k) => stampBuilding(state, { ...at, kind: 'R', level: 3, waste: 10 * (k + 1), wasteRemainder: 400 }) as ZoneBuilding);
+    const parts = corners.map((at, k) => stampBuilding(state, { ...at, kind: 'R', stage: 3, waste: 10 * (k + 1), wasteRemainder: 400 }) as ZoneBuilding);
     expect(mergedWaste(parts)).toEqual({ waste: 100, wasteRemainder: 999 });
     const before = stored(state);
     const big = mergeBuildings(state, ctx, parts, 10, ROW, { power: 0, water: 0 });
@@ -498,7 +498,7 @@ describe('sources that go keep their waste (GAME_DESIGN §5.1)', () => {
     expect(stored(state)).toBe(before);
 
     run(state, { type: 'zone', rect: { x: 20, y: ROW, w: 1, h: 1 }, zone: 'R', density: 'high' });
-    const house = stampBuilding(state, { x: 20, y: ROW, level: 3, waste: 5 });
+    const house = stampBuilding(state, { x: 20, y: ROW, stage: 3, waste: 5 });
     run(state, { type: 'setZoneDensity', rect: { x: 20, y: ROW, w: 1, h: 1 }, density: 'low' });
     expect(house.waste).toBe(5);
     expect(stored(state)).toBe(before + 5);

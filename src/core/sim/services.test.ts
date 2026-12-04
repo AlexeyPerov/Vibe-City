@@ -64,8 +64,8 @@ const PUPILS_BIG = Math.round(BALANCE.buildings.capacity.R.big * BALANCE.places.
 function schoolQuarter(): { state: GameState; school: Building; near: Building[]; far: Building } {
   const state = poweredTown();
   const school = service(state, 'primary_school', 2, ROW);
-  const near = [4, 6, 8, 10, 12, 14, 16].map((x) => stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, level: 3 }));
-  const far = stampBuilding(state, { kind: 'R', x: 28, y: ROW, w: 2, h: 2, level: 3 });
+  const near = [4, 6, 8, 10, 12, 14, 16].map((x) => stampBuilding(state, { kind: 'R', x, y: ROW, w: 2, h: 2, stage: 3 }));
+  const far = stampBuilding(state, { kind: 'R', x: 28, y: ROW, w: 2, h: 2, stage: 3 });
   recomputeUtilities(state);
   return { state, school, near, far };
 }
@@ -151,7 +151,7 @@ describe('the four service buildings (GAME_DESIGN §3.1)', () => {
 describe('service demand (GAME_DESIGN §3.2)', () => {
   it('whole units from the capacity of active R/C/I; nothing for sites, abandoned and civic buildings', () => {
     const at = (kind: 'R' | 'C' | 'I', level: 1 | 2 | 3, big = false): Building =>
-      ({ kind, level, w: big ? 2 : 1, h: big ? 2 : 1, state: 'active' }) as Building;
+      ({ kind, stage: level, w: big ? 2 : 1, h: big ? 2 : 1, state: 'active' }) as Building;
     // Education, health (police and fire have no places since P3-05, P3-06).
     expect(ALLOCATED_SERVICES).toEqual(['education', 'health']);
     // Pupils 0.18 and patients one in 8 a resident (AP-22): 8 · 0.18 = 1.44, 8 / 8 = 1; 220 · 0.18 = 39.6, 220 / 8 = 27.5.
@@ -161,7 +161,7 @@ describe('service demand (GAME_DESIGN §3.2)', () => {
     expect(ALLOCATED_SERVICES.map((s) => serviceDemandOf(at('I', 3, true), s))).toEqual([0, 0]);
     expect(serviceDemandOf({ ...at('R', 3), state: 'construction' }, 'health')).toBe(0);
     expect(serviceDemandOf({ ...at('R', 3), state: 'abandoned' }, 'education')).toBe(0);
-    expect(serviceDemandOf({ kind: 'primary_school', level: 1, w: 2, h: 2, state: 'active' }, 'health')).toBe(0);
+    expect(serviceDemandOf({ kind: 'primary_school', stage: 1, w: 2, h: 2, state: 'active' }, 'health')).toBe(0);
   });
 });
 
@@ -269,9 +269,9 @@ describe('police without places (P3-05, GAME_DESIGN proto-3 §10)', () => {
     const state = poweredTown();
     // A small station at x 2..4: strength 200 at its centre (3.5, ROW + 1), 0 at 24 tiles.
     service(state, 'police_station', 2, ROW);
-    const near = stampBuilding(state, { kind: 'R', x: 6, y: ROW, level: 1 }); // 3 tiles: ≈ 175
-    const mid = stampBuilding(state, { kind: 'R', x: 22, y: ROW, level: 1 }); // 19 tiles: ≈ 42
-    const far = stampBuilding(state, { kind: 'R', x: 29, y: ROW, level: 1 }); // 26 tiles: none
+    const near = stampBuilding(state, { kind: 'R', x: 6, y: ROW, stage: 1 }); // 3 tiles: ≈ 175
+    const mid = stampBuilding(state, { kind: 'R', x: 22, y: ROW, stage: 1 }); // 19 tiles: ≈ 42
+    const far = stampBuilding(state, { kind: 'R', x: 29, y: ROW, stage: 1 }); // 26 tiles: none
     expect(Object.keys(allocateServices(state))).not.toContain('police');
     const residents = BALANCE.buildings.capacity.R[1];
     const c = policeCoverage(state);
@@ -312,9 +312,9 @@ describe('fire without places (P3-06, GAME_DESIGN proto-3 §11)', () => {
     const state = poweredTown();
     // A small station at (2, ROW): strength 200 at its centre (2.5, ROW + 1), 50 at 24 tiles, none beyond.
     service(state, 'fire_station', 2, ROW);
-    stampBuilding(state, { kind: 'R', x: 6, y: ROW, level: 1 }); // ≈ 4 tiles: ≈ 175
-    stampBuilding(state, { kind: 'C', x: 22, y: ROW, level: 1 }); // ≈ 20 tiles: ≈ 76
-    stampBuilding(state, { kind: 'I', x: 29, y: ROW, level: 1 }); // 27 tiles: none
+    stampBuilding(state, { kind: 'R', x: 6, y: ROW, stage: 1 }); // ≈ 4 tiles: ≈ 175
+    stampBuilding(state, { kind: 'C', x: 22, y: ROW, stage: 1 }); // ≈ 20 tiles: ≈ 76
+    stampBuilding(state, { kind: 'I', x: 29, y: ROW, stage: 1 }); // 27 tiles: none
     expect(Object.keys(allocateServices(state))).not.toContain('fire');
     const c = fireCoverage(state);
     const cap = BALANCE.buildings.capacity;
@@ -389,7 +389,7 @@ describe('schools and health (P3-07, GAME_DESIGN proto-3 §12)', () => {
     const state = blankGame({ highwayRow: null });
     const school = service(state, 'primary_school', 2, 10);
     const clinic = service(state, 'clinic', 20, 10);
-    for (const x of [5, 7, 9]) stampBuilding(state, { kind: 'R', x, y: 10, level: 2 });
+    for (const x of [5, 7, 9]) stampBuilding(state, { kind: 'R', x, y: 10, stage: 2 });
     for (const b of [school, clinic]) {
       expect(facilityStatus(state, b)).toBe('working');
       expect(facilityShortages(state, b)).toEqual(['no_road', 'no_power', 'no_water']);
@@ -401,11 +401,11 @@ describe('schools and health (P3-07, GAME_DESIGN proto-3 §12)', () => {
     expect(a.consumers.map((c) => c.gap)).toEqual(['no_road', 'no_road', 'no_road']);
     const withRoad = blankGame(); // highway on row 4: the homes on row 5 have a road, the school on row 20 none
     const far = service(withRoad, 'primary_school', 2, 20);
-    for (const x of [5, 7, 9]) stampBuilding(withRoad, { kind: 'R', x, y: ROW, level: 2 });
+    for (const x of [5, 7, 9]) stampBuilding(withRoad, { kind: 'R', x, y: ROW, stage: 2 });
     expect(facilityShortages(withRoad, far)).toEqual(['no_road', 'no_power', 'no_water']);
     const served = allocateService(withRoad, 'education');
     expect(served.consumers.map((c) => c.gap)).toEqual(['none', 'none', 'none']);
-    expect(served.served).toBe(3 * serviceDemandOf({ kind: 'R', level: 2, w: 1, h: 1, state: 'active' }, 'education'));
+    expect(served.served).toBe(3 * serviceDemandOf({ kind: 'R', stage: 2, w: 1, h: 1, state: 'active' }, 'education'));
     // Construction and 0 % funding stop it; the stopped one reaches its catalog radius (who it would serve).
     run(withRoad, { type: 'setBuildingFunding', id: far.id, funding: 0 });
     expect(facilityStatus(withRoad, far)).toBe('unfunded');
@@ -419,7 +419,7 @@ describe('schools and health (P3-07, GAME_DESIGN proto-3 §12)', () => {
   it('overcrowded: the grade drops below 5 and coverage falls in proportion; the department grade is what strikes read', () => {
     const { state, school } = schoolQuarter();
     // A dense row more: 7 · 40 + 6 · 40 = 520 pupils within 24 tiles for 500 places, then fund it at 50 %.
-    for (const x of [4, 6, 8, 10, 12, 14]) stampBuilding(state, { kind: 'R', x, y: ROW + 2, w: 2, h: 2, level: 3 });
+    for (const x of [4, 6, 8, 10, 12, 14]) stampBuilding(state, { kind: 'R', x, y: ROW + 2, w: 2, h: 2, stage: 3 });
     run(state, { type: 'setBuildingFunding', id: school.id, funding: 50 });
     const a = allocateService(state, 'education');
     const f = a.facilities[0]!;

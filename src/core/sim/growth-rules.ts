@@ -204,8 +204,8 @@ export function spawnDesirability(state: GameState, i: TileIndex): GrowthBound {
 }
 
 /** A stage-1 building of `zone` as it would stand on lot (x, y): what the lot's checks price. */
-function firstBuilding(zone: ZoneKey, x: number, y: number): Pick<Building, 'kind' | 'level' | 'x' | 'y' | 'w' | 'h'> {
-  return { kind: zone, level: 1, x, y, w: 1, h: 1 };
+function firstBuilding(zone: ZoneKey, x: number, y: number): Pick<Building, 'kind' | 'stage' | 'x' | 'y' | 'w' | 'h'> {
+  return { kind: zone, stage: 1, x, y, w: 1, h: 1 };
 }
 
 /**
@@ -247,7 +247,7 @@ export function stateBlock(b: Building): GrowthBlock | null {
 /** Extra consumption of `resource` when the active buildings `from` become one active `to`, × the ordinances' `factor`. */
 export function extraConsumption(
   from: readonly Building[],
-  to: Pick<Building, 'kind' | 'level' | 'w' | 'h'>,
+  to: Pick<Building, 'kind' | 'stage' | 'w' | 'h'>,
   resource: Resource,
   factor = 1,
 ): number {
@@ -263,7 +263,7 @@ export function extraConsumption(
 export function checkCapacity(
   state: GameState,
   from: readonly Building[],
-  to: Pick<Building, 'kind' | 'level' | 'x' | 'y' | 'w' | 'h'>,
+  to: Pick<Building, 'kind' | 'stage' | 'x' | 'y' | 'w' | 'h'>,
   out: GrowthBlock[],
 ): GrowthBlock[] {
   for (const r of RESOURCES) {
@@ -307,7 +307,7 @@ export function upgradeBlocks(state: GameState, b: ZoneBuilding, next: 2 | 3): G
   const desirability = boundBlock('low_desirability', m.desirability);
   if (desirability) out.push(desirability);
   out.push(...checkRequirements(state, b, next));
-  return checkCapacity(state, [b], { ...b, level: next }, out);
+  return checkCapacity(state, [b], { ...b, stage: next }, out);
 }
 
 /**
@@ -317,8 +317,8 @@ export function upgradeBlocks(state: GameState, b: ZoneBuilding, next: 2 | 3): G
 export function canUpgrade(state: GameState, b: Building): GrowthBlock[] {
   const blocked = stateBlock(b);
   if (blocked) return [blocked];
-  if (!isZoneBuilding(b) || stageKeyOf(b) === 'big' || b.level === 3) return [{ code: 'max_level' }];
-  const next = b.level === 1 ? 2 : 3;
+  if (!isZoneBuilding(b) || stageKeyOf(b) === 'big' || b.stage === 3) return [{ code: 'max_level' }];
+  const next = b.stage === 1 ? 2 : 3;
   const limit = densityBlock(state.world, b, next);
   return limit ? [limit] : upgradeBlocks(state, b, next);
 }

@@ -1,9 +1,9 @@
 // Loaded buildings must be real buildings, ordered by id, and agree with the `building` layer tile for
 // tile (ARCHITECTURE §3.2): a save that says otherwise is corrupted, not something to simulate.
-// Kinds, footprints by class and the proto-2, proto-3 and proto-4 fields follow the core checks (state-check.ts).
+// Kinds, footprints by class and the proto-2…proto-5 fields follow the core checks (state-check.ts).
 
 import { buildingIssue } from '../core/state-check.ts';
-import { isBuildingKind, MAX_FOOTPRINT_SIDE } from '../core/types.ts';
+import { isBuildingKind, isDeveloperType, MAX_FOOTPRINT_SIDE } from '../core/types.ts';
 import type { Building } from '../core/world/buildings.ts';
 import type { World } from '../core/world/world.ts';
 import { corrupted } from './errors.ts';
@@ -16,7 +16,7 @@ const BUILDING_FIELDS = {
   y: true,
   w: true,
   h: true,
-  level: true,
+  stage: true,
   variant: true,
   state: true,
   readyAt: true,
@@ -31,10 +31,16 @@ const BUILDING_FIELDS = {
   fleetFunding: true,
   output: true,
   wear: true,
+  developer: true,
+  facing: true,
 } as const satisfies Record<keyof Building, true>;
 
 const FIELDS = Object.keys(BUILDING_FIELDS);
 const STATES: readonly unknown[] = ['construction', 'active', 'abandoned'];
+
+function isDeveloper(value: unknown): boolean {
+  return value === 'none' || isDeveloperType(value);
+}
 
 function isWhole(value: unknown, min: number, max = 0xffff_ffff): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
@@ -49,7 +55,9 @@ function checkRecord(b: Record<string, unknown>, world: World, path: string): vo
   if (!isWhole(b.id, 1, 0x7fff_ffff)) throw corrupted(`${path}.id: bad id`);
   if (!isBuildingKind(b.kind)) throw corrupted(`${path}.kind: unknown kind`);
   if (!STATES.includes(b.state)) throw corrupted(`${path}.state: unknown state`);
-  if (!isWhole(b.level, 1, 3)) throw corrupted(`${path}.level: must be 1..3`);
+  // Stages 1–3 until P5-02 widens them to 1–8 with the lots (DECISIONS proto-5 P5-D09).
+  if (!isWhole(b.stage, 1, 3)) throw corrupted(`${path}.stage: must be 1..3`);
+  if (!isDeveloper(b.developer)) throw corrupted(`${path}.developer: unknown developer type`);
   if (!isWhole(b.w, 1, MAX_FOOTPRINT_SIDE) || !isWhole(b.h, 1, MAX_FOOTPRINT_SIDE)) {
     throw corrupted(`${path}: footprint must be 1..${MAX_FOOTPRINT_SIDE} tiles a side`);
   }

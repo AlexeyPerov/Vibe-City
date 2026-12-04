@@ -36,9 +36,9 @@ function cityOf10000(): GameState {
   const state = laterCity();
   let placed = 0;
   for (let y = HIGHWAY_ROW + 2; placed < 45; y += 2) {
-    for (let x = 0; x + 1 < state.world.width && placed < 45; x += 2, placed++) stampBuilding(state, { x, y, w: 2, h: 2, level: 3 });
+    for (let x = 0; x + 1 < state.world.width && placed < 45; x += 2, placed++) stampBuilding(state, { x, y, w: 2, h: 2, stage: 3 });
   }
-  for (let x = 0; x < 5; x++) stampBuilding(state, { x, y: 20, level: 2 });
+  for (let x = 0; x < 5; x++) stampBuilding(state, { x, y: 20, stage: 2 });
   return state;
 }
 
@@ -157,9 +157,9 @@ describe('ordinance prices (GAME_DESIGN §6, P3-D04)', () => {
 
   it('residents are those of active houses: a construction site or an abandoned house pays no rate', () => {
     const state = laterCity();
-    stampBuilding(state, { x: 0, y: 8, level: 3 });
-    stampBuilding(state, { x: 1, y: 8, level: 3, state: 'abandoned' });
-    stampBuilding(state, { x: 2, y: 8, level: 1, state: 'construction' });
+    stampBuilding(state, { x: 0, y: 8, stage: 3 });
+    stampBuilding(state, { x: 1, y: 8, stage: 3, state: 'abandoned' });
+    stampBuilding(state, { x: 2, y: 8, stage: 1, state: 'construction' });
     expect(residentsOf(state)).toBe(45);
     expect(exactOrdinanceCost(state, 'clean_air')).toBeCloseTo(20 + 0.005 * 45, 9);
   });
@@ -185,7 +185,7 @@ describe('ordinance prices (GAME_DESIGN §6, P3-D04)', () => {
 
   it('the ordinances line sums the exact prices and rounds once (P3-D04); repeal takes the price away', () => {
     const state = laterCity();
-    for (let x = 0; x < 30; x++) stampBuilding(state, { x, y: 10, level: 1 }); // 240 residents
+    for (let x = 0; x < 30; x++) stampBuilding(state, { x, y: 10, stage: 1 }); // 240 residents
     state.economy.ordinances = ['neighborhood_watch', 'smoke_detectors', 'tire_recycling'];
     // 10.24 + 0.24 + 20.24 = 30.72 exactly, rounded once: 31 (each alone would round to 10 + 0 + 20 = 30).
     expect(exactExpenses(state).ordinances).toBeCloseTo(30.72, 9);
@@ -198,7 +198,7 @@ describe('ordinance prices (GAME_DESIGN §6, P3-D04)', () => {
 
   it('the preview: one-off prices, the price a month and the change of the rounded line', () => {
     const state = laterCity();
-    for (let x = 0; x < 30; x++) stampBuilding(state, { x, y: 10, level: 1 }); // 240 residents
+    for (let x = 0; x < 30; x++) stampBuilding(state, { x, y: 10, stage: 1 }); // 240 residents
     state.economy.ordinances = ['smoke_detectors', 'tire_recycling']; // 0.24 + 20.24 → 20
     expect(ordinancePreview(state, 'neighborhood_watch')).toEqual({
       id: 'neighborhood_watch',

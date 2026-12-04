@@ -30,8 +30,8 @@ describe('setZoneDensity (P2-01, GAME_DESIGN proto-2 §1)', () => {
     const { world } = state;
     zoneAt(world, ZoneType.R, 'low', 10, 10, 3, 1);
     zoneAt(world, ZoneType.C, 'high', 10, 11, 3, 1);
-    const house = stampBuilding(state, { x: 11, y: 10, level: 2 });
-    const shop = stampBuilding(state, { kind: 'C', x: 12, y: 11, level: 3 });
+    const house = stampBuilding(state, { x: 11, y: 10, stage: 2 });
+    const shop = stampBuilding(state, { kind: 'C', x: 12, y: 11, stage: 3 });
     const records = JSON.stringify(state.buildings);
     const base = snapshotBase(state);
     const density = world.density.slice();
@@ -85,7 +85,7 @@ describe('setZoneDensity (P2-01, GAME_DESIGN proto-2 §1)', () => {
     const state = blankGame();
     const { world } = state;
     zoneAt(world, ZoneType.R, 'high', 10, 10, 4, 2);
-    const big = stampBuilding(state, { x: 10, y: 10, w: 2, h: 2, level: 3 });
+    const big = stampBuilding(state, { x: 10, y: 10, w: 2, h: 2, stage: 3 });
     const footprint = footprintTiles(world, big);
 
     // Columns 11..13 cover the right half of the 2×2 and two empty columns.
@@ -120,7 +120,7 @@ describe('setZoneDensity (P2-01, GAME_DESIGN proto-2 §1)', () => {
     const { world } = state;
     zoneAt(world, ZoneType.C, 'high', 10, 10, 2, 2);
     zoneAt(world, ZoneType.C, 'low', 11, 11);
-    const big = stampBuilding(state, { kind: 'C', x: 10, y: 10, w: 2, h: 2, level: 3 });
+    const big = stampBuilding(state, { kind: 'C', x: 10, y: 10, w: 2, h: 2, stage: 3 });
     const { result, spent } = run(state, { type: 'setZoneDensity', rect: { x: 9, y: 9, w: 4, h: 4 }, density: 'low' });
     expect(result.issues).toEqual([{ code: 'same_density', tiles: [idx(world, 11, 11)] }]);
     expect(result.affected).toEqual([idx(world, 10, 10), idx(world, 11, 10), idx(world, 10, 11)]);
@@ -132,8 +132,8 @@ describe('setZoneDensity (P2-01, GAME_DESIGN proto-2 §1)', () => {
     const state = blankGame();
     const { world } = state;
     zoneAt(world, ZoneType.R, 'high', 10, 10, 3, 2);
-    const tall = stampBuilding(state, { x: 12, y: 10, level: 3, education: 61, health: 72, waste: 9, wasteRemainder: 450 });
-    const big = stampBuilding(state, { x: 10, y: 10, w: 2, h: 2, level: 3, waste: 31, wasteRemainder: 7 });
+    const tall = stampBuilding(state, { x: 12, y: 10, stage: 3, education: 61, health: 72, waste: 9, wasteRemainder: 450 });
+    const big = stampBuilding(state, { x: 10, y: 10, w: 2, h: 2, stage: 3, waste: 31, wasteRemainder: 7 });
     const before = structuredClone([tall, big]);
     const residents = computeStats(state).population;
     expect(residents).toBeGreaterThan(0);

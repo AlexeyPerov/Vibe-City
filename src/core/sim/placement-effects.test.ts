@@ -227,7 +227,7 @@ describe('service gain of a placement (P2-D55)', () => {
   it('a clinic beyond the reach of the only one: exactly what the allocation serves more once it works', () => {
     const state = blankGame({ funds: 100_000 });
     zone(state, 0, NEAR, W, 2, 'R');
-    for (let x = 0; x < W; x += 2) stampBuilding(state, { x, y: NEAR, level: 3 });
+    for (let x = 0; x < W; x += 2) stampBuilding(state, { x, y: NEAR, stage: 3 });
     stampWorking(state, 'health', 0, NEAR + 2);
     const before = allocateService(state, 'health');
     expect(before.consumers.some((c) => c.gap === 'out_of_range')).toBe(true);
@@ -254,8 +254,8 @@ describe('service gain of a placement (P2-D55)', () => {
     applyDepartmentFunding(state, 'health', 20);
     zone(state, 0, NEAR, W, 2, 'R');
     for (let x = 0; x < W; x += 2) {
-      stampBuilding(state, { x, y: NEAR, level: 3 });
-      stampBuilding(state, { x, y: NEAR + 1, level: 3 });
+      stampBuilding(state, { x, y: NEAR, stage: 3 });
+      stampBuilding(state, { x, y: NEAR + 1, stage: 3 });
     }
     stampWorking(state, 'health', 14, NEAR + 2);
     // Its ambulances at 100 % (24 tiles), its staff at 20 % (100 places): more patients in reach than places.
@@ -274,7 +274,7 @@ describe('service gain of a placement (P2-D55)', () => {
   it('a new school or clinic of a striking department counts at 20 % of its places, its radius untouched', () => {
     const state = blankGame({ funds: 100_000 });
     zone(state, 0, NEAR, W, 2, 'R');
-    for (let x = 0; x < W; x += 2) stampBuilding(state, { x, y: NEAR, level: 3 });
+    for (let x = 0; x < W; x += 2) stampBuilding(state, { x, y: NEAR, stage: 3 });
     expect(serviceGain(state, 'clinic', 6, NEAR + 2)).toMatchObject({ capacity: 500, radius: 24 });
     state.economy.strikes.health = { untilTick: 9999 };
     const gain = serviceGain(state, 'clinic', 6, NEAR + 2)!;
@@ -286,7 +286,7 @@ describe('service gain of a placement (P2-D55)', () => {
   it('with Shift the houses it replaces are gone: the gain is on the homes that stay', () => {
     const state = blankGame({ funds: 100_000 });
     zone(state, 0, NEAR, W, 2, 'R');
-    for (let x = 0; x < W; x += 2) stampBuilding(state, { x, y: NEAR, level: 3 });
+    for (let x = 0; x < W; x += 2) stampBuilding(state, { x, y: NEAR, stage: 3 });
     stampWorking(state, 'health', 0, NEAR + 2);
     const before = allocateService(state, 'health');
     // The 2×2 clinic on tiles 20..21 of the house row takes the house at x 20.
@@ -354,7 +354,7 @@ describe('police gain of a placement (P3-05)', () => {
   function homes(): GameState {
     const state = blankGame({ funds: 100_000 });
     zone(state, 0, NEAR, W, 2, 'R');
-    for (let x = 0; x < W; x += 2) stampBuilding(state, { x, y: NEAR, level: 3, education: 30 });
+    for (let x = 0; x < W; x += 2) stampBuilding(state, { x, y: NEAR, stage: 3, education: 30 });
     state.stats.unemployment = 0.1;
     return state;
   }

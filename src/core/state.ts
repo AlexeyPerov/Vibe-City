@@ -6,7 +6,7 @@ import { openLedger, type CashLedger, type LoanState, type MonthReportProto2 } f
 import { fork, seedRng, type RngState } from './rng.ts';
 import { recomputeRoadNetwork } from './rules/roads.ts';
 import { recomputeFields } from './sim/fields.ts';
-import { DEPARTMENTS, STRIKE_DEPARTMENTS, type Department, type MapSize, type OrdinanceId, type StageKey, type StrikeDepartment, type ZoneKey } from './types.ts';
+import { DEPARTMENTS, STRIKE_DEPARTMENTS, type Department, type MapPreset, type MapSize, type OrdinanceId, type StageKey, type StrikeDepartment, type ZoneKey } from './types.ts';
 import type { Building } from './world/buildings.ts';
 import { generateMap, MAPGEN_SALT } from './world/mapgen.ts';
 import { emptyWasteStore, type WasteStore } from './world/waste-store.ts';
@@ -202,11 +202,20 @@ export interface IncidentState {
 }
 
 /**
- * Version of the state and of the save format that holds it: 4 since proto-4 (P4-00: power line and pipe
- * layers, building wear, the power and water departments, utility strikes). The loader reads only this version
- * (DECISIONS P3-D02, P4-D03): older files are `outdated_format`, there are no migrations.
+ * Version of the state and of the save format that holds it: 5 since proto-5 (P5-00: the `elevation` layer, the map's
+ * terrain preset and water level, the developer, stage and facing of buildings). The loader reads only this version
+ * (DECISIONS P3-D02, P5-D04): older files are `outdated_format`, there are no migrations.
  */
-export const STATE_VERSION = 4;
+export const STATE_VERSION = 5;
+
+/**
+ * The terrain of the map (proto-5, GAME_DESIGN §1): the preset it was generated from and its one water level in
+ * metres — tiles whose `elevation` is below it are water (DECISIONS P5-D06). Flat maps have level 0: no water.
+ */
+export interface MapTerrain {
+  preset: MapPreset;
+  waterLevel: number;
+}
 
 export interface GameState {
   version: typeof STATE_VERSION;
@@ -217,6 +226,8 @@ export interface GameState {
   /** Simulation RNG; procedural generators use `fork` and never advance it. */
   rng: RngState;
   world: World;
+  /** Proto-5 (P5-00): terrain preset and water level; heights are the `elevation` layer of `world`. */
+  map: MapTerrain;
   /** Ordered by id. */
   buildings: Building[];
   /** Derived id → building map: not saved, rebuilt with `rebuildBuildingIndex` on load. */
@@ -309,6 +320,7 @@ export function createNewGame(options: NewGameOptions): GameState {
     tick: 0,
     rng: seedRng(seed),
     world,
+    map: { preset: 'flat', waterLevel: BALANCE.terrain.waterLevel.flat },
     buildings: [],
     buildingIndex: new Map(),
     nextBuildingId: 1,

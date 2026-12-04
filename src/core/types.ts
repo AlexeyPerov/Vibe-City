@@ -181,9 +181,39 @@ export function buildingClassOf(kind: BuildingKind): BuildingClass {
 
 /**
  * Longest side of a building footprint in tiles (SC4 sizes 1 : 1: the water treatment plant is 7×6 since
- * proto-4, the other placeable kinds at most 4×4; R/C/I are 1×1 or a merged 2×2). Loaders reject anything larger.
+ * proto-4, the other placeable kinds at most 4×4; R/C/I are 1×1 or a merged 2×2 until proto-5 P5-02 grows lots up
+ * to 8×8 — industry 8 deep, farms 8×8: GAME_DESIGN proto-5 §3, X22). Loaders reject anything larger.
  */
-export const MAX_FOOTPRINT_SIDE = 7;
+export const MAX_FOOTPRINT_SIDE = 8;
+
+/**
+ * The twelve SimCity 4 developer types (proto-5, GAME_DESIGN §2, BALANCE §10 P): homes R1–R3 (R§, R§§, R§§§), shops
+ * Cs1–Cs3, offices Co2–Co3, farms IA, dirty industry ID, manufacturing IM, high-tech IHT. The order is canonical
+ * (hashes, saves, tables keyed by type).
+ */
+export type DeveloperType = 'R1' | 'R2' | 'R3' | 'Cs1' | 'Cs2' | 'Cs3' | 'Co2' | 'Co3' | 'IA' | 'ID' | 'IM' | 'IHT';
+export const DEVELOPER_TYPES: readonly DeveloperType[] = ['R1', 'R2', 'R3', 'Cs1', 'Cs2', 'Cs3', 'Co2', 'Co3', 'IA', 'ID', 'IM', 'IHT'];
+
+export function isDeveloperType(value: unknown): value is DeveloperType {
+  return typeof value === 'string' && (DEVELOPER_TYPES as readonly string[]).includes(value);
+}
+
+/** The developer of a building: its type for R/C/I (P5-00), `none` for every other kind. */
+export type Developer = DeveloperType | 'none';
+
+/** The side of a building that faces its road (proto-5 lots, P5-02): north, east, south, west; 0 until then. */
+export type Facing = 0 | 1 | 2 | 3;
+
+/**
+ * Terrain presets of a new map (proto-5, GAME_DESIGN §1, answer В3 «а»): flat land without water, hills, a coast,
+ * a river, lakes. Only `flat` until P5-01 brings the generator.
+ */
+export type MapPreset = 'flat' | 'hills' | 'coast' | 'river' | 'lakes';
+export const MAP_PRESETS: readonly MapPreset[] = ['flat', 'hills', 'coast', 'river', 'lakes'];
+
+export function isMapPreset(value: unknown): value is MapPreset {
+  return typeof value === 'string' && (MAP_PRESETS as readonly string[]).includes(value);
+}
 
 /**
  * City departments with a funding level (GAME_DESIGN proto-2 §4.1, proto-3 §3, proto-4 §5). Power and water
@@ -273,6 +303,11 @@ export function isOrdinanceId(value: unknown): value is OrdinanceId {
   return typeof value === 'string' && (ORDINANCE_IDS as readonly string[]).includes(value);
 }
 
+/**
+ * The growth stage of an R/C/I building (`Building.stage`; 1 for every other kind). Proto-5 brings stages 1–8 for R
+ * and C and 1–3 for I (GAME_DESIGN proto-5 §4); until P5-02 widens this type and the per-stage tables, growth uses
+ * 1–3 and a merged 2×2 is stage 3.
+ */
 export type BuildingLevel = 1 | 2 | 3;
 /**
  * Row of the per-stage balance tables of zone buildings: stage 1..3 of a 1×1, or `big` for a merged

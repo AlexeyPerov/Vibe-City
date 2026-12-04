@@ -183,7 +183,7 @@ describe('tool commands', () => {
 
   it('bulldoze: one tile of a 2×2 building previews and outlines the whole building', () => {
     const s = blankGame();
-    stampBuilding(s, { x: 10, y: 10, w: 2, h: 2, kind: 'C', level: 3 });
+    stampBuilding(s, { x: 10, y: 10, w: 2, h: 2, kind: 'C', stage: 3 });
     const target = TOOLS.bulldoze.target(s, drag(11, 11, 11, 11));
     expect(target.outline).toEqual({ x: 10, y: 10, w: 2, h: 2 });
     const result = validateCommand(s, target.cmd!);

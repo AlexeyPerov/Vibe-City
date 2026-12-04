@@ -7,6 +7,7 @@ import {
   getBuilding,
   getBuildingAt,
   neutralBuildingFields,
+  bridgeDeveloperOf,
   buildingFieldsIssue,
   rebuildBuildingIndex,
   removeBuilding,
@@ -29,7 +30,7 @@ function spec(x: number, y: number, size: 1 | 2 = 1): NewBuilding {
     y,
     w: size,
     h: size,
-    level: 1,
+    stage: 1,
     variant: 0,
     state: 'active',
     readyAt: 0,
@@ -92,12 +93,12 @@ describe('buildings', () => {
 
 describe('stage keys and defaulted fields (P2-00, P3-00)', () => {
   it('only R/C/I have a stage: a 2×2 R is big, a 2×2 school or a 4×4 power plant is no stage at all', () => {
-    expect(stageKeyOf({ kind: 'R', w: 2, h: 2, level: 3 })).toBe('big');
-    expect(stageKeyOf({ kind: 'I', w: 1, h: 1, level: 2 })).toBe(2);
+    expect(stageKeyOf({ kind: 'R', w: 2, h: 2, stage: 3 })).toBe('big');
+    expect(stageKeyOf({ kind: 'I', w: 1, h: 1, stage: 2 })).toBe(2);
     for (const kind of PLACEABLE_KINDS) {
       const { w, h } = placeableSpec(kind);
-      expect(() => stageKeyOf({ kind, w, h, level: 1 }), kind).toThrow(/not an R\/C\/I building/);
-      expect(() => stageKeyOf({ kind, w: 2, h: 2, level: 1 }), kind).toThrow(/not an R\/C\/I building/);
+      expect(() => stageKeyOf({ kind, w, h, stage: 1 }), kind).toThrow(/not an R\/C\/I building/);
+      expect(() => stageKeyOf({ kind, w: 2, h: 2, stage: 1 }), kind).toThrow(/not an R\/C\/I building/);
     }
   });
 
@@ -120,8 +121,16 @@ describe('stage keys and defaulted fields (P2-00, P3-00)', () => {
       fleetFunding: BALANCE.buildingFunding.default,
       output: 0,
       wear: 0,
+      facing: 0,
     });
     for (const b of s.buildings) expect(buildingFieldsIssue(b)).toBeNull();
+    // Proto-5 (P5-00): R/C/I take their zone's bridge type unless the spec names one (DECISIONS P5-D17); others none.
+    expect(plain.developer).toBe(bridgeDeveloperOf(plain.kind));
+    const more = store();
+    expect(addBuilding(more, { ...spec(0, 0), kind: 'C' }).developer).toBe('Cs2');
+    expect(addBuilding(more, { ...spec(1, 0), kind: 'I' }).developer).toBe('IM');
+    expect(addBuilding(more, { ...spec(2, 0), developer: 'R3' }).developer).toBe('R3');
+    expect(bridgeDeveloperOf('park')).toBe('none');
   });
 
   it('buildingFieldsIssue rejects values out of bounds and causes that disagree with the state', () => {

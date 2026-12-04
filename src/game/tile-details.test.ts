@@ -35,10 +35,10 @@ describe('describeTile', () => {
   it('describes zone buildings: stage, state, capacity, age, needs', () => {
     const state = blankGame();
     state.tick = 30 * 14 + 5;
-    stampBuilding(state, { x: 2, y: 10, kind: 'R', level: 3, bornAt: 30 * 2 });
-    stampBuilding(state, { x: 4, y: 10, kind: 'I', level: 2, state: 'abandoned', troubleMonths: 2 });
+    stampBuilding(state, { x: 2, y: 10, kind: 'R', stage: 3, bornAt: 30 * 2 });
+    stampBuilding(state, { x: 4, y: 10, kind: 'I', stage: 2, state: 'abandoned', troubleMonths: 2 });
     stampBuilding(state, { x: 6, y: 10, kind: 'C', state: 'construction', readyAt: state.tick + 12, bornAt: state.tick - 8 });
-    stampBuilding(state, { x: 8, y: 10, kind: 'C', level: 3, w: 2, h: 2 });
+    stampBuilding(state, { x: 8, y: 10, kind: 'C', stage: 3, w: 2, h: 2 });
 
     expect(describeTile(state, 2, 10)?.building).toMatchObject({
       kind: 'R',
@@ -150,7 +150,7 @@ describe('describeTile', () => {
       waterUse: school.waterUse,
     });
     expect(tile?.growth).toBeNull();
-    stampBuilding(state, { x: 2, y: 12, kind: 'R', w: 2, h: 2, level: 3 });
+    stampBuilding(state, { x: 2, y: 12, kind: 'R', w: 2, h: 2, stage: 3 });
     expect(describeTile(state, 3, 13)?.building).toMatchObject({ class: 'zone', stage: 'big', status: null });
   });
 
@@ -238,7 +238,7 @@ describe('describeTile: proto-2 diagnostics (P2-11)', () => {
     const b = far[0]!;
     state.tick = 24 * 30;
     pinDemand(state, { R: 60 });
-    b.level = 1;
+    b.stage = 1;
     recomputeFields(state);
     setDesirability(state, 5, b.x, b.y);
     const tile = describeTile(state, b.x, b.y)!;

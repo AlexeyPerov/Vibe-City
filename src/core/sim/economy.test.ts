@@ -71,15 +71,15 @@ describe('computeStats', () => {
     const state = blankGame();
     state.stats.powerSupply = 500;
     state.stats.waterDemand = 12;
-    stampBuilding(state, { x: 10, y: 10, kind: 'R', level: 1 });
-    stampBuilding(state, { x: 11, y: 10, kind: 'R', level: 3 });
-    stampBuilding(state, { x: 12, y: 10, kind: 'R', level: 3, w: 2, h: 2 });
-    stampBuilding(state, { x: 14, y: 10, kind: 'R', level: 2, state: 'construction' });
-    stampBuilding(state, { x: 15, y: 10, kind: 'R', level: 2, state: 'abandoned' });
-    stampBuilding(state, { x: 16, y: 10, kind: 'C', level: 2 });
-    stampBuilding(state, { x: 17, y: 10, kind: 'I', level: 3, w: 2, h: 2 });
+    stampBuilding(state, { x: 10, y: 10, kind: 'R', stage: 1 });
+    stampBuilding(state, { x: 11, y: 10, kind: 'R', stage: 3 });
+    stampBuilding(state, { x: 12, y: 10, kind: 'R', stage: 3, w: 2, h: 2 });
+    stampBuilding(state, { x: 14, y: 10, kind: 'R', stage: 2, state: 'construction' });
+    stampBuilding(state, { x: 15, y: 10, kind: 'R', stage: 2, state: 'abandoned' });
+    stampBuilding(state, { x: 16, y: 10, kind: 'C', stage: 2 });
+    stampBuilding(state, { x: 17, y: 10, kind: 'I', stage: 3, w: 2, h: 2 });
     stampPlaceable(state, 'coal_plant', 24, 10);
-    stampBuilding(state, { x: 22, y: 10, kind: 'R', level: 3, w: 2, h: 2 });
+    stampBuilding(state, { x: 22, y: 10, kind: 'R', stage: 3, w: 2, h: 2 });
 
     const stats = computeStats(state);
     const P = 8 + 45 + 220 + 220;
@@ -92,7 +92,7 @@ describe('computeStats', () => {
     // Fewer workers than jobs: everybody works, some jobs stay open.
     const small = computeStats(blankGame());
     expect(small).toMatchObject({ workforce: 0, employed: 0 });
-    stampBuilding(state, { x: 10, y: 14, kind: 'I', level: 3, w: 2, h: 2 });
+    stampBuilding(state, { x: 10, y: 14, kind: 'I', stage: 3, w: 2, h: 2 });
     const busy = computeStats(state);
     expect(busy).toMatchObject({ jobsI: 240, employed: 187, unemployment: 0 });
     expect(busy.jobFill).toBeCloseTo(187 / 250);
@@ -140,8 +140,8 @@ describe('demand', () => {
     connectedRoad(state);
     stampRow(state, 10, 8, 10, { kind: 'R' }); // P = 80
     const before = computeDemand(state, computeStats(state)).target.R;
-    stampRow(state, 12, 8, 2, { kind: 'C', level: 3 });
-    stampRow(state, 13, 8, 2, { kind: 'I', level: 2 });
+    stampRow(state, 12, 8, 2, { kind: 'C', stage: 3 });
+    stampRow(state, 13, 8, 2, { kind: 'I', stage: 2 });
     const after = computeDemand(state, computeStats(state)).target.R;
     expect(after).toBeGreaterThan(before);
   });
@@ -150,7 +150,7 @@ describe('demand', () => {
     const state = blankGame();
     connectedRoad(state);
     stampRow(state, 10, 8, 5, { kind: 'R' }); // P = 40, W = 20
-    stampRow(state, 12, 8, 1, { kind: 'C', level: 3 }); // 22 jobs: everybody works
+    stampRow(state, 12, 8, 1, { kind: 'C', stage: 3 }); // 22 jobs: everybody works
     const statsBefore = computeStats(state);
     const before = computeDemand(state, statsBefore).target.R;
     stampRow(state, 11, 8, 10, { kind: 'R' }); // P = 120, W = 60
@@ -164,7 +164,7 @@ describe('demand', () => {
     const state = blankGame();
     connectedRoad(state);
     stampRow(state, 10, 8, 5, { kind: 'R' }); // P = 40 → targetJc = 20
-    stampRow(state, 12, 8, 5, { kind: 'C', level: 3 }); // Jc = 110
+    stampRow(state, 12, 8, 5, { kind: 'C', stage: 3 }); // Jc = 110
     closeMonths(state, 2);
     expect(state.economy.demand.C).toBeLessThan(0);
     expect(computeDemand(state, state.stats).raw.C).toBeLessThan(0);
@@ -266,10 +266,10 @@ describe('demand', () => {
 
     const state = blankGame();
     connectedRoad(state);
-    stampRow(state, 10, 2, 25, { kind: 'R', level: 1 }); // P = 200
-    stampRow(state, 11, 2, 25, { kind: 'R', level: 1 }); // P = 400
-    stampRow(state, 12, 2, 25, { kind: 'R', level: 1 }); // P = 600
-    stampRow(state, 13, 2, 25, { kind: 'I', level: 3 }); // plenty of jobs: raw R demand is high
+    stampRow(state, 10, 2, 25, { kind: 'R', stage: 1 }); // P = 200
+    stampRow(state, 11, 2, 25, { kind: 'R', stage: 1 }); // P = 400
+    stampRow(state, 12, 2, 25, { kind: 'R', stage: 1 }); // P = 600
+    stampRow(state, 13, 2, 25, { kind: 'I', stage: 3 }); // plenty of jobs: raw R demand is high
     const stats = computeStats(state);
     expect(stats.population).toBe(600);
     const dark = computeDemand(state, { ...stats, powerSupply: 0 });
@@ -365,7 +365,7 @@ describe('explainDemand', () => {
     connectedRoad(state);
     place(state, 'coal_plant', 28, 5);
     stampRow(state, 10, 8, 5, { kind: 'R' }); // P = 40 → shops wanted 20
-    stampRow(state, 12, 8, 5, { kind: 'C', level: 3 }); // Jc = 110
+    stampRow(state, 12, 8, 5, { kind: 'C', stage: 3 }); // Jc = 110
     closeMonth(state);
     const why = expectExact(state);
     expect(why.noPowerCap).toBeNull();
@@ -379,8 +379,8 @@ describe('explainDemand', () => {
     const state = blankGame();
     state.options.localFires = false; // dry houses and factories make a hotspot (P3-06): not this test's subject
     connectedRoad(state);
-    for (let y = 10; y < 13; y++) stampRow(state, y, 2, 25, { kind: 'R', level: 1 }); // P = 600
-    stampRow(state, 13, 2, 25, { kind: 'I', level: 3 }); // plenty of jobs
+    for (let y = 10; y < 13; y++) stampRow(state, y, 2, 25, { kind: 'R', stage: 1 }); // P = 600
+    stampRow(state, 13, 2, 25, { kind: 'I', stage: 3 }); // plenty of jobs
     closeMonth(state);
     const why = expectExact(state);
     const R = why.zones.R;
@@ -465,7 +465,7 @@ describe('explainDemand', () => {
   it('the clamp to ±100 is its own term; the clamp never drives a zone', () => {
     const state = blankGame();
     connectedRoad(state);
-    stampRow(state, 13, 2, 20, { kind: 'I', level: 3 }); // jobs and no workers: raw R at +100
+    stampRow(state, 13, 2, 20, { kind: 'I', stage: 3 }); // jobs and no workers: raw R at +100
     state.stats = { ...state.stats, powerSupply: 500, powerDemand: 100, waterSupply: 500, waterDemand: 100 };
     state.economy.taxRates.R = 0; // no memory of the neutral rate: the bonus counts now
     for (let x = 2; x < 22; x++) zoneRect(state, 'R', x, 10);
@@ -481,7 +481,7 @@ describe('explainDemand', () => {
   it('factories without a road to the highway: the road comes first', () => {
     const state = blankGame();
     stampRow(state, 10, 8, 5, { kind: 'R' }); // P = 40 → industry wanted 12.8, 62.8 with outside trade
-    stampRow(state, 12, 8, 4, { kind: 'I', level: 3 }); // Ji = 104
+    stampRow(state, 12, 8, 4, { kind: 'I', stage: 3 }); // Ji = 104
     const why = expectExact(state);
     expect(why.connected).toBe(false);
     expect(why.zones.I.driver).toEqual({ term: 'balance', sign: -1, fix: 'road' });
@@ -491,7 +491,7 @@ describe('explainDemand', () => {
 
   it('nothing moves a zone by the minimum: no driver', () => {
     const state = blankGame(); // no road to the highway: no outside trade
-    stampRow(state, 10, 8, 3, { kind: 'C', level: 1 }); // the 12 shop jobs an empty city wants
+    stampRow(state, 10, 8, 3, { kind: 'C', stage: 1 }); // the 12 shop jobs an empty city wants
     const why = expectExact(state);
     expect(why.zones.C.terms).toEqual([
       { key: 'balance', value: 0 },
@@ -520,7 +520,7 @@ describe('explainDemand', () => {
         const i = idx(state.world, x, y);
         if (state.world.building[i] !== 0 || state.world.road[i] !== 0) continue;
         const kind = ZONE_KEYS[nextInt(rng, 3)]!;
-        stampBuilding(state, { kind, x, y, level: (1 + nextInt(rng, 3)) as 1 | 2 | 3 });
+        stampBuilding(state, { kind, x, y, stage: (1 + nextInt(rng, 3)) as 1 | 2 | 3 });
         zoneRect(state, kind, x, y);
         setDesirability(state, nextInt(rng, 101), x, y);
       }
@@ -547,8 +547,8 @@ describe('taxes (GAME_DESIGN proto-3 §5)', () => {
     const state = blankGame();
     connectedRoad(state);
     stampRow(state, 10, 8, 10, { kind: 'R' });
-    stampRow(state, 12, 8, 2, { kind: 'C', level: 2 });
-    stampRow(state, 13, 8, 2, { kind: 'I', level: 1 });
+    stampRow(state, 12, 8, 2, { kind: 'C', stage: 2 });
+    stampRow(state, 13, 8, 2, { kind: 'I', stage: 1 });
     closeMonths(state, 12);
     return state;
   }
@@ -627,9 +627,9 @@ describe('monthly budget', () => {
   it('income follows the formulas at the set rates; roads cost upkeep per tile, the highway is free', () => {
     const state = blankGame();
     connectedRoad(state, 5, 6);
-    stampRow(state, 10, 8, 7, { kind: 'R', level: 2 }); // P = 140, W = round(0.38 · 140) = 53
-    stampRow(state, 12, 8, 3, { kind: 'C', level: 3 }); // Jc = 66
-    stampRow(state, 13, 8, 2, { kind: 'I', level: 3 }); // Ji = 52 → J = 118, jobFill = 53/118
+    stampRow(state, 10, 8, 7, { kind: 'R', stage: 2 }); // P = 140, W = round(0.38 · 140) = 53
+    stampRow(state, 12, 8, 3, { kind: 'C', stage: 3 }); // Jc = 66
+    stampRow(state, 13, 8, 2, { kind: 'I', stage: 3 }); // Ji = 52 → J = 118, jobFill = 53/118
     stampPlaceable(state, 'coal_plant', 20, 20); // 4×4: tiles 20..23
     stampPlaceable(state, 'water_pump', 24, 20);
     stampPlaceable(state, 'water_pump', 25, 20);

@@ -57,7 +57,7 @@ function windTown(factories: number): { state: GameState; wind: Building } {
   const state = blankGame();
   state.world.access.fill(1);
   const wind = stampPlaceable(state, 'wind_turbine', 6, HIGHWAY_ROW - 2);
-  for (let k = 0; k < factories; k++) stampBuilding(state, { kind: 'I', level: 3, w: 2, h: 2, x: 4 + 2 * k, y: HIGHWAY_ROW + 2 });
+  for (let k = 0; k < factories; k++) stampBuilding(state, { kind: 'I', stage: 3, w: 2, h: 2, x: 4 + 2 * k, y: HIGHWAY_ROW + 2 });
   wirePower(state);
   return { state, wind };
 }
@@ -139,7 +139,7 @@ describe('the wear step of the month close (P4-03, AP-30)', () => {
     const state = blankGame();
     state.world.access.fill(1);
     const plant = stampPlaceable(state, 'coal_plant', 20, HIGHWAY_ROW - 4);
-    const house = stampBuilding(state, { x: 20, y: HIGHWAY_ROW + 2, level: 1 });
+    const house = stampBuilding(state, { x: 20, y: HIGHWAY_ROW + 2, stage: 1 });
     wirePower(state);
     expect(state.world.power[house.y * state.world.width + house.x]).toBe(1);
     // Set through the dev command, as an e2e test would.

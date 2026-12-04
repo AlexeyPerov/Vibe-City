@@ -1,4 +1,4 @@
-// debugSpawnBuilding (T12): puts any building — zone stage 1–3 or 2×2, utility, civic building (proto-3 P3-12:
+// debugSpawnBuilding (T12): puts any building — zone stage 1–3 or 2×2 with a developer type (proto-5), utility, civic building (proto-3 P3-12:
 // the showcase of every kind for screenshots), construction site or abandoned — on free tiles, so the renderer can be checked without waiting for growth. A debug-only
 // command (`devOnly`): the session accepts it only with `devCommands: true` (dev builds, `?debug=1`).
 // It is an ordinary command otherwise — validate → apply at a tick boundary, logged, deterministic
@@ -18,12 +18,15 @@ import {
   RoadType,
   ZoneType,
   zoneTypeOf,
+  isDeveloperType,
   type BuildingKind,
   type BuildingLevel,
   type BuildingState,
+  type Developer,
+  type Facing,
   type TileIndex,
 } from '../types.ts';
-import { addBuilding, footprintTiles } from '../world/buildings.ts';
+import { addBuilding, bridgeDeveloperOf, footprintTiles } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
 import { setZone } from '../world/density.ts';
 import { inBounds } from '../world/world.ts';
@@ -43,10 +46,14 @@ export interface DebugSpawnSpec {
   /** Footprint: 1×1 or 2×2 for a zone building, the catalog size for a utility or a civic building. */
   w: number;
   h: number;
-  level: BuildingLevel;
+  stage: BuildingLevel;
   state: BuildingState;
   /** `null`: drawn from the simulation RNG on apply. */
   variant: number | null;
+  /** Proto-5 (P5-00): a type of the building's zone (the bridge type by default, P5-D17); `none` for other kinds. */
+  developer: Developer;
+  /** Proto-5 (P5-00): the side facing the road, 0 by default. */
+  facing: Facing;
 }
 
 /**
@@ -62,10 +69,16 @@ export function debugSpawnSpec(cmd: CommandOf<'debugSpawnBuilding'>): DebugSpawn
   const depth = zone ? size : placeableSpec(kind).h;
   if (zone && size !== 1 && size !== 2) return 'w must be 1 or 2';
   if (!zone && cmd.w !== undefined && cmd.w !== size) return `a ${kind} is ${size}×${depth}`;
-  const level = zone ? (cmd.level ?? (size === 2 ? 3 : 1)) : (cmd.level ?? 1);
-  if (level !== 1 && level !== 2 && level !== 3) return 'level must be 1, 2 or 3';
-  if (zone && size === 2 && level !== 3) return 'a 2×2 zone building is stage 3';
-  if (!zone && level !== 1) return 'utilities have level 1';
+  const stage = zone ? (cmd.stage ?? (size === 2 ? 3 : 1)) : (cmd.stage ?? 1);
+  if (stage !== 1 && stage !== 2 && stage !== 3) return 'stage must be 1, 2 or 3';
+  if (zone && size === 2 && stage !== 3) return 'a 2×2 zone building is stage 3';
+  if (!zone && stage !== 1) return 'utilities and civic buildings have stage 1';
+  const developer = cmd.developer ?? bridgeDeveloperOf(kind);
+  if (zone ? !isDeveloperType(developer) || BALANCE.developers.types[developer].zone !== kind : developer !== 'none') {
+    return zone ? `developer must be a type of zone ${kind}` : `a ${kind} has no developer`;
+  }
+  const facing = cmd.facing ?? 0;
+  if (facing !== 0 && facing !== 1 && facing !== 2 && facing !== 3) return 'facing must be 0, 1, 2 or 3';
   const state = cmd.state ?? 'active';
   if (!STATES.includes(state)) return 'state must be construction, active or abandoned';
   // A placed kind is abandoned only as a ruin (proto-4, P4-00): exploded if it explodes, sunk otherwise (`apply`).
@@ -74,7 +87,7 @@ export function debugSpawnSpec(cmd: CommandOf<'debugSpawnBuilding'>): DebugSpawn
     const max = zone ? BALANCE.buildings.variants : 2 ** 32;
     if (!Number.isInteger(variant) || variant < 0 || variant >= max) return `variant must be an integer in [0, ${max})`;
   }
-  return { kind, x, y, w: size, h: depth, level, state, variant };
+  return { kind, x, y, w: size, h: depth, stage, state, variant, developer, facing };
 }
 
 export const debugSpawnBuilding: CommandHandler<CommandOf<'debugSpawnBuilding'>> = {
@@ -124,7 +137,9 @@ export const debugSpawnBuilding: CommandHandler<CommandOf<'debugSpawnBuilding'>>
       y: spec.y,
       w: spec.w,
       h: spec.h,
-      level: spec.level,
+      stage: spec.stage,
+      developer: spec.developer,
+      facing: spec.facing,
       variant,
       state: spec.state,
       readyAt: spec.state === 'construction' ? state.tick + days : state.tick,

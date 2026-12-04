@@ -30,7 +30,7 @@ function calmTown(): GameState {
   stampPlaceable(state, 'water_pump', 30, HIGHWAY_ROW - 1);
   roadColumn(state, 10, HIGHWAY_ROW + 1, 31);
   civic(state, 'police_station', 11, 6);
-  for (let y = 9; y <= 13; y++) for (const x of [8, 12]) lot(state, x, y, { level: 3 });
+  for (let y = 9; y <= 13; y++) for (const x of [8, 12]) lot(state, x, y, { stage: 3 });
   recomputeUtilities(state);
   return state;
 }

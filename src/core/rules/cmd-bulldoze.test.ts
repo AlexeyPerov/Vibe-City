@@ -51,7 +51,7 @@ describe('bulldoze', () => {
   it('removes a whole 2×2 building touched by one tile; its zone stays', () => {
     const state = blankGame();
     const { world } = state;
-    const house = stampBuilding(state, { kind: 'R', x: 10, y: 10, w: 2, h: 2, level: 3 });
+    const house = stampBuilding(state, { kind: 'R', x: 10, y: 10, w: 2, h: 2, stage: 3 });
     for (const [x, y] of [[10, 10], [11, 10], [10, 11], [11, 11]] as const) world.zone[idx(world, x, y)] = ZoneType.R;
     const before = snapshotBase(state);
     const { result, spent, ctx } = run(state, { type: 'bulldoze', rect: { x: 11, y: 11, w: 3, h: 3 } });
@@ -67,18 +67,18 @@ describe('bulldoze', () => {
   });
 
   it('prices buildings by kind, stage, size and state', () => {
-    expect(demolitionCost({ kind: 'C', level: 2, state: 'active', w: 1, h: 1 })).toBe(20);
-    expect(demolitionCost({ kind: 'I', level: 1, state: 'construction', w: 1, h: 1 })).toBe(10);
-    expect(demolitionCost({ kind: 'R', level: 3, state: 'abandoned', w: 2, h: 2 })).toBe(4 * costs.abandonedPerTile);
+    expect(demolitionCost({ kind: 'C', stage: 2, state: 'active', w: 1, h: 1 })).toBe(20);
+    expect(demolitionCost({ kind: 'I', stage: 1, state: 'construction', w: 1, h: 1 })).toBe(10);
+    expect(demolitionCost({ kind: 'R', stage: 3, state: 'abandoned', w: 2, h: 2 })).toBe(4 * costs.abandonedPerTile);
     // Placed kinds: the catalog's demolition price (SC4 Bulldoze Cost), whatever the size or state.
     const coal = placeableSpec('coal_plant');
-    expect(demolitionCost({ kind: 'coal_plant', level: 1, state: 'active', w: coal.w, h: coal.h })).toBe(coal.demolishCost);
-    expect(demolitionCost({ kind: 'water_pump', level: 1, state: 'active', w: 1, h: 1 })).toBe(placeableSpec('water_pump').demolishCost);
-    expect(demolitionCost({ kind: 'clinic', level: 1, state: 'construction', w: 2, h: 2 })).toBe(placeableSpec('clinic').demolishCost);
+    expect(demolitionCost({ kind: 'coal_plant', stage: 1, state: 'active', w: coal.w, h: coal.h })).toBe(coal.demolishCost);
+    expect(demolitionCost({ kind: 'water_pump', stage: 1, state: 'active', w: 1, h: 1 })).toBe(placeableSpec('water_pump').demolishCost);
+    expect(demolitionCost({ kind: 'clinic', stage: 1, state: 'construction', w: 2, h: 2 })).toBe(placeableSpec('clinic').demolishCost);
 
     const state = blankGame();
     const plant = stampPlaceable(state, 'coal_plant', 0, 20);
-    const shop = stampBuilding(state, { kind: 'C', x: 5, y: 20, level: 2 });
+    const shop = stampBuilding(state, { kind: 'C', x: 5, y: 20, stage: 2 });
     const ruin = stampBuilding(state, { kind: 'R', x: 6, y: 20, state: 'abandoned' });
     const before = snapshotBase(state);
     const { result, spent, ctx } = run(state, { type: 'bulldoze', rect: { x: 3, y: 20, w: 4, h: 1 } });
@@ -114,7 +114,7 @@ describe('bulldoze', () => {
       ok: false,
       issues: [{ code: 'nothing_to_do' }],
     });
-    stampBuilding(state, { kind: 'R', x: 3, y: 12, level: 2 });
+    stampBuilding(state, { kind: 'R', x: 3, y: 12, stage: 2 });
     state.economy.funds = 19;
     const before = snapshotBase(state);
     const { result, spent } = run(state, { type: 'bulldoze', rect: { x: 0, y: 10, w: 5, h: 5 } });
@@ -130,7 +130,7 @@ describe('bulldoze and density (P2-01)', () => {
     const state = blankGame();
     const { world } = state;
     for (const [x, y] of [[10, 10], [11, 10], [10, 11], [11, 11]] as const) setZone(world, idx(world, x, y), ZoneType.C, 'low');
-    stampBuilding(state, { kind: 'C', x: 10, y: 10, w: 2, h: 2, level: 3 }); // a 2×2 kept after a downzone
+    stampBuilding(state, { kind: 'C', x: 10, y: 10, w: 2, h: 2, stage: 3 }); // a 2×2 kept after a downzone
     const { result } = run(state, { type: 'bulldoze', rect: { x: 11, y: 11, w: 1, h: 1 } });
     expect(result.ok).toBe(true);
     expect(state.buildings).toEqual([]);

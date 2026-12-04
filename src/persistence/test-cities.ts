@@ -89,7 +89,7 @@ export function denseCity(target = 3000): GameState {
         y,
         w: 1,
         h: 1,
-        level,
+        stage: level,
         variant,
         state: kindState,
         // A placed kind is abandoned only as a ruin (proto-4, P4-00): a sunk pump.

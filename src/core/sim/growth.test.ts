@@ -74,7 +74,7 @@ describe('spawning', () => {
     const b = state.buildingIndex.get(spawned?.building.id ?? -1);
     if (!b) throw new Error('nothing spawned in 60 days');
     const i = idx(world, b.x, b.y);
-    expect(b).toMatchObject({ kind: 'R', level: 1, w: 1, h: 1, state: 'construction', troubleMonths: 0 });
+    expect(b).toMatchObject({ kind: 'R', stage: 1, w: 1, h: 1, state: 'construction', troubleMonths: 0 });
     expect(b.readyAt).toBe(b.bornAt + B.constructionDays);
     expect(b.variant).toBeGreaterThanOrEqual(0);
     expect(b.variant).toBeLessThan(B.variants);
@@ -134,7 +134,7 @@ describe('stages', () => {
     wire(state);
     pinDemand(state, { R: 100 });
     const { events } = runMonths(state, 12);
-    expect(houses.every((h) => h.level === 1 && h.troubleMonths === 0)).toBe(true); // stage 1 needs no water
+    expect(houses.every((h) => h.stage === 1 && h.troubleMonths === 0)).toBe(true); // stage 1 needs no water
     expect(canUpgrade(state, houses[0]!)).toEqual([{ code: 'no_water' }]);
     expect(notificationKeys(events)).toContain('water_needed');
 
@@ -142,10 +142,10 @@ describe('stages', () => {
     wire(state);
     for (const h of houses) h.bornAt = state.tick;
     runMonths(state, G.minAgeMonths[2]);
-    expect(houses.every((h) => h.level === 1)).toBe(true);
-    const months = monthsUntil(state, () => houses.some((h) => h.level === 2), 24);
+    expect(houses.every((h) => h.stage === 1)).toBe(true);
+    const months = monthsUntil(state, () => houses.some((h) => h.stage === 2), 24);
     expect(months).toBeLessThanOrEqual(24);
-    const upgraded = houses.find((h) => h.level === 2)!;
+    const upgraded = houses.find((h) => h.stage === 2)!;
     expect(upgraded.variant).toBeLessThan(B.variants);
     // Power is booked at once and counted in full by the next recompute (stage 2 draws water too since P3-10).
     runMonths(state, 1);
@@ -160,12 +160,12 @@ describe('stages', () => {
     state.tick = 2 * 12 * DAYS; // the houses are old enough
     place(state, 'coal_plant', 24, 5);
     place(state, 'water_pump', 12, 5);
-    const houses = Array.from({ length: 6 }, (_, k) => lot(state, 2 + k, 6, { level: 2 }));
+    const houses = Array.from({ length: 6 }, (_, k) => lot(state, 2 + k, 6, { stage: 2 }));
     wire(state);
     setDesirability(state, 70, 2, 6, 6, 1);
     pinDemand(state, { R: 100 });
-    expect(monthsUntil(state, () => houses.some((h) => h.level === 3), 24)).toBeLessThanOrEqual(24);
-    expect(houses.every((h) => h.state === 'active' && h.level >= 2)).toBe(true);
+    expect(monthsUntil(state, () => houses.some((h) => h.stage === 3), 24)).toBeLessThanOrEqual(24);
+    expect(houses.every((h) => h.state === 'active' && h.stage >= 2)).toBe(true);
   });
 
   it('upgrades in one month reserve capacity, so they never take more than the spare', () => {
@@ -182,9 +182,9 @@ describe('stages', () => {
     const grid = state.stats.powerGrids[0]!;
     grid.demand = grid.supply - 2 * extra;
     runMonths(state, 6, [growthSystem]); // no recompute: only the reservations move the numbers
-    expect(houses.filter((h) => h.level === 2)).toHaveLength(2);
+    expect(houses.filter((h) => h.stage === 2)).toHaveLength(2);
     expect(spareCapacity(state, 'power', houses[0]!)).toBe(0);
-    const waiting = houses.find((h) => h.level === 1)!;
+    const waiting = houses.find((h) => h.stage === 1)!;
     expect(canUpgrade(state, waiting)).toEqual([{ code: 'power_shortage', value: 0, required: extra }]);
   });
 });
@@ -216,7 +216,7 @@ describe('density (P2-01, GAME_DESIGN proto-2 §1)', () => {
     const months = monthsUntil(state, () => within(state, 14, 2).some((b) => b.w === 2), 120);
     expect(months).toBeLessThanOrEqual(120);
     runMonths(state, 24);
-    const levels = (x: number) => within(state, x, 2).map((b) => (b.w > 1 ? 'big' : b.level));
+    const levels = (x: number) => within(state, x, 2).map((b) => (b.w > 1 ? 'big' : b.stage));
     expect(levels(2)).toEqual([1, 1, 1, 1]);
     expect(levels(8)).toEqual([2, 2, 2, 2]);
     expect(levels(14)).toContain('big');
@@ -224,11 +224,11 @@ describe('density (P2-01, GAME_DESIGN proto-2 §1)', () => {
 
   it('high → low keeps a stage-3 house and a 2×2 as they are; once bulldozed the lots grow only to stage 1', () => {
     const state = servedStreet();
-    const big = lot(state, 2, 5, { w: 2, h: 2, level: 3, waste: 12, wasteRemainder: 340 });
-    const tall = lot(state, 4, 5, { level: 3, education: 70, health: 64, waste: 3 });
-    lot(state, 5, 5, { level: 3 }); // the rest of a square: a merge partner for `tall`
-    lot(state, 4, 6, { level: 3 });
-    lot(state, 5, 6, { level: 3 });
+    const big = lot(state, 2, 5, { w: 2, h: 2, stage: 3, waste: 12, wasteRemainder: 340 });
+    const tall = lot(state, 4, 5, { stage: 3, education: 70, health: 64, waste: 3 });
+    lot(state, 5, 5, { stage: 3 }); // the rest of a square: a merge partner for `tall`
+    lot(state, 4, 6, { stage: 3 });
+    lot(state, 5, 6, { stage: 3 });
     wire(state);
     const residents = computeStats(state).population;
     const records = structuredClone([big, tall]);
@@ -239,7 +239,7 @@ describe('density (P2-01, GAME_DESIGN proto-2 §1)', () => {
     // Same ids, stage, footprint, residents and waste; no merge of the square that now has a low lot.
     expect([state.buildingIndex.get(big.id), state.buildingIndex.get(tall.id)]).toEqual(records);
     expect(computeStats(state).population).toBe(residents);
-    expect(within(state, 4, 2).every((b) => b.w === 1 && b.level === 3)).toBe(true);
+    expect(within(state, 4, 2).every((b) => b.w === 1 && b.stage === 3)).toBe(true);
 
     expect(run(state, { type: 'bulldoze', rect: { x: 2, y: 5, w: 3, h: 1 } }).result.ok).toBe(true);
     const lots = [idx(state.world, 2, 5), idx(state.world, 3, 5), idx(state.world, 2, 6), idx(state.world, 3, 6), idx(state.world, 4, 5)];
@@ -247,7 +247,7 @@ describe('density (P2-01, GAME_DESIGN proto-2 §1)', () => {
     expect(monthsUntil(state, () => lots.every((i) => state.world.building[i] !== 0), 60)).toBeLessThanOrEqual(60);
     runMonths(state, 36);
     const rebuilt = lots.map((i) => state.buildingIndex.get(state.world.building[i]!)!);
-    expect(rebuilt.map((b) => [b.w, b.level])).toEqual(Array(5).fill([1, 1]));
+    expect(rebuilt.map((b) => [b.w, b.stage])).toEqual(Array(5).fill([1, 1]));
   });
 });
 
@@ -256,23 +256,23 @@ describe('decline', () => {
     const state = blankGame();
     const plant = place(state, 'coal_plant', 24, 5);
     place(state, 'water_pump', 22, 5);
-    const house = lot(state, 3, 6, { level: 2 });
+    const house = lot(state, 3, 6, { stage: 2 });
     wire(state);
     pinDemand(state, { R: 100 });
     runMonths(state, 1);
-    expect(house).toMatchObject({ level: 2, troubleMonths: 0 });
+    expect(house).toMatchObject({ stage: 2, troubleMonths: 0 });
 
     run(state, { type: 'bulldoze', rect: { x: plant.x, y: plant.y, w: 1, h: 1 } });
     // The pump needs power too: no water either.
     expect(checkRequirements(state, house)).toEqual([{ code: 'no_power' }, { code: 'no_water' }]);
     for (let m = 1; m < Z.troubleMonths.resource; m++) {
       runMonths(state, 1);
-      expect(house).toMatchObject({ level: 2, troubleMonths: m });
+      expect(house).toMatchObject({ stage: 2, troubleMonths: m });
     }
     const { events, changes } = runMonths(state, 1);
-    expect(house).toMatchObject({ level: 1, troubleMonths: 0, state: 'active' });
+    expect(house).toMatchObject({ stage: 1, troubleMonths: 0, state: 'active' });
     expect(eventsOf(events, 'buildingDowngraded')).toEqual([
-      { kind: 'buildingDowngraded', building: expect.objectContaining({ id: house.id, level: 1 }), from: 2 },
+      { kind: 'buildingDowngraded', building: expect.objectContaining({ id: house.id, stage: 1 }), from: 2 },
     ]);
     expect(changes.buildingsChanged).toContain(house.id);
     // Stage 1 needs power too: six more months and it is abandoned.
@@ -286,18 +286,18 @@ describe('decline', () => {
     const state = blankGame();
     roadColumn(state, 10, 5, 14);
     const house = lot(state, 11, 14);
-    const tower = lot(state, 12, 12, { level: 3, w: 2, h: 2 }); // no power, no water
-    const towerOnRoad = lot(state, 11, 6, { level: 3, w: 2, h: 2 });
+    const tower = lot(state, 12, 12, { stage: 3, w: 2, h: 2 }); // no power, no water
+    const towerOnRoad = lot(state, 11, 6, { stage: 3, w: 2, h: 2 });
     run(state, { type: 'bulldoze', rect: { x: 10, y: 9, w: 1, h: 6 } }); // the road no longer reaches them
     expect(checkRequirements(state, house)).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }]);
     runMonths(state, Z.troubleMonths.road - 1);
     expect(house.state).toBe('active');
     runMonths(state, 1);
     expect(house.state).toBe('abandoned');
-    expect(tower).toMatchObject({ state: 'abandoned', level: 3, w: 2 });
+    expect(tower).toMatchObject({ state: 'abandoned', stage: 3, w: 2 });
     expect(towerOnRoad.state).toBe('active');
     runMonths(state, Z.troubleMonths.resource - Z.troubleMonths.road);
-    expect(towerOnRoad).toMatchObject({ state: 'abandoned', level: 3, w: 2 });
+    expect(towerOnRoad).toMatchObject({ state: 'abandoned', stage: 3, w: 2 });
   });
 
   it('strongly negative demand abandons some buildings; when it recovers they are cleared and the lots rebuilt', () => {
@@ -358,7 +358,7 @@ function busyCity(): GameState {
   for (let i = 0; i < world.zone.length; i++) {
     if (world.zone[i] === 0 || world.building[i] !== 0 || n++ % 2 === 0) continue;
     const kind = kinds[(world.zone[i] ?? 1) - 1]!;
-    stampBuilding(state, { x: i % size, y: Math.floor(i / size), kind, level: ((n % 3) + 1) as 1 | 2 | 3 });
+    stampBuilding(state, { x: i % size, y: Math.floor(i / size), kind, stage: ((n % 3) + 1) as 1 | 2 | 3 });
   }
   recomputeUtilities(state);
   recomputeFields(state);

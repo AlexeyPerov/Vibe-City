@@ -60,7 +60,7 @@ describe('canSpawn', () => {
 
     // A plant with nothing to spare: the network shows no power on the lot — a shortage, not a missing plant.
     for (let x = 0; x < 32; x++) {
-      for (const y of [1, 2, 3]) if (world.building[idx(world, x, y)] === 0 && world.road[idx(world, x, y)] === 0) lot(state, x, y, { kind: 'I', level: 3 });
+      for (const y of [1, 2, 3]) if (world.building[idx(world, x, y)] === 0 && world.road[idx(world, x, y)] === 0) lot(state, x, y, { kind: 'I', stage: 3 });
     }
     recomputeUtilities(state);
     expect(state.stats.powerDemand).toBeGreaterThan(state.stats.powerSupply);
@@ -80,7 +80,7 @@ describe('checkRequirements', () => {
     expect([1, 2, 3, 'big'].map((s) => stageRequires(s as 1, 'water'))).toEqual([false, true, true, true]);
 
     const state = blankGame();
-    const near = lot(state, 3, 6, { level: 3 });
+    const near = lot(state, 3, 6, { stage: 3 });
     const far = lot(state, 3, 20);
     expect(checkRequirements(state, near, 1)).toEqual([{ code: 'no_power' }]);
     expect(checkRequirements(state, far)).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }]);
@@ -104,7 +104,7 @@ describe('checkRequirements', () => {
     const state = blankGame();
     const turbine = place(state, 'wind_turbine', 24, 5); // 200 MWh
     place(state, 'water_pump', 22, 5);
-    const house = lot(state, 3, 6, { level: 2 });
+    const house = lot(state, 3, 6, { stage: 2 });
     const small = lot(state, 4, 6); // stage 1 draws power too since P3-10 (AP-08)
     wire(state);
     expect(checkRequirements(state, house)).toEqual([]);
@@ -112,7 +112,7 @@ describe('checkRequirements', () => {
     // More consumers than the turbine at 10 % can serve: a rolling blackout leaves most of them dark, ours too.
     turbine.funding = 10;
     for (let x = 0; x < 32; x++) {
-      for (const y of [1, 2, 3]) if (state.world.building[idx(state.world, x, y)] === 0) lot(state, x, y, { kind: 'I', level: 3 });
+      for (const y of [1, 2, 3]) if (state.world.building[idx(state.world, x, y)] === 0) lot(state, x, y, { kind: 'I', stage: 3 });
     }
     // Month 1: the lit 20 MWh lie before 0.618 of the ring, among the factories of rows 1–3.
     state.tick = 40;
@@ -132,8 +132,8 @@ describe('canUpgrade', () => {
     const state = blankGame();
     expect(canUpgrade(state, lot(state, 2, 6, { state: 'construction' }))).toEqual([{ code: 'under_construction' }]);
     expect(canUpgrade(state, lot(state, 3, 6, { state: 'abandoned' }))).toEqual([{ code: 'abandoned' }]);
-    expect(canUpgrade(state, lot(state, 4, 6, { level: 3 }))).toEqual([{ code: 'max_level' }]);
-    expect(canUpgrade(state, lot(state, 5, 6, { level: 3, w: 2, h: 2 }))).toEqual([{ code: 'max_level' }]);
+    expect(canUpgrade(state, lot(state, 4, 6, { stage: 3 }))).toEqual([{ code: 'max_level' }]);
+    expect(canUpgrade(state, lot(state, 5, 6, { stage: 3, w: 2, h: 2 }))).toEqual([{ code: 'max_level' }]);
   });
 
   it('lists demand, age, desirability, the next stage requirements and spare capacity', () => {
@@ -171,7 +171,7 @@ describe('canUpgrade', () => {
   it('stage 2 → 3 waits for water (its own stage needs it too) and for the older age', () => {
     const state = blankGame();
     place(state, 'coal_plant', 24, 5);
-    const house = lot(state, 3, 6, { level: 2 });
+    const house = lot(state, 3, 6, { stage: 2 });
     wire(state);
     setDesirability(state, 80, 3, 6);
     pinDemand(state, { R: 60 });
@@ -211,9 +211,9 @@ describe('density limit (P2-01, GAME_DESIGN proto-2 §1)', () => {
     place(state, 'water_pump', 22, 5);
     const low1 = lot(state, 3, 6, { density: 'low' });
     const medium1 = lot(state, 4, 6, { density: 'medium' });
-    const medium2 = lot(state, 5, 6, { density: 'medium', level: 2 });
-    const high2 = lot(state, 6, 6, { density: 'high', level: 2 });
-    const lowAbove = lot(state, 7, 6, { density: 'low', level: 2 }); // above its limit (downzoned)
+    const medium2 = lot(state, 5, 6, { density: 'medium', stage: 2 });
+    const high2 = lot(state, 6, 6, { density: 'high', stage: 2 });
+    const lowAbove = lot(state, 7, 6, { density: 'low', stage: 2 }); // above its limit (downzoned)
     wire(state);
     setDesirability(state, 90, 3, 6, 5, 1);
     pinDemand(state, { R: 100 });
