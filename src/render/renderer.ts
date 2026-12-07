@@ -14,7 +14,7 @@
 import type { Engine } from '@babylonjs/core/Engines/engine';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
-import type { TileCoord } from '../core/types.ts';
+import type { TileCoord, TileRect } from '../core/types.ts';
 import type { World } from '../core/world/world.ts';
 import type { GameSession, Unsubscribe } from '../game/session.ts';
 import { BackdropLayer, FOREST_TOP } from './backdrop-layer.ts';
@@ -39,6 +39,8 @@ import { PerfMonitor } from './perf.ts';
 import { GraphicsControl } from './post.ts';
 import type { GraphicsSettings, SettingsStorage } from './quality.ts';
 import { screenToTile, tileToScreen, type ScreenPoint } from './picking.ts';
+import { footprintBase, terrainOf, type TerrainSampler } from './terrain/height-sampler.ts';
+import { setSceneTerrain } from './terrain/helper-quads.ts';
 import { CityVfx } from './vfx.ts';
 
 /** Opacity factor of the zoning view against the density map (P2-08): readable, lighter. */
@@ -103,8 +105,13 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
   const { engine, scene } = createEngine(canvas);
   const viewport = () => ({ width: canvas.clientWidth || 1, height: canvas.clientHeight || 1 });
   let world: World = session.state.world;
+  // The terrain of the current city (P5-01): built once per world, shared by every layer and by picking.
+  const terrain = (): TerrainSampler => terrainOf(session.state);
+  const baseOf = (rect: TileRect): number => footprintBase(session.state, rect);
+  setSceneTerrain(scene, terrain);
 
   const camera = new IsoCamera(scene, world.width, world.height, viewport);
+  camera.setTerrain(terrain());
   // The world is static between edits, growth and camera moves: the shadow map is redrawn on demand.
   const lighting = createLighting(scene, { onDemandShadows: true });
   const material = vertexColorMaterial(scene);
@@ -117,9 +124,10 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
   // Power lines (P4-01): pylons and sagging wires (P4-06).
   chunks.addLayer(new NetworkLayer());
   const decor = new DecorLayer(scene, session, { material, shadows: lighting.shadows });
-  const effects = new GrowthEffects(scene, session, { footprintOf: (id) => buildings.footprintOf(id) });
-  const markers = new FacilityMarkers(scene, session, { heightOf: (b) => buildings.heightOf(b) });
+  const effects = new GrowthEffects(scene, session, { footprintOf: (id) => buildings.footprintOf(id), baseOf });
+  const markers = new FacilityMarkers(scene, session, { heightOf: (b) => buildings.heightOf(b), baseOf });
   const vfx = new CityVfx(scene, session, {
+    baseOf,
     emitters: () => markers.emitters,
     heightOf: (id) => {
       const b = session.state.buildingIndex.get(id);
@@ -127,7 +135,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     },
   });
   const hover = new HoverHighlight(scene);
-  const grid = new GridOverlay(scene, world.width, world.height);
+  const grid = new GridOverlay(scene, world.width, world.height, terrain());
   const overlays = new OverlayLayer(scene, session);
   // Pipes on the Underground view (P4-06): drawn only while it is on.
   const underground = new UndergroundLayer(scene, session);
@@ -140,7 +148,7 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
   );
 
   // Land around the map with the highway running on and trees (T18): static, no shadow pass.
-  const backdrop = new BackdropLayer(scene, material, world, session.state.meta.seed);
+  const backdrop = new BackdropLayer(scene, material, world, session.state.meta.seed, terrain());
 
   // New game or load: the land around the map follows the new world (highway, seed); another map
   // size also re-frames the camera and the grid.
@@ -150,10 +158,12 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     const resized = next.width !== world.width || next.height !== world.height;
     world = next;
     hover.hide();
-    backdrop.rebuild(world, session.state.meta.seed);
-    if (!resized) return;
-    camera.setMapSize(world.width, world.height);
-    grid.setMapSize(world.width, world.height);
+    const t = terrain();
+    backdrop.rebuild(world, session.state.meta.seed, t);
+    // Another terrain needs new grid lines and a re-seated camera even on a map of the same size.
+    grid.setMapSize(world.width, world.height, t);
+    if (resized) camera.setMapSize(world.width, world.height);
+    camera.setTerrain(t);
   });
 
   chunks.rebuildAll();
@@ -193,9 +203,11 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     vfx.update(fxNow);
     if (camera.version !== fittedVersion) {
       fittedVersion = camera.version;
-      const visible = [...camera.getViewCorners(0), ...camera.getViewCorners(MAX_CASTER_HEIGHT)];
-      lighting.fitShadowsToView(visible, new Vector3(world.width / 2, 0, world.height / 2));
-      backdrop.cull([...camera.getViewCorners(0), ...camera.getViewCorners(FOREST_TOP)]);
+      // The visible ground spans the terrain's heights (all 0 on a flat map).
+      const { minY, maxY } = terrain();
+      const visible = [...camera.getViewCorners(minY), ...camera.getViewCorners(maxY + MAX_CASTER_HEIGHT)];
+      lighting.fitShadowsToView(visible, new Vector3(world.width / 2, 0, world.height / 2), { min: minY, max: maxY });
+      backdrop.cull([...camera.getViewCorners(minY), ...camera.getViewCorners(maxY + FOREST_TOP)]);
       hover.setWorldPerPixel(camera.worldPerPixel);
       markers.setWorldPerPixel(camera.worldPerPixel);
     }
@@ -241,8 +253,8 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
     perf,
     graphics,
     backdrop,
-    screenToTile: (px, py) => screenToTile(camera.transform(), px, py, world.width, world.height),
-    tileToScreen: (x, y) => tileToScreen(camera.transform(), x, y),
+    screenToTile: (px, py) => screenToTile(camera.transform(), px, py, world.width, world.height, terrain()),
+    tileToScreen: (x, y) => tileToScreen(camera.transform(), x, y, terrain()),
     onBeforeFrame(cb) {
       hooks.add(cb);
       return () => hooks.delete(cb);

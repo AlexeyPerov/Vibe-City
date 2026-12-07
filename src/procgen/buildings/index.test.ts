@@ -315,17 +315,24 @@ describe('generateBuilding', () => {
   });
 
   it('a run-down park (P3-12): the same park, every vertex in place, dried out; only finished parks', () => {
-    const greenness = (m: MeshData): number => {
+    // Greenness of the vertices green in the well-kept park (lawn, leaves): a sandy beach is mostly not green.
+    const green = (c: ArrayLike<number>, i: number): number => c[i + 1]! - Math.max(c[i]!, c[i + 2]!);
+    const greenness = (m: MeshData, of: MeshData): number => {
       let sum = 0;
-      for (let i = 0; i < m.colors.length; i += 4) sum += m.colors[i + 1]! - Math.max(m.colors[i]!, m.colors[i + 2]!);
-      return sum / (m.colors.length / 4);
+      let n = 0;
+      for (let i = 0; i < m.colors.length; i += 4) {
+        if (green(of.colors, i) <= 0) continue;
+        sum += green(m.colors, i);
+        n += 1;
+      }
+      return sum / Math.max(1, n);
     };
     for (const kind of PARK_KINDS) {
       const fine = generateBuilding(placedKey(kind, 4));
       const worn = generateBuilding({ ...placedKey(kind, 4), neglected: true });
       // Colours only: the renderer swaps them in a drawn chunk without rebuilding it.
       expect(sameGeometry(fine, worn), kind).toBe(true);
-      expect(greenness(worn), kind).toBeLessThan(greenness(fine));
+      expect(greenness(worn, fine), kind).toBeLessThan(greenness(fine, fine));
       expect(describeBuilding({ ...placedKey(kind, 4), neglected: true })).toMatch(/run-down/);
     }
     expect(() => generateBuilding({ ...civicKey('clinic', 1), neglected: true })).toThrow(RangeError);

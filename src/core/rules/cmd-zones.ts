@@ -7,6 +7,7 @@ import { BALANCE } from '../config/balance.ts';
 import { DensityCode, isZoneDensity, isZoneKey, RoadType, ZoneType, zoneTypeOf, type TileIndex } from '../types.ts';
 import { markTileDirty } from '../world/chunks.ts';
 import { DEFAULT_ZONE_DENSITY, setZone } from '../world/density.ts';
+import { isWaterTile, slopeOf } from '../world/terrain.ts';
 import { forEachInRect } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { checkRect, IssueList, mapResult } from './area.ts';
@@ -18,7 +19,8 @@ import type { CommandHandler } from './registry.ts';
 
 /**
  * Zones (or rezones) empty grass, trees and zoned tiles without a building at `cmd.density` (default
- * `low`), priced by that density per changed tile. Skipped: roads and the highway (`on_road`),
+ * `low`), priced by that density per changed tile and its slope (`zoneChangeCost`). Skipped: water (`on_water`)
+ * and slopes over `terrain.slope.zone` metres (`too_steep`, proto-5 §1), roads and the highway (`on_road`),
  * landfill (`special_zone` when empty — dezone it first; `landfill_not_empty` while it holds waste), tiles already in this zone (`same_zone`, free; they keep their density
  * when the command names none) or in this zone and density (`same_density`, free), buildings
  * (`occupied`: a zone under a building changes only after it is bulldozed; its density changes with
@@ -37,13 +39,15 @@ export const zone: CommandHandler<CommandOf<'zone'>> = {
     const affected: TileIndex[] = [];
     forEachInRect(world, area.rect, (i) => {
       if (world.road[i] !== RoadType.None) issues.tile('on_road', i);
+      else if (isWaterTile(state, i)) issues.tile('on_water', i);
       else if (world.zone[i] === ZoneType.Landfill) issues.tile(heldLandfillIssue(state, i) ?? 'special_zone', i);
       else if (world.zone[i] === target && code === null) issues.tile('same_zone', i);
       else if (world.zone[i] === target && world.density[i] === code) issues.tile('same_density', i);
       else if (world.building[i] !== 0) issues.tile('occupied', i);
+      else if (slopeOf(state, i) > BALANCE.terrain.slope.zone) issues.tile('too_steep', i);
       else affected.push(i);
     });
-    return mapResult(affected, zoneChangeCost(cmd.density ?? DEFAULT_ZONE_DENSITY, affected.length), issues);
+    return mapResult(affected, zoneChangeCost(state, cmd.density ?? DEFAULT_ZONE_DENSITY, affected), issues);
   },
 
   apply(state, cmd, validation, ctx) {

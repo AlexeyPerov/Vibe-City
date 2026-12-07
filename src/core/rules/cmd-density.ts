@@ -10,6 +10,7 @@ import { DensityCode, isRciZone, isZoneDensity, RoadType, ZoneType, type TileInd
 import type { Building } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
 import { setZone } from '../world/density.ts';
+import { slopeOf, zoneSlopeFactor, type TerrainView } from '../world/terrain.ts';
 import { forEachInRect, type World } from '../world/world.ts';
 import { checkRect, IssueList, mapResult } from './area.ts';
 import { rejected, type CommandOf } from './commands.ts';
@@ -17,11 +18,15 @@ import type { CommandHandler } from './registry.ts';
 
 /**
  * Price of tiles that really change zone or density (`zone`, `setZoneDensity`): the target density's
- * price per tile (10 / 20 / 50, GAME_DESIGN proto-3 §1), nothing for a repeat, no refunds. Preview and
- * charge are this one function: both are the command's validation (apply.ts).
+ * price per tile (10 / 20 / 50, GAME_DESIGN proto-3 §1), times the slope factor of each tile — ×(1 + slope / 8),
+ * at most ×2 (proto-5 §1, AP-43) — rounded once for the whole command; nothing for a repeat, no refunds. Preview,
+ * charge and undo refund are this one function: the first two are the command's validation (apply.ts).
  */
-export function zoneChangeCost(density: ZoneDensity, tiles: number): number {
-  return BALANCE.money.zoneCost[density] * tiles;
+export function zoneChangeCost(t: TerrainView, density: ZoneDensity, tiles: readonly TileIndex[]): number {
+  const base = BALANCE.money.zoneCost[density];
+  let sum = 0;
+  for (const i of tiles) sum += base * zoneSlopeFactor(slopeOf(t, i));
+  return Math.round(sum);
 }
 
 /** `invalid_value` text when `value` is not a density a zone can have. */
@@ -68,7 +73,7 @@ export const setZoneDensity: CommandHandler<CommandOf<'setZoneDensity'>> = {
       if (world.density[i] === code) issues.tile('same_density', i);
       else affected.push(i);
     });
-    return mapResult(affected, zoneChangeCost(cmd.density, affected.length), issues);
+    return mapResult(affected, zoneChangeCost(state, cmd.density, affected), issues);
   },
 
   apply(state, cmd, validation, ctx) {

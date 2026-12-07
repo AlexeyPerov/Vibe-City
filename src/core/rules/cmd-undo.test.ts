@@ -58,7 +58,7 @@ function roundTrip(state: GameState, cmd: Command): { record: UndoRecord; charge
   const record = act(state, cmd);
   const charged = funds - state.economy.funds;
   expect(charged).toBeGreaterThan(0);
-  expect(undoRefund(record)).toBe(charged);
+  expect(undoRefund(state, record)).toBe(charged);
 
   const preview = validateCommand(state, { type: 'undo', action: record });
   expect(preview).toEqual({ ok: true, cost: 0, affected: record.tiles, issues: [], refund: charged });

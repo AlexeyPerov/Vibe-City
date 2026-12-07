@@ -36,6 +36,19 @@ export function blankGame(options: { highwayRow?: number | null; funds?: number 
   return state;
 }
 
+/**
+ * Terrain for a beach at (x, y) (P5-01, AP-58): the map's water level becomes 1 m, every tile 1 m high, and the
+ * `w` tiles of row `y − 1` from `x` water (0 m), so a 3×2 beach at (x, y) faces the water to the north. Nothing else
+ * changes for the other kinds (`kind` other than `beach` is a no-op): flat land at 1 m is as flat as at 0 m.
+ */
+export function shoreFor(state: GameState, kind: PlaceableKind, x: number, y: number, w = 3): void {
+  if (kind !== 'beach') return;
+  const { world } = state;
+  state.map.waterLevel = 1;
+  world.elevation.fill(1);
+  for (let k = 0; k < w; k++) world.elevation[(y - 1) * world.width + x + k] = 0;
+}
+
 export function newContext(): ApplyContext {
   return { changes: createWorldChange(), events: [] };
 }

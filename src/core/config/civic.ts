@@ -269,7 +269,9 @@ function serviceSpecs(): PlaceableSpec[] {
 }
 
 function parkSpecs(): PlaceableSpec[] {
-  return rows<ParkNumbers>(CAT.parks).map(([kind, n]) => ({
+  // The beach (proto-5, P5-01, AP-58) closes the parks: its numbers are in the proto-5 section.
+  const beach: [PlaceableKind, ParkNumbers] = ['beach', BALANCE.beach];
+  return [...rows<ParkNumbers>(CAT.parks), beach].map(([kind, n]) => ({
     ...base({ ...n, kind, role: 'parks' }, NEEDS_ROAD, n.w * n.h === 1 ? BR.buildDays.parksSmall : BR.buildDays.parksLarge),
     air: nonzeroAir(n.air),
     parkEffect: { res: { ...n.res }, com: { ...n.com } },

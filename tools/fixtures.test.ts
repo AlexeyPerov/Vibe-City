@@ -43,7 +43,9 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * with 5 % spare) regrew them by the same recipes, `e2e-fire` from a new search (seed 2033, 11 months), and added
  * `e2e-aging` (e2e-town-32's commands with its coal plant and pump set near their end by `debugSetWear`). P5-00 re-saved
  * every fixture in the v5 format (elevation layer, map terrain, developer, stage and facing of buildings) by the same
- * recipes: the proto-4 rules, the same cities, new hashes (the new fields are hashed).
+ * recipes: the proto-4 rules, the same cities, new hashes (the new fields are hashed). P5-01 (terrain and water) kept every
+ * flat city as it was (the flat preset draws what the proto-4 generator drew) and added `e2e-terrain`, a River town
+ * with a bridge, a power line over the river and a pipe under it, zones on slopes and a beach.
  */
 const FIXTURES: Record<string, { hash: string }> = {
   'demo-64': { hash: '400dcf255d6b4861' },
@@ -54,6 +56,7 @@ const FIXTURES: Record<string, { hash: string }> = {
   'e2e-town-32': { hash: '1dc05fac182812b0' },
   'e2e-aging': { hash: 'f4a236210c8a18df' },
   'e2e-networks': { hash: '579b6ee874ce9364' },
+  'e2e-terrain': { hash: '29999cd8225798e5' },
 };
 
 /** The README recipes that take a second or two (stress-128 takes ~5 s and is left to the CLI). */

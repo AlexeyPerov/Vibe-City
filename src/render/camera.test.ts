@@ -2,7 +2,9 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import { afterEach, describe, expect, it } from 'vitest';
 import { IsoCamera, MAX_ZOOM_TILES, MIN_ZOOM_TILES } from './camera.ts';
-import { groundToScreen, screenToGround } from './picking.ts';
+import { groundToScreen, screenToGround, screenToSurface } from './picking.ts';
+import { createWorld } from '../core/world/world.ts';
+import { TerrainSampler } from './terrain/height-sampler.ts';
 
 // The real ArcRotateCamera on a NullEngine (no WebGL): checks that the camera API and the
 // picking math agree with the matrices Babylon renders with.
@@ -98,5 +100,59 @@ describe('IsoCamera', () => {
     const v = cam.version;
     cam.pan(1, 0);
     expect(cam.version).toBeGreaterThan(v);
+  });
+});
+
+describe('IsoCamera on terrain (P5-01)', () => {
+  function hills(): TerrainSampler {
+    const world = createWorld(64, 64);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) world.elevation[y * 64 + x] = Math.round(60 + 50 * Math.sin(x / 7) * Math.cos(y / 9));
+    return new TerrainSampler(world, 0);
+  }
+
+  it('centres a focused map point at its height', () => {
+    const cam = setup();
+    const terrain = hills();
+    cam.setTerrain(terrain);
+    cam.setZoom(12);
+    cam.focus(20.5, 40.5);
+    const t = cam.transform();
+    const s = groundToScreen(t, 20.5, 40.5, terrain.surfaceY(20.5, 40.5));
+    expect(s.x).toBeCloseTo(t.width / 2, 2);
+    expect(s.y).toBeCloseTo(t.height / 2, 2);
+    expect(cam.target.x).toBeCloseTo(20.5, 3);
+  });
+
+  it('zooms at the cursor keeping the surface point under it', () => {
+    const cam = setup();
+    cam.setTerrain(hills());
+    cam.setZoom(30);
+    const before = screenToSurface(cam.transform(), 300, 200, cam.terrain)!;
+    cam.zoomAt(300, 200, 1.5);
+    const after = screenToSurface(cam.transform(), 300, 200, cam.terrain)!;
+    expect(after.x).toBeCloseTo(before.x, 2);
+    expect(after.y).toBeCloseTo(before.y, 2);
+  });
+
+  it('pans like dragging the map and seats the target on the surface at the screen centre', () => {
+    const cam = setup();
+    const terrain = hills();
+    cam.setTerrain(terrain);
+    cam.setZoom(20);
+    const grabbed = screenToSurface(cam.transform(), 500, 300, terrain)!;
+    cam.pan(40, -25);
+    const s = groundToScreen(cam.transform(), grabbed.x, grabbed.y, grabbed.h);
+    expect(s.x).toBeCloseTo(540, 2);
+    expect(s.y).toBeCloseTo(275, 2);
+    const t = cam.transform();
+    const centre = screenToSurface(t, t.width / 2, t.height / 2, terrain)!;
+    expect(cam.target.x).toBeCloseTo(centre.x, 2);
+    expect(cam.target.y).toBeCloseTo(centre.y, 2);
+  });
+
+  it('is the flat camera with a flat terrain', () => {
+    const cam = setup();
+    cam.setTerrain(new TerrainSampler(createWorld(64, 64), 0));
+    expect(cam.terrain).toBeNull();
   });
 });

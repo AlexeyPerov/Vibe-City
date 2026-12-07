@@ -2,8 +2,9 @@
 // anchor (top-left footprint tile) lies in the chunk, turned to face its road and moved into place,
 // merged into one mesh that casts and receives shadows. A building straddling a chunk border (up to
 // 4×4 since proto-3) belongs to its anchor's chunk only. An oblong footprint (3×2, 1×2, 2×1) only
-// faces north or south, so it stays w × h; a square one faces any side. Pure geometry here; the
-// chunk manager owns the Babylon meshes.
+// faces north or south, so it stays w × h; a square one faces any side; a beach faces its water
+// (`buildingTurns`). On terrain (P5-01) a building stands at the highest ground of its footprint, on a
+// plinth down to the lowest (`plinthMesh`). Pure geometry here; the chunk manager owns the Babylon meshes.
 //
 // The layer remembers the footprint of every building it drew, so a removed building (gone from the
 // state) still names its chunk, and effects can puff dust where it stood. It also keeps each chunk's
@@ -20,7 +21,10 @@ import type { World } from '../../core/world/world.ts';
 import { isPark, isRenderableKind, MAX_BUILDING_HEIGHT, type BuildingKey } from '../../procgen/buildings/index.ts';
 import { parksNeglected } from '../../core/sim/parks.ts';
 import { wearStageOf } from '../../core/sim/wear.ts';
-import type { MeshBounds, PackedMeshData } from '../mesh-convert.ts';
+import { packMeshData, type MeshBounds, type PackedMeshData } from '../mesh-convert.ts';
+import { MeshBuilder } from '../../procgen/mesh-data.ts';
+import { hex, shade } from '../../procgen/palette.ts';
+import { terrainOf, type TerrainSampler } from '../terrain/height-sampler.ts';
 import { buildingCacheKey, BuildingMeshCache } from './building-cache.ts';
 import type { ChunkLayer } from './chunk-manager.ts';
 import type { QuarterTurns } from './road-pieces.ts';
@@ -89,6 +93,35 @@ export function buildingFacing(
   return 0;
 }
 
+/**
+ * Quarter turns a building is drawn with: towards its road (`buildingFacing`), but a beach towards its water
+ * (`Building.facing`, P5-01): its generator draws the water side at −Z (3×2) or −X (2×3), so it stays as drawn for
+ * water to the north or west and turns round for water to the south or east.
+ */
+export function buildingTurns(world: World, b: Pick<Building, 'kind' | 'x' | 'y' | 'w' | 'h' | 'facing'>): QuarterTurns {
+  if (b.kind === 'beach') return b.facing === 2 || b.facing === 1 ? 2 : 0;
+  return buildingFacing(world, b);
+}
+
+/** How far a plinth reaches below the lowest ground under its footprint. */
+const PLINTH_SINK = 0.02;
+const PLINTH_SIDE = hex(0x8c7d66);
+const PLINTH_TOP = shade(hex(0x7da355), 0.9);
+
+/**
+ * The plinth a building on sloping ground stands on (P5-01; final art is P5-07): a block over its footprint from just
+ * below the lowest ground up to its base (the highest), so nothing floats or sinks. `null` on level ground.
+ */
+export function plinthMesh(terrain: TerrainSampler, rect: TileRect): PackedMeshData | null {
+  const { min } = terrain.footprintRange(rect);
+  const top = terrain.footprintTop(rect);
+  if (top - min < 0.004) return null;
+  const b = new MeshBuilder({ ao: null });
+  // The top lies a hair under the base: the building's own lot covers it without z-fighting.
+  b.box(rect.x, min - PLINTH_SINK, rect.y, rect.x + rect.w, top - 0.002, rect.y + rect.h, PLINTH_SIDE, { top: PLINTH_TOP });
+  return packMeshData(b.build());
+}
+
 /** A building mesh in its local frame ([0, w] × [0, h] in XZ, front −Z) and where it goes. */
 export interface PlacedBuilding {
   mesh: PackedMeshData;
@@ -98,6 +131,8 @@ export interface PlacedBuilding {
   /** Footprint in tiles along X and Z. */
   w: number;
   h: number;
+  /** Height the mesh stands at (its lot on the terrain, P5-01); 0 when omitted. */
+  y?: number;
   /**
    * Quarter turns about the footprint centre (`MeshBuilder.rotateY` sense). An oblong footprint takes
    * only 0 or 2 (an odd turn would swap its sides and leave the w × h tiles).
@@ -149,7 +184,7 @@ export function assembleBuildings(parts: readonly PlacedBuilding[]): PackedMeshD
   const indices = new Uint32Array(indexCount);
   let v = 0;
   let n = 0;
-  for (const { mesh, x, z, w, h, turns, reuse } of parts) {
+  for (const { mesh, x, z, w, h, turns, reuse, y: lift = 0 } of parts) {
     const src = mesh.positions;
     const nrm = mesh.normals;
     const count = src.length / 3;
@@ -171,7 +206,7 @@ export function assembleBuildings(parts: readonly PlacedBuilding[]): PackedMeshD
     if (k === 0) {
       for (let j = 0; j < src.length; j += 3) {
         positions[o + j] = src[j]! + x;
-        positions[o + j + 1] = src[j + 1]!;
+        positions[o + j + 1] = src[j + 1]! + lift;
         positions[o + j + 2] = src[j + 2]! + z;
       }
       normals.set(nrm, v * 4);
@@ -185,7 +220,7 @@ export function assembleBuildings(parts: readonly PlacedBuilding[]): PackedMeshD
         const dx = src[j]! - hw;
         const dz = src[j + 2]! - hh;
         positions[o + j] = cx + a * dx + b * dz;
-        positions[o + j + 1] = src[j + 1]!;
+        positions[o + j + 1] = src[j + 1]! + lift;
         positions[o + j + 2] = cz + c * dx + d * dz;
       }
       const no = v * 4;
@@ -361,12 +396,17 @@ export class BuildingLayer implements ChunkLayer {
 
   /**
    * Every building stays inside its footprint (procgen `FOOTPRINT_MARGIN`) and below
-   * `MAX_BUILDING_HEIGHT`; one anchored on the last row or column reaches up to
-   * `MAX_FOOTPRINT_SIDE − 1` tiles past the chunk.
+   * `MAX_BUILDING_HEIGHT` over its base (the highest ground under it, P5-01); one anchored on the last
+   * row or column reaches up to `MAX_FOOTPRINT_SIDE − 1` tiles past the chunk; plinths reach down to the
+   * lowest ground under the footprints.
    */
-  bounds(rect: TileRect): MeshBounds {
+  bounds(rect: TileRect, state?: GameState): MeshBounds {
     const over = MAX_FOOTPRINT_SIDE - 1;
-    return { min: [rect.x, 0, rect.y], max: [rect.x + rect.w + over, MAX_BUILDING_HEIGHT, rect.y + rect.h + over] };
+    const area = { x: rect.x, y: rect.y, w: rect.w + over, h: rect.h + over };
+    const terrain = state ? terrainOf(state) : null;
+    const { min, max } = terrain && !terrain.flat ? terrain.footprintRange(area) : { min: 0, max: 0 };
+    const base = terrain?.hasWater ? Math.max(max, terrain.waterY) : max;
+    return { min: [rect.x, Math.min(0, min - PLINTH_SINK), rect.y], max: [rect.x + rect.w + over, base + MAX_BUILDING_HEIGHT, rect.y + rect.h + over] };
   }
 
   build(state: GameState, chunk: ChunkId, rect: TileRect): PackedMeshData | null {
@@ -383,6 +423,7 @@ export class BuildingLayer implements ChunkLayer {
       if (this.#drawn.get(part.id)?.chunk === chunk) this.#drawn.delete(part.id);
     }
     const { world } = state;
+    const terrain = terrainOf(state);
     const neglected = parksNeglected(state);
     const parts: PlacedBuilding[] = [];
     const drawn: DrawnPart[] = [];
@@ -397,16 +438,24 @@ export class BuildingLayer implements ChunkLayer {
         const visual = buildingKeyOf(b, neglected);
         if (!visual) continue;
         const key = buildingCacheKey(visual);
-        const turns = buildingFacing(world, b);
+        const turns = buildingTurns(world, b);
         const mesh = this.cache.get(visual);
         const old = before.get(id);
         const same = previous && old && old.key === key && old.turns === turns;
-        parts.push({ mesh, x, z: y, w: b.w, h: b.h, turns, ...(same ? { reuse: { data: previous.data, v: old.v, i: old.i } } : {}) });
+        const foot = { x, y, w: b.w, h: b.h };
+        const base = terrain.flat ? 0 : terrain.footprintTop(foot);
+        parts.push({ mesh, x, z: y, w: b.w, h: b.h, y: base, turns, ...(same ? { reuse: { data: previous.data, v: old.v, i: old.i } } : {}) });
         if (same) this.#reused++;
         else this.#placed++;
         drawn.push({ id, key, turns, v, i });
         v += mesh.positions.length / 3;
         i += mesh.indices.length;
+        const plinth = terrain.flat ? null : plinthMesh(terrain, foot);
+        if (plinth) {
+          parts.push({ mesh: plinth, x: 0, z: 0, w: 1, h: 1, turns: 0 });
+          v += plinth.positions.length / 3;
+          i += plinth.indices.length;
+        }
         this.#drawn.set(id, { chunk, rect: { x, y, w: b.w, h: b.h } });
       }
     }

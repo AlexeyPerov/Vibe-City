@@ -28,6 +28,7 @@ import { allocateServices, type CityServices } from '../core/sim/services.ts';
 import type { GameState } from '../core/state.ts';
 import { fundingKey } from '../core/sim/funding.ts';
 import type { Building } from '../core/world/buildings.ts';
+import type { TileRect } from '../core/types.ts';
 import { serviceOfKind } from '../core/config/civic.ts';
 import type { GameSession, Unsubscribe } from '../game/session.ts';
 import { smokeStackTops } from '../procgen/buildings/index.ts';
@@ -76,6 +77,8 @@ export type MarkerSource = Pick<GameSession, 'state' | 'onChange' | 'onEvents'> 
 export interface FacilityMarkersOptions {
   /** Height of a building's mesh (the building layer's cache); a fixed guess without one. */
   heightOf?: (b: Building) => number;
+  /** Height of the ground under a footprint (a building's base on terrain, P5-01); 0 without one. */
+  baseOf?: (rect: TileRect) => number;
   /** Real-time clock of the overload throttle. */
   now?: () => number;
 }
@@ -96,6 +99,7 @@ function fundingSignature(state: GameState): string {
 export class FacilityMarkers {
   readonly #session: MarkerSource;
   readonly #heightOf: (b: Building) => number;
+  readonly #baseOf: (rect: TileRect) => number;
   readonly #now: () => number;
   readonly #hosts: Record<MarkerKind, Host>;
   readonly #badges: Host;
@@ -118,6 +122,7 @@ export class FacilityMarkers {
   constructor(scene: Scene, session: MarkerSource, options: FacilityMarkersOptions = {}) {
     this.#session = session;
     this.#heightOf = options.heightOf ?? (() => 1);
+    this.#baseOf = options.baseOf ?? (() => 0);
     this.#now = options.now ?? (() => performance.now());
     const material = new StandardMaterial('facility-markers', scene);
     material.disableLighting = true;
@@ -251,7 +256,7 @@ export class FacilityMarkers {
       const turns = buildingFacing(state.world, b);
       for (const [lx, ly, lz] of smokeStackTops(kind, b.variant)) {
         const [x, z] = placedPoint(b.x, b.y, b.w, b.h, turns, lx, lz);
-        out.push({ id: b.id, x, y: ly, z, kind });
+        out.push({ id: b.id, x, y: ly + this.#baseOf(b), z, kind });
       }
     }
     return out;
@@ -266,7 +271,7 @@ export class FacilityMarkers {
       if (!b) continue;
       const host = this.#grow(this.#hosts[v.marker]);
       // Over the building's body, not over a stack or a tower: the pins draw over everything anyway.
-      const top = Math.min(this.#heightOf(b), MARKER_MAX_BASE) + MARKER_GAP;
+      const top = Math.min(this.#heightOf(b), MARKER_MAX_BASE) + MARKER_GAP + this.#baseOf(b);
       billboardMatrix(host.matrices, host.count * 16, b.x + b.w / 2, top, b.y + b.h / 2, scale);
       host.count++;
     }
@@ -279,7 +284,7 @@ export class FacilityMarkers {
       const b = state.buildingIndex.get(id);
       if (!b) continue;
       const host = this.#grow(badges);
-      const top = Math.min(this.#heightOf(b), MARKER_MAX_BASE) + MARKER_GAP;
+      const top = Math.min(this.#heightOf(b), MARKER_MAX_BASE) + MARKER_GAP + this.#baseOf(b);
       billboardMatrix(host.matrices, host.count * 16, b.x + b.w / 2, top, b.y + b.h / 2, badgeScale);
       host.count++;
     }

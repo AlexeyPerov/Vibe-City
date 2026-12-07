@@ -239,6 +239,16 @@ export type IssueCode =
   | 'ordinance_in_force'
   /** P3-04: the ordinance is not in force, so there is nothing to repeal. */
   | 'ordinance_not_in_force'
+  /** P5-01: the tile is water (zones, buildings, landfills need land; a road crosses water only on a bridge). */
+  | 'on_water'
+  /** P5-01: a road on water that is not a straight bridge with both ends on land (AP-45). */
+  | 'bridge_shape'
+  /** P5-01: a bridge over more water tiles than `terrain.bridge.maxLength` (AP-45). */
+  | 'bridge_too_long'
+  /** P5-01: too steep — a road climbs more than 4 m a tile, a zone's slope is over 8 m, a building's footprint rises over 4 m (AP-43). */
+  | 'too_steep'
+  /** P5-01: a beach needs water along one of its long sides (AP-58). */
+  | 'beach_no_water'
   /** P2-D52: the month the action was applied in has closed (its upkeep and effects are booked). */
   | 'undo_expired'
   /** P2-D52: the tiles no longer show what the action did (bulldozed, rezoned, paved over…). */

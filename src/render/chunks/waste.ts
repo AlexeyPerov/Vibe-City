@@ -40,6 +40,7 @@ import {
 import type { MeshData } from '../../procgen/mesh-data.ts';
 import { packMeshData, type MeshBounds, type PackedMeshData } from '../mesh-convert.ts';
 import { assembleBuildings, buildingFacing, type PlacedBuilding } from './buildings.ts';
+import { terrainOf } from '../terrain/height-sampler.ts';
 import type { ChunkLayer } from './chunk-manager.ts';
 
 const FREE = BALANCE.waste.street.freePerBuilding;
@@ -115,6 +116,8 @@ interface WasteItem {
   z: number;
   size: number;
   turns: number;
+  /** Litter of a building: it lies on the building's lot, at its base; everything else lies on the ground (P5-01). */
+  onLot?: boolean;
 }
 
 function variantOf(...parts: number[]): number {
@@ -157,7 +160,7 @@ export function wasteItems(state: GameState, rect: TileRect): WasteItem[] {
     const v = variantOf(3, b.id);
     // Only R/C/I carry street waste: square, 1×1 or a merged 2×2.
     const size: 1 | 2 = b.w === 2 ? 2 : 1;
-    items.push({ key: `litter:${level}:${v}:${size}`, make: () => litterMesh(level, v, size), x: b.x, z: b.y, size, turns: buildingFacing(world, b) });
+    items.push({ key: `litter:${level}:${v}:${size}`, make: () => litterMesh(level, v, size), x: b.x, z: b.y, size, turns: buildingFacing(world, b), onLot: true });
   }
   return items;
 }
@@ -256,8 +259,12 @@ export class WasteLayer implements ChunkLayer {
   }
 
   /** Clusters stay inside their tiles or footprints (a 2×2 on the chunk's last row reaches one tile on). */
-  bounds(rect: TileRect): MeshBounds {
-    return { min: [rect.x, 0, rect.y], max: [rect.x + rect.w + 1, MAX_WASTE_HEIGHT, rect.y + rect.h + 1] };
+  bounds(rect: TileRect, state?: GameState): MeshBounds {
+    const terrain = state ? terrainOf(state) : null;
+    const area = { x: rect.x, y: rect.y, w: rect.w + 1, h: rect.h + 1 };
+    const { min, max } = terrain && !terrain.flat ? terrain.footprintRange(area) : { min: 0, max: 0 };
+    const top = terrain?.hasWater ? Math.max(max, terrain.waterY) : max;
+    return { min: [rect.x, Math.min(0, min), rect.y], max: [rect.x + rect.w + 1, top + MAX_WASTE_HEIGHT, rect.y + rect.h + 1] };
   }
 
   build(state: GameState, chunk: ChunkId, rect: TileRect): PackedMeshData | null {
@@ -268,8 +275,29 @@ export class WasteLayer implements ChunkLayer {
       this.#drawn.delete(chunk);
       return null;
     }
-    const parts: PlacedBuilding[] = items.map((it) => ({ mesh: this.#mesh(it), x: it.x, z: it.z, w: it.size, h: it.size, turns: it.turns }));
+    const terrain = terrainOf(state);
+    const parts: PlacedBuilding[] = items.map((it) => ({
+      mesh: this.#mesh(it),
+      x: it.x,
+      z: it.z,
+      w: it.size,
+      h: it.size,
+      turns: it.turns,
+      ...(it.onLot && !terrain.flat ? { y: terrain.footprintTop({ x: it.x, y: it.z, w: it.size, h: it.size }) } : {}),
+    }));
     const data = assembleBuildings(parts);
+    if (!terrain.flat) {
+      // Fences, heaps and piles follow the ground under each vertex (P5-01).
+      let v = 0;
+      items.forEach((it, k) => {
+        const count = parts[k]!.mesh.positions.length / 3;
+        if (!it.onLot) {
+          const p = data.positions;
+          for (let j = v; j < v + count; j++) p[j * 3 + 1] = p[j * 3 + 1]! + terrain.groundY(p[j * 3]!, p[j * 3 + 2]!);
+        }
+        v += count;
+      });
+    }
     this.#drawn.set(chunk, { signature: wasteSignature(items), items: items.length, triangles: data.indices.length / 3 });
     return data;
   }

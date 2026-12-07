@@ -19,7 +19,8 @@ import { FOOTPRINT_MARGIN, generateBuilding, placedKey, zoneKey } from '../../pr
 import { MeshBuilder, meshBounds, type MeshData } from '../../procgen/mesh-data.ts';
 import { packMeshData, type PackedMeshData } from '../mesh-convert.ts';
 import { BuildingMeshCache } from './building-cache.ts';
-import { assembleBuildings, buildingFacing, buildingKeyOf, BuildingLayer, placedPoint } from './buildings.ts';
+import { assembleBuildings, buildingFacing, buildingKeyOf, BuildingLayer, buildingTurns, placedPoint, plinthMesh } from './buildings.ts';
+import { terrainOf } from '../terrain/height-sampler.ts';
 import { ChunkManager, type ChunkSource } from './chunk-manager.ts';
 
 /** 32×32 blank map, highway on row 4 (`blankGame`); chunks 0..3 (2 × 2). */
@@ -441,5 +442,54 @@ describe('BuildingLayer in the chunk manager', () => {
     expect(layer.stats.buildings).toBe(1);
     expect(chunks.getMesh('buildings', 3)!.isEnabled()).toBe(true);
     expect(createWorldChange().full).toBe(false);
+  });
+});
+
+describe('buildings on terrain (P5-01)', () => {
+  /** A slope rising 8 m a tile to +X (set before the terrain is first sampled: heights never change). */
+  function slope(): GameState {
+    const state = game();
+    const { world } = state;
+    for (let y = 0; y < world.height; y++) for (let x = 0; x < world.width; x++) world.elevation[y * world.width + x] = 8 * x;
+    return state;
+  }
+
+  it('stands a building at the highest ground of its footprint, on a plinth down to the lowest', () => {
+    const state = slope();
+    spawn(state, 10, 10);
+    const layer = new BuildingLayer();
+    const rect = chunkRect(state.world, chunkIdOf(state.world, 10, 10));
+    const data = layer.build(state, chunkIdOf(state.world, 10, 10), rect)!;
+    const terrain = terrainOf(state);
+    const { min, max } = terrain.footprintRange({ x: 10, y: 10, w: 1, h: 1 });
+    const ys = [];
+    for (let i = 1; i < data.positions.length; i += 3) ys.push(data.positions[i]!);
+    expect(Math.min(...ys)).toBeLessThan(min);
+    expect(Math.min(...ys)).toBeGreaterThan(min - 0.05);
+    expect(Math.max(...ys)).toBeGreaterThan(max);
+    const box = layer.bounds(rect, state);
+    expect(box.min[1]).toBeLessThanOrEqual(Math.min(...ys));
+    expect(box.max[1]).toBeGreaterThanOrEqual(Math.max(...ys));
+    expect(plinthMesh(terrain, { x: 10, y: 10, w: 1, h: 1 })).not.toBeNull();
+  });
+
+  it('draws no plinth on a flat map', () => {
+    const state = game();
+    expect(terrainOf(state).flat).toBe(true);
+    spawn(state, 10, 10);
+    const layer = new BuildingLayer();
+    const data = layer.build(state, chunkIdOf(state.world, 10, 10), chunkRect(state.world, chunkIdOf(state.world, 10, 10)))!;
+    let low = Infinity;
+    for (let i = 1; i < data.positions.length; i += 3) low = Math.min(low, data.positions[i]!);
+    expect(low).toBeGreaterThanOrEqual(0);
+  });
+
+  it('turns a beach to its water, not to the road: as drawn for north and west, round for south and east', () => {
+    const world = game().world;
+    for (const [facing, turns] of [[0, 0], [3, 0], [2, 2], [1, 2]] as const) {
+      const w = facing % 2 === 0 ? 3 : 2;
+      expect(buildingTurns(world, { kind: 'beach', x: 10, y: 10, w, h: 5 - w, facing })).toBe(turns);
+    }
+    expect(buildingTurns(world, { kind: 'R', x: 10, y: 3, w: 1, h: 1, facing: 2 })).toBe(buildingFacing(world, { x: 10, y: 3, w: 1, h: 1 }));
   });
 });

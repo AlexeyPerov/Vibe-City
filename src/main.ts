@@ -1,5 +1,6 @@
 import { mount } from 'svelte';
 import { createNewGame, isMapSize } from './core/state.ts';
+import { isMapPreset } from './core/types.ts';
 import { installDebugApi, type DebugViews } from './game/debug-api.ts';
 import { createInput } from './game/input.ts';
 import { isSpeed } from './game/loop.ts';
@@ -31,18 +32,25 @@ const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
 // A random seed is fine here: only the core has to be deterministic.
 const seed = Number.isFinite(seedParam) ? seedParam : randomSeed();
 const sizeParam = Number(params.get('size'));
+// `?preset=hills|coast|river|lakes|flat` — the terrain of a new city (P5-01); flat by default.
+const presetParam = params.get('preset');
 const speedParam = Number(params.get('speed') ?? 1);
 const isoNow = (): string => new Date().toISOString();
 
 // Saves (T14): files in ./saves/ under `npm run dev`, IndexedDB in the static build. The page starts
-// from `?load=<name>` / `?load=fixture:<name>`, a new city for `?seed=` / `?size=`, else the autosave.
+// from `?load=<name>` / `?load=fixture:<name>`, a new city for `?seed=` / `?size=` / `?preset=`, else the autosave.
 const saveSource: SaveSource = {
   store: getSaveStore(),
   fixture: (name) => loadFixture(name),
   stash: localStorageStash(),
 };
 const start = await chooseStartGame(params, saveSource, () =>
-  createNewGame({ seed, ...(isMapSize(sizeParam) ? { size: sizeParam } : {}), createdAt: isoNow() }),
+  createNewGame({
+    seed,
+    ...(isMapSize(sizeParam) ? { size: sizeParam } : {}),
+    ...(isMapPreset(presetParam) ? { preset: presetParam } : {}),
+    createdAt: isoNow(),
+  }),
 );
 if (start.error) console.warn(`Could not load "${start.requested}" (${start.error.code}): ${start.error.message}`);
 

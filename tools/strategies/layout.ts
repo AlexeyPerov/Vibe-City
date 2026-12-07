@@ -4,8 +4,10 @@
 // parallel to it every PITCH tiles of `v`; between them lie blocks of (PITCH − 1)² lots, all within
 // the road access radius. Blocks at the map edge may be narrower.
 
+import { BALANCE } from '../../src/core/config/balance.ts';
 import type { Command } from '../../src/core/rules/commands.ts';
-import { RoadType, type TileCoord, type TileRect } from '../../src/core/types.ts';
+import { RoadType, type TileCoord, type TileIndex, type TileRect } from '../../src/core/types.ts';
+import { isWaterTile, type TerrainView } from '../../src/core/world/terrain.ts';
 import type { World } from '../../src/core/world/world.ts';
 
 export interface HighwayLine {
@@ -19,7 +21,10 @@ export const PITCH = 7;
 /** Narrower edge blocks are skipped. */
 const MIN_BLOCK_SIDE = 2;
 
-/** The highway is the one full row or column of highway tiles (GAME_DESIGN §2). */
+/**
+ * The highway is the one full row or column of highway tiles (GAME_DESIGN §2). On a river map (P5-01) it crosses the
+ * river on a bridge: those tiles are highway tiles over water, so the row is still full.
+ */
 export function findHighway(world: World): HighwayLine {
   const { width, height, road } = world;
   for (let y = 0; y < height; y++) {
@@ -175,4 +180,141 @@ export function rectTiles(rect: TileRect): TileCoord[] {
   const out: TileCoord[] = [];
   for (let y = rect.y; y < rect.y + rect.h; y++) for (let x = rect.x; x < rect.x + rect.w; x++) out.push({ x, y });
   return out;
+}
+
+/** Whether a map has any relief or water (P5-01): on a flat map the planner never fits streets to the terrain. */
+export function isRough(t: TerrainView): boolean {
+  const { elevation } = t.world;
+  const h0 = elevation[0] ?? 0;
+  for (let i = 0; i < elevation.length; i++) {
+    if ((elevation[i] ?? 0) !== h0) return true;
+    if ((elevation[i] ?? 0) < t.map.waterLevel) return true;
+  }
+  return false;
+}
+
+/**
+ * Straight street paths fitted to the terrain (P5-01, `buildRoad`'s rules): the pieces of each path that the rules
+ * build in full. A land tile is kept only where it climbs at most `terrain.slope.road` metres to every road beside it —
+ * the roads there are, the highway and the tiles kept so far — so no street ever meets another over a cliff (the
+ * road network joins any two road tiles side by side, so a cliff is kept open with a gap). A run of water is kept as a
+ * bridge when land tiles of the path that are kept close it on both ends, it is at most `bridge.maxLength` tiles long
+ * and its ends differ by at most the road grade over its span; a path that ends in water is first carried on along its
+ * line over the water to the land beyond (a street that runs into a river bridges it), unless `blocked` stops it.
+ * Building tiles are left out; pieces of roads only (nothing new) are dropped. The paths are fitted in order, each
+ * seeing the tiles kept for the ones before it.
+ */
+export function fitStreets(t: TerrainView, paths: readonly (readonly TileCoord[])[], blocked: (tile: TileCoord) => boolean = () => false): TileCoord[][] {
+  const { world } = t;
+  const { width, height, road, building, elevation } = world;
+  const climb = BALANCE.terrain.slope.road;
+  const maxBridge = BALANCE.terrain.bridge.maxLength;
+  const planned = new Set<TileIndex>();
+  const inside = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height;
+  const index = (c: TileCoord): TileIndex => c.y * width + c.x;
+  const wet = (i: TileIndex): boolean => isWaterTile(t, i);
+  const isRoad = (i: TileIndex): boolean => road[i] !== RoadType.None || planned.has(i);
+  /** A land tile with a road beside it more than the road grade above or below. */
+  const steep = (c: TileCoord): boolean => {
+    const i = index(c);
+    const h = elevation[i] ?? 0;
+    for (const [dx, dy] of SIDES) {
+      const x = c.x + dx;
+      const y = c.y + dy;
+      if (!inside(x, y)) continue;
+      const j = y * width + x;
+      if (isRoad(j) && !wet(j) && Math.abs((elevation[j] ?? 0) - h) > climb) return true;
+    }
+    return false;
+  };
+  const out: TileCoord[][] = [];
+  for (const source of paths) {
+    const path = extendOverWater(t, source.filter((c) => inside(c.x, c.y)), blocked, maxBridge);
+    const n = path.length;
+    const kept = new Array<boolean>(n).fill(false);
+    const fresh = (k: number): boolean => road[index(path[k]!)] === RoadType.None;
+    const landOk = (k: number): boolean => {
+      const c = path[k]!;
+      return !fresh(k) || (building[index(c)] === 0 && !blocked(c) && !steep(c));
+    };
+    const keep = (k: number): void => {
+      kept[k] = true;
+      planned.add(index(path[k]!));
+    };
+    for (let k = 0; k < n; ) {
+      if (!wet(index(path[k]!))) {
+        if (landOk(k)) keep(k);
+        k += 1;
+        continue;
+      }
+      // A run of water [k, end]: roads over it already stay; new tiles only as a whole bridge.
+      let end = k;
+      while (end + 1 < n && wet(index(path[end + 1]!))) end += 1;
+      const before = k - 1;
+      const after = end + 1;
+      const length = end - k + 1;
+      let bridge = false;
+      if (before >= 0 && after < n && kept[before] && length <= maxBridge && landOk(after)) {
+        const rise = Math.abs((elevation[index(path[after]!)] ?? 0) - (elevation[index(path[before]!)] ?? 0));
+        bridge = rise <= climb * (length + 1) && path.slice(k, after).every((c) => building[index(c)] === 0 && !blocked(c));
+      }
+      for (let r = k; r <= end; r++) if (bridge || !fresh(r)) keep(r);
+      k = after;
+    }
+    let piece: TileCoord[] = [];
+    let anyFresh = false;
+    const flush = (): void => {
+      if (piece.length > 0 && anyFresh) out.push(piece);
+      piece = [];
+      anyFresh = false;
+    };
+    for (let k = 0; k < n; k++) {
+      if (!kept[k]) {
+        flush();
+        continue;
+      }
+      piece.push(path[k]!);
+      if (fresh(k)) anyFresh = true;
+    }
+    flush();
+  }
+  return out;
+}
+
+const SIDES: readonly (readonly [number, number])[] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+
+/**
+ * `path` (straight) carried on past an end that stands in new water, along its line over the water up to the first
+ * land tile — when that land is at most `maxBridge` water tiles (the run inside the path included) away, on the map
+ * and not `blocked`. Otherwise the path as it is.
+ */
+function extendOverWater(t: TerrainView, path: readonly TileCoord[], blocked: (tile: TileCoord) => boolean, maxBridge: number): TileCoord[] {
+  const { world } = t;
+  const n = path.length;
+  if (n < 2) return [...path];
+  const at = (c: TileCoord): TileIndex => c.y * world.width + c.x;
+  const wetNew = (c: TileCoord): boolean => isWaterTile(t, at(c)) && world.road[at(c)] === RoadType.None;
+  /** Tiles past `end` (stepping by `dx, dy`) over water to land, or null. */
+  const beyond = (end: number, inward: number, dx: number, dy: number): TileCoord[] | null => {
+    if (!wetNew(path[end]!)) return null;
+    let run = 0;
+    for (let k = end; k >= 0 && k < n && isWaterTile(t, at(path[k]!)); k += inward) run += 1;
+    const extra: TileCoord[] = [];
+    let c = path[end]!;
+    for (;;) {
+      c = { x: c.x + dx, y: c.y + dy };
+      if (c.x < 0 || c.y < 0 || c.x >= world.width || c.y >= world.height || blocked(c)) return null;
+      extra.push(c);
+      if (!isWaterTile(t, at(c))) return extra;
+      run += 1;
+      if (run > maxBridge) return null;
+    }
+  };
+  const first = path[0]!;
+  const last = path[n - 1]!;
+  const dx = Math.sign(last.x - first.x);
+  const dy = Math.sign(last.y - first.y);
+  const head = beyond(0, 1, -dx, -dy);
+  const tail = beyond(n - 1, -1, dx, dy);
+  return [...(head ? head.reverse() : []), ...path, ...(tail ?? [])];
 }

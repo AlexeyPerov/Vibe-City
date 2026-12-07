@@ -26,7 +26,7 @@ import { hasRoadAccess } from './growth-rules.ts';
 
 const PK = BALANCE.parks;
 
-export type ParkKind = Extract<CivicKind, 'lawn' | 'park' | 'playground' | 'square' | 'green' | 'plaza' | 'large_park' | 'large_plaza'>;
+export type ParkKind = Extract<CivicKind, 'lawn' | 'park' | 'playground' | 'square' | 'green' | 'plaza' | 'large_park' | 'large_plaza' | 'beach'>;
 /** The park kinds in catalog order (the `parks` role). */
 export const PARK_KINDS: readonly ParkKind[] = kindsOfRole('parks') as ParkKind[];
 

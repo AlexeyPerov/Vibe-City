@@ -92,6 +92,7 @@
         warnings: t.zoneOffNetwork(info.outlook),
       };
     }
+    if (info.type === 'road') return { lines: [t.bridge(info.bridgeTiles, info.bridgeCost)], effects: [], warnings: [] };
     return { lines: t.densityLines(info.change), effects: [], warnings: [] };
   }
 

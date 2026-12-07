@@ -25,6 +25,12 @@
 // plants in a plant site far from the first district with free land around it (reached only by its line), a pipe
 // under every second street, plants funded to need with a lean spare (so they age by SC4's tables), a plant at 10 %
 // replaced before it explodes, ruins bulldozed, a treatment plant over dirty water (`NetworkPlan`, DECISIONS P4-D21).
+//
+// Proto-5 (P5-01, DECISIONS P5-D17): on a map with relief or water (`isRough`) the streets are fitted to the terrain
+// (`fitStreets`: no climb over the road grade, bridges over rivers and lakes), a block is claimed only where its
+// streets reach the highway and give most of its lots access (`#viable`), zones prefer blocks of good land, and
+// buildings and landfill keep off water and footprints too steep to place. On a flat map none of this runs: every
+// decision is the one proto-4's planner made (the save fixtures depend on it).
 
 import { BALANCE } from '../../src/core/config/balance.ts';
 import { burnsWaste, defaultKindOf, kindsOf, placeableSpec, producesFor, serviceOfKind, utilityKindsOf } from '../../src/core/config/civic.ts';
@@ -65,9 +71,11 @@ import {
   type ZoneDensity,
   type ZoneKey,
 } from '../../src/core/types.ts';
+import { HIGHWAY_NET } from '../../src/core/rules/roads.ts';
 import { getBuilding, stageKeyOf, type Building } from '../../src/core/world/buildings.ts';
+import { footprintRise, isWaterTile, rectHasWater, slopeOf } from '../../src/core/world/terrain.ts';
 import type { Strategy, StrategyContext } from '../autoplayer.ts';
-import { blockStreets, createLayout, neighbours, PITCH, rectTiles, waterStreet, type Block, type Layout } from './layout.ts';
+import { blockStreets, createLayout, fitStreets, isRough, neighbours, PITCH, rectTiles, waterStreet, type Block, type Layout } from './layout.ts';
 
 /**
  * What the planner put on a block. `plant`: a block of a plant site (P4-08) — the fuel power plants, the waste-to-energy
@@ -451,6 +459,10 @@ export class PlannerStrategy implements Strategy {
   /** Old plant or water building id → the new one replacing it (bulldozed once the new one works). */
   readonly #replacing = new Map<number, number>();
   readonly #zonedLots: PerZone<number> = { R: 0, C: 0, I: 0 };
+  /** The map has relief or water (P5-01): the terrain branches run only then. */
+  #rough = false;
+  /** `#viable` by block and use this decision (roads change only by the planner's own commands). */
+  readonly #viableCache = new Map<string, boolean>();
 
   constructor(options: PlannerOptions) {
     this.options = options;
@@ -471,16 +483,18 @@ export class PlannerStrategy implements Strategy {
 
   start(ctx: StrategyContext): void {
     this.#layout = createLayout(ctx.state.world);
+    this.#rough = isRough(ctx.state);
     for (const z of ZONE_KEYS) {
       if (this.options.taxes[z] !== BALANCE.taxes.default) {
         ctx.dispatch({ type: 'setTaxRate', zone: z, rate: this.options.taxes[z] });
       }
     }
     for (const z of this.options.startBlocks) this.#expand(ctx, z);
-    if (this.options.power && this.options.networks?.plantSite) this.#reserveSite();
+    if (this.options.power && this.options.networks?.plantSite) this.#reserveSite(ctx);
   }
 
   decide(ctx: StrategyContext): void {
+    this.#viableCache.clear();
     this.#decide(ctx);
     // A street or zone of this decision may have cut a power line (a road takes its tile): joined again before the
     // month plays, or the city would sit a month without its plant site (P4-08).
@@ -526,6 +540,8 @@ export class PlannerStrategy implements Strategy {
       const zone = ZoneType[use];
       for (const t of rectTiles(this.layout.blocks[id]!.rect)) {
         const i = t.y * world.width + t.x;
+        // On terrain (P5-01) a lot without access or too steep to grow is no room to grow.
+        if (this.#rough && (world.access[i] !== 1 || !this.#good(ctx, i, use))) continue;
         if (world.zone[i] === zone && world.building[i] === 0 && (world.desirability[i] ?? 0) >= min) out[use] += 1;
       }
     }
@@ -556,11 +572,12 @@ export class PlannerStrategy implements Strategy {
     return [...ZONE_KEYS].sort((a, b) => lag(a) - lag(b))[0]!;
   }
 
-  #pickBlock(use: BlockUse): Block | null {
+  #pickBlock(use: BlockUse, ctx: StrategyContext, fits?: (block: Block) => boolean): Block | null {
     const layout = this.layout;
     let best: Block | null = null;
     let bestScore = Infinity;
     const sites = this.#sites.map((s) => s.rect);
+    if (this.#rough) return this.#pickOnTerrain(use, ctx, sites, fits);
     for (const block of layout.blocks) {
       if (this.#uses.has(block.id) || block.ring < this.options.minRing) continue;
       const score = blockScore(layout, this.options.placement, use, block, this.#uses, sites);
@@ -572,15 +589,65 @@ export class PlannerStrategy implements Strategy {
     return best;
   }
 
+  /**
+   * `#pickBlock` on terrain (P5-01): the blocks by score — less good land (`#good`) scores worse — and of them the
+   * first one that is `#viable` (and `fits`, if given).
+   */
+  #pickOnTerrain(use: BlockUse, ctx: StrategyContext, sites: readonly TileRect[], fits?: (block: Block) => boolean): Block | null {
+    const scored: { block: Block; score: number }[] = [];
+    for (const block of this.layout.blocks) {
+      if (this.#uses.has(block.id) || block.ring < this.options.minRing) continue;
+      let good = 0;
+      for (const t of rectTiles(block.rect)) if (this.#good(ctx, t.y * ctx.state.world.width + t.x, use)) good += 1;
+      const share = good / (block.rect.w * block.rect.h);
+      const score = blockScore(this.layout, this.options.placement, use, block, this.#uses, sites) + ROUGH_LAND_WEIGHT * (1 - share);
+      if (Number.isFinite(score)) scored.push({ block, score });
+    }
+    scored.sort((a, b) => a.score - b.score || a.block.id - b.block.id);
+    for (const { block } of scored) if (this.#viable(ctx, block, use) && (!fits || fits(block))) return block;
+    return null;
+  }
+
+  /**
+   * Whether tile `i` is good land for `use` (P5-01): land for a landfill, else land no steeper than a growing lot may
+   * be (`terrain.slope.lot`; a placed building's footprint is checked on its own, `#free`).
+   */
+  #good(ctx: StrategyContext, i: number, use: BlockUse): boolean {
+    if (isWaterTile(ctx.state, i)) return false;
+    return use === 'landfill' || slopeOf(ctx.state, i) <= BALANCE.terrain.slope.lot;
+  }
+
+  /**
+   * Whether a block is worth claiming on terrain (P5-01): with its streets fitted to the terrain (`#streets`), at
+   * least `VIABLE_SHARE` of its tiles are good land (`#good`) with road access — a road joined to the highway within
+   * the access radius — so the planner never zones lots the streets cannot reach. An isolated district
+   * (`connected: false`) asks good land only.
+   */
+  #viable(ctx: StrategyContext, block: Block, use: BlockUse): boolean {
+    const key = `${block.id}:${use === 'landfill' ? 'landfill' : 'lots'}`;
+    const cached = this.#viableCache.get(key);
+    if (cached !== undefined) return cached;
+    const { world } = ctx.state;
+    const access = this.options.connected ? accessWith(ctx.state, this.#streets(ctx, block)) : null;
+    let good = 0;
+    for (const t of rectTiles(block.rect)) {
+      const i = t.y * world.width + t.x;
+      if (this.#good(ctx, i, use) && (!access || access[i] === 1)) good += 1;
+    }
+    const ok = good >= Math.max(VIABLE_MIN_LOTS, VIABLE_SHARE * block.rect.w * block.rect.h);
+    this.#viableCache.set(key, ok);
+    return ok;
+  }
+
   /** Density of new R/C/I blocks now: `earlyDensity` until the city has water. */
   #densityNow(ctx: StrategyContext): ZoneDensity {
     return ctx.state.stats.waterSupply > 0 ? this.options.density : this.options.earlyDensity;
   }
 
   /** Streets and zoning of a block for `use` (`block`, or the best free one), all or nothing on funds. */
-  #claimBlock(ctx: StrategyContext, use: BlockUse, zone = true, block: Block | null = this.#pickBlock(use)): Block | null {
+  #claimBlock(ctx: StrategyContext, use: BlockUse, zone = true, block: Block | null = this.#pickBlock(use, ctx)): Block | null {
     if (!block) return null;
-    const commands: Command[] = this.#streets(block);
+    const commands: Command[] = this.#streets(ctx, block);
     if (zone && isZoneKey(use)) {
       commands.push({ type: 'zone', rect: block.rect, zone: use, density: this.#isSuburb(block, use) ? this.options.suburbs!.density : this.#densityNow(ctx) });
     }
@@ -589,6 +656,7 @@ export class PlannerStrategy implements Strategy {
       const result = ctx.dispatch(cmd);
       if (cmd.type === 'zone' && (use === 'R' || use === 'C' || use === 'I') && result.ok) this.#zonedLots[use] += result.affected.length;
     }
+    this.#viableCache.clear();
     this.#uses.set(block.id, use);
     return block;
   }
@@ -688,6 +756,9 @@ export class PlannerStrategy implements Strategy {
     for (const cmd of commands) {
       const r = ctx.preview(cmd);
       if (r.ok) cost += r.cost;
+      // A command the funds cannot pay is refused by its preview, so its cost never adds up (on a flat map kept as
+      // proto-4 played it; on terrain, P5-01, the claim waits).
+      else if (this.#rough && r.issues.some((issue) => issue.code === 'insufficient_funds')) return false;
     }
     return this.#canPay(ctx, cost);
   }
@@ -759,7 +830,10 @@ export class PlannerStrategy implements Strategy {
       if (dist[i] !== 0 || n === 0 || seen.has(n)) continue;
       seen.add(n);
       // Every network, also one under blocks not built yet: with no water they never grow past stage 1 (P4-08).
-      const route = pipeRoute(state, n, (m) => m === main);
+      let route = pipeRoute(state, n, (m) => m === main);
+      // On terrain (P5-01) the main network may be a lone tower — a route ends on piped land, so none reaches it — then
+      // from the main one to this one.
+      if (this.#rough && !route) route = pipeRoute(state, main, (m) => m === n);
       if (!route || route.length === 0) continue;
       const cmd: Command = { type: 'buildPipe', path: route };
       const r = ctx.preview(cmd);
@@ -914,7 +988,7 @@ export class PlannerStrategy implements Strategy {
 
   #streetsCost(ctx: StrategyContext, block: Block): number {
     let cost = 0;
-    for (const cmd of blockStreets(this.layout, block, this.options.connected)) {
+    for (const cmd of this.#rough ? this.#streets(ctx, block) : blockStreets(this.layout, block, this.options.connected)) {
       const r = ctx.preview(cmd);
       if (r.ok) cost += r.cost;
     }
@@ -937,6 +1011,7 @@ export class PlannerStrategy implements Strategy {
     for (const [id, use] of this.#uses) {
       if (use !== 'civic') continue;
       for (const slot of this.#freeSlots(ctx, this.layout.blocks[id]!.rect, w, h)) {
+        if (this.#rough && !hasRoadAccess(ctx.state, { ...slot, w, h })) continue;
         const n = units(slot.x, slot.y);
         if (!best || n > best.units) best = { ...slot, block: null, units: n };
       }
@@ -944,7 +1019,13 @@ export class PlannerStrategy implements Strategy {
     let fresh: (TileCoord & { block: Block | null; units: number }) | null = null;
     for (const block of this.layout.blocks) {
       if (this.#uses.has(block.id) || block.ring < this.options.minRing) continue;
-      const slot = this.#freeSlots(ctx, block.rect, w, h)[0];
+      let slot = this.#freeSlots(ctx, block.rect, w, h)[0];
+      if (slot && this.#rough) {
+        // On terrain (P5-01): a viable block, and the first slot its streets will reach.
+        if (!this.#viable(ctx, block, 'civic')) continue;
+        const access = accessWith(ctx.state, this.#streets(ctx, block));
+        slot = this.#freeSlots(ctx, block.rect, w, h).find((c) => footprintReached(access, ctx.state.world.width, { ...c, w, h }));
+      }
       if (!slot) continue;
       // Civic blocks among homes, away from plants and landfills — but fire stations go where the risk is.
       const around = neighbours(this.layout, block, true).map((b) => this.#uses.get(b.id));
@@ -961,6 +1042,10 @@ export class PlannerStrategy implements Strategy {
     const out: TileCoord[] = [];
     for (let y = r.y; y + h <= r.y + r.h; y += h) {
       for (let x = r.x; x + w <= r.x + r.w; x += w) if (this.#free(ctx, x, y, w, h)) out.push({ x, y });
+    }
+    // On terrain (P5-01) the grid may miss a footprint that fits off it: every offset then, row by row.
+    if (this.#rough && out.length === 0) {
+      for (let y = r.y; y + h <= r.y + r.h; y++) for (let x = r.x; x + w <= r.x + r.w; x++) if (this.#free(ctx, x, y, w, h)) out.push({ x, y });
     }
     return out;
   }
@@ -979,7 +1064,8 @@ export class PlannerStrategy implements Strategy {
       const parks = state.buildings.filter((b) => isParkKind(b.kind) && b.x >= r.x && b.y >= r.y && b.x < r.x + r.w && b.y < r.y + r.h);
       if (parks.length >= plan.perCivicBlock) continue;
       // The last free slot: services take the first ones.
-      const slot = this.#freeSlots(ctx, r, spec.w, spec.h).at(-1);
+      const slots = this.#freeSlots(ctx, r, spec.w, spec.h);
+      const slot = (this.#rough ? slots.filter((c) => hasRoadAccess(state, { ...c, w: spec.w, h: spec.h })) : slots).at(-1);
       if (!slot) continue;
       ctx.dispatch({ type: 'placeBuilding', kind: 'plaza', x: slot.x, y: slot.y });
       return;
@@ -1118,7 +1204,10 @@ export class PlannerStrategy implements Strategy {
     let left = 0;
     for (const [id, use] of this.#uses) {
       if (use !== 'landfill') continue;
-      for (const t of rectTiles(this.layout.blocks[id]!.rect)) if (world.zone[t.y * world.width + t.x] !== ZoneType.Landfill) left += 1;
+      for (const t of rectTiles(this.layout.blocks[id]!.rect)) {
+        const i = t.y * world.width + t.x;
+        if (world.zone[i] !== ZoneType.Landfill && !(this.#rough && isWaterTile(ctx.state, i))) left += 1;
+      }
     }
     return left;
   }
@@ -1137,6 +1226,8 @@ export class PlannerStrategy implements Strategy {
         const y = Math.min(y0, r.y + r.h - n);
         for (let x0 = r.x; x0 < r.x + r.w; x0 += n) {
           const x = Math.min(x0, r.x + r.w - n);
+          // On terrain (P5-01) a 2×2 with water is never all landfill: skipped.
+          if (this.#rough && rectHasWater(ctx.state, { x, y, w: n, h: n })) continue;
           for (let dy = 0; dy < n; dy++) {
             for (let dx = 0; dx < n; dx++) if (world.zone[(y + dy) * world.width + x + dx] !== ZoneType.Landfill) return { x, y, w: n, h: n };
           }
@@ -1155,6 +1246,11 @@ export class PlannerStrategy implements Strategy {
         if (world.road[i] !== RoadType.None || world.building[i] !== 0 || world.zone[i] !== ZoneType.None || world.powerLine[i] !== 0) return false;
       }
     }
+    // Terrain (P5-01): no water under the footprint, and no more rise across it than a placed building may take.
+    if (this.#rough) {
+      const rect = { x, y, w, h };
+      if (rectHasWater(ctx.state, rect) || footprintRise(world, rect) > BALANCE.terrain.slope.place) return false;
+    }
     return true;
   }
 
@@ -1164,12 +1260,14 @@ export class PlannerStrategy implements Strategy {
     for (const [id, use] of this.#uses) {
       if (use !== 'utility') continue;
       const r = this.layout.blocks[id]!.rect;
+      // On terrain (P5-01) only a spot the block's streets reach: a street may stop short of a slope.
+      const reached = (x: number, y: number): boolean => !this.#rough || hasRoadAccess(ctx.state, { x, y, w, h });
       if (w * h > 1) {
-        const slot = this.#freeSlots(ctx, r, w, h)[0];
+        const slot = this.#freeSlots(ctx, r, w, h).find((c) => reached(c.x, c.y));
         if (slot) return slot;
       } else {
         for (let y = r.y + r.h - 1; y >= r.y; y--) {
-          for (let x = r.x + r.w - 1; x >= r.x; x--) if (this.#free(ctx, x, y, 1, 1)) return { x, y };
+          for (let x = r.x + r.w - 1; x >= r.x; x--) if (this.#free(ctx, x, y, 1, 1) && reached(x, y)) return { x, y };
         }
       }
     }
@@ -1177,6 +1275,15 @@ export class PlannerStrategy implements Strategy {
   }
 
   #newUtilitySpot(ctx: StrategyContext, kind: PlaceableKind): TileCoord | null {
+    if (this.#rough) {
+      // On terrain (P5-01) only a block where the footprint fits somewhere.
+      const { w, h } = placeableSpec(kind);
+      const block = this.#pickBlock('utility', ctx, (b) => {
+        const access = accessWith(ctx.state, this.#streets(ctx, b));
+        return this.#freeSlots(ctx, b.rect, w, h).some((c) => footprintReached(access, ctx.state.world.width, { ...c, w, h }));
+      });
+      return this.#claimBlock(ctx, 'utility', true, block) ? this.#utilitySpot(ctx, kind) : null;
+    }
     return this.#claimBlock(ctx, 'utility') ? this.#utilitySpot(ctx, kind) : null;
   }
 
@@ -1190,11 +1297,15 @@ export class PlannerStrategy implements Strategy {
     return this.#utilitySpot(ctx, kind) ?? this.#newUtilitySpot(ctx, kind);
   }
 
-  /** The streets of a block, without the tiles of a plant site (the street through a site stays unbuilt). */
-  #streets(block: Block): Command[] {
+  /**
+   * The streets of a block, without the tiles of a plant site (the street through a site stays unbuilt); on terrain
+   * (P5-01) fitted to it (`fitStreets`).
+   */
+  #streets(ctx: StrategyContext, block: Block): Command[] {
     const commands = blockStreets(this.layout, block, this.options.connected);
-    if (this.#sites.length === 0) return commands;
+    if (this.#sites.length === 0 && !this.#rough) return commands;
     const inSite = (t: TileCoord): boolean => this.#sites.some((s) => rectsDistance(s.rect, { x: t.x, y: t.y, w: 1, h: 1 }) === 0);
+    if (this.#rough) return fitted(ctx.state, commands, inSite, this.options.connected);
     const out: Command[] = [];
     for (const cmd of commands) {
       if (cmd.type !== 'buildRoad') continue;
@@ -1216,7 +1327,7 @@ export class PlannerStrategy implements Strategy {
    * group farthest from the highway's centre (where the city starts), ties by block id; its free neighbours become
    * `buffer`.
    */
-  #reserveSite(): PlantSite | null {
+  #reserveSite(ctx: StrategyContext): PlantSite | null {
     const { blocks, centre, highway } = this.layout;
     const origin = highway.axis === 'horizontal' ? { x: centre, y: highway.offset } : { x: highway.offset, y: centre };
     const depth = PITCH - 1;
@@ -1240,6 +1351,7 @@ export class PlannerStrategy implements Strategy {
         const x1 = Math.max(...group.map((g) => g.rect.x + g.rect.w));
         const y1 = Math.max(...group.map((g) => g.rect.y + g.rect.h));
         const rect = { x: a.rect.x, y: a.rect.y, w: x1 - a.rect.x, h: y1 - a.rect.y };
+        if (this.#rough && !this.#siteFits(ctx, rect, group)) continue;
         const cx = rect.x + rect.w / 2;
         const cy = rect.y + rect.h / 2;
         const score = Math.max(Math.abs(cx - origin.x), Math.abs(cy - origin.y)) + Math.abs(cx - origin.x) / 100 + Math.abs(cy - origin.y) / 100;
@@ -1260,12 +1372,32 @@ export class PlannerStrategy implements Strategy {
     return best;
   }
 
+  /**
+   * Whether a plant site in `rect` holds a fuel plant on terrain (P5-01): a free footprint of land, flat enough to
+   * place, with road access once the site's streets — fitted to the terrain — are built.
+   */
+  #siteFits(ctx: StrategyContext, rect: TileRect, group: readonly Block[]): boolean {
+    const inSite = (t: TileCoord): boolean =>
+      [rect, ...this.#sites.map((s) => s.rect)].some((r) => rectsDistance(r, { x: t.x, y: t.y, w: 1, h: 1 }) === 0);
+    const commands = group.flatMap((b) => blockStreets(this.layout, b, this.options.connected));
+    const access = accessWith(ctx.state, fitted(ctx.state, commands, inSite, this.options.connected));
+    const { w, h } = placeableSpec('coal_plant');
+    const { width } = ctx.state.world;
+    for (let y = rect.y; y + h <= rect.y + rect.h; y++) {
+      for (let x = rect.x; x + w <= rect.x + rect.w; x++) {
+        if (this.#free(ctx, x, y, w, h) && footprintReached(access, width, { x, y, w, h })) return true;
+      }
+    }
+    return false;
+  }
+
   /** Builds the streets of a reserved site (all or nothing on funds). */
   #openSite(ctx: StrategyContext, site: PlantSite): boolean {
     if (site.open) return true;
-    const commands = site.blocks.flatMap((id) => this.#streets(this.layout.blocks[id]!));
+    const commands = site.blocks.flatMap((id) => this.#streets(ctx, this.layout.blocks[id]!));
     if (!this.#afford(ctx, commands)) return false;
     for (const cmd of commands) ctx.dispatch(cmd);
+    this.#viableCache.clear();
     site.open = true;
     return true;
   }
@@ -1297,7 +1429,7 @@ export class PlannerStrategy implements Strategy {
         }
         if (best) return best;
       }
-      if (pass === 0 && !this.#reserveSite()) break;
+      if (pass === 0 && !this.#reserveSite(ctx)) break;
     }
     return null;
   }
@@ -1412,6 +1544,111 @@ function homeWaterPollution(state: GameState, field: Float64Array): number {
   }
   return residents === 0 ? 0 : sum / residents;
 }
+
+/**
+ * The street commands' paths fitted to the terrain (`fitStreets`), as street commands again. With `joined`, only the
+ * pieces that join the highway's network — directly or through each other — are kept: a piece a slope cuts off would
+ * be money spent on a road to nowhere (a neighbour block's streets build it later, once they reach it).
+ */
+function fitted(state: GameState, commands: readonly Command[], blocked: (t: TileCoord) => boolean, joined: boolean): Command[] {
+  const paths = commands.flatMap((cmd) => (cmd.type === 'buildRoad' ? [cmd.path] : []));
+  const pieces = fitStreets(state, paths, blocked);
+  if (!joined) return pieces.map((path) => ({ type: 'buildRoad', path }));
+  const { width, height, roadNet } = state.world;
+  const net = new Set<number>();
+  const touches = (piece: readonly TileCoord[]): boolean =>
+    piece.some((t) =>
+      AROUND.some(([dx, dy]) => {
+        const x = t.x + dx;
+        const y = t.y + dy;
+        if (x < 0 || y < 0 || x >= width || y >= height) return false;
+        const i = y * width + x;
+        return roadNet[i] === HIGHWAY_NET || net.has(i);
+      }),
+    );
+  const kept = pieces.map(() => false);
+  for (let grew = true; grew; ) {
+    grew = false;
+    pieces.forEach((piece, k) => {
+      if (kept[k] || !touches(piece)) return;
+      kept[k] = true;
+      for (const t of piece) net.add(t.y * width + t.x);
+      grew = true;
+    });
+  }
+  return pieces.filter((_, k) => kept[k]).map((path) => ({ type: 'buildRoad', path }));
+}
+
+/** A tile and its four sides. */
+const AROUND: readonly (readonly [number, number])[] = [[0, 0], [0, -1], [1, 0], [0, 1], [-1, 0]];
+
+/**
+ * Road access as it would be with `commands`' streets built (P5-01): 1 on every tile within the access radius
+ * (Manhattan, BALANCE.roads) of a road joined to the highway — the roads there are and the new streets, joined side by
+ * side as the road network joins them (`recomputeAccess`).
+ */
+function accessWith(state: GameState, commands: readonly Command[]): Uint8Array {
+  const { width, height, road, roadNet } = state.world;
+  const size = width * height;
+  const isRoad = new Uint8Array(size);
+  for (let i = 0; i < size; i++) if (road[i] !== RoadType.None) isRoad[i] = 1;
+  for (const cmd of commands) if (cmd.type === 'buildRoad') for (const t of cmd.path) if (t.x >= 0 && t.y >= 0 && t.x < width && t.y < height) isRoad[t.y * width + t.x] = 1;
+  const queue = new Int32Array(size);
+  const joined = new Uint8Array(size);
+  let tail = 0;
+  for (let i = 0; i < size; i++) {
+    if (roadNet[i] === HIGHWAY_NET) {
+      joined[i] = 1;
+      queue[tail++] = i;
+    }
+  }
+  const radius = BALANCE.roads.accessRadius;
+  const dist = new Uint8Array(size).fill(0xff);
+  const step = (i: number, visit: (j: number) => void): void => {
+    const x = i % width;
+    if (i >= width) visit(i - width);
+    if (x < width - 1) visit(i + 1);
+    if (i + width < size) visit(i + width);
+    if (x > 0) visit(i - 1);
+  };
+  for (let head = 0; head < tail; ) {
+    step(queue[head++]!, (j) => {
+      if (isRoad[j] === 1 && joined[j] === 0) {
+        joined[j] = 1;
+        queue[tail++] = j;
+      }
+    });
+  }
+  // Manhattan distance on an open grid is the 4-neighbour BFS distance: spread from the joined roads.
+  for (let k = 0; k < tail; k++) dist[queue[k]!] = 0;
+  for (let head = 0; head < tail; ) {
+    const i = queue[head++]!;
+    const d = dist[i]!;
+    if (d >= radius) continue;
+    step(i, (j) => {
+      if (dist[j]! > d + 1) {
+        dist[j] = d + 1;
+        queue[tail++] = j;
+      }
+    });
+  }
+  const access = new Uint8Array(size);
+  for (let i = 0; i < size; i++) if (dist[i]! <= radius) access[i] = 1;
+  return access;
+}
+
+/** Whether any tile of `rect` has access in an `accessWith` layer. */
+function footprintReached(access: Uint8Array, width: number, rect: TileRect): boolean {
+  for (let y = rect.y; y < rect.y + rect.h; y++) for (let x = rect.x; x < rect.x + rect.w; x++) if (access[y * width + x] === 1) return true;
+  return false;
+}
+
+/** What a block's share of bad land (water, too steep) adds to its score on terrain (P5-01): a tuned weight. */
+const ROUGH_LAND_WEIGHT = 20;
+/** A block is claimed on terrain only if this share of its tiles is good land with access (P5-01, tuned). */
+const VIABLE_SHARE = 0.5;
+/** ...and at least this many tiles (a narrow edge block). */
+const VIABLE_MIN_LOTS = 4;
 
 /** Pipe paths the planner lays a decision (P4-02): streets of its blocks and joins of networks. */
 const MAX_PIPES_PER_DECISION = 12;

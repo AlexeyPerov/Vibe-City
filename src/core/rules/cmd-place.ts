@@ -13,17 +13,23 @@
 // Utilities work at once (`active`); civic buildings start as construction sites (cmd-civic.ts).
 // Footprint and price come from the catalog (config/civic.ts); civic kinds still in
 // `PLANNED_PLACEMENTS` answer `not_implemented`.
+// Terrain (proto-5 §1, P5-01): no footprint tile may be water (`on_water`) and the footprint may rise at most
+// `terrain.slope.place` metres (`too_steep`, AP-43). The beach (AP-58) stands on the shore with a long side to the
+// water: `placementLayout` turns its 3×2 footprint (or 2×3) to the side where the water is (`beach_no_water`
+// when there is none).
 
+import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
 import { nextU32 } from '../rng.ts';
 import { capacityOf } from '../sim/economy.ts';
 import { initialFunding } from '../sim/funding.ts';
 import { isParkBuilding, parkStatus } from '../sim/parks.ts';
 import type { GameState } from '../state.ts';
-import { isCivicKind, isUtilityKind, isZoneKey, RoadType, ZoneType, type PlaceableKind, type TileIndex } from '../types.ts';
+import { isCivicKind, isUtilityKind, isZoneKey, RoadType, ZoneType, type Facing, type PlaceableKind, type TileIndex } from '../types.ts';
 import { addBuilding, footprintTiles, stageKeyOf, type Building } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
 import { setZone } from '../world/density.ts';
+import { isWaterTile, surfaceHeight } from '../world/terrain.ts';
 import { inBounds, PowerLineCode } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { IssueList } from './area.ts';
@@ -120,12 +126,73 @@ export function placementClearance(state: GameState, tiles: readonly TileIndex[]
   return c;
 }
 
-/** The footprint of `kind` at (x, y), or `null` when it leaves the map. */
+/** Footprint size and facing of a placement: the catalog's, or for a beach the turn that faces the water. */
+export interface PlacementLayout {
+  w: number;
+  h: number;
+  /** Side the building faces: 0 north, 1 east, 2 south, 3 west (a beach: the water side). */
+  facing: Facing;
+  /** A beach with no water along a long side (`beach_no_water`); always `true` for other kinds. */
+  shore: boolean;
+}
+
+/**
+ * How many of the `n` tiles along the outer side `facing` of the rect are water: the row above (north), the column
+ * to the right (east), the row below (south) or the column to the left (west). Tiles off the map are not water.
+ */
+function waterAlong(state: GameState, x: number, y: number, w: number, h: number, facing: Facing): number {
+  const { world } = state;
+  let n = 0;
+  const count = (tx: number, ty: number): void => {
+    if (inBounds(world, tx, ty) && isWaterTile(state, ty * world.width + tx)) n += 1;
+  };
+  if (facing === 0 || facing === 2) for (let tx = x; tx < x + w; tx++) count(tx, facing === 0 ? y - 1 : y + h);
+  else for (let ty = y; ty < y + h; ty++) count(facing === 1 ? x + w : x - 1, ty);
+  return n;
+}
+
+/**
+ * The layout of `kind` at (x, y). A beach (AP-58) lies along the shore: 3×2 facing north or south, or 2×3 facing
+ * west or east — the first turn in that order whose long side has water along at least half of it (2 of 3 tiles)
+ * and whose footprint fits the map; without one it is the plain 3×2 that `placeBuilding` refuses.
+ */
+export function placementLayout(state: GameState, kind: PlaceableKind, x: number, y: number): PlacementLayout {
+  const { w, h } = placeableSpec(kind);
+  if (kind !== 'beach') return { w, h, facing: 0, shore: true };
+  const long = Math.max(w, h);
+  const short = Math.min(w, h);
+  const need = Math.ceil(long / 2);
+  for (const facing of [0, 2, 3, 1] as const) {
+    const across = facing === 0 || facing === 2;
+    const lw = across ? long : short;
+    const lh = across ? short : long;
+    if (!inBounds(state.world, x, y) || !inBounds(state.world, x + lw - 1, y + lh - 1)) continue;
+    if (waterAlong(state, x, y, lw, lh, facing) >= need) return { w: lw, h: lh, facing, shore: true };
+  }
+  return { w: long, h: short, facing: 0, shore: false };
+}
+
+/** The footprint of `kind` at (x, y) in its layout, or `null` when it leaves the map. */
 export function placementFootprint(state: GameState, kind: PlaceableKind, x: number, y: number): TileIndex[] | null {
   const { world } = state;
-  const { w, h } = placeableSpec(kind);
+  const { w, h } = placementLayout(state, kind, x, y);
   if (!inBounds(world, x, y) || !inBounds(world, x + w - 1, y + h - 1)) return null;
   return footprintTiles(world, { x, y, w, h });
+}
+
+/** Terrain refusals of a footprint (P5-01): water tiles, or a surface rise over `terrain.slope.place` metres. */
+export function placementTerrainIssues(state: GameState, tiles: readonly TileIndex[]): Issue[] {
+  const issues = new IssueList();
+  let min = Infinity;
+  let max = -Infinity;
+  for (const i of tiles) {
+    if (isWaterTile(state, i)) issues.tile('on_water', i);
+    const h = surfaceHeight(state, i);
+    min = Math.min(min, h);
+    max = Math.max(max, h);
+  }
+  if (max - min > BALANCE.terrain.slope.place) for (const i of tiles) issues.tile('too_steep', i);
+  return issues.toArray();
 }
 
 /** The refusal of a placement whose footprint is not clear, or `null` when it may go ahead. */
@@ -163,6 +230,9 @@ export const placeBuilding: CommandHandler<CommandOf<'placeBuilding'>> = {
       const { w, h } = placeableSpec(kind);
       return rejected('out_of_bounds', `a ${w}×${h} footprint at (${cmd.x}, ${cmd.y}) leaves the map`);
     }
+    const terrain = placementTerrainIssues(state, tiles);
+    if (!placementLayout(state, kind, cmd.x, cmd.y).shore) terrain.push({ code: 'beach_no_water', tiles: tiles.slice() });
+    if (terrain.length > 0) return { ok: false, cost: 0, affected: [], issues: terrain };
     const c = placementClearance(state, tiles);
     const issues = clearanceIssues(c, tiles, cmd.replace === true);
     if (issues) return { ok: false, cost: 0, affected: [], issues };
@@ -180,7 +250,8 @@ export const placeBuilding: CommandHandler<CommandOf<'placeBuilding'>> = {
     const replaced = [...new Set(tiles.map((i) => world.building[i] ?? 0).filter((id) => id !== 0))].sort((a, b) => a - b);
     demolishBuildings(state, ctx, replaced);
     clearFootprint(state, ctx, tiles);
-    const building = isCivicKind(cmd.kind) ? placeCivic(state, ctx, cmd.kind, cmd.x, cmd.y) : placeUtility(state, ctx, cmd);
+    const layout = placementLayout(state, cmd.kind, cmd.x, cmd.y);
+    const building = isCivicKind(cmd.kind) ? placeCivic(state, ctx, cmd.kind, cmd.x, cmd.y, layout) : placeUtility(state, ctx, cmd);
     const parks = isParkBuilding(building) && parkStatus(state, building) === 'working';
     afterMapEdit(state, ctx, { tiles: validation.affected, roads: false, buildings: true, parks });
   },

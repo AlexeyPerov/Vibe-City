@@ -75,7 +75,7 @@ export function undoView(session: GameSession): UndoView | null {
   return {
     action,
     queued: false,
-    refund: undoRefund(record),
+    refund: undoRefund(session.state, record),
     blocked: check.ok ? null : (check.issues[0]?.code ?? 'invalid_value'),
     until: undoDeadline(record),
     more: check.ok ? more : 0,

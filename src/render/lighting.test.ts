@@ -63,6 +63,18 @@ describe('computeShadowWindow', () => {
     expect(Math.abs(shift - Math.round(shift))).toBeLessThan(1e-6);
   });
 
+  it('reaches from the lowest ground to the casters over the highest (terrain, P5-01)', () => {
+    const area = visibleArea(20, 40, 15).map((p) => new Vector3(p.x, p.y === 0 ? -1 : p.y + 6, p.z));
+    const w = computeShadowWindow(view, area, 6 + MAX_CASTER_HEIGHT, SHADOW_MAP_SIZE, -1);
+    for (const p of area) {
+      const l = Vector3.TransformCoordinates(p, view);
+      expect(l.z).toBeGreaterThan(w.minZ);
+      expect(l.z).toBeLessThan(w.maxZ);
+    }
+    const flat = computeShadowWindow(view, visibleArea(20, 40, 15), MAX_CASTER_HEIGHT, SHADOW_MAP_SIZE);
+    expect(w.maxZ - w.minZ).toBeGreaterThan(flat.maxZ - flat.minZ);
+  });
+
   it('grows with the visible area (zoom)', () => {
     const near = computeShadowWindow(view, visibleArea(32, 32, 5), MAX_CASTER_HEIGHT, SHADOW_MAP_SIZE);
     const far = computeShadowWindow(view, visibleArea(32, 32, 50), MAX_CASTER_HEIGHT, SHADOW_MAP_SIZE);

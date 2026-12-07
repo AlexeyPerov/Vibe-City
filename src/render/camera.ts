@@ -4,12 +4,18 @@
 // Orientation: alpha = -π/4, beta = π/3 (60° from vertical) gives exact 2:1 tile diamonds.
 // Screen right is world +X+Z; tile (0, 0) is the left corner of the map, (W-1, H-1) the right
 // one, (0, H-1) the top and (W-1, 0) the bottom corner.
+//
+// Terrain (P5-01): the target sits on the surface under the screen centre. The camera is orthographic, so sliding the
+// target along the view line changes nothing on screen: after every move the target is re-seated on the surface the
+// centre ray meets first (`#seat`), and only a target that left the map is pulled back (which does move the view).
+// Zooming keeps the surface point under the cursor in place; panning moves the picture as before (in an ortho view a
+// drag moves every height alike).
 
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
 import { Camera } from '@babylonjs/core/Cameras/camera';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
-import { createViewTransform, screenToGround, type MapPoint, type ViewTransform } from './picking.ts';
+import { createViewTransform, screenToGround, screenToSurface, type HeightField, type MapPoint, type ViewTransform } from './picking.ts';
 
 export const ISO_ALPHA = -Math.PI / 4;
 export const ISO_BETA = Math.PI / 3;
@@ -49,6 +55,7 @@ export class IsoCamera {
   #half = 10;
   #version = 0;
   #transform: ViewTransform | null = null;
+  #terrain: HeightField | null = null;
 
   constructor(scene: Scene, mapWidth: number, mapHeight: number, viewport: () => ViewportSize) {
     this.#viewport = viewport;
@@ -88,6 +95,20 @@ export class IsoCamera {
     return (2 * this.#half) / Math.max(1, this.#viewport().height);
   }
 
+  /** The terrain the target sits on and picking looks at (`null` or a flat field: the plane y = 0). */
+  setTerrain(terrain: HeightField | null): void {
+    this.#terrain = terrain && !terrain.flat ? terrain : null;
+    this.#half = this.#clampHalf(this.#half);
+    const target = this.target;
+    this.#setTarget(target.x, target.y);
+    this.#apply();
+  }
+
+  /** The terrain set with `setTerrain` (`null` on a flat map). */
+  get terrain(): HeightField | null {
+    return this.#terrain;
+  }
+
   /** New map: frames the whole map. */
   setMapSize(width: number, height: number): void {
     this.#mapWidth = width;
@@ -117,8 +138,7 @@ export class IsoCamera {
     const b = screenToGround(t, cx - dxPx, cy - dyPx);
     if (!a || !b) return;
     const target = this.target;
-    this.#setTarget(target.x + b.x - a.x, target.y + b.y - a.y);
-    this.#apply();
+    this.#moveTarget(target.x + b.x - a.x, target.y + b.y - a.y);
   }
 
   /**
@@ -129,15 +149,15 @@ export class IsoCamera {
     if (!(factor > 0)) return 1;
     const half = this.#clampHalf(this.#half / factor);
     if (half === this.#half) return 1;
-    const before = screenToGround(this.transform(), sx, sy);
+    const before = screenToSurface(this.transform(), sx, sy, this.#terrain);
+    const plane = before?.h ?? 0;
     const applied = this.#half / half;
     this.#half = half;
     this.#apply();
-    const after = screenToGround(this.transform(), sx, sy);
+    const after = screenToGround(this.transform(), sx, sy, plane);
     if (before && after) {
       const target = this.target;
-      this.#setTarget(target.x + before.x - after.x, target.y + before.y - after.y);
-      this.#apply();
+      this.#moveTarget(target.x + before.x - after.x, target.y + before.y - after.y);
     }
     return applied;
   }
@@ -154,8 +174,12 @@ export class IsoCamera {
     this.#apply();
   }
 
-  /** Ground point (map coordinates, unclamped) under a CSS-pixel position. */
+  /** Ground point (map coordinates, unclamped) under a CSS-pixel position: on the terrain's surface if one is set. */
   groundAt(px: number, py: number): MapPoint | null {
+    if (this.#terrain) {
+      const p = screenToSurface(this.transform(), px, py, this.#terrain);
+      return p ? { x: p.x, y: p.y } : null;
+    }
     return screenToGround(this.transform(), px, py);
   }
 
@@ -204,10 +228,34 @@ export class IsoCamera {
     this.#version++;
   }
 
+  /** Puts the target on map point (x, y) (clamped to the map), on the surface there. */
   #setTarget(x: number, y: number): void {
     const cx = Math.min(this.#mapWidth, Math.max(0, x));
     const cy = Math.min(this.#mapHeight, Math.max(0, y));
-    this.camera.setTarget(new Vector3(cx, 0, cy), false, true, true);
+    const h = this.#terrain ? this.#terrain.surfaceY(cx, cy) : 0;
+    this.camera.setTarget(new Vector3(cx, h, cy), false, true, true);
+  }
+
+  /**
+   * Moves the view so the target's plane point goes to (x, y) — a pure translation of the picture — then seats the
+   * target on the surface the centre ray meets, pulled back onto the map if it left it.
+   */
+  #moveTarget(x: number, y: number): void {
+    if (!this.#terrain) {
+      this.#setTarget(x, y);
+      this.#apply();
+      return;
+    }
+    const h = this.camera.target.y;
+    this.camera.setTarget(new Vector3(x, h, y), false, true, true);
+    this.#apply();
+    const t = this.transform();
+    const p = screenToSurface(t, t.width / 2, t.height / 2, this.#terrain);
+    if (!p) return;
+    const inside = p.x >= 0 && p.y >= 0 && p.x <= this.#mapWidth && p.y <= this.#mapHeight;
+    if (inside) this.camera.setTarget(new Vector3(p.x, p.h, p.y), false, true, true);
+    else this.#setTarget(p.x, p.y);
+    this.#apply();
   }
 
   #clampHalf(half: number): number {
@@ -221,7 +269,8 @@ export class IsoCamera {
     const aspect = width / Math.max(1, height);
     // Half extents of the map diamond around its centre along the screen axes.
     const hw = (this.#mapWidth + this.#mapHeight) / (2 * Math.SQRT2);
-    const hh = Math.abs(UP_X) * (this.#mapWidth / 2) + UP_Z * (this.#mapHeight / 2) + FIT_HEADROOM * UP_Y;
+    const rise = this.#terrain ? Math.max(0, this.#terrain.maxY - this.#terrain.minY) : 0;
+    const hh = Math.abs(UP_X) * (this.#mapWidth / 2) + UP_Z * (this.#mapHeight / 2) + (FIT_HEADROOM + rise) * UP_Y;
     const fit = Math.max(hh, hw / aspect) * FIT_MARGIN;
     return Math.max((MAX_ZOOM_TILES * TILE_SCREEN_HEIGHT) / 2, fit);
   }

@@ -49,6 +49,7 @@ import { inBounds, PipeCode, PowerLineCode, type World } from '../world/world.ts
 import { afterMapEdit } from './after-edit.ts';
 import { IssueList } from './area.ts';
 import { zoneChangeCost } from './cmd-density.ts';
+import { roadTilesCost } from './cmd-roads.ts';
 import {
   rejected,
   type Command,
@@ -123,20 +124,20 @@ export function finishUndo(state: GameState, record: UndoRecord): void {
 }
 
 /** What the recorded command charged, from the same prices its handler uses: the undo gives it back. */
-export function undoRefund(record: UndoRecord): number {
+export function undoRefund(state: GameState, record: UndoRecord): number {
   const { cmd } = record;
   const n = record.tiles.length;
   switch (cmd.type) {
     case 'buildRoad':
-      return n * BALANCE.money.road.cost;
+      return roadTilesCost(state, record.tiles);
     case 'buildPowerLine':
       return n * BALANCE.networks.powerLine.cost;
     case 'buildPipe':
       return n * BALANCE.networks.pipe.cost;
     case 'zone':
-      return zoneChangeCost(cmd.density ?? DEFAULT_ZONE_DENSITY, n);
+      return zoneChangeCost(state, cmd.density ?? DEFAULT_ZONE_DENSITY, record.tiles);
     case 'setZoneDensity':
-      return zoneChangeCost(cmd.density, n);
+      return zoneChangeCost(state, cmd.density, record.tiles);
     case 'zoneLandfill':
       return n * BALANCE.money.landfill.zoneCost;
     case 'placeBuilding':
@@ -333,7 +334,7 @@ export const undo: CommandHandler<CommandOf<'undo'>> = {
     worldIssues(state, record, issues);
     const found = issues.toArray();
     if (found.length > 0) return { ok: false, cost: 0, affected: [], issues: found };
-    const refund = undoRefund(record);
+    const refund = undoRefund(state, record);
     // Never more than this month spent (records of `captureUndo` always fit: they were charged this month).
     if (refund > state.economy.ledger.capitalOutflows) return rejected('invalid_value', "refund exceeds this month's capital outflows");
     return { ok: true, cost: 0, affected: record.tiles.slice(), issues: [], refund };

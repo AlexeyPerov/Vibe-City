@@ -108,7 +108,7 @@ export async function chooseStartGame(
   newGame: () => GameState,
 ): Promise<StartGame> {
   const requested = params.get('load');
-  const name = requested ?? (params.has('seed') || params.has('size') ? null : AUTOSAVE_SLOT);
+  const name = requested ?? (params.has('seed') || params.has('size') || params.has('preset') ? null : AUTOSAVE_SLOT);
   if (name === null) return { state: newGame(), loadedFrom: null, requested: null, error: null };
   try {
     // Look before loading: a missing slot then costs no 404 (a console error) on every first start.

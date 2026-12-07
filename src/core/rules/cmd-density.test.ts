@@ -158,7 +158,7 @@ describe('setZoneDensity (P2-01, GAME_DESIGN proto-2 §1)', () => {
       issues: [{ code: 'out_of_bounds' }],
     });
     const clipped = validateCommand(state, { type: 'setZoneDensity', rect: { x: 30, y: 20, w: 5, h: 1 }, density: 'high' });
-    expect(clipped).toMatchObject({ ok: true, cost: zoneChangeCost('high', 2), affected: [idx(world, 30, 20), idx(world, 31, 20)] });
+    expect(clipped).toMatchObject({ ok: true, cost: zoneChangeCost(state, 'high', [idx(world, 30, 20), idx(world, 31, 20)]), affected: [idx(world, 30, 20), idx(world, 31, 20)] });
     expect(clipped.issues).toEqual([{ code: 'out_of_bounds', detail: 'rect is clipped to the map' }]);
 
     state.economy.funds = 4 * PRICE.high - 1;

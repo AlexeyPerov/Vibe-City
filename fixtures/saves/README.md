@@ -25,6 +25,7 @@ Each city has one hash: `hashState` of the loaded state (what `__city.hash()` an
 | `e2e-town-32.json` | "Fixture Falls": 32×32, seed 2026, a street grid west of the highway, R/C/I zones, a coal plant across the highway and a water pump, 400 days of growth (Feb 11, 2001; 116 buildings, ~620 residents; P3-15) | `tests/e2e/saves.spec.ts` |
 | `e2e-aging.json` | "Aging Falls": `e2e-town-32`'s commands, then its coal plant set to the last hundredth of its life (`debugSetWear` 999 900: condition 0 %, 2 MWh of its 6 000, upkeep ×3, the town dark) and its pump to 900 000 (condition 10 %: 55 % of its output, upkeep ×1.5). **The plant explodes at the first close after the load** (Mar 1, 2001) — `tools/fixtures.test.ts` pins it (P4-08) | e2e (P4-09: aging, the ruin and its replacement) |
 | `e2e-networks.json` | "Pump Falls": `e2e-town-32`'s commands (named "Pump Falls"), then east of the highway a road (21, 8)–(25, 8), four coal plants at (22, 4), (27, 4), (22, 9), (27, 9) and a water pump at (26, 8) between them with a pipe to (26, 10), on a 50 000 loan; on a month boundary (Mar 1, 2001). **The pump stands in water polluted over 512 (≈ 539) and pumps nothing; a water treatment plant at (5, 17) brings it back** — `tools/fixtures.test.ts` pins the first (P4-09) | e2e (P4-09: a pump over dirty water and the treatment plant) |
+| `e2e-terrain.json` | "River Bend": 32×32, seed 2026, the **River** preset (P5-01): the highway runs north–south at x = 20 and bridges the river (rows 19–23); a street grid on the north bank's slopes with R zones (medium) up to 3 m steep, a player bridge at x = 8 from (8, 18) to (8, 24), C zones (low) on the south bank, three wind turbines, a power line over the river at x = 6, a pump with a pipe under the street and the bridge, a beach at (1, 24) facing the river; 400 days of growth (Feb 11, 2001; 76 buildings, ~360 residents, 44 KB) | e2e (P5-01: picking on slopes, the bridge, screenshots of terrain) |
 
 ## Recreating the autoplayer cities
 
@@ -40,7 +41,7 @@ npm run sim -- --strategy starter --seed 2026 --size 32 --years 0 --months 8 --n
 npm run sim -- --strategy starter --seed 2033 --size 32 --years 0 --months 11 --name "Fire Town" --save fixtures/saves/e2e-fire.json
 ```
 
-State hashes (P5-00): `demo-64` `400dcf255d6b4861`, `stress-64` `bbb38335811ea5a1`, `stress-128` `fa713e49e3c99fcf`,
+State hashes (P5-00; P5-01 kept them and added `e2e-terrain` `29999cd8225798e5`): `demo-64` `400dcf255d6b4861`, `stress-64` `bbb38335811ea5a1`, `stress-128` `fa713e49e3c99fcf`,
 `e2e-start` `338c9809a124b0ce`, `e2e-fire` `6d509c66555a1561`, `e2e-town-32` `1dc05fac182812b0`, `e2e-aging`
 `f4a236210c8a18df`, `e2e-networks` `579b6ee874ce9364`. Hashes of earlier files are in the git history of this file.
 
@@ -186,6 +187,33 @@ await c.save('e2e-networks');
 
 Four coal plants, not a coal, an oil and a waste-to-energy plant: those three give at most 430 on their footprints at
 SC4's numbers (DECISIONS P4-D21).
+
+## Recreating `e2e-terrain.json`
+
+A new city of seed 2026, size 32, preset `river` (`http://127.0.0.1:5280/?seed=2026&size=32&preset=river&speed=0&autosave=0`,
+or `createNewGame({ seed: 2026, size: 32, preset: 'river' })` in a paused `GameSession` in Node; P5-01 made the file that
+way, `createdAt` `2026-12-07T12:00:00.000Z`), then with `road` as above:
+
+```js
+for (const cmd of [
+  { type: 'setCityName', name: 'River Bend' },
+  road(8, 10, 19, 10), road(8, 17, 19, 17), road(8, 10, 8, 24), road(8, 24, 19, 24), // x = 8 bridges rows 19–23
+  { type: 'zone', rect: { x: 2, y: 11, w: 6, h: 6 }, zone: 'R', density: 'medium' },
+  { type: 'zone', rect: { x: 9, y: 11, w: 10, h: 6 }, zone: 'R', density: 'medium' },
+  { type: 'zone', rect: { x: 9, y: 25, w: 10, h: 3 }, zone: 'C', density: 'low' },
+  { type: 'placeBuilding', kind: 'wind_turbine', x: 10, y: 8 },
+  { type: 'placeBuilding', kind: 'wind_turbine', x: 13, y: 8 },
+  { type: 'placeBuilding', kind: 'wind_turbine', x: 16, y: 8 },
+  { ...road(6, 17, 6, 24), type: 'buildPowerLine' }, // over the river (DECISIONS P5-D06)
+  { type: 'placeBuilding', kind: 'water_pump', x: 9, y: 9 },
+  { ...road(9, 9, 9, 10), type: 'buildPipe' },
+  { ...road(8, 10, 8, 24), type: 'buildPipe' }, // under the street and the bridge
+  { ...road(8, 24, 18, 24), type: 'buildPipe' },
+  { type: 'placeBuilding', kind: 'beach', x: 1, y: 24 }, // facing the river to the north
+]) console.assert(c.dispatch(cmd).ok, cmd);
+c.step(400);
+await c.save('e2e-terrain');
+```
 
 ## When the format changes
 

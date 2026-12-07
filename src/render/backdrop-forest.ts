@@ -9,6 +9,7 @@ import { decorTemplate, instancePoint, treeTransforms, type DecorInstance } from
 import type { MeshData } from '../procgen/mesh-data.ts';
 import { concat, distanceOutside, hazeAmount, hazeColor, hazeDistance, highwayExits, LAND_Y, landColor, valueNoise } from './backdrop.ts';
 import { SUN_DIRECTION } from './lighting.ts';
+import type { TerrainSampler } from './terrain/height-sampler.ts';
 
 /** Band of the outside trees, tiles past the edge. */
 const FOREST_NEAR = 1.5;
@@ -28,7 +29,7 @@ const FOREST_HIGHWAY_CLEAR = 2;
  * Trees outside the map: clumps in a band along the edge, thinning out with distance, none on or
  * next to the highway. Groups of one tile's instances (`treeTransforms` of that tile).
  */
-export function outsideTrees(world: World, seed: number): DecorInstance[][] {
+export function outsideTrees(world: World, seed: number, terrain: TerrainSampler | null = null): DecorInstance[][] {
   const { width, height } = world;
   const exits = highwayExits(world);
   // On the outside stretch of a highway, or within the clear distance of it.
@@ -45,6 +46,8 @@ export function outsideTrees(world: World, seed: number): DecorInstance[][] {
       if (x >= 0 && y >= 0 && x < width && y < height) continue;
       const d = distanceOutside(width, height, x + 0.5, y + 0.5);
       if (d < FOREST_NEAR || d > FOREST_FAR || nearHighway(x, y)) continue;
+      // No trees on the water going on past a water edge (P5-01).
+      if (terrain?.isWater(x, y)) continue;
       if (valueNoise(seed, 0xf0e5, FOREST_PATCH, x, y) < FOREST_THRESHOLD + FOREST_THRESHOLD_RISE * d) continue;
       const pick = hash32(seed, 0x5bec, Math.floor(x / 4), Math.floor(y / 4)) / 0x1_0000_0000;
       // Trees only: undergrowth bushes would not be seen out there, but cost triangles.
@@ -69,7 +72,7 @@ const BLOB_LEVEL_STEP = 0.0002;
  * fade into the haze with the land, and since they cast no real-time shadows each gets a soft shadow
  * blob baked on the ground, thrown away from the sun.
  */
-export function buildOutsideForest(world: World, seed: number): { trees: MeshData[]; shadows: MeshData } {
+export function buildOutsideForest(world: World, seed: number, terrain: TerrainSampler | null = null): { trees: MeshData[]; shadows: MeshData } {
   const { width, height } = world;
   const fade = hazeDistance(width, height);
   const flat = Math.hypot(SUN_DIRECTION.x, SUN_DIRECTION.z);
@@ -80,7 +83,7 @@ export function buildOutsideForest(world: World, seed: number): { trees: MeshDat
   const trees: MeshData[][] = [[], [], [], []];
   const shadows: MeshData[] = [];
   let k = 0;
-  for (const inst of outsideTrees(world, seed).flat()) {
+  for (const inst of outsideTrees(world, seed, terrain).flat()) {
     const template = decorTemplate(inst.template);
     const haze = hazeAmount(distanceOutside(width, height, inst.x, inst.z), fade);
     // Shadow of the crown: along the sunlight, as long as the tree is tall.

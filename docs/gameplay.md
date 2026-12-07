@@ -25,6 +25,31 @@ should close. **Skip tutorial** hides the
 checklist. The browser remembers that choice in local storage, not in your saves. **Show first steps** in
 the Controls window (`?`) brings it back.
 
+## Terrain and water
+
+**New city** (the button at the top) picks the map: a seed, a size and the **terrain**, with a preview of the map
+that seed makes.
+
+- **Flat**: level land, no water.
+- **Hills**: rolling hills over 100 m high, no water.
+- **Coast**: the sea along one edge of the map.
+- **River**: a river across the map; the highway crosses it on a bridge.
+- **Lakes**: hills with lakes in the hollows.
+
+The highway always crosses the map on a level strip. The land stays as it was made: there is no terraforming.
+
+- **Water.** Zones, buildings and landfills need land: over water the preview turns red with **On water**. Power
+  lines run over water on poles, and pipes run under it, at their usual price. Water pumps take ground water, so they
+  work anywhere.
+- **Bridges.** A road over water is a bridge: straight across, with land at both ends, at most 16 tiles of water.
+  A bridge tile costs 5 times a road tile, and the tooltip shows the bridge's length and price. Its upkeep is a
+  road's.
+- **Slopes.** A road climbs at most 4 m from tile to tile. A zone needs a slope of 8 m or less, and zoning a slope
+  costs more: ×(1 + slope / 8), up to twice the price. A placed building needs its ground level within 4 m across
+  its footprint. Anything steeper is red with **Too steep**. Buildings stand on a level base.
+- **Beach** (Parks, 3×2, $70, $5 a month): it goes on the shore with a long side to the water, and turns to face a
+  river. It lifts homes and shops within 10 tiles.
+
 ## Roads and zones
 
 - **Roads** (`R`) connect the city to the **highway** that crosses the map. The highway is the
@@ -228,7 +253,8 @@ Every city starts with $100,000 and 9 % taxes; there is no difficulty to choose.
 | What | Price | Upkeep / month | Does |
 |---|---|---|---|
 | Road | $10 a tile | $0.10 a tile | Connects lots within 3 tiles to the highway |
-| Zoning low / medium / high | $10 / $20 / $50 a tile | — | Lots grow up to stage 1 / 2 / 3 and 2×2 |
+| Bridge | $50 a tile of water | $0.10 a tile | A road over water: straight, land at both ends, up to 16 tiles |
+| Zoning low / medium / high | $10 / $20 / $50 a tile | — | Lots grow up to stage 1 / 2 / 3 and 2×2; up to twice the price on slopes |
 | Wind turbine (2×1) | $500 | $50 | 200 MWh a month; no pollution |
 | Gas power plant (4×4) | $9,000 | $400 | 3,000 MWh a month; air +60 within 12 tiles |
 | Coal power plant (4×4) | $10,000 | $250 | 6,000 MWh a month; air +200 within 16 tiles |
@@ -241,6 +267,7 @@ Every city starts with $100,000 and 9 % taxes; there is no difficulty to choose.
 | Plaza (2×2) | $210 | $25 | Lifts shops more than homes |
 | Large park (3×3) | $320 | $25 | Lifts homes most; cleans the air |
 | Large plaza (3×3) | $400 | $35 | Lifts shops most |
+| Beach (3×2) | $70 | $5 | On the shore, a long side to the water; lifts homes and shops within 10 tiles |
 | Police post | $80 | $40 | Strength 100 at its centre, fading out at 12 tiles |
 | Police station (3×2) | $250 | $125 | Strength 200 at its centre, fading out at 24 tiles |
 | Police headquarters (3×3) | $800 | $250 | Strength 300 at its centre, fading out at 37 tiles |

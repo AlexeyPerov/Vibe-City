@@ -122,6 +122,7 @@ export type CivicKind =
   | 'plaza'
   | 'large_park'
   | 'large_plaza'
+  | 'beach'
   | 'recycling_center'
   | 'waste_to_energy';
 export const CIVIC_KINDS: readonly CivicKind[] = [
@@ -142,6 +143,7 @@ export const CIVIC_KINDS: readonly CivicKind[] = [
   'plaza',
   'large_park',
   'large_plaza',
+  'beach',
   'recycling_center',
   'waste_to_energy',
 ];

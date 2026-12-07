@@ -21,6 +21,7 @@ import { MeshBuilder, type MeshData, type Rgb } from '../procgen/mesh-data.ts';
 import { hex } from '../procgen/palette.ts';
 import { replaceGeometry, toMesh } from './mesh-convert.ts';
 import { PIPE_BROKEN_COLOR, PIPE_COLOR } from './overlay-modes.ts';
+import { terrainOf } from './terrain/height-sampler.ts';
 
 /** Half width of a pipe and of its dark casing (tile units). */
 const PIPE_HALF = 0.085;
@@ -100,7 +101,16 @@ export function buildUnderground(state: GameState): MeshData | null {
       any = true;
     }
   }
-  return any ? b.build() : null;
+  if (!any) return null;
+  const data = b.build();
+  // On terrain (P5-01) the view lies over the ground and the water: drawn over everything, it only has to land on
+  // the right place of the screen, so every vertex is lifted by the surface under it.
+  const terrain = terrainOf(state);
+  if (!terrain.flat) {
+    const p = data.positions;
+    for (let k = 0; k < p.length; k += 3) p[k + 1] = p[k + 1]! + terrain.surfaceY(p[k]!, p[k + 2]!);
+  }
+  return data;
 }
 
 export type UndergroundSource = Pick<GameSession, 'state' | 'onChange'>;

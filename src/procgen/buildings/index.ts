@@ -136,6 +136,7 @@ const PLACEABLE_HEIGHT: Readonly<Record<PlaceableKind, number>> = {
   plaza: 0.9,
   large_park: 1.1,
   large_plaza: 1.2,
+  beach: 0.5,
   recycling_center: 1.0,
   waste_to_energy: 5.0,
   wind_turbine: 3.0,
@@ -197,6 +198,7 @@ const KIND_CODE: Readonly<Record<BuildingKind, number>> = {
   secondary_school: 27,
   medical_center: 28,
   water_treatment: 29,
+  beach: 30,
 };
 const GEOMETRY_SALT = 0x6e0;
 const PAINT_SALT = 0x9a1;
@@ -279,7 +281,9 @@ function validate(key: BuildingKey): void {
     if (key.w !== key.h || key.w > 2) bad('a zone building is 1x1 or 2x2');
   } else if (isPlaced(key.kind)) {
     const { w, h } = footprintOf(key.kind);
-    if (key.w !== w || key.h !== h) bad(`a ${key.kind} is ${w}x${h}`);
+    // A beach may stand turned (2×3, facing east or west, P5-01): its archetype draws either.
+    const turned = key.kind === 'beach' && key.w === h && key.h === w;
+    if ((key.w !== w || key.h !== h) && !turned) bad(`a ${key.kind} is ${w}x${h}`);
     if (key.level !== 1) bad('placed buildings have level 1');
   }
   if (key.burnt && key.state !== 'abandoned') bad('only an abandoned building is burnt');

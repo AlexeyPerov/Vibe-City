@@ -57,9 +57,9 @@ export function buildNetworksScene(layout: NetworksLayout, scene: Scene, materia
   for (const b of layout.buildings) flat(ground, b.x, b.z, b.x + b.key.w, b.z + b.key.h, 0.002, SIDEWALK);
   const groundMesh = mesh('networks-ground', ground.build(), scene, material, 0);
 
-  const lineState = { world: layout.lines, buildings: [] } as unknown as GameState;
+  const lineState = { world: layout.lines, buildings: [], map: { preset: 'flat', waterLevel: 0 } } as unknown as GameState;
   const lineData = buildNetworksChunk(lineState, { x: 0, y: 0, w, h });
-  const pipeState = { world: layout.pipes, buildings: layout.pipeBuildings } as unknown as GameState;
+  const pipeState = { world: layout.pipes, buildings: layout.pipeBuildings, map: { preset: 'flat', waterLevel: 0 } } as unknown as GameState;
   const pipeData = buildUnderground(pipeState);
 
   const placed = new MeshBuilder({ ao: null });

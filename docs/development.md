@@ -47,6 +47,8 @@ and waste flows.
 
 - `--csv <file>` writes every month to a CSV file.
 - `--size`, `--tax` and `--save <file>` are also available.
+- `--preset <flat|hills|coast|river|lakes>` picks the terrain (flat by default). On terrain the run also prints the
+  commands the rules refused and the tiles they skipped for water or slope.
 - The strategies (`reasonable`, `demo`, `stress`, `no-fire`, `low-density`, …) are listed in `tools/sim-cli.ts`.
   The autoplayer acts only through game commands: it picks the kind of each service and power or water
   building that brings the most per dollar of upkeep, funds schools, clinics and power plants to what they

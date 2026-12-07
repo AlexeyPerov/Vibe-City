@@ -26,6 +26,7 @@ const KIND_ICONS: Record<PlaceableKind, IconName> = {
   plaza: 'plaza',
   large_park: 'park',
   large_plaza: 'plaza',
+  beach: 'park',
   wind_turbine: 'windTurbine',
   gas_plant: 'gasPlant',
   coal_plant: 'coalPlant',

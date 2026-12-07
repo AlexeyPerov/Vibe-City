@@ -6,6 +6,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { CreateLineSystem } from '@babylonjs/core/Meshes/Builders/linesBuilder';
 import type { LinesMesh } from '@babylonjs/core/Meshes/linesMesh';
 import type { Scene } from '@babylonjs/core/scene';
+import type { TerrainSampler } from './terrain/height-sampler.ts';
 
 /** Above the ground quads, below the hover frame. */
 const GRID_Y = 0.012;
@@ -18,9 +19,9 @@ export class GridOverlay {
   #user = false;
   #forced = false;
 
-  constructor(scene: Scene, width: number, height: number) {
+  constructor(scene: Scene, width: number, height: number, terrain: TerrainSampler | null = null) {
     this.#scene = scene;
-    this.setMapSize(width, height);
+    this.setMapSize(width, height, terrain);
   }
 
   /** Shown on screen (player toggle or forced by a tool). */
@@ -49,11 +50,21 @@ export class GridOverlay {
     this.#sync();
   }
 
-  setMapSize(width: number, height: number): void {
+  /**
+   * A new map: lines over its tiles. On terrain (P5-01) every line bends at each tile corner, over the ground or the
+   * water (a tile edge is straight between its corners on the terrain's facets).
+   */
+  setMapSize(width: number, height: number, terrain: TerrainSampler | null = null): void {
     this.#mesh?.dispose();
     const lines: Vector3[][] = [];
-    for (let x = 0; x <= width; x++) lines.push([new Vector3(x, GRID_Y, 0), new Vector3(x, GRID_Y, height)]);
-    for (let y = 0; y <= height; y++) lines.push([new Vector3(0, GRID_Y, y), new Vector3(width, GRID_Y, y)]);
+    if (!terrain || terrain.flat) {
+      for (let x = 0; x <= width; x++) lines.push([new Vector3(x, GRID_Y, 0), new Vector3(x, GRID_Y, height)]);
+      for (let y = 0; y <= height; y++) lines.push([new Vector3(0, GRID_Y, y), new Vector3(width, GRID_Y, y)]);
+    } else {
+      const at = (x: number, z: number): Vector3 => new Vector3(x, GRID_Y + terrain.surfaceY(x, z), z);
+      for (let x = 0; x <= width; x++) lines.push(Array.from({ length: height + 1 }, (_, z) => at(x, z)));
+      for (let y = 0; y <= height; y++) lines.push(Array.from({ length: width + 1 }, (_, x) => at(x, y)));
+    }
     const mesh = CreateLineSystem('grid', { lines }, this.#scene);
     mesh.color = GRID_COLOR;
     mesh.alpha = GRID_ALPHA;

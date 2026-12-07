@@ -98,6 +98,7 @@ export const PLACED_NAMES: Record<PlaceableKind, string> = {
   plaza: 'Plaza',
   large_park: 'Large park',
   large_plaza: 'Large plaza',
+  beach: 'Beach',
   recycling_center: 'Recycling center',
   waste_to_energy: 'Waste-to-energy plant',
   wind_turbine: 'Wind turbine',

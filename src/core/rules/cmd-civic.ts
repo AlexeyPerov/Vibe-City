@@ -15,7 +15,7 @@ import { placeableSpec } from '../config/civic.ts';
 import { nextInt } from '../rng.ts';
 import { initialFunding } from '../sim/funding.ts';
 import type { GameState } from '../state.ts';
-import type { CivicKind } from '../types.ts';
+import type { CivicKind, Facing } from '../types.ts';
 import { addBuilding, type Building } from '../world/buildings.ts';
 import type { ApplyContext } from './registry.ts';
 
@@ -25,8 +25,17 @@ import type { ApplyContext } from './registry.ts';
  * look is a bounded variant from the simulation RNG, as for zone buildings (a small procedural mesh
  * cache, P2-08).
  */
-export function placeCivic(state: GameState, ctx: ApplyContext, kind: CivicKind, x: number, y: number): Building {
-  const { w, h, buildDays } = placeableSpec(kind);
+export function placeCivic(
+  state: GameState,
+  ctx: ApplyContext,
+  kind: CivicKind,
+  x: number,
+  y: number,
+  layout?: { w: number; h: number; facing: Facing },
+): Building {
+  const spec = placeableSpec(kind);
+  const { buildDays } = spec;
+  const { w, h, facing } = layout ?? { w: spec.w, h: spec.h, facing: 0 };
   const building = addBuilding(state, {
     kind,
     x,
@@ -39,6 +48,7 @@ export function placeCivic(state: GameState, ctx: ApplyContext, kind: CivicKind,
     readyAt: state.tick + buildDays,
     bornAt: state.tick,
     troubleMonths: 0,
+    facing,
     ...initialFunding(state.economy.funding, kind),
   });
   ctx.changes.buildingsAdded.push(building.id);

@@ -1,6 +1,7 @@
 // Deterministic decor placement for the renderer (pure, no Babylon). Instances are in world
 // coordinates: tile (x, y) covers [x, x + 1] × [y, y + 1] in XZ (ARCHITECTURE §3.1), y = 0 is the
-// ground. The renderer turns each instance into a thin-instance matrix with `decorMatrix`.
+// ground of a flat map; on terrain (P5-01) the renderer lifts each instance onto the ground under it
+// (render/decor.ts). The renderer turns each instance into a thin-instance matrix with `decorMatrix`.
 
 import { fork, hash32, nextFloat, nextInt, type RngState } from '../../core/rng.ts';
 import { RoadMask } from '../../core/rules/roads.ts';

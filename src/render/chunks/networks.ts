@@ -18,6 +18,7 @@ import { MeshBuilder, type MeshData, type Vec3 } from '../../procgen/mesh-data.t
 import { hex } from '../../procgen/palette.ts';
 import type { MeshBounds } from '../mesh-convert.ts';
 import type { ChunkLayer } from './chunk-manager.ts';
+import { terrainOf, type TerrainSampler } from '../terrain/height-sampler.ts';
 
 /** Height of a pylon to the top of its mast (tile units). */
 export const POLE_HEIGHT = 0.78;
@@ -44,6 +45,7 @@ const MAST_DARK = hex(0x4d5257);
 const ARM = hex(0x5a5f65);
 const INSULATOR_COLOR = hex(0x8fb0c4);
 const WIRE = hex(0x2b2d30);
+const PIER = hex(0x8f8c86);
 
 function isLine(world: World, x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < world.width && y < world.height && world.powerLine[y * world.width + x] === PowerLineCode.Line;
@@ -114,11 +116,32 @@ export function spansFrom(world: World, x: number, y: number): Span[] {
   return out;
 }
 
+/**
+ * Where a pylon on tile (x, y) stands (P5-01): the ground at the tile's centre, or the water's surface over a water
+ * tile — a line may cross water, its pylons standing on piers from the bed up.
+ */
+export function poleBase(terrain: TerrainSampler, x: number, y: number): number {
+  return terrain.flat ? 0 : terrain.surfaceY(x + 0.5, y + 0.5);
+}
+
 /** A pylon: tapered mast, cross-arm(s) across the line, insulators at the arm ends. */
-function pylon(b: MeshBuilder, world: World, x: number, y: number): void {
+function pylon(b: MeshBuilder, world: World, terrain: TerrainSampler, x: number, y: number): void {
   const cx = x + 0.5;
   const cz = y + 0.5;
-  const [n, e, s, w] = lineLinks(world, x, y);
+  const base = poleBase(terrain, x, y);
+  if (!terrain.flat) {
+    // A pier from the bed in the water, or a deeper footing on a slope.
+    const ground = terrain.groundY(cx, cz);
+    if (ground < base - 1e-4) b.box(cx - 0.09, ground - 0.03, cz - 0.09, cx + 0.09, base + 0.03, cz + 0.09, PIER);
+    else b.box(cx - 0.07, base - 0.06, cz - 0.07, cx + 0.07, base, cz + 0.07, MAST_DARK, { top: null });
+  }
+  b.push().translate(0, base, 0);
+  pylonBody(b, cx, cz, lineLinks(world, x, y));
+  b.pop();
+}
+
+function pylonBody(b: MeshBuilder, cx: number, cz: number, links: [boolean, boolean, boolean, boolean]): void {
+  const [n, e, s, w] = links;
   const ns = n || s;
   const ew = e || w;
   // A four-sided frustum (a lattice mast seen from afar) on a small concrete footing.
@@ -157,30 +180,33 @@ function wire(b: MeshBuilder, a: Vec3, c: Vec3, sag: number): void {
 }
 
 /** Both wires of a span, tied to the arm ends across its direction. */
-function spanWires(b: MeshBuilder, span: Span): void {
+function spanWires(b: MeshBuilder, terrain: TerrainSampler, span: Span): void {
   const [x0, y0] = span.from;
   const [x1, y1] = span.to;
+  const h0 = WIRE_Y + poleBase(terrain, x0, y0);
+  const h1 = WIRE_Y + poleBase(terrain, x1, y1);
   const alongX = y0 === y1;
   const length = Math.abs(x1 - x0) + Math.abs(y1 - y0);
   const sag = SAG_PER_TILE * length;
   for (const side of [-1, 1]) {
     const ox = alongX ? 0 : side * ARM_HALF;
     const oz = alongX ? side * ARM_HALF : 0;
-    wire(b, [x0 + 0.5 + ox, WIRE_Y, y0 + 0.5 + oz], [x1 + 0.5 + ox, WIRE_Y, y1 + 0.5 + oz], sag);
+    wire(b, [x0 + 0.5 + ox, h0, y0 + 0.5 + oz], [x1 + 0.5 + ox, h1, y1 + 0.5 + oz], sag);
   }
 }
 
 /** The line tiles of `rect` as geometry: pylons, and the wires of the spans that start there. */
 export function buildNetworksChunk(state: GameState, rect: TileRect): MeshData | null {
   const { world } = state;
+  const terrain = terrainOf(state);
   const b = new MeshBuilder({ ao: null });
   let any = false;
   for (let y = rect.y; y < rect.y + rect.h; y++) {
     for (let x = rect.x; x < rect.x + rect.w; x++) {
       if (!isLine(world, x, y) || !hasPole(world, x, y)) continue;
       any = true;
-      pylon(b, world, x, y);
-      for (const span of spansFrom(world, x, y)) spanWires(b, span);
+      pylon(b, world, terrain, x, y);
+      for (const span of spansFrom(world, x, y)) spanWires(b, terrain, span);
     }
   }
   return any ? b.build() : null;
@@ -216,7 +242,12 @@ export class NetworkLayer implements ChunkLayer {
     return buildNetworksChunk(state, rect);
   }
 
-  bounds(rect: TileRect): MeshBounds {
-    return { min: [rect.x, 0, rect.y], max: [rect.x + rect.w + WIRE_REACH, POLE_HEIGHT + 0.05, rect.y + rect.h + WIRE_REACH] };
+  bounds(rect: TileRect, state?: GameState): MeshBounds {
+    const terrain = state ? terrainOf(state) : null;
+    const area = { x: rect.x, y: rect.y, w: rect.w + WIRE_REACH, h: rect.h + WIRE_REACH };
+    const { min, max } = terrain && !terrain.flat ? terrain.footprintRange(area) : { min: 0, max: 0 };
+    const top = terrain?.hasWater ? Math.max(max, terrain.waterY) : max;
+    const low = Math.min(0, min - 0.06);
+    return { min: [rect.x, low, rect.y], max: [rect.x + rect.w + WIRE_REACH, top + POLE_HEIGHT + 0.05, rect.y + rect.h + WIRE_REACH] };
   }
 }

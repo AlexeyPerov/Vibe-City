@@ -1,4 +1,4 @@
-// The eight parks of proto-3 (specs/proto-3/art/schools-health-parks.png; the park and the plaza are
+// The eight parks of proto-3 and the beach of proto-5 (P5-01) (specs/proto-3/art/schools-health-parks.png; the park and the plaza are
 // those of proto-2, art/parks-waste.png): an open lawn with a lone tree, a small park, a playground and
 // a small paved square (1×1); a park green with a pond and the plaza (2×2); a large park with a loop
 // path, a lake and a gazebo, and a large plaza with a big fountain between rows of trees (3×3). Lawn,
@@ -370,6 +370,50 @@ export function landscapingSite(ctx: Ctx): void {
   }
 }
 
+/**
+ * The beach (proto-5, AP-58): sand down to the water side with umbrellas and loungers, a strip of dune grass with a
+ * changing hut and a lifeguard tower behind. A 3×2 faces the water at its front (−Z); a turned 2×3 at −X — the
+ * renderer turns it by `Building.facing`, not to the road.
+ */
+function beach(ctx: Ctx): void {
+  const along = ctx.w >= ctx.h;
+  // (u along the shore, v from the water inland) → local (x, z).
+  const long = along ? ctx.w : ctx.h;
+  const deep = along ? ctx.h : ctx.w;
+  const at = (u: number, v: number): [number, number] => (along ? [u, v] : [v, u]);
+  const rect = (u0: number, v0: number, u1: number, v1: number, color: Rgb, lift: number): void => {
+    const [x0, z0] = at(u0, v0);
+    const [x1, z1] = at(u1, v1);
+    patch(ctx, Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), color, lift);
+  };
+  ctx.b.box(MARGIN, 0, MARGIN, ctx.w - MARGIN, LOT_TOP, ctx.h - MARGIN, shade(SAND, 0.9), { top: SAND });
+  const dune = deep * 0.62;
+  rect(MARGIN, dune, long - MARGIN, deep - MARGIN, COMMON.lawn, 0.002);
+  rect(MARGIN, MARGIN, long - MARGIN, MARGIN + 0.12, shade(SAND, 0.86), 0.002);
+  const s = style(ctx, 3);
+  const colors: readonly Rgb[] = [hex(0xe0523f), hex(0x3f8fd8), hex(0xf2c23a), hex(0x4fb37a)];
+  const count = Math.round(long * 1.6);
+  for (let k = 0; k < count; k++) {
+    const u = MARGIN + 0.25 + ((long - 2 * MARGIN - 0.5) * (k + 0.5)) / count;
+    const v = deep * (k % 2 === 0 ? 0.32 : 0.46) + rand(ctx, -0.04, 0.04);
+    const [x, z] = at(u, v);
+    const color = colors[(k + s) % colors.length]!;
+    ctx.b.box(x - 0.006, LOT_TOP, z - 0.006, x + 0.006, LOT_TOP + 0.13, z + 0.006, COMMON.white);
+    ctx.b.cone(x, z, 0.09, LOT_TOP + 0.1, LOT_TOP + 0.15, 8, color);
+    const [lx, lz] = at(u + 0.1, v + 0.03);
+    const [hx, hz] = along ? [0.035, 0.06] : [0.06, 0.035];
+    ctx.b.box(lx - hx, LOT_TOP, lz - hz, lx + hx, LOT_TOP + 0.015, lz + hz, COMMON.white);
+  }
+  // Changing hut and lifeguard tower on the dune strip.
+  const [hx, hz] = at(long * (s === 1 ? 0.25 : 0.72), deep * 0.8);
+  ctx.b.box(hx - 0.1, LOT_TOP, hz - 0.07, hx + 0.1, LOT_TOP + 0.16, hz + 0.07, hex(0xf3efe4), { top: hex(0x3f8fd8) });
+  const [tx, tz] = at(long * (s === 1 ? 0.72 : 0.3), deep * 0.68);
+  for (const [dx, dz] of [[-0.04, -0.04], [0.04, -0.04], [-0.04, 0.04], [0.04, 0.04]] as const) {
+    ctx.b.box(tx + dx - 0.006, LOT_TOP, tz + dz - 0.006, tx + dx + 0.006, LOT_TOP + 0.18, tz + dz + 0.006, COMMON.woodDark);
+  }
+  ctx.b.box(tx - 0.06, LOT_TOP + 0.18, tz - 0.06, tx + 0.06, LOT_TOP + 0.21, tz + 0.06, hex(0xe0523f), { top: COMMON.white });
+}
+
 export const CIVIC_PARKS: {
   lawn: Archetype;
   park: Archetype;
@@ -379,6 +423,7 @@ export const CIVIC_PARKS: {
   plaza: Archetype;
   large_park: Archetype;
   large_plaza: Archetype;
+  beach: Archetype;
 } = {
   lawn: { name: 'lawn', build: lawn },
   park: { name: 'small park', build: park },
@@ -388,4 +433,5 @@ export const CIVIC_PARKS: {
   plaza: { name: 'plaza', build: plaza },
   large_park: { name: 'large park', build: largePark },
   large_plaza: { name: 'large plaza', build: largePlaza },
+  beach: { name: 'beach', build: beach },
 };

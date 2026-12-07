@@ -34,6 +34,7 @@ const NAMES: Readonly<Record<PlaceableKind, KindName>> = {
   plaza: { one: 'plaza', many: 'plazas', article: 'a', short: 'Plaza' },
   large_park: { one: 'large park', many: 'large parks', article: 'a', short: 'Large park' },
   large_plaza: { one: 'large plaza', many: 'large plazas', article: 'a', short: 'Large plaza' },
+  beach: { one: 'beach', many: 'beaches', article: 'a', short: 'Beach' },
   wind_turbine: { one: 'wind turbine', many: 'wind turbines', article: 'a', short: 'Wind' },
   gas_plant: { one: 'gas power plant', many: 'gas power plants', article: 'a', short: 'Gas' },
   coal_plant: { one: 'coal power plant', many: 'coal power plants', article: 'a', short: 'Coal' },

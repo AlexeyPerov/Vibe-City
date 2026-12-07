@@ -1,16 +1,15 @@
-// Starting map (GAME_DESIGN §2): a straight highway from edge to edge and clustered trees from value
-// noise. Also the growth traversal order (§6.3), which is restored from the seed, not saved (D-29).
+// Starting map (GAME_DESIGN §2; proto-5 §1): the terrain of the chosen preset (mapgen-terrain.ts, AP-44), a straight
+// highway from edge to edge on a flat corridor — over land, or over the river on a bridge — and clustered trees from
+// value noise, never on water. Also the growth traversal order (§6.3), which is restored from the seed, not saved
+// (D-29). The flat preset draws exactly what proto-4's generator drew: the same RNG draws, every height 0.
 
 import { BALANCE } from '../config/balance.ts';
 import { fork, hash32, nextInt, nextU32, type RngState } from '../rng.ts';
-import { RoadType, type TileIndex } from '../types.ts';
+import { RoadType, type MapPreset, type TileIndex } from '../types.ts';
+import { generateTerrain, latticeValue, valueNoise, type Highway } from './mapgen-terrain.ts';
 import type { World } from './world.ts';
 
-/** A horizontal highway runs along X on row `offset`; a vertical one along Y on column `offset`. */
-export interface Highway {
-  axis: 'horizontal' | 'vertical';
-  offset: number;
-}
+export type { Highway } from './mapgen-terrain.ts';
 
 /** Salt of the map generator's RNG, forked from the game seed (the simulation RNG is untouched). */
 export const MAPGEN_SALT = 0x6d617067;
@@ -30,37 +29,12 @@ export function highwayDistance(highway: Highway, x: number, y: number): number 
   return Math.abs((highway.axis === 'horizontal' ? y : x) - highway.offset);
 }
 
-function smoothstep(t: number): number {
-  return t * t * (3 - 2 * t);
-}
-
-function lattice(seed: number, octave: number, ix: number, iy: number): number {
-  return hash32(seed, octave, ix, iy) / 0x1_0000_0000;
-}
-
-/** Value noise in [0, 1) on a lattice with `period`-tile cells, smoothly interpolated. */
-function valueNoise(seed: number, octave: number, period: number, x: number, y: number): number {
-  const gx = x / period;
-  const gy = y / period;
-  const x0 = Math.floor(gx);
-  const y0 = Math.floor(gy);
-  const fx = smoothstep(gx - x0);
-  const fy = smoothstep(gy - y0);
-  const a = lattice(seed, octave, x0, y0);
-  const b = lattice(seed, octave, x0 + 1, y0);
-  const c = lattice(seed, octave, x0, y0 + 1);
-  const d = lattice(seed, octave, x0 + 1, y0 + 1);
-  const top = a + (b - a) * fx;
-  const bottom = c + (d - c) * fx;
-  return top + (bottom - top) * fy;
-}
-
 /** How much a tile "wants" a tree: high values form clusters. */
 function treeScore(seed: number, x: number, y: number): number {
   const { period, detailPeriod, detailWeight, jitter } = BALANCE.map.treeNoise;
   const base = valueNoise(seed, OCTAVE.base, period, x, y);
   const detail = valueNoise(seed, OCTAVE.detail, detailPeriod, x, y);
-  return (1 - detailWeight) * base + detailWeight * detail + jitter * lattice(seed, OCTAVE.jitter, x, y);
+  return (1 - detailWeight) * base + detailWeight * detail + jitter * latticeValue(seed, OCTAVE.jitter, x, y);
 }
 
 /** Tree variant 1..N: species form patches with a share of other species mixed in. */
@@ -79,15 +53,18 @@ function treeVariant(seed: number, x: number, y: number): number {
 }
 
 /**
- * Fills a fresh world (all layers zero) with the highway (`road = 2`) and trees. Derived road
- * layers are left to `recomputeRoadNetwork` (`createNewGame` calls it). Advances `rng`.
+ * Fills a fresh world (all layers zero) with the terrain of `preset` (`elevation`; its water level is
+ * `BALANCE.terrain.waterLevel[preset]`), the highway (`road = 2`) and trees. Derived road layers are left to
+ * `recomputeRoadNetwork` (`createNewGame` calls it). Advances `rng`.
  */
-export function generateMap(world: World, rng: RngState): Highway {
+export function generateMap(world: World, rng: RngState, preset: MapPreset = 'flat'): Highway {
   const { width, height } = world;
   const axis = nextInt(rng, 2) === 0 ? 'horizontal' : 'vertical';
   const range = highwayOffsetRange(axis === 'horizontal' ? height : width);
   const highway: Highway = { axis, offset: range.min + nextInt(rng, range.max - range.min + 1) };
   const noiseSeed = nextU32(rng);
+  const waterLevel = BALANCE.terrain.waterLevel[preset];
+  if (preset !== 'flat') generateTerrain(world, preset, highway, waterLevel, rng);
 
   if (axis === 'horizontal') {
     for (let x = 0; x < width; x++) world.road[highway.offset * width + x] = RoadType.Highway;
@@ -95,20 +72,23 @@ export function generateMap(world: World, rng: RngState): Highway {
     for (let y = 0; y < height; y++) world.road[y * width + highway.offset] = RoadType.Highway;
   }
 
-  // Trees go to the top `treeDensity` share of the map by noise score, away from the highway.
+  // Trees go to the top `treeDensity` share of the land by noise score, away from the highway and off the water.
   const clearRadius = BALANCE.map.highwayTreeClearRadius;
   const scores = new Float64Array(width * height);
   const candidates: TileIndex[] = [];
+  let land = 0;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      if (highwayDistance(highway, x, y) <= clearRadius) continue;
       const i = y * width + x;
+      if ((world.elevation[i] ?? 0) < waterLevel) continue;
+      land += 1;
+      if (highwayDistance(highway, x, y) <= clearRadius) continue;
       scores[i] = treeScore(noiseSeed, x, y);
       candidates.push(i);
     }
   }
   candidates.sort((a, b) => (scores[b] ?? 0) - (scores[a] ?? 0) || a - b);
-  const count = Math.min(candidates.length, Math.round(BALANCE.map.treeDensity * width * height));
+  const count = Math.min(candidates.length, Math.round(BALANCE.map.treeDensity * land));
   for (let k = 0; k < count; k++) {
     const i = candidates[k] ?? 0;
     world.tree[i] = treeVariant(noiseSeed, i % width, Math.floor(i / width));

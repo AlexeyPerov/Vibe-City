@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../core/config/balance.ts';
 import { PLACEABLE_KINDS, placeableSpec } from '../core/config/civic.ts';
 import type { Command } from '../core/rules/commands.ts';
-import { blankGame, HIGHWAY_ROW } from '../core/rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, shoreFor } from '../core/rules/test-helpers.ts';
 import { placeableTerms } from '../core/sim/placement.ts';
 import type { GameState } from '../core/state.ts';
 import { ORDINANCE_IDS, type Department, type OrdinanceId, type PlaceableKind } from '../core/types.ts';
@@ -63,7 +63,10 @@ describe('preview = charge (P3-13)', () => {
             terms = placeableTerms(kind, s.state.economy.funding); // what the palette and the tooltip show now
             expect(b.dispatch(placeAt(kind)).ok, kind).toBe(true);
           },
-          (_s, b) => setLevel(b),
+          (s, b) => {
+            shoreFor(s.state, kind, 2, ROW);
+            setLevel(b);
+          },
         );
         expect(oneOff, `${kind} at ${level}%: price`).toBe(terms.cost);
         expect(lines[spec.expenseLine], `${kind} at ${level}%: upkeep`).toBe(terms.upkeep);

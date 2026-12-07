@@ -43,6 +43,12 @@ rules, and also bans `Math.random`, the wall clock and browser APIs in `core` an
   treatment plant), `wear.ts` ages plants and water buildings, `network-incidents.ts` draws sparks and pipe bursts
   at the month close, and `network-diagnosis.ts` explains — read only — why a tile has no power or water. A command
   recomputes power and water at once, keeping the geometry its edit did not change (`rules/after-edit.ts`).
+- **Terrain.** Every tile has a height in metres (the `elevation` layer); a tile is water when it lies below the
+  map's one water level (`state.map.waterLevel`). `src/core/world/terrain.ts` is the single source of heights,
+  water and slope for the rules, the simulation, the renderer and the autoplayer; `world/mapgen-terrain.ts` makes
+  the preset's heights from the seed. Heights never change after founding, so nothing about them is saved but the
+  layer itself. A bridge is a road tile over water; the rules of roads, zones, placements and landfills refuse water
+  and steep ground with `on_water`, `bridge_shape`, `bridge_too_long` and `too_steep`.
 - **Determinism.** Randomness comes from seeded RNG streams kept in the state (`src/core/rng.ts`). The same
   seed and the same commands always give the same city. Tests check this with state hashes
   (`src/core/hash.ts`, `src/core/determinism.test.ts`).
@@ -57,6 +63,13 @@ The map is drawn in chunks: ground, roads, buildings and waste. A chunk is rebui
 change. Buildings and decor are generated from the seed as mesh data in `procgen` and turned into Babylon
 meshes in `render`. Overlays, previews, map colours and the status markers must stay readable under
 protanopia, deuteranopia and tritanopia simulation (`src/render/color-vision.ts`).
+
+Everything stands on the terrain through one height sampler (`src/render/terrain/height-sampler.ts`, built once per
+map): a tile is drawn as four triangles around its centre, a corner is the average of the tiles around it, and shore
+corners sit at the water level. Ground and road geometry is draped onto it (`terrain/drape.ts`), water is a plane in the
+ground chunk over water tiles only, bridges carry their deck straight between the two banks (`terrain/bridges.ts`), and
+buildings stand on a level plinth. Picking marches the view ray over the height field (`render/picking.ts`); the camera
+keeps its target on the ground. A flat map takes the plain code paths.
 
 States that change no tile are drawn without rebuilding the city: status pins and the blackout badges
 are thin instances (`render/facility-markers.ts`, rules in `facility-status.ts`), and smoke, sparks, bursts

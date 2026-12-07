@@ -14,7 +14,8 @@
 // building would serve now; the home and shop lots a park would lift. Kept in the controller's memo per
 // anchor and moment (the service allocation of the moment once for every anchor).
 
-import { PLACEABLE_KINDS, placeableSpec } from '../../core/config/civic.ts';
+import { PLACEABLE_KINDS } from '../../core/config/civic.ts';
+import { placementLayout } from '../../core/rules/cmd-place.ts';
 import type { Command, CommandOf } from '../../core/rules/commands.ts';
 import { parkSums, workingParks } from '../../core/sim/parks.ts';
 import { placementEffect, serviceBase, type EffectContext, type PlacementEffect } from '../../core/sim/placement-effects.ts';
@@ -45,7 +46,8 @@ function placeTool(id: ToolId, kind: PlaceableKind): Tool {
     build: true,
     frame: 'none',
     target(state, g) {
-      const { w, h } = placeableSpec(kind);
+      // A beach turns to the water (P5-01, AP-58): its outline follows the layout the core will place.
+      const { w, h } = placementLayout(state, kind, g.end.x, g.end.y);
       const rect = { x: g.end.x, y: g.end.y, w, h };
       // Shift asks to replace what is in the way; without it the command is the plain one.
       const cmd: Command = g.shift
@@ -58,7 +60,7 @@ function placeTool(id: ToolId, kind: PlaceableKind): Tool {
     inform(state, target, result, memo) {
       const { cmd } = target;
       if (cmd.type !== 'placeBuilding') return null;
-      const { w, h } = placeableSpec(cmd.kind);
+      const { w, h } = placementLayout(state, cmd.kind, cmd.x, cmd.y);
       if (!onMap(state, cmd.x, cmd.y, w, h)) return null;
       const outlook = placementOutlook(state, cmd.kind, cmd.x, cmd.y);
       // Only for a placement that would happen (also when just the money is short), like the warnings.

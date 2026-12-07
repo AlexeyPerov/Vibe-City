@@ -15,13 +15,13 @@ import { RoadType, ZONE_KEYS, type PlaceableKind } from '../types.ts';
 import { idx } from '../world/world.ts';
 import { demolitionCost } from './cmd-bulldoze.ts';
 import type { Command } from './commands.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding } from './test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, shoreFor } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
 import { applyDepartmentFunding } from './cmd-finance.ts';
 
 const M = BALANCE.money;
 // The proto-3 catalog and the proto-4 water treatment plant (P4-00, `BALANCE.treatment`).
-const CATALOG_TABLES = [...Object.values(BALANCE.catalog), BALANCE.treatment] as Readonly<Record<string, { cost: number; upkeep: number; demolish: number }>>[];
+const CATALOG_TABLES = [...Object.values(BALANCE.catalog), BALANCE.treatment, { beach: BALANCE.beach }] as Readonly<Record<string, { cost: number; upkeep: number; demolish: number }>>[];
 
 /** Preview, then apply: the preview's cost, the money that left and the capital outflow booked must agree. */
 function charged(state: GameState, cmd: Command): number {
@@ -220,6 +220,7 @@ describe('the catalog (GAME_DESIGN proto-3 §2): price, upkeep and demolition of
   it.each(PLACEABLE_KINDS)('%s: placing and demolishing charge what the preview says; its line grows by its upkeep', (kind) => {
     const spec = placeableSpec(kind);
     const state = blankGame();
+    shoreFor(state, kind, 10, 10);
     const before = operatingExpenses(state);
     expect(charged(state, { type: 'placeBuilding', kind, x: 10, y: 10 })).toBe(spec.cost);
     // Upkeep at 100 % funding is the catalog's, under construction or not, on its own line.

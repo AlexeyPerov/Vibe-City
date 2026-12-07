@@ -24,6 +24,8 @@ import type { PreviewTiles } from '../game/tools/preview-model.ts';
 import { overlayMaterial } from './materials.ts';
 import type { TilePattern } from './overlay-modes.ts';
 import { TilePatternPlugin } from './tile-pattern-plugin.ts';
+import { piecesOver, sceneTerrainOf } from './terrain/helper-quads.ts';
+import type { TerrainSampler } from './terrain/height-sampler.ts';
 
 /** Above the grid (0.012); the outline sits just above the hover frame (0.02). */
 const TILE_Y = 0.016;
@@ -127,8 +129,11 @@ class QuadLayer {
     this.#count = 0;
   }
 
-  /** Adds a quad covering `[x, x + w] × [z, z + d]` at height `y`. */
-  push(x: number, y: number, z: number, w: number, d: number): void {
+  /**
+   * Adds a quad covering `[x, x + w] × [z, z + d]` at height `y`, rising `dx` over its width and `dz` over its depth
+   * (a piece laid on the terrain).
+   */
+  push(x: number, y: number, z: number, w: number, d: number, dx = 0, dz = 0): void {
     if ((this.#count + 1) * 16 > this.#matrices.length) {
       const grown = new Float32Array(this.#matrices.length * 2);
       grown.set(this.#matrices);
@@ -140,7 +145,9 @@ class QuadLayer {
     const o = this.#count * 16;
     m.fill(0, o, o + 16);
     m[o] = w;
+    m[o + 1] = dx;
     m[o + 5] = 1;
+    m[o + 9] = dz;
     m[o + 10] = d;
     m[o + 12] = x;
     m[o + 13] = y;
@@ -181,8 +188,12 @@ export class ToolPreviews {
   readonly #harm: readonly QuadLayer[];
   #tiles: PreviewTiles | null = null;
   #outlineWidth = 0.08;
+  readonly #scene: Scene;
+  /** The terrain of the preview being drawn (P5-01), `null` on a flat map. */
+  #terrain: TerrainSampler | null = null;
 
   constructor(scene: Scene) {
+    this.#scene = scene;
     this.#ok = new QuadLayer(scene, 'ok', COLORS.ok);
     this.#warn = new QuadLayer(scene, 'warn', COLORS.warn);
     this.#demolish = new QuadLayer(scene, 'demolish', COLORS.demolish, ON_TOP);
@@ -220,6 +231,7 @@ export class ToolPreviews {
   /** Draws a preview; `null` clears it. */
   show(tiles: PreviewTiles | null): void {
     this.#tiles = tiles;
+    this.#terrain = sceneTerrainOf(this.#scene);
     this.#fillTiles(this.#ok, tiles?.ok ?? [], tiles?.width ?? 1);
     this.#fillTiles(this.#warn, tiles?.warn ?? [], tiles?.width ?? 1);
     this.#fillTiles(this.#demolish, tiles?.demolish ?? [], tiles?.width ?? 1);
@@ -247,6 +259,18 @@ export class ToolPreviews {
     for (const layer of this.#harm) layer.dispose();
   }
 
+  /** Adds a quad at height `y` over the ground: as it is on a flat map, cut by tiles and laid on the terrain else. */
+  #put(layer: QuadLayer, x: number, y: number, z: number, w: number, d: number): void {
+    const terrain = this.#terrain;
+    if (!terrain) {
+      layer.push(x, y, z, w, d);
+      return;
+    }
+    for (const { x0, z0, x1, z1, h } of piecesOver(terrain, x, z, x + w, z + d)) {
+      layer.push(x0, y + h[0], z0, x1 - x0, z1 - z0, h[1] - h[0], h[3] - h[0]);
+    }
+  }
+
   /** One quad per tile, `inset` in from its edges (whole tiles for the footprint, so its bands read as one area). */
   #fillTiles(layer: QuadLayer, tiles: readonly number[], width: number, inset = TILE_INSET, height = TILE_Y): void {
     const size = 1 - 2 * inset;
@@ -254,7 +278,7 @@ export class ToolPreviews {
     for (const i of tiles) {
       const x = i % width;
       const y = (i - x) / width;
-      layer.push(x + inset, height, y + inset, size, size);
+      this.#put(layer, x + inset, height, y + inset, size, size);
     }
     layer.commit();
   }
@@ -269,10 +293,10 @@ export class ToolPreviews {
       if (!rect) continue;
       const t = Math.min(this.#outlineWidth, rect.w / 4, rect.h / 4);
       const { x, y, w, h } = rect;
-      layer.push(x, OUTLINE_Y, y, w, t); // near edge
-      layer.push(x, OUTLINE_Y, y + h - t, w, t); // far edge
-      layer.push(x, OUTLINE_Y, y + t, t, h - 2 * t); // left edge
-      layer.push(x + w - t, OUTLINE_Y, y + t, t, h - 2 * t); // right edge
+      this.#put(layer, x, OUTLINE_Y, y, w, t); // near edge
+      this.#put(layer, x, OUTLINE_Y, y + h - t, w, t); // far edge
+      this.#put(layer, x, OUTLINE_Y, y + t, t, h - 2 * t); // left edge
+      this.#put(layer, x + w - t, OUTLINE_Y, y + t, t, h - 2 * t); // right edge
     }
     layer.commit();
     this.#fillDemolishFrame();
@@ -292,10 +316,10 @@ export class ToolPreviews {
       for (const i of list) {
         const x = i % width;
         const y = (i - x) / width;
-        if (y === 0 || !set.has(i - width)) layer.push(x, OUTLINE_Y, y, 1, t); // near edge
-        if (!set.has(i + width)) layer.push(x, OUTLINE_Y, y + 1 - t, 1, t); // far edge
-        if (x === 0 || !set.has(i - 1)) layer.push(x, OUTLINE_Y, y, t, 1); // left edge
-        if (x === width - 1 || !set.has(i + 1)) layer.push(x + 1 - t, OUTLINE_Y, y, t, 1); // right edge
+        if (y === 0 || !set.has(i - width)) this.#put(layer, x, OUTLINE_Y, y, 1, t); // near edge
+        if (!set.has(i + width)) this.#put(layer, x, OUTLINE_Y, y + 1 - t, 1, t); // far edge
+        if (x === 0 || !set.has(i - 1)) this.#put(layer, x, OUTLINE_Y, y, t, 1); // left edge
+        if (x === width - 1 || !set.has(i + 1)) this.#put(layer, x + 1 - t, OUTLINE_Y, y, t, 1); // right edge
       }
     }
     layer.commit();
@@ -312,12 +336,12 @@ export class ToolPreviews {
       const { x, y, w, h } = rect;
       const gap = (1 - AREA_DASH) / 2;
       for (let k = 0; k < w; k++) {
-        layer.push(x + k + gap, TILE_Y, y, AREA_DASH, t);
-        layer.push(x + k + gap, TILE_Y, y + h - t, AREA_DASH, t);
+        this.#put(layer, x + k + gap, TILE_Y, y, AREA_DASH, t);
+        this.#put(layer, x + k + gap, TILE_Y, y + h - t, AREA_DASH, t);
       }
       for (let k = 0; k < h; k++) {
-        layer.push(x, TILE_Y, y + k + gap, t, AREA_DASH);
-        layer.push(x + w - t, TILE_Y, y + k + gap, t, AREA_DASH);
+        this.#put(layer, x, TILE_Y, y + k + gap, t, AREA_DASH);
+        this.#put(layer, x + w - t, TILE_Y, y + k + gap, t, AREA_DASH);
       }
     }
     layer.commit();

@@ -17,6 +17,8 @@ import type { MeshData, Rgb } from '../procgen/mesh-data.ts';
 import { desaturate, hex, mix, shade } from '../procgen/palette.ts';
 import { GRASS, GRASS_DRY, GRASS_LUSH, roadPieceMesh } from './chunks/ground.ts';
 import { highwayPieceFor } from './chunks/road-pieces.ts';
+import type { TerrainSampler } from './terrain/height-sampler.ts';
+import { heightTint, waterColor } from './chunks/ground-terrain.ts';
 
 /** Colour of the far distance: the land fades into it and the scene is cleared with it. */
 export const HAZE: Rgb = hex(0xc6d5d9);
@@ -95,13 +97,37 @@ export function landColor(seed: number, x: number, z: number, d: number, fade: n
 }
 
 /** Grid lines along one axis: fine near the map, coarse far out, the rim lines, the map edges. */
-function axisLines(size: number, margin: number, step: number): number[] {
+function axisLines(size: number, margin: number, step: number, everyTileNear = false): number[] {
   const lines = new Set<number>([-RIM, size + RIM]);
   for (let v = -margin; v <= size + margin; v += step) {
     const fine = v >= -FINE_BAND && v <= size + FINE_BAND;
     if (fine || (v + margin) % (step * 4) === 0) lines.add(v);
   }
+  // On terrain the land must meet every tile corner along the edge, and follow the heights near it.
+  if (everyTileNear) for (let v = -TERRAIN_BAND; v <= size + TERRAIN_BAND; v++) lines.add(v);
   return [...lines].sort((a, b) => a - b);
+}
+
+/** On terrain, the land within this many tiles of the map gets a line on every tile. */
+const TERRAIN_BAND = 8;
+
+/** Point of the map's edge nearest to (x, z): where the land outside takes its height from. */
+function edgePoint(terrain: TerrainSampler, x: number, z: number): [number, number] {
+  return [Math.min(terrain.width, Math.max(0, x)), Math.min(terrain.height, Math.max(0, z))];
+}
+
+/** Whether the map's edge tile nearest to (x, z) is water: the water goes on outside. */
+function outsideWater(terrain: TerrainSampler, x: number, z: number): boolean {
+  return terrain.hasWater && terrain.isWater(Math.floor(x), Math.floor(z));
+}
+
+/** Lifts every vertex of a backdrop mesh outside the map to the height of the map's edge nearest to it (P5-01). */
+export function liftOutside(mesh: MeshData, terrain: TerrainSampler): void {
+  const p = mesh.positions;
+  for (let k = 0; k < p.length; k += 3) {
+    const [ex, ez] = edgePoint(terrain, p[k]!, p[k + 2]!);
+    p[k + 1] = p[k + 1]! + terrain.surfaceY(ex, ez);
+  }
 }
 
 interface Highway {
@@ -131,12 +157,12 @@ export function highwayExits(world: World): Highway[] {
 }
 
 /** The meadow: a shared-vertex grid (smooth colour fade) with the cells over the map left out. */
-export function buildLand(world: World, seed: number): MeshData {
+export function buildLand(world: World, seed: number, terrain: TerrainSampler | null = null): MeshData {
   const { width, height } = world;
   const margin = backdropMargin(width, height);
   const fade = hazeDistance(width, height);
-  const xs = axisLines(width, margin, gridStep(width, height));
-  const zs = axisLines(height, margin, gridStep(width, height));
+  const xs = axisLines(width, margin, gridStep(width, height), terrain !== null);
+  const zs = axisLines(height, margin, gridStep(width, height), terrain !== null);
   const nx = xs.length;
   const nz = zs.length;
   const cells: number[] = [];
@@ -154,7 +180,8 @@ export function buildLand(world: World, seed: number): MeshData {
     for (let i = 0; i < nx; i++, v++) {
       const x = xs[i]!;
       const z = zs[j]!;
-      const c = landColor(seed, x, z, distanceOutside(width, height, x, z), fade);
+      const d = distanceOutside(width, height, x, z);
+      const c = terrain ? terrainLandColor(terrain, seed, x, z, d, fade) : landColor(seed, x, z, d, fade);
       positions[v * 3] = x;
       positions[v * 3 + 1] = LAND_Y;
       positions[v * 3 + 2] = z;
@@ -173,6 +200,15 @@ export function buildLand(world: World, seed: number): MeshData {
 }
 
 /** Highway pieces from each map exit outwards until they have faded into the haze completely. */
+/** Colour of the land outside a map with terrain: water past a water edge, the land tinted by its height else. */
+function terrainLandColor(terrain: TerrainSampler, seed: number, x: number, z: number, d: number, fade: number): Rgb {
+  if (outsideWater(terrain, x, z)) return mix(shade(waterColor(4), d < RIM ? RIM_SHADE + ((1 - RIM_SHADE) * d) / RIM : 1), HAZE, hazeAmount(d, fade));
+  const [ex, ez] = edgePoint(terrain, x, z);
+  const land = landColor(seed, x, z, d, fade);
+  const tinted = heightTint(land, terrain.surfaceY(ex, ez), terrain);
+  return mix(tinted, land, hazeAmount(d, fade));
+}
+
 export function buildOutsideHighway(world: World): MeshData {
   const { width, height } = world;
   const fade = hazeDistance(width, height);

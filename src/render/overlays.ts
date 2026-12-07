@@ -39,6 +39,7 @@ import type { Unsubscribe } from '../game/session.ts';
 import type { ChunkSource } from './chunks/chunk-manager.ts';
 import { dimmedOver, isDataMode, nextOverlayMode, overlayTileColor, SCENE_DIM, UNDERGROUND_DIM, type OverlayKind, type OverlayMode } from './overlay-modes.ts';
 import { TILE_PATTERN_KIND, TilePatternPlugin } from './tile-pattern-plugin.ts';
+import { terrainOf, type TerrainSampler } from './terrain/height-sampler.ts';
 
 /** Height of the overlay quads: above every ground detail (highway divider 0.014, helpers ≤ 0.024). */
 export const OVERLAY_Y = 0.03;
@@ -143,16 +144,31 @@ function overlayMaterial(scene: Scene, name: string): StandardMaterial {
   return m;
 }
 
-/** Flat quads of a block's tiles at `OVERLAY_Y`, wound like D-25 (front face up). */
-function blockGeometry(rect: Slot['rect']): VertexData {
+/**
+ * Corner positions of a block's tile quads, `OVERLAY_Y` over the ground or the water (P5-01: the quads lie on the
+ * terrain; drawn without a depth test, they need not follow every crease of it).
+ */
+export function blockPositions(rect: TileRect, terrain: TerrainSampler | null): Float32Array {
+  const positions = new Float32Array(rect.w * rect.h * 12);
+  const top = (x: number, z: number): number => OVERLAY_Y + (terrain && !terrain.flat ? terrain.surfaceY(x, z) : 0);
+  let t = 0;
+  for (let y = rect.y; y < rect.y + rect.h; y++) {
+    for (let x = rect.x; x < rect.x + rect.w; x++, t++) {
+      positions.set([x, top(x, y), y, x + 1, top(x + 1, y), y, x + 1, top(x + 1, y + 1), y + 1, x, top(x, y + 1), y + 1], t * 12);
+    }
+  }
+  return positions;
+}
+
+/** Quads of a block's tiles on the terrain, wound like D-25 (front face up). */
+function blockGeometry(rect: Slot['rect'], terrain: TerrainSampler | null): VertexData {
   const n = rect.w * rect.h;
-  const positions = new Float32Array(n * 12);
+  const positions = blockPositions(rect, terrain);
   const normals = new Float32Array(n * 12);
   const indices = new Uint32Array(n * 6);
   let t = 0;
   for (let y = rect.y; y < rect.y + rect.h; y++) {
     for (let x = rect.x; x < rect.x + rect.w; x++, t++) {
-      positions.set([x, OVERLAY_Y, y, x + 1, OVERLAY_Y, y, x + 1, OVERLAY_Y, y + 1, x, OVERLAY_Y, y + 1], t * 12);
       for (let k = 0; k < 4; k++) normals[t * 12 + k * 3 + 1] = 1;
       const v = t * 4;
       indices.set([v, v + 1, v + 2, v, v + 2, v + 3], t * 6);
@@ -180,6 +196,7 @@ export class OverlayLayer {
   #slots: Slot[] = [];
   #columns = 0;
   #rows = 0;
+  #terrain: TerrainSampler | null = null;
   #mode: OverlayMode = 'none';
   #view: MapView = 'coverage';
   #all = true;
@@ -403,12 +420,22 @@ export class OverlayLayer {
     if (patterned > 0 || had > 0) slot.mesh.updateVerticesData(TILE_PATTERN_KIND, patterns, false, false);
   }
 
-  /** One mesh per block of the current map; a map of another size gets new ones. */
+  /** One mesh per block of the current map; a map of another size gets new ones, another terrain new heights. */
   #ensureMeshes(): void {
     const world = this.#session.state.world;
     const columns = blockColumns(world);
     const rows = blockRows(world);
-    if (columns === this.#columns && rows === this.#rows && this.#slots.length > 0) return;
+    const terrain = terrainOf(this.#session.state);
+    if (columns === this.#columns && rows === this.#rows && this.#slots.length > 0) {
+      if (terrain === this.#terrain) return;
+      this.#terrain = terrain;
+      for (const slot of this.#slots) {
+        slot.mesh.updateVerticesData(VertexBuffer.PositionKind, blockPositions(slot.rect, terrain), false, false);
+        slot.mesh.refreshBoundingInfo();
+      }
+      return;
+    }
+    this.#terrain = terrain;
     this.#disposeMeshes();
     this.#columns = columns;
     this.#rows = rows;
@@ -416,7 +443,7 @@ export class OverlayLayer {
     for (let id = 0; id < columns * rows; id++) {
       const rect = blockRect(world, id);
       const mesh = new Mesh(`${this.#name}-${id}`, this.#scene);
-      const vd = blockGeometry(rect);
+      const vd = blockGeometry(rect, terrain);
       vd.applyToMesh(mesh, true);
       const patterns = new Float32Array(rect.w * rect.h * 4);
       mesh.setVerticesData(TILE_PATTERN_KIND, patterns, true, 1);

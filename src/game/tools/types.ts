@@ -98,7 +98,9 @@ export type PreviewInfo =
   | { type: 'landfill'; outlook: LandfillOutlook; harm: DesirabilityHarm | null }
   | { type: 'line'; outlook: LineOutlook }
   | { type: 'pipe'; outlook: PipeOutlook }
-  | { type: 'density'; change: DensityChange };
+  | { type: 'density'; change: DensityChange }
+  /** P5-01: the new road tiles over water (a bridge, AP-45) and what they cost of the price. */
+  | { type: 'road'; bridgeTiles: number; bridgeCost: number };
 
 /**
  * Results a tool may keep while the city stays at one moment (P2-D55): the controller hands the same memo

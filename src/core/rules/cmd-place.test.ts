@@ -10,7 +10,7 @@ import { idx } from '../world/world.ts';
 import { demolitionCost } from './cmd-bulldoze.ts';
 import { placementClearance } from './cmd-place.ts';
 import { PLANNED_PLACEMENTS, type Command } from './commands.ts';
-import { blankGame, changedTiles, HIGHWAY_ROW, run, snapshotBase, stampBuilding, stampPlaceable } from './test-helpers.ts';
+import { blankGame, changedTiles, HIGHWAY_ROW, run, snapshotBase, stampBuilding, stampPlaceable, shoreFor } from './test-helpers.ts';
 import { validateCommand } from './validate.ts';
 
 const PLANT = placeableSpec(DEFAULT_POWER_KIND);
@@ -160,6 +160,7 @@ describe('placeBuilding', () => {
     const state = blankGame({ funds: 100_000 });
     expect(Object.keys(PLANNED_PLACEMENTS)).toEqual([]);
     for (const kind of CIVIC_KINDS) {
+      shoreFor(state, kind, 10, 10);
       const result = validateCommand(state, { type: 'placeBuilding', kind, x: 10, y: 10 });
       expect(result.ok, kind).toBe(true);
     }

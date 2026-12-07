@@ -54,6 +54,8 @@ export interface Effect {
   /** Start time, ms (same clock as `update`). */
   start: number;
   seed: number;
+  /** Height of the ground the effect rises from (P5-01: the building's base on terrain); 0 when omitted. */
+  base?: number;
 }
 
 export interface Puff {
@@ -103,6 +105,8 @@ export interface GrowthEffectsOptions {
   footprintOf?: (id: number) => TileRect | undefined;
   /** Clock of `spawn` from the feeds; `update(now)` must use the same one. */
   now?: () => number;
+  /** Height of the ground under a footprint (the building's base on terrain, P5-01); 0 without one. */
+  baseOf?: (rect: TileRect) => number;
 }
 
 export class GrowthEffects {
@@ -110,6 +114,7 @@ export class GrowthEffects {
   readonly #effects: Effect[] = [];
   readonly #session: EffectSource;
   readonly #footprintOf: (id: number) => TileRect | undefined;
+  readonly #baseOf: (rect: TileRect) => number;
   readonly #now: () => number;
   readonly #unsubscribe: Unsubscribe[];
   #seq = 0;
@@ -118,6 +123,7 @@ export class GrowthEffects {
   constructor(scene: Scene, session: EffectSource, options: GrowthEffectsOptions = {}) {
     this.#session = session;
     this.#footprintOf = options.footprintOf ?? (() => undefined);
+    this.#baseOf = options.baseOf ?? (() => 0);
     this.#now = options.now ?? (() => performance.now());
     this.#discs = new DiscBatch(scene, 'growth-fx', MAX_EFFECTS * MAX_PUFFS);
     this.#unsubscribe = [session.onChange((c) => this.#onChange(c)), session.onEvents((e) => this.#onEvents(e))];
@@ -141,7 +147,8 @@ export class GrowthEffects {
   /** Starts an effect over a footprint at `now` (default: the clock). */
   spawn(kind: EffectKind, rect: TileRect, now = this.#now()): void {
     if (this.#effects.length >= MAX_EFFECTS) this.#effects.shift();
-    this.#effects.push({ kind, rect: { x: rect.x, y: rect.y, w: rect.w, h: rect.h }, start: now, seed: this.#seq++ });
+    const foot = { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
+    this.#effects.push({ kind, rect: foot, start: now, seed: this.#seq++, base: this.#baseOf(foot) });
     this.#spawned++;
   }
 
@@ -156,7 +163,7 @@ export class GrowthEffects {
       const t = Math.min(1, Math.max(0, (now - e.start) / style.durationMs));
       const count = puffCount(e);
       for (let j = 0; j < count; j++) {
-        this.#writePuff(n, puffAt(e, j, t), style.color);
+        this.#writePuff(n, puffAt(e, j, t), style.color, e.base ?? 0);
         n++;
       }
     }
@@ -173,8 +180,8 @@ export class GrowthEffects {
     this.#discs.dispose();
   }
 
-  #writePuff(slot: number, p: Puff, color: Rgb): void {
-    this.#discs.write(slot, p.x, p.y, p.z, p.radius, color[0], color[1], color[2], p.alpha);
+  #writePuff(slot: number, p: Puff, color: Rgb, base: number): void {
+    this.#discs.write(slot, p.x, p.y + base, p.z, p.radius, color[0], color[1], color[2], p.alpha);
   }
 
   #onChange(change: WorldChange): void {

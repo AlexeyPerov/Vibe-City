@@ -3,7 +3,7 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import type { NotificationSeverity } from '../../core/events.ts';
 import type { IssueCode } from '../../core/rules/commands.ts';
-import type { BuildingKind, BuildingState, StageKey, ZoneDensity, ZoneKey } from '../../core/types.ts';
+import type { BuildingKind, BuildingState, MapPreset, StageKey, ZoneDensity, ZoneKey } from '../../core/types.ts';
 import type { ToolId } from '../../game/tools/types.ts';
 import type { SaveErrorCode } from '../../persistence/errors.ts';
 import { formatAmount, formatCount, formatMoney, formatMoneyRate } from '../format.ts';
@@ -103,6 +103,11 @@ const issues: Record<IssueCode, string> = {
   ordinance_requires: 'This ordinance needs a building the city does not have yet',
   ordinance_in_force: 'This ordinance is already in force',
   ordinance_not_in_force: 'This ordinance is not in force',
+  on_water: 'On water: this needs land',
+  bridge_shape: 'A bridge runs straight across the water, with land at both ends',
+  bridge_too_long: `A bridge spans at most ${BALANCE.terrain.bridge.maxLength} tiles of water`,
+  too_steep: `Too steep: roads climb at most ${BALANCE.terrain.slope.road} m a tile, zones need slopes of ${BALANCE.terrain.slope.zone} m or less, buildings ${BALANCE.terrain.slope.place} m or less across`,
+  beach_no_water: 'A beach goes on the shore: one long side must face the water',
   undo_expired: 'Too late: the month it was built in has ended',
   undo_changed: 'It has changed since: bulldozed, rezoned or built over',
   undo_built: 'A building has appeared there since',
@@ -466,6 +471,16 @@ export const en = {
     size: 'Map size',
     sizeLabel: (n: number): string => `${n} × ${n}`,
     sizeHints: { 32: 'Small', 64: 'Standard', 128: 'Large' } as const,
+    terrain: 'Terrain',
+    presets: {
+      flat: { name: 'Flat', hint: 'Level land, no water' },
+      hills: { name: 'Hills', hint: 'Rolling hills, no water' },
+      coast: { name: 'Coast', hint: 'Sea along one edge' },
+      river: { name: 'River', hint: 'A river across the highway' },
+      lakes: { name: 'Lakes', hint: 'Hills with lakes' },
+    } as const satisfies Record<MapPreset, { name: string; hint: string }>,
+    previewLabel: 'Map preview',
+    previewCaption: 'The map this seed makes. The land stays as it is: no terraforming.',
     create: 'Create city',
     cancel: 'Cancel',
     invalidName: `Use 1–${BALANCE.city.nameMaxLength} characters`,

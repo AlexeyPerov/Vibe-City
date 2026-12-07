@@ -14,6 +14,7 @@ import type { World } from '../world/world.ts';
 import { markTileDirty } from '../world/chunks.ts';
 import { setZone } from '../world/density.ts';
 import { landfillStoredAt } from '../world/waste-store.ts';
+import { isWaterTile } from '../world/terrain.ts';
 import { forEachInRect } from '../world/world.ts';
 import { afterMapEdit } from './after-edit.ts';
 import { checkRect, IssueList, mapResult } from './area.ts';
@@ -74,7 +75,7 @@ export function landfillBlockTiles(world: World, tiles: readonly TileIndex[]): {
 /**
  * Zones empty land as landfill at `money.landfill.zoneCost` a tile: grass, trees (cleared for free:
  * nothing grows there) and R/C/I zoning without a building (rezoned, like `zone`). Skipped: roads and
- * the highway (`on_road`), buildings (`occupied`), tiles already landfill (`same_zone`, free), and tiles that
+ * the highway (`on_road`), water (`on_water`, proto-5 §1), buildings (`occupied`), tiles already landfill (`same_zone`, free), and tiles that
  * would not be in a block of at least 2×2 landfill tiles (`landfill_block`, P3-09).
  */
 export const zoneLandfill: CommandHandler<CommandOf<'zoneLandfill'>> = {
@@ -86,6 +87,7 @@ export const zoneLandfill: CommandHandler<CommandOf<'zoneLandfill'>> = {
     const affected: TileIndex[] = [];
     forEachInRect(world, area.rect, (i) => {
       if (world.road[i] !== RoadType.None) issues.tile('on_road', i);
+      else if (isWaterTile(state, i)) issues.tile('on_water', i);
       else if (world.zone[i] === ZoneType.Landfill) issues.tile('same_zone', i);
       else if (world.building[i] !== 0) issues.tile('occupied', i);
       else affected.push(i);

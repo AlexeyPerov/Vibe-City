@@ -11,7 +11,7 @@ import { waterField } from './sim/water-grid.ts';
 import { isTaxRate } from './sim/taxes.ts';
 import type { GameState } from './state.ts';
 import { fundingMax, isFundingLevel } from './state.ts';
-import { DEPARTMENTS, isDeveloperType, isMapPreset, isOrdinanceId, isZoneKey, RUIN_CAUSES, STRIKE_DEPARTMENTS, ZONE_KEYS } from './types.ts';
+import { DEPARTMENTS, isDeveloperType, isMapPreset, isOrdinanceId, isZoneKey, RUIN_CAUSES, STRIKE_DEPARTMENTS, ZONE_KEYS, ZoneType } from './types.ts';
 import { buildingFieldsIssue, type Building } from './world/buildings.ts';
 import { zoneLayersIssue } from './world/density.ts';
 import { wasteStoreIssue } from './world/waste-store.ts';
@@ -64,7 +64,9 @@ export function buildingIssue(b: Building): string | null {
     if (!isDeveloperType(b.developer) || BALANCE.developers.types[b.developer].zone !== b.kind) return `developer: a ${b.kind} building has a developer type of its zone`;
   } else {
     const s = placeableSpec(b.kind);
-    if (b.w !== s.w || b.h !== s.h) return `a ${b.kind} is ${s.w}×${s.h}`;
+    // A beach may be turned to face water west or east (P5-01, AP-58).
+    const turned = b.kind === 'beach' && b.w === s.h && b.h === s.w;
+    if ((b.w !== s.w || b.h !== s.h) && !turned) return `a ${b.kind} is ${s.w}×${s.h}`;
     if (b.stage !== 1) return `a ${b.kind} has stage 1`;
     if (b.developer !== 'none') return `developer: a ${b.kind} has none`;
   }
@@ -212,9 +214,26 @@ export function mapTerrainIssue(state: GameState): string | null {
   return null;
 }
 
+/**
+ * Water holds no zone (a landfill included) and no building (proto-5 §1, P5-01): a road on water is a bridge, and power
+ * lines and pipes may cross it (DECISIONS P5-D06).
+ */
+export function waterTilesIssue(state: GameState): string | null {
+  const { world } = state;
+  const level = state.map.waterLevel;
+  for (let i = 0; i < world.elevation.length; i++) {
+    if ((world.elevation[i] ?? 0) >= level) continue;
+    if (world.zone[i] !== ZoneType.None) return `zone: tile ${i} is water and holds no zone`;
+    if (world.building[i] !== 0) return `building: tile ${i} is water and holds no building`;
+  }
+  return null;
+}
+
 export function stateIssue(state: GameState): string | null {
   const terrain = mapTerrainIssue(state);
   if (terrain) return `state.map.${terrain}`;
+  const wet = waterTilesIssue(state);
+  if (wet) return `state.world.layers.${wet}`;
   const world = zoneLayersIssue(state.world);
   if (world) return `state.world.layers.${world}`;
   const networks = networkLayersIssue(state.world);

@@ -12,7 +12,8 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import type { World } from '../core/world/world.ts';
 import type { MeshData } from '../procgen/mesh-data.ts';
-import { buildLand, buildOutsideHighway, concat } from './backdrop.ts';
+import { buildLand, buildOutsideHighway, concat, liftOutside } from './backdrop.ts';
+import type { TerrainSampler } from './terrain/height-sampler.ts';
 import { buildOutsideForest } from './backdrop-forest.ts';
 import { unlitVertexColorMaterial } from './materials.ts';
 import { toMesh } from './mesh-convert.ts';
@@ -28,10 +29,21 @@ export interface Backdrop {
   forest: MeshData[];
 }
 
-/** The land around the map, the highway run on to the horizon and the trees. */
-export function buildBackdrop(world: World, seed: number): Backdrop {
-  const forest = buildOutsideForest(world, seed);
-  return { ground: concat([buildLand(world, seed), buildOutsideHighway(world), forest.shadows]), forest: forest.trees.filter((m) => m.indices.length > 0) };
+/**
+ * The land around the map, the highway run on to the horizon and the trees. On terrain (P5-01) the land goes on at
+ * the height of the map's edge straight out from it (and so does the water: the sea of a coast, a river), and no
+ * tree stands where the edge is water.
+ */
+export function buildBackdrop(world: World, seed: number, terrain: TerrainSampler | null = null): Backdrop {
+  const t = terrain && !terrain.flat ? terrain : null;
+  const forest = buildOutsideForest(world, seed, t);
+  const ground = concat([buildLand(world, seed, t), buildOutsideHighway(world), forest.shadows]);
+  const trees = forest.trees.filter((m) => m.indices.length > 0);
+  if (t) {
+    liftOutside(ground, t);
+    for (const m of trees) liftOutside(m, t);
+  }
+  return { ground, forest: trees };
 }
 
 /** Tallest outside tree (spruce at +15 %), for the visibility test. */
@@ -71,10 +83,10 @@ export class BackdropLayer {
   #ground: Mesh | null = null;
   #forest: ForestSide[] = [];
 
-  constructor(scene: Scene, material: Material, world: World, seed: number) {
+  constructor(scene: Scene, material: Material, world: World, seed: number, terrain: TerrainSampler | null = null) {
     this.#scene = scene;
     this.#material = material;
-    this.rebuild(world, seed);
+    this.rebuild(world, seed, terrain);
   }
 
   /** Forest sides drawn now (tests, debugging). */
@@ -82,9 +94,9 @@ export class BackdropLayer {
     return this.#forest.filter((f) => f.mesh.isEnabled()).length;
   }
 
-  rebuild(world: World, seed: number): void {
+  rebuild(world: World, seed: number, terrain: TerrainSampler | null = null): void {
     this.#dispose();
-    const { ground, forest } = buildBackdrop(world, seed);
+    const { ground, forest } = buildBackdrop(world, seed, terrain);
     this.#ground = this.#static(toMesh('backdrop', ground, this.#scene), unlitVertexColorMaterial(this.#scene));
     this.#forest = forest.map((trees, k) => {
       const mesh = this.#static(toMesh(`backdrop-forest-${k}`, trees, this.#scene), this.#material);

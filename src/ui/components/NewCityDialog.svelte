@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { BALANCE } from '../../core/config/balance.ts';
-  import type { MapSize } from '../../core/types.ts';
+  import { MAP_PRESETS, type MapPreset, type MapSize } from '../../core/types.ts';
   import { KeepError, type KeepPlan } from '../../game/saves.ts';
   import { randomSeed } from '../../game/ui-bridge.ts';
   import { isSaveError } from '../../persistence/errors.ts';
   import { en } from '../i18n/en.ts';
+  import { drawTerrainPreview } from '../terrain-preview.ts';
   import { getHud } from '../session-context.ts';
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
@@ -41,18 +42,25 @@
   let size: MapSize = $state(BALANCE.map.defaultSize);
   /** Local fires (GAME_DESIGN proto-2 §3.4): on by default; the city keeps the choice in its options. */
   let localFires = $state(true);
+  /** Terrain (proto-5 §1, answer В3 «а»): flat by default, as the maps before terrain. */
+  let preset: MapPreset = $state('flat');
 
   const trimmed = $derived(name.trim());
   const nameOk = $derived(trimmed.length > 0 && trimmed.length <= BALANCE.city.nameMaxLength);
   const seed = $derived(/^\d{1,10}$/.test(seedText.trim()) ? Number(seedText.trim()) : Number.NaN);
   const seedOk = $derived(Number.isInteger(seed) && seed >= 0 && seed <= MAX_SEED);
 
+  /** The preview is the real generator's map: the attachment redraws it when the seed, size or terrain changes. */
+  function drawPreview(canvas: HTMLCanvasElement): void {
+    if (seedOk) drawTerrainPreview(canvas, seed, size, preset);
+  }
+
   async function create(event: SubmitEvent) {
     event.preventDefault();
     if (!nameOk || !seedOk || busy) return;
     busy = true;
     try {
-      await bridge.newCity({ name: trimmed, seed, size, localFires }, { keep: keepFailed === null });
+      await bridge.newCity({ name: trimmed, seed, size, localFires, preset }, { keep: keepFailed === null });
       onclose();
     } catch (error) {
       if (!(error instanceof KeepError)) throw error;
@@ -64,7 +72,7 @@
   }
 </script>
 
-<Modal title={t.title} {onclose} testid="new-city-dialog" width={380}>
+<Modal title={t.title} {onclose} testid="new-city-dialog" width={440}>
   <form onsubmit={create} novalidate>
     <label class="field">
       <span>{t.name}</span>
@@ -117,6 +125,25 @@
             <small>{t.sizeHints[s]}</small>
           </label>
         {/each}
+      </div>
+    </fieldset>
+
+    <fieldset class="field">
+      <legend>{t.terrain}</legend>
+      <div class="terrain">
+        <div class="presets">
+          {#each MAP_PRESETS as p (p)}
+            <label class={['preset', { checked: preset === p }]}>
+              <input type="radio" name="map-preset" value={p} bind:group={preset} data-testid={`new-city-preset-${p}`} />
+              <strong>{t.presets[p].name}</strong>
+              <small>{t.presets[p].hint}</small>
+            </label>
+          {/each}
+        </div>
+        <figure class="preview">
+          <canvas {@attach drawPreview} aria-label={t.previewLabel} data-testid="new-city-preview"></canvas>
+          <figcaption>{seedOk ? t.previewCaption : t.invalidSeed}</figcaption>
+        </figure>
       </div>
     </fieldset>
 
@@ -254,6 +281,75 @@
 
   .size small {
     color: var(--hud-muted);
+  }
+
+  .terrain {
+    display: grid;
+    grid-template-columns: 1fr 150px;
+    gap: 10px;
+    align-items: start;
+  }
+
+  .presets {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .preset {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 5px 8px;
+    border: 1px solid rgb(255 255 255 / 0.14);
+    border-radius: var(--hud-radius-sm);
+    cursor: pointer;
+  }
+
+  .preset:has(:focus-visible) {
+    outline: 2px solid var(--hud-active);
+  }
+
+  .preset.checked {
+    border-color: var(--hud-active);
+    background: rgb(90 169 255 / 0.16);
+  }
+
+  .preset input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .preset strong {
+    flex: none;
+    width: 44px;
+    font-size: 13px;
+  }
+
+  .preset small {
+    color: var(--hud-muted);
+    font-size: 11px;
+  }
+
+  .preview {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+  }
+
+  .preview canvas {
+    width: 150px;
+    height: 150px;
+    border-radius: var(--hud-radius-sm);
+    image-rendering: pixelated;
+    background: rgb(0 0 0 / 0.25);
+  }
+
+  .preview figcaption {
+    color: var(--hud-faint);
+    font-size: 11px;
   }
 
   .option {

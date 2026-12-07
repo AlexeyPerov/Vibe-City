@@ -28,8 +28,12 @@ it, content our own). Player and contributor docs: [`README.md`](README.md) and 
   `elevation` layer, `GameState.map` (terrain preset, water level), `Building.stage` (was `level`), `developer` (the
   bridge types R2 / Cs2 / IM until P5-03) and `facing`; the numbers in `src/core/config/balance-proto5.ts`; growth still
   follows proto-4's rules (P5-D17, P5-D18). The former population stage is split: proto-6 is people (EQ/HQ by age, crime
-  and jails), traffic is now proto-7 and the mayor proto-8 (`specs/proto-3/ROADMAP.md`). Start the next task (P5-01,
-  terrain and water) only when the user asks.
+  and jails), traffic is now proto-7 and the mayor proto-8 (`specs/proto-3/ROADMAP.md`). **P5-01 is done** (2026-12-07): terrain and water —
+  `src/core/world/terrain.ts` is the one source of heights, water and slope; presets Flat / Hills / Coast / River /
+  Lakes in the New city dialog (`?preset=` in the URL); bridges, slope and water rules (`on_water`, `bridge_shape`,
+  `bridge_too_long`, `too_steep`); the beach park; the renderer and picking on the terrain (`src/render/terrain/`);
+  the autoplayer on every preset (`npm run sim -- --preset river`); the `e2e-terrain` fixture (DECISIONS P5-D19).
+  Start the next task (P5-02, lots and stages) only when the user asks.
 - Start a new stage or implement a stage task only when the user explicitly asks for it.
 - Without `specs/`, the code, its tests and `docs/` are the source of truth.
 

@@ -20,6 +20,11 @@ import { DECOR_IDS, DECOR_TEMPLATES, decorMatrix, lampPositions, treeTransforms,
 import type { ShadowCasterSink } from './chunks/chunk-manager.ts';
 import { ROAD } from './chunks/road-pieces.ts';
 import { toMesh } from './mesh-convert.ts';
+import { roadSurfaceY } from './terrain/bridges.ts';
+import { terrainOf } from './terrain/height-sampler.ts';
+
+/** Trees on a slope sink this much per unit of rise across the tile, so their trunks never hang over the ground. */
+const TREE_SINK = 0.08;
 
 const FLOATS = 16;
 const INITIAL_CAPACITY = 64;
@@ -35,14 +40,22 @@ export function tileDecor(state: GameState, i: TileIndex): DecorInstance[] {
   const { world } = state;
   const x = i % world.width;
   const y = (i - x) / world.width;
+  const terrain = terrainOf(state);
   const road = world.road[i] ?? RoadType.None;
   if (road !== RoadType.None) {
     const base = road === RoadType.Highway ? LAMP_BASE.highway : LAMP_BASE.road;
-    return lampPositions(world.roadMask[i] ?? 0, x, y).map((lamp) => ({ ...lamp, y: base }));
+    const lamps = lampPositions(world.roadMask[i] ?? 0, x, y);
+    // On terrain (P5-01): on the road's surface there — the ground, a ramp or a bridge deck.
+    if (terrain.flat) return lamps.map((lamp) => ({ ...lamp, y: base }));
+    return lamps.map((lamp) => ({ ...lamp, y: base + roadSurfaceY(world, terrain, x, y, lamp.x, lamp.z) }));
   }
   const tree = world.tree[i] ?? 0;
   if (tree === 0 || world.building[i] !== 0) return [];
-  return treeTransforms(x, y, tree, state.meta.seed);
+  const trees = treeTransforms(x, y, tree, state.meta.seed);
+  if (terrain.flat) return trees;
+  const { min, max } = terrain.footprintRange({ x, y, w: 1, h: 1 });
+  const sink = TREE_SINK * (max - min);
+  return trees.map((t) => ({ ...t, y: terrain.groundY(t.x, t.z) - sink }));
 }
 
 /** Matrices of one template's instances; slots stay dense (`0..count-1`). */

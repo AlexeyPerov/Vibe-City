@@ -45,7 +45,7 @@ export interface ChunkLayer {
    * A box every vertex of the chunk's mesh stays in, if the layer knows one: the rebuild then skips
    * the bounding-box pass over the positions (packed meshes only, T19). Culling uses this box.
    */
-  bounds?(rect: TileRect): MeshBounds;
+  bounds?(rect: TileRect, state: GameState): MeshBounds;
 }
 
 export interface ShadowCasterSink {
@@ -237,12 +237,12 @@ export class ChunkManager {
       mesh.material = this.#material;
       mesh.isPickable = false;
       mesh.receiveShadows = slot.layer.receiveShadows;
-      setGeometry(mesh, data, slot.layer.bounds?.(rect));
+      setGeometry(mesh, data, slot.layer.bounds?.(rect, state));
       mesh.freezeWorldMatrix();
       if (slot.layer.castShadows) this.#shadows?.addShadowCaster(mesh, false);
       slot.meshes[chunk] = mesh;
     } else {
-      setGeometry(mesh, data, slot.layer.bounds?.(rect));
+      setGeometry(mesh, data, slot.layer.bounds?.(rect, state));
     }
     mesh.setEnabled(true);
   }

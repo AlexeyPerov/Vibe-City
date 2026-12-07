@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { HIGHWAY_NET, RoadMask } from '../rules/roads.ts';
 import { fork, seedRng } from '../rng.ts';
-import { createNewGame } from '../state.ts';
-import { RoadType, type MapSize } from '../types.ts';
+import { createNewGame, type GameState } from '../state.ts';
+import { MAP_PRESETS, RoadType, type MapPreset, type MapSize } from '../types.ts';
 import {
   createGrowthOrder,
   generateMap,
@@ -14,6 +14,7 @@ import {
   MAPGEN_SALT,
   type Highway,
 } from './mapgen.ts';
+import { hasWater, isWaterTile } from './terrain.ts';
 import { createWorld, type World } from './world.ts';
 
 function generate(seed: number, size: MapSize = 64): { world: World; highway: Highway } {
@@ -148,6 +149,110 @@ describe('growth order', () => {
       expect(count(seen, (v) => v === 1)).toBe(size * size);
       expect(Math.max(...lengths) - Math.min(...lengths)).toBeLessThanOrEqual(1);
       expect(growthSlice(order, days + 3)).toEqual(growthSlice(order, 3));
+    }
+  });
+});
+
+describe('terrain presets (P5-01, GAME_DESIGN proto-5 §1, AP-44)', () => {
+  const SIZES = [32, 64, 128] as const;
+
+  function preset(seed: number, p: MapPreset, size: MapSize = 64): { state: GameState; highway: Highway } {
+    const world = createWorld(size, size);
+    const highway = generateMap(world, fork(seed, MAPGEN_SALT), p);
+    const state = createNewGame({ seed, size, preset: p });
+    expect(state.world.elevation).toEqual(world.elevation);
+    return { state, highway };
+  }
+
+  /** Highway tiles in order from one map edge to the other. */
+  function highwayTiles(state: GameState, highway: Highway): number[] {
+    const { width } = state.world;
+    const n = highway.axis === 'horizontal' ? width : state.world.height;
+    return Array.from({ length: n }, (_, k) => (highway.axis === 'horizontal' ? highway.offset * width + k : k * width + highway.offset));
+  }
+
+  it('flat is the proto-4 map: same highway and trees, every height 0, no water', () => {
+    for (let seed = 1; seed <= 5; seed++) {
+      const flat = generate(seed);
+      const { state } = preset(seed, 'flat');
+      expect(state.map).toEqual({ preset: 'flat', waterLevel: 0 });
+      expect(state.world.tree).toEqual(flat.world.tree);
+      expect(state.world.road.filter((r) => r === RoadType.Highway).length).toBe(64);
+      expect(count(state.world.elevation, (h) => h !== 0)).toBe(0);
+      expect(hasWater(state)).toBe(false);
+    }
+  });
+
+  it('is deterministic per seed and preset; presets differ', () => {
+    for (const p of MAP_PRESETS.filter((x) => x !== 'flat')) {
+      expect(preset(3, p).state.world.elevation).toEqual(preset(3, p).state.world.elevation);
+      expect(preset(4, p).state.world.elevation).not.toEqual(preset(3, p).state.world.elevation);
+    }
+    expect(preset(3, 'hills').state.world.elevation).not.toEqual(preset(3, 'lakes').state.world.elevation);
+  });
+
+  it('every preset on seeds 1–5: the highway is whole, on land or on a bridge only over the river, climbing ≤ 4 m a tile; trees never on water', () => {
+    const climb = BALANCE.terrain.slope.road;
+    for (const size of SIZES) {
+      for (const p of MAP_PRESETS) {
+        for (let seed = 1; seed <= 5; seed++) {
+          const { state, highway } = preset(seed, p, size);
+          const { world } = state;
+          expect(state.map.waterLevel).toBe(BALANCE.terrain.waterLevel[p]);
+          const tiles = highwayTiles(state, highway);
+          for (const i of tiles) expect(world.road[i]).toBe(RoadType.Highway);
+          expect(world.roadNet[tiles[0]!]).toBe(HIGHWAY_NET);
+          const wet = tiles.filter((i) => isWaterTile(state, i));
+          if (p === 'river') {
+            // One bridge: a single run of water, land at both ends.
+            expect(wet.length, `${p} ${size} seed ${seed}`).toBeGreaterThan(0);
+            const first = tiles.indexOf(wet[0]!);
+            expect(tiles.slice(first, first + wet.length)).toEqual(wet);
+            expect(wet.length).toBeLessThanOrEqual(BALANCE.terrain.bridge.maxLength);
+          } else {
+            expect(wet, `${p} ${size} seed ${seed}`).toEqual([]);
+          }
+          let last = -1;
+          for (const i of tiles) {
+            if (isWaterTile(state, i)) continue;
+            if (last >= 0) expect(Math.abs((world.elevation[i] ?? 0) - (world.elevation[last] ?? 0)), `${p} seed ${seed}`).toBeLessThanOrEqual(climb);
+            last = i;
+          }
+          for (let i = 0; i < world.tree.length; i++) if (world.tree[i] !== 0) expect(isWaterTile(state, i)).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('presets look as named: hills without water and with relief, coast with a sea along one side, river and lakes with water', () => {
+    for (let seed = 1; seed <= 5; seed++) {
+      const share = (p: MapPreset): number => {
+        const { state } = preset(seed, p);
+        return count(state.world.elevation, (h) => h < state.map.waterLevel) / state.world.elevation.length;
+      };
+      const hills = preset(seed, 'hills').state.world.elevation;
+      expect(Math.max(...hills) - Math.min(...hills)).toBeGreaterThanOrEqual(100);
+      expect(share('hills')).toBe(0);
+      expect(share('coast')).toBeGreaterThan(0.1);
+      expect(share('river')).toBeGreaterThan(0.02);
+      expect(share('lakes')).toBeGreaterThan(0.05);
+      // The coast's sea touches the map edge along a whole side.
+      const { state, highway } = preset(seed, 'coast');
+      const { width, height } = state.world;
+      const side = (y: number): boolean => Array.from({ length: width }, (_, x) => isWaterTile(state, y * width + x)).every(Boolean);
+      const sideX = (x: number): boolean => Array.from({ length: height }, (_, y) => isWaterTile(state, y * width + x)).every(Boolean);
+      expect(highway.axis === 'horizontal' ? side(0) || side(height - 1) : sideX(0) || sideX(width - 1)).toBe(true);
+    }
+  });
+
+  it('generates any preset within budget: ≤ 50 ms on 64, ≤ 200 ms on 128 (PLAN §8)', () => {
+    for (const [size, budget] of [[64, 50], [128, 200]] as const) {
+      for (const p of MAP_PRESETS) {
+        const world = createWorld(size, size);
+        const t0 = performance.now();
+        generateMap(world, fork(9, MAPGEN_SALT), p);
+        expect(performance.now() - t0, `${p} ${size}`).toBeLessThan(budget);
+      }
     }
   });
 });

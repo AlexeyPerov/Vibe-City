@@ -98,7 +98,7 @@ export interface CityDebugApi {
   step(ticks?: number): DebugSnapshot;
   setSpeed(speed: Speed): void;
   hash(): string;
-  /** Centre of a tile in canvas CSS pixels (aim the mouse in e2e tests). Needs the renderer. */
+  /** Centre of a tile in canvas CSS pixels, at its surface height on terrain (aim the mouse in e2e tests). Needs the renderer. */
   tileToScreen(x: number, y: number): { x: number; y: number };
   /** Tile under a canvas CSS-pixel position, `null` off the map. Needs the renderer. */
   screenToTile(px: number, py: number): TileCoord | null;

@@ -38,6 +38,8 @@ const GAME_DESIGN_TABLE: Readonly<Record<PlaceableKind, readonly [number, number
   plaza: [2, 2, 210, 25],
   large_park: [3, 3, 320, 25],
   large_plaza: [3, 3, 400, 35],
+  // Proto-5 (P5-01): SC4 Beach, BALANCE §24 P; size AP-58.
+  beach: [3, 2, 70, 5],
   wind_turbine: [2, 1, 500, 50],
   gas_plant: [4, 4, 9000, 400],
   coal_plant: [4, 4, 10000, 250],
@@ -53,7 +55,7 @@ const GAME_DESIGN_TABLE: Readonly<Record<PlaceableKind, readonly [number, number
 describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
   it('has one record for every utility and civic kind, none for R/C/I', () => {
     expect([...PLACEABLE_KINDS].sort()).toEqual([...UTILITY_KINDS, ...CIVIC_KINDS].sort());
-    expect(PLACEABLE_KINDS).toHaveLength(26); // proto-4 added the water treatment plant (P4-00)
+    expect(PLACEABLE_KINDS).toHaveLength(27); // proto-4 added the water treatment plant (P4-00), proto-5 the beach (P5-01)
     for (const kind of PLACEABLE_KINDS) expect(placeableSpec(kind).kind).toBe(kind);
     for (const zone of ['R', 'C', 'I', 'landfill', 'power_plant', 'school', 'hospital', 'incinerator']) expect(catalogSpec(zone)).toBeNull();
   });
@@ -109,7 +111,7 @@ describe('proto-3 catalog (P3-00, GAME_DESIGN §2)', () => {
       expect(s.needs.road).toBe(s.service === null);
     }
     expect(DEPARTMENTS.flatMap(kindsOfDepartment).sort()).toEqual([...CIVIC_KINDS].sort()); // civic kinds only: utilities are in power and water
-    expect(kindsOfRole('parks')).toEqual(['lawn', 'park', 'playground', 'square', 'green', 'plaza', 'large_park', 'large_plaza']);
+    expect(kindsOfRole('parks')).toEqual(['lawn', 'park', 'playground', 'square', 'green', 'plaza', 'large_park', 'large_plaza', 'beach']);
     expect(kindsOfDepartment('waste')).toEqual(['recycling_center', 'waste_to_energy']);
     expect(utilityKindsOf('power')).toEqual(['wind_turbine', 'gas_plant', 'coal_plant', 'oil_plant']);
     expect(utilityKindsOf('water')).toEqual(['water_tower', 'water_pump']);

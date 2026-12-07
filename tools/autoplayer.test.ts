@@ -8,11 +8,13 @@ import { kindsOf, producesFor } from '../src/core/config/civic.ts';
 import { HIGHWAY_NET } from '../src/core/rules/roads.ts';
 import { labelGrids } from '../src/core/sim/power-grid.ts';
 import { createNewGame, type GameState } from '../src/core/state.ts';
-import { RoadType, SERVICE_KINDS } from '../src/core/types.ts';
+import { RoadType, SERVICE_KINDS, type TileCoord } from '../src/core/types.ts';
+import { isWaterTile } from '../src/core/world/terrain.ts';
+import { createWorld } from '../src/core/world/world.ts';
 import { deserialize, parseSaveText } from '../src/persistence/format.ts';
 import { Autoplayer } from './autoplayer.ts';
 import { createStrategy, isStrategyName, STRATEGY_NAMES } from './strategies/index.ts';
-import { blockStreets, createLayout, findHighway, neighbours, PITCH, rectTiles } from './strategies/layout.ts';
+import { blockStreets, createLayout, findHighway, fitStreets, isRough, neighbours, PITCH, rectTiles } from './strategies/layout.ts';
 import type { PlannerStrategy } from './strategies/planner.ts';
 
 describe('layout', () => {
@@ -48,6 +50,46 @@ describe('layout', () => {
     expect(neighbours(layout, block).every((n) => n.side === block.side)).toBe(true);
     expect(neighbours(layout, block)).toHaveLength(4);
     expect(neighbours(layout, block, true).length).toBeGreaterThan(4);
+  });
+});
+
+describe('layout on terrain (P5-01)', () => {
+  /** A 24×5 strip of land at 30 m with water level 20, heights and water set per column of row 2. */
+  function strip(columns: (number | 'water')[] = []): { world: ReturnType<typeof createWorld>; map: { waterLevel: number } } {
+    const world = createWorld(24, 5);
+    world.elevation.fill(30);
+    columns.forEach((h, x) => {
+      if (h !== undefined) for (let y = 0; y < 5; y++) world.elevation[y * 24 + x] = h === 'water' ? 10 : h;
+    });
+    return { world, map: { waterLevel: 20 } };
+  }
+  const row = (x0: number, x1: number): TileCoord[] => Array.from({ length: x1 - x0 + 1 }, (_, k) => ({ x: x0 + k, y: 2 }));
+  const xs = (pieces: TileCoord[][]): number[][] => pieces.map((p) => p.map((t) => t.x));
+
+  it('finds the highway over the river bridge; a flat map is not rough', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const state = createNewGame({ seed, size: 64, preset: 'river' });
+      const h = findHighway(state.world);
+      const line = Array.from({ length: 64 }, (_, k) => (h.axis === 'horizontal' ? h.offset * 64 + k : k * 64 + h.offset));
+      expect(line.some((i) => isWaterTile(state, i)), `seed ${seed}`).toBe(true);
+      expect(isRough(state)).toBe(true);
+      expect(isRough(createNewGame({ seed, size: 64 }))).toBe(false);
+    }
+  });
+
+  it('keeps a street whole on gentle land and leaves a gap at a cliff, so no road meets another over it', () => {
+    expect(xs(fitStreets(strip(), [row(0, 9)]))).toEqual([row(0, 9).map((t) => t.x)]);
+    const cliff = strip([30, 32, 34, 36, 38, 48, 48, 50, 52, 54]);
+    expect(xs(fitStreets(cliff, [row(0, 9)]))).toEqual([[0, 1, 2, 3, 4], [6, 7, 8, 9]]);
+  });
+
+  it('bridges a short run of water between land on the line, carries a street that ends in water over to the land', () => {
+    const river = strip([30, 30, 30, 'water', 'water', 'water', 30, 30]);
+    expect(xs(fitStreets(river, [row(0, 7)]))).toEqual([[0, 1, 2, 3, 4, 5, 6, 7]]);
+    expect(xs(fitStreets(river, [row(0, 4)]))).toEqual([[0, 1, 2, 3, 4, 5, 6]]);
+    // Longer than a bridge may be: the land on both sides only.
+    const lake = strip([30, ...Array<'water'>(17).fill('water'), 30, 30]);
+    expect(xs(fitStreets(lake, [row(0, 19)]))).toEqual([[0], [18, 19]]);
   });
 });
 
@@ -182,6 +224,27 @@ describe('autoplayer', () => {
     expect(player.state.economy.funds).toBeGreaterThanOrEqual(0);
   });
 
+  it('plays terrain (P5-01): river and hill cities grow with no command refused, streets bridge the river and never climb a cliff', { timeout: 60_000 }, () => {
+    for (const preset of ['river', 'hills'] as const) {
+      const player = new Autoplayer({ seed: 1, size: 64, preset, strategy: createStrategy('reasonable') });
+      player.runYears(4);
+      expect(player.state.stats.population, preset).toBeGreaterThan(2000);
+      expect([...player.refused], preset).toEqual([]);
+      expect([...player.skipped].filter(([k]) => k.startsWith('buildRoad')), preset).toEqual([]);
+      const { world } = player.state;
+      let bridges = 0;
+      for (let i = 0; i < world.road.length; i++) {
+        if (world.road[i] !== RoadType.Road) continue;
+        expect(world.roadNet[i], `${preset}: road ${i} joined`).toBe(HIGHWAY_NET);
+        if (isWaterTile(player.state, i)) bridges += 1;
+        else if (i % world.width < world.width - 1 && world.road[i + 1] === RoadType.Road && !isWaterTile(player.state, i + 1)) {
+          expect(Math.abs((world.elevation[i] ?? 0) - (world.elevation[i + 1] ?? 0))).toBeLessThanOrEqual(BALANCE.terrain.slope.road);
+        }
+      }
+      if (preset === 'river') expect(bridges).toBeGreaterThan(0);
+    }
+  });
+
   it('spends no money it does not have', () => {
     const player = new Autoplayer({ seed: 1, strategy: createStrategy('zero-tax') });
     // Broke in its 6th year (P3-03: the SC4 tax term grows a 0 % city a little slower; P4-08: pipes under every second
@@ -212,6 +275,9 @@ describe('sim-cli', () => {
       expect(out).toMatch(/^ year +date +P/m);
       expect(out).toMatch(/^ year +taxes +opex +opNet +op% +cash +debt +loans +ord +strk +cov P\/F\/E\/H %/m);
       expect(out).toMatch(/starter seed 7: P \d+/);
+      const hills = execFileSync(process.execPath, ['tools/sim-cli.ts', '--strategy', 'starter', '--preset', 'hills', '--size', '32', '--years', '0', '--months', '1'], { encoding: 'utf8' });
+      expect(hills).toMatch(/32×32 hills, 0 years 1 months/);
+      expect(hills).toMatch(/starter hills seed 1: P \d+/);
       const rows = readFileSync(csv, 'utf8').trim().split('\n');
       expect(rows[0]).toMatch(/^month,date,P,Jc,Ji,demandR,demandC,demandI,funds,income,expenses,net,R1,/);
       for (const column of ['cashflow', 'debt', 'exp_police', 'funding_waste', 'cov_health', 'education', 'crime', 'waste_generated', 'waste_street', 'fires']) {
@@ -230,7 +296,7 @@ describe('sim-cli', () => {
   });
 
   it('rejects unknown strategies and bad options', () => {
-    for (const args of [['--strategy', 'nope'], ['--size', '50'], ['--tax', '7,7'], ['--years', 'x']]) {
+    for (const args of [['--strategy', 'nope'], ['--size', '50'], ['--tax', '7,7'], ['--years', 'x'], ['--preset', 'mars']]) {
       expect(() => execFileSync(process.execPath, ['tools/sim-cli.ts', ...args], { stdio: 'pipe' }), args.join(' ')).toThrow();
     }
   });

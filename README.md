@@ -18,6 +18,8 @@ It's open source, so do whatever you like with it: play it, fork it, change it, 
 
 ## Features
 
+- Maps with terrain and water: flat land, hills, a coast, a river or lakes, chosen with a preview; bridges,
+  slopes that limit roads, zones and buildings, beaches.
 - Roads and a highway link to the outside world; residential, commercial and industrial zones in three
   densities.
 - Buildings grow through three stages and merge into 2×2 landmarks.

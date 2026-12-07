@@ -89,10 +89,24 @@ export const PROTO5_BALANCE = {
 
   /**
    * The beach park (SC4 Beach, BALANCE §24 P, research 03 «Парки»): price 70, upkeep 5, Res. effect 80 / 10, Com.
-   * effect 50 / 10, R cap relief 250 (BALANCE §12 P). Its size in the reference is «7×5?» — AP-58: 3×2 with a long
-   * side on water. Catalog entry and rules — P5-01.
+   * effect 50 / 10, R cap relief 250 (BALANCE §12 P). Its size in the reference is «7×5?» — AP-58: 3×2 on land with a
+   * long side on water (2 of its 3 tiles), turned 2×3 to face water west or east. Not in the reference, as for the
+   * small parks (BALANCE §24 P): demolition 10, flammability 10 (as proto-3's parks), no air effect, no power or water use.
    */
-  beach: { w: 3, h: 2, cost: 70, upkeep: 5, res: { strength: 80, radius: 10 }, com: { strength: 50, radius: 10 }, capRelief: 250 },
+  beach: {
+    w: 3,
+    h: 2,
+    cost: 70,
+    upkeep: 5,
+    demolish: 10,
+    res: { strength: 80, radius: 10 },
+    com: { strength: 50, radius: 10 },
+    air: { strength: 0, radius: 0 },
+    flammability: 10,
+    power: 0,
+    water: 0,
+    capRelief: 250,
+  },
 
   // ------------------------------------------------------------------ developers (GAME_DESIGN proto-5 §2)
 

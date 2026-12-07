@@ -21,11 +21,14 @@ import { isParkBuilding } from '../src/core/sim/parks.ts';
 import { allocateServices, facilityStatus, serviceCoverage, type CityServices } from '../src/core/sim/services.ts';
 import { cityRisks } from '../src/core/sim/social.ts';
 import { createNewGame, type FundingLevels, type GameState, type PerZone, type SimMapSize, type StageCounts } from '../src/core/state.ts';
-import { isServiceKind, isZoneKey, SERVICE_KINDS, STRIKE_DEPARTMENTS, type ServiceKind } from '../src/core/types.ts';
+import { isServiceKind, isZoneKey, SERVICE_KINDS, STRIKE_DEPARTMENTS, type MapPreset, type ServiceKind } from '../src/core/types.ts';
 import { stageKeyOf } from '../src/core/world/buildings.ts';
 import { GameSession } from '../src/game/session.ts';
 
 const DAYS_PER_MONTH = 30;
+
+/** Issue codes of the terrain rules (P5-01) that `Autoplayer.skipped` counts. */
+const TERRAIN_ISSUES: ReadonlySet<string> = new Set(['too_steep', 'on_water', 'bridge_shape', 'bridge_too_long']);
 
 export interface StrategyContext {
   /** Read-only view of the game: change it through `dispatch` only. */
@@ -142,6 +145,8 @@ export interface NetworkRecord {
 export interface AutoplayerOptions {
   seed: number;
   size?: SimMapSize;
+  /** Terrain of a new city (proto-5 P5-01): `flat` by default. */
+  preset?: MapPreset;
   strategy: Strategy;
   name?: string;
   createdAt?: string;
@@ -329,6 +334,16 @@ export class Autoplayer {
   readonly strategy: Strategy;
   /** One record per closed month, oldest first. */
   readonly months: MonthRecord[] = [];
+  /**
+   * Commands the strategy sent that the rules refused outright (`ok: false`), by the code of their first issue, or
+   * `insufficient_funds` when the funds were short (`placeBuilding:too_steep`): what the console run reports, so a strategy that keeps asking for the impossible shows.
+   */
+  readonly refused = new Map<string, number>();
+  /**
+   * Terrain issues of commands that did apply (P5-01), tiles by `type:code`: a street or zone the rules cut short on
+   * water or a slope (`buildRoad:too_steep`). Zones skip their steep and wet lots by design; a road should not.
+   */
+  readonly skipped = new Map<string, number>();
   #started = false;
 
   #events: MonthEvents = noEvents();
@@ -339,6 +354,7 @@ export class Autoplayer {
       createNewGame({
         seed: options.seed,
         size: options.size ?? 64,
+        ...(options.preset ? { preset: options.preset } : {}),
         name: options.name,
         createdAt: options.createdAt ?? '2000-01-01T00:00:00.000Z',
       });
@@ -369,7 +385,24 @@ export class Autoplayer {
     return {
       state: session.state,
       month: this.month,
-      dispatch: (cmd) => session.dispatch(cmd),
+      dispatch: (cmd) => {
+        const result = session.dispatch(cmd);
+        if (!result.ok) {
+          // `nothing_to_do` (a street already built) is no refusal: the planner re-sends shared streets.
+          if (result.issues[0]?.code === 'nothing_to_do') return result;
+          // The funds check comes last (after the tile issues): it is the reason when present.
+          const code = result.issues.some((i) => i.code === 'insufficient_funds') ? 'insufficient_funds' : result.issues[0]?.code;
+          const key = `${cmd.type}:${code ?? 'refused'}`;
+          this.refused.set(key, (this.refused.get(key) ?? 0) + 1);
+        } else {
+          for (const issue of result.issues) {
+            if (!TERRAIN_ISSUES.has(issue.code)) continue;
+            const key = `${cmd.type}:${issue.code}`;
+            this.skipped.set(key, (this.skipped.get(key) ?? 0) + (issue.tiles?.length ?? 1));
+          }
+        }
+        return result;
+      },
       preview: (cmd) => session.preview(cmd),
     };
   }

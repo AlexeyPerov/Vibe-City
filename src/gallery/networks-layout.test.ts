@@ -16,14 +16,14 @@ describe('networks section of the gallery (P4-06)', () => {
     expect(spansFrom(world, 23, 5)).toEqual([{ from: [23, 5], to: [26, 5], jump: true }]);
     // The end by the zone at (24, 2): no wire into the zone.
     expect(spansFrom(world, 24, 2)).toEqual([]);
-    const data = buildNetworksChunk({ world, buildings: [] } as unknown as GameState, { x: 0, y: 0, w: NETWORK_WORLD.w, h: NETWORK_WORLD.h });
+    const data = buildNetworksChunk({ world, buildings: [], map: { preset: 'flat', waterLevel: 0 } } as unknown as GameState, { x: 0, y: 0, w: NETWORK_WORLD.w, h: NETWORK_WORLD.h });
     expect(data).not.toBeNull();
     expect(triangleCount(data!)).toBeGreaterThan(0);
   });
 
   it('shows pipes with a broken tile and a water building on the Underground view', () => {
     expect(layout.pipes.pipe.some((p) => p === 2)).toBe(true);
-    const data = buildUnderground({ world: layout.pipes, buildings: layout.pipeBuildings } as unknown as GameState);
+    const data = buildUnderground({ world: layout.pipes, buildings: layout.pipeBuildings, map: { preset: 'flat', waterLevel: 0 } } as unknown as GameState);
     expect(data).not.toBeNull();
   });
 

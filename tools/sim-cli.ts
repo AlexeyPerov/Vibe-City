@@ -14,7 +14,7 @@ import { getDevelopmentBlockers } from '../src/core/sim/blockers.ts';
 import type { PerZone, StageCounts } from '../src/core/state.ts';
 import { isSimMapSize, SIM_MAP_SIZES } from '../src/core/state.ts';
 import { EXPENSE_LINES } from '../src/core/config/civic.ts';
-import { DEPARTMENTS, SERVICE_KINDS, ZONE_KEYS, zoneKeyOf } from '../src/core/types.ts';
+import { DEPARTMENTS, isMapPreset, MAP_PRESETS, SERVICE_KINDS, ZONE_KEYS, zoneKeyOf } from '../src/core/types.ts';
 import { getBuildingAt } from '../src/core/world/buildings.ts';
 import { saveFileText, serialize } from '../src/persistence/format.ts';
 import { Autoplayer, type MonthRecord } from './autoplayer.ts';
@@ -40,6 +40,7 @@ const HELP = `Usage: npm run sim -- [options]
   --strategy <name>   ${STRATEGY_NAMES.join(', ')} (default: reasonable)
   --seed <n>          map and simulation seed (default: 1)
   --size <n>          map side: ${SIM_MAP_SIZES.join(', ')} (default: 64; 256 only here and in the bench)
+  --preset <name>     map terrain: ${MAP_PRESETS.join(', ')} (default: flat)
   --years <n>         years to play (default: 12)
   --months <n>        extra months after the years (e.g. --years 0 --months 8)
   --tax R,C,I         tax rates in percent instead of the strategy's (e.g. 9,7,7)
@@ -274,6 +275,7 @@ function main(): void {
       strategy: { type: 'string', default: 'reasonable' },
       seed: { type: 'string' },
       size: { type: 'string' },
+      preset: { type: 'string', default: 'flat' },
       years: { type: 'string' },
       months: { type: 'string' },
       tax: { type: 'string' },
@@ -303,6 +305,8 @@ function main(): void {
   const seed = intOption(values.seed, 'seed', 1);
   const size = intOption(values.size, 'size', BALANCE.map.defaultSize);
   if (!isSimMapSize(size)) fail(`--size must be one of ${SIM_MAP_SIZES.join(', ')}`);
+  const preset = values.preset;
+  if (!isMapPreset(preset)) fail(`--preset must be one of ${MAP_PRESETS.join(', ')}, got "${preset}"`);
   const years = intOption(values.years, 'years', 12);
   const extraMonths = intOption(values.months, 'months', 0);
   const months = years * 12 + extraMonths;
@@ -312,6 +316,7 @@ function main(): void {
   const player = new Autoplayer({
     seed,
     size,
+    preset,
     strategy: createStrategy(name, { taxes }),
     name: values.name,
     createdAt: new Date().toISOString(),
@@ -319,7 +324,7 @@ function main(): void {
   const quiet = values.quiet;
   if (!quiet) {
     const span = `${years} years${extraMonths ? ` ${extraMonths} months` : ''}`;
-    console.log(`${name} (${strategyDescription(name)}), seed ${seed}, ${size}×${size}, ${span}`);
+    console.log(`${name} (${strategyDescription(name)}), seed ${seed}, ${size}×${size}${preset === 'flat' ? '' : ` ${preset}`}, ${span}`);
     console.log(tableRow(COLUMNS.map(([title]) => title)));
   }
   const started = performance.now();
@@ -343,8 +348,13 @@ function main(): void {
 
   const last = player.months.at(-1)!;
   const commands = player.session.commandLog.length;
+  // Refused commands and terrain-cut ones (P5-01) on their own line, so the closing line stays the last one.
+  const tally = (m: ReadonlyMap<string, number>): string => [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => `${k} ${n}`).join(', ');
+  if (player.refused.size > 0 || player.skipped.size > 0) {
+    console.log(`refused commands: ${tally(player.refused) || 'none'}; terrain-skipped tiles: ${tally(player.skipped) || 'none'}`);
+  }
   console.log(
-    `${name} seed ${seed}: P ${last.population}, funds ${last.funds}, ${player.state.buildings.length} buildings, ` +
+    `${name}${preset === 'flat' ? '' : ` ${preset}`} seed ${seed}: P ${last.population}, funds ${last.funds}, ${player.state.buildings.length} buildings, ` +
       `${commands} commands, hash ${hashState(player.state)}, ${(elapsed / 1000).toFixed(2)} s`,
   );
 }

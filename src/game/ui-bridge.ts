@@ -13,7 +13,7 @@ import { fundingKey } from '../core/sim/funding.ts';
 import type { MapView } from '../core/sim/maps.ts';
 import { cityProblems } from '../core/sim/problems.ts';
 import { createNewGame } from '../core/state.ts';
-import type { Department, MapSize, OrdinanceId, TileCoord, ZoneKey } from '../core/types.ts';
+import type { Department, MapPreset, MapSize, OrdinanceId, TileCoord, ZoneKey } from '../core/types.ts';
 import { xy } from '../core/world/world.ts';
 import type { SaveMeta } from '../persistence/slots.ts';
 import type { OverlayMode } from '../render/overlay-modes.ts';
@@ -64,6 +64,8 @@ export interface NewCityOptions {
   size: MapSize;
   /** Local fires (GAME_DESIGN proto-3 §11), kept in the city's options; on when omitted. */
   localFires?: boolean;
+  /** Terrain preset (proto-5 §1, P5-01); flat when omitted. */
+  preset?: MapPreset;
 }
 
 /** A random seed for a new city (the core stays deterministic: the seed is chosen outside it). */

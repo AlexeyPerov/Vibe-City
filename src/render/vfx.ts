@@ -70,6 +70,8 @@ export interface Fire {
   outcome: LocalFireReport['outcome'];
   start: number;
   seed: number;
+  /** Height of the ground under it (P5-01: the building's base on terrain); 0 when omitted. */
+  base?: number;
 }
 
 export type BlastKind = 'explosion' | 'spark' | 'burst';
@@ -82,6 +84,8 @@ export interface Blast {
   rect: TileRect;
   start: number;
   seed: number;
+  /** Height of the ground under it (P5-01); 0 when omitted. */
+  base?: number;
 }
 
 /** A disc to draw: position, radius and straight RGBA. */
@@ -288,6 +292,8 @@ export interface CityVfxOptions {
   emitters?: () => readonly SmokeEmitter[];
   /** Height of a building's mesh for the flames. */
   heightOf?: (id: number) => number;
+  /** Height of the ground under a footprint (a building's base on terrain, P5-01); 0 without one. */
+  baseOf?: (rect: TileRect) => number;
   now?: () => number;
 }
 
@@ -296,6 +302,7 @@ export class CityVfx {
   readonly #session: VfxSource;
   readonly #emitters: () => readonly SmokeEmitter[];
   readonly #heightOf: (id: number) => number;
+  readonly #baseOf: (rect: TileRect) => number;
   readonly #now: () => number;
   readonly #unsubscribe: Unsubscribe[];
   readonly #fires: Fire[] = [];
@@ -307,6 +314,7 @@ export class CityVfx {
     this.#session = session;
     this.#emitters = options.emitters ?? (() => []);
     this.#heightOf = options.heightOf ?? (() => 0.6);
+    this.#baseOf = options.baseOf ?? (() => 0);
     this.#now = options.now ?? (() => performance.now());
     this.#discs = new DiscBatch(scene, 'city-vfx', CAPACITY);
     this.#unsubscribe = [session.onChange((c) => this.#onChange(c)), session.onEvents((e) => this.#onEvents(e))];
@@ -346,13 +354,13 @@ export class CityVfx {
       if (victim < 0) return;
       this.#blasts.splice(victim, 1);
     }
-    this.#blasts.push({ kind, rect: { ...rect }, start: now, seed: this.#seq++ });
+    this.#blasts.push({ kind, rect: { ...rect }, start: now, seed: this.#seq++, base: this.#baseOf(rect) });
   }
 
   /** Shows a fire over a building's footprint from `now`. */
   ignite(rect: TileRect, height: number, outcome: Fire['outcome'], now = this.#now()): void {
     if (this.#fires.length >= MAX_FIRES) this.#fires.shift();
-    this.#fires.push({ rect: { ...rect }, height, outcome, start: now, seed: this.#seq++ });
+    this.#fires.push({ rect: { ...rect }, height, outcome, start: now, seed: this.#seq++, base: this.#baseOf(rect) });
     this.#started++;
   }
 
@@ -365,11 +373,11 @@ export class CityVfx {
     for (const b of this.#blasts) if (now - b.start < BLAST_MS[b.kind]) this.#blasts[alive++] = b;
     this.#blasts.length = alive;
     let n = 0;
-    const put = (d: Disc): void => {
-      if (n < CAPACITY) this.#discs.write(n++, d.x, d.y, d.z, d.radius, d.r, d.g, d.b, d.a);
+    const put = (d: Disc, base = 0): void => {
+      if (n < CAPACITY) this.#discs.write(n++, d.x, d.y + base, d.z, d.radius, d.r, d.g, d.b, d.a);
     };
-    for (const f of this.#fires) for (const d of fireDiscs(f, now)) put(d);
-    for (const b of this.#blasts) for (const d of blastDiscs(b, now)) put(d);
+    for (const f of this.#fires) for (const d of fireDiscs(f, now)) put(d, f.base);
+    for (const b of this.#blasts) for (const d of blastDiscs(b, now)) put(d, b.base);
     const emitters = this.#emitters();
     for (let k = 0; k < emitters.length && k < MAX_SMOKE_EMITTERS; k++) for (const d of stackDiscs(emitters[k]!, now)) put(d);
     this.#discs.commit(n);

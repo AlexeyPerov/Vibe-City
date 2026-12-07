@@ -1,7 +1,8 @@
 // Ground of one chunk (D-17): grass with a deterministic hue noise, empty zoned lots (tint and frame
 // in the zone colour, one frame line per density level — P2-08), landfill dirt, road and highway
 // pieces by `roadMask`. Pure geometry (MeshData), no Babylon here. The land around the map is
-// `render/backdrop.ts` (T18).
+// `render/backdrop.ts` (T18). A map with terrain (P5-01) is drawn by ground-terrain.ts from the same
+// tiles, laid on the heights, with water and bridges; a flat map takes the plain path here.
 //
 // Road pieces are cached per (road type, piece, rotation) and copied into the chunk with a shift.
 // Lots with a building show plain grass: the building's own lot slab (T09) covers them.
@@ -18,6 +19,9 @@ import { desaturate, hex, mix, shade } from '../../procgen/palette.ts';
 import { LANDFILL_GROUND } from '../../procgen/waste/index.ts';
 import type { ChunkLayer } from './chunk-manager.ts';
 import { buildHighwayPiece, buildRoadPiece, highwayPieceFor, roadPieceFor, type RoadPiece } from './road-pieces.ts';
+import { highwayAlongX } from '../terrain/bridges.ts';
+import { terrainOf } from '../terrain/height-sampler.ts';
+import { buildTerrainGroundChunk } from './ground-terrain.ts';
 
 /** Meadow green: soft and a little warm, not acid under the full sun (T18). */
 export const GRASS = hex(0x7da355);
@@ -122,7 +126,7 @@ export function densityFrames(density: number): readonly (readonly [number, numb
 }
 
 /** Empty zoned lot: tinted grass with frame lines in the zone colour, one per density level. */
-function zonedLot(b: MeshBuilder, x: number, y: number, grass: Rgb, zone: ZoneKey, density: number): void {
+export function zonedLot(b: MeshBuilder, x: number, y: number, grass: Rgb, zone: ZoneKey, density: number): void {
   const tint = lotTint(grass, zone);
   const frame = mix(grass, mix(ZONE_COLORS[zone], WHITE, FRAME_LIGHT), ZONE_FRAME);
   let edge = 0;
@@ -139,7 +143,7 @@ function zonedLot(b: MeshBuilder, x: number, y: number, grass: Rgb, zone: ZoneKe
  * waste layer's (chunks/waste.ts). The berm is narrow where the neighbour is landfill too, so a
  * landfill of many tiles reads as one site cut into cells.
  */
-function landfillTile(b: MeshBuilder, world: World, x: number, y: number, seed: number): void {
+export function landfillTile(b: MeshBuilder, world: World, x: number, y: number, seed: number): void {
   const h = hash32(seed, x, y, 0x1af);
   const k = 1 + ((h & 0xff) / 0xff - 0.5) * 0.06;
   const berm = shade(LANDFILL_GROUND.berm, k);
@@ -160,16 +164,6 @@ function landfillTile(b: MeshBuilder, world: World, x: number, y: number, seed: 
 
 export function isLandfill(world: World, x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < world.width && y < world.height && world.zone[y * world.width + x] === ZoneType.Landfill;
-}
-
-/** Lanes of a highway tile run along X when a highway neighbour lies east or west of it. */
-function highwayAlongX(world: World, x: number, y: number): boolean {
-  const { width, height, road } = world;
-  const i = y * width + x;
-  const highway = (inside: boolean, j: number): boolean => inside && road[j] === RoadType.Highway;
-  if (highway(x > 0, i - 1) || highway(x < width - 1, i + 1)) return true;
-  if (highway(y > 0, i - width) || highway(y < height - 1, i + width)) return false;
-  return ((world.roadMask[i] ?? 0) & (RoadMask.E | RoadMask.W)) !== 0;
 }
 
 /** Piece shown on a road tile. */
@@ -237,6 +231,9 @@ function withPieces(base: MeshData, pieces: readonly PlacedPiece[]): MeshData {
 
 /** Ground mesh of the tiles in `rect`, in world coordinates (tile (x, y) → [x, x+1] × [y, y+1]). */
 export function buildGroundChunk(state: GameState, rect: TileRect): MeshData {
+  // Terrain (P5-01): draped, with water and bridges. A flat map keeps the plain path below, exactly as before.
+  const terrain = terrainOf(state);
+  if (!terrain.flat) return buildTerrainGroundChunk(state, rect, terrain);
   const { world } = state;
   const b = new MeshBuilder({ ao: null });
   const pieces: PlacedPiece[] = [];

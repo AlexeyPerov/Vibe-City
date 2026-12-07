@@ -81,9 +81,10 @@ export interface Lighting {
   /**
    * Fits the shadow map to the visible area. `visible` are world points that bound it — the
    * screen corners on the ground and at `MAX_CASTER_HEIGHT`; `anchor` (the map centre) fixes the
-   * light's position so the texel grid stays put.
+   * light's position so the texel grid stays put. `ground` is the height range of the map's ground
+   * (terrain, P5-01; default 0..0): casters reach `MAX_CASTER_HEIGHT` over its top.
    */
-  fitShadowsToView(visible: readonly Vector3[], anchor: Vector3): void;
+  fitShadowsToView(visible: readonly Vector3[], anchor: Vector3, ground?: { min: number; max: number }): void;
 }
 
 export function createLighting(scene: Scene, options: LightingOptions = {}): Lighting {
@@ -151,14 +152,14 @@ export function createLighting(scene: Scene, options: LightingOptions = {}): Lig
     get shadowRenders() {
       return shadowRenders;
     },
-    fitShadowsToView(visible, anchor) {
+    fitShadowsToView(visible, anchor, ground) {
       const position = anchor.subtract(SUN_DIRECTION.scale(SUN_DISTANCE));
       if (!sun.position.equals(position)) {
         sun.position = position;
         last = null;
       }
       Matrix.LookAtLHToRef(position, position.add(SUN_DIRECTION), Vector3.Up(), lightView);
-      const w = computeShadowWindow(lightView, visible, MAX_CASTER_HEIGHT, SHADOW_MAP_SIZE);
+      const w = computeShadowWindow(lightView, visible, (ground?.max ?? 0) + MAX_CASTER_HEIGHT, SHADOW_MAP_SIZE, ground?.min ?? 0);
       if (last && sameWindow(last, w)) return;
       last = w;
       fitted = true;
@@ -191,7 +192,7 @@ export interface ShadowWindow {
 
 /**
  * Smallest texel-aligned light-space window covering `visible` (x/y), with a depth range from
- * the plane y = `maxHeight` (nearest casters) down to the ground y = 0 over the whole window.
+ * the plane y = `maxHeight` (nearest casters) down to the lowest ground y = `minHeight` over the whole window.
  * Any caster that shades a visible point lies on that point's light ray, i.e. inside the window.
  */
 export function computeShadowWindow(
@@ -199,6 +200,7 @@ export function computeShadowWindow(
   visible: readonly Vector3[],
   maxHeight: number,
   mapSize: number,
+  minHeight = 0,
 ): ShadowWindow {
   let minX = Infinity;
   let minY = Infinity;
@@ -227,7 +229,7 @@ export function computeShadowWindow(
   for (const lx of [left, right]) {
     for (const ly of [bottom, top]) {
       minZ = Math.min(minZ, depthAt(lx, ly, maxHeight));
-      maxZ = Math.max(maxZ, depthAt(lx, ly, 0));
+      maxZ = Math.max(maxZ, depthAt(lx, ly, minHeight));
     }
   }
   return { left, right, bottom, top, minZ: minZ - 1, maxZ: maxZ + 1 };

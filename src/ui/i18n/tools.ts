@@ -245,6 +245,8 @@ export const toolTexts = {
   familyHints,
   familyCosts,
   familyCycle: (key: string): string => `Press ${key} again for the next`,
+  /** P5-01: the part of a road over water (AP-45: ×5 a tile, straight, at most 16 tiles). */
+  bridge: (tiles: number, cost: number): string => `Bridge ${formatCount(tiles)} ${tiles === 1 ? 'tile' : 'tiles'}: ${formatMoney(cost)}`,
   /** Accessible name of the palette (a group of buttons above the toolbar). */
   palette: (family: ToolFamily): string => `${familyNames[family]}: what to build`,
   warnings,

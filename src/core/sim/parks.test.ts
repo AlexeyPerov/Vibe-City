@@ -40,9 +40,9 @@ function fieldAt(state: GameState, zone: 'R' | 'C', x: number, y: number): numbe
 }
 
 describe('park catalog (GAME_DESIGN proto-3 §2, §9)', () => {
-  it('eight kinds of the parks department: SC4 Res and Com effects, no power, a road; the radius is the larger effect', () => {
+  it('nine kinds of the parks department: SC4 Res and Com effects, no power, a road; the radius is the larger effect', () => {
     expect(PARK_KINDS).toEqual(kindsOfDepartment('parks'));
-    expect(PARK_KINDS).toHaveLength(8);
+    expect(PARK_KINDS).toHaveLength(9); // proto-5 added the beach (P5-01)
     for (const kind of PARK_KINDS) {
       const s = placeableSpec(kind);
       expect(s).toMatchObject({ department: 'parks', expenseLine: 'parks', powerUse: 0, capacity: 0 });

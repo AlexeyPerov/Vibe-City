@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../../core/config/balance.ts';
 import { placeableSpec } from '../../core/config/civic.ts';
 import { demolitionCost } from '../../core/rules/cmd-bulldoze.ts';
-import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../../core/rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampBuilding, shoreFor } from '../../core/rules/test-helpers.ts';
 import { validateCommand } from '../../core/rules/validate.ts';
 import { placementEffect } from '../../core/sim/placement-effects.ts';
 import { placementOutlook, reachRect } from '../../core/sim/placement.ts';
@@ -29,9 +29,10 @@ const PLACE_TOOL_KINDS = Object.entries(PLACED_KIND) as [ToolId, NonNullable<(ty
 
 describe('civic placement tools (P2-09)', () => {
   it('every catalog kind (P3-13): the catalog footprint at the cursor, the reach frame, and the release charges the previewed price', () => {
-    expect(PLACE_TOOL_KINDS).toHaveLength(26); // with the water treatment plant (P4-00)
+    expect(PLACE_TOOL_KINDS).toHaveLength(27); // with the water treatment plant (P4-00) and the beach (P5-01)
     for (const [id, kind] of PLACE_TOOL_KINDS) {
       const state = blankGame({ funds: 100_000 });
+      shoreFor(state, kind, 10, NEAR);
       const spec = placeableSpec(kind);
       const p = previewOf(state, id, 10, NEAR);
       expect(p.cmd).toEqual({ type: 'placeBuilding', kind, x: 10, y: NEAR });

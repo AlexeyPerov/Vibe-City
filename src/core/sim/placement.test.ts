@@ -4,7 +4,7 @@ import { kindsOfRole, PLACEABLE_KINDS, placeableSpec } from '../config/civic.ts'
 import { nextInt, seedRng } from '../rng.ts';
 import { recomputeRoadNetwork } from '../rules/roads.ts';
 import { validateCommand } from '../rules/validate.ts';
-import { blankGame, HIGHWAY_ROW, run, stampPlaceable } from '../rules/test-helpers.ts';
+import { blankGame, HIGHWAY_ROW, run, stampPlaceable, shoreFor } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { CIVIC_KINDS, DEPARTMENTS, RoadType, UTILITY_KINDS, type TileIndex } from '../types.ts';
 import { createWorld, idx } from '../world/world.ts';
@@ -102,6 +102,7 @@ describe('placeableTerms', () => {
       for (const kind of PLACEABLE_KINDS) {
         const state = blankGame({ funds: 1_000_000 });
         for (const d of DEPARTMENTS) applyDepartmentFunding(state, d, level);
+        shoreFor(state, kind, 10, NEAR);
         const line = placeableSpec(kind).expenseLine;
         const before = operatingExpenses(state)[line];
         const shown = placementOutlook(state, kind, 10, NEAR).upkeep;

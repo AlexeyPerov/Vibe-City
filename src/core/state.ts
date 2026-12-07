@@ -6,7 +6,7 @@ import { openLedger, type CashLedger, type LoanState, type MonthReportProto2 } f
 import { fork, seedRng, type RngState } from './rng.ts';
 import { recomputeRoadNetwork } from './rules/roads.ts';
 import { recomputeFields } from './sim/fields.ts';
-import { DEPARTMENTS, STRIKE_DEPARTMENTS, type Department, type MapPreset, type MapSize, type OrdinanceId, type StageKey, type StrikeDepartment, type ZoneKey } from './types.ts';
+import { DEPARTMENTS, isMapPreset, MAP_PRESETS, STRIKE_DEPARTMENTS, type Department, type MapPreset, type MapSize, type OrdinanceId, type StageKey, type StrikeDepartment, type ZoneKey } from './types.ts';
 import type { Building } from './world/buildings.ts';
 import { generateMap, MAPGEN_SALT } from './world/mapgen.ts';
 import { emptyWasteStore, type WasteStore } from './world/waste-store.ts';
@@ -254,6 +254,8 @@ export interface NewGameOptions {
   createdAt?: string;
   /** Local fires (GAME_DESIGN §3.4); default on. */
   localFires?: boolean;
+  /** Terrain preset (proto-5 §1, answer В3 «а»); default `flat`. */
+  preset?: MapPreset;
 }
 
 export function perZone<T>(make: () => T): PerZone<T> {
@@ -312,7 +314,9 @@ export function createNewGame(options: NewGameOptions): GameState {
   const seed = options.seed >>> 0;
   const tax = BALANCE.taxes.default;
   const world = createWorld(size, size);
-  generateMap(world, fork(seed, MAPGEN_SALT));
+  const preset = options.preset ?? 'flat';
+  if (!isMapPreset(preset)) throw new RangeError(`Map preset must be one of ${MAP_PRESETS.join(', ')}, got ${String(preset)}`);
+  generateMap(world, fork(seed, MAPGEN_SALT), preset);
   recomputeRoadNetwork(world);
   const state: GameState = {
     version: STATE_VERSION,
@@ -320,7 +324,7 @@ export function createNewGame(options: NewGameOptions): GameState {
     tick: 0,
     rng: seedRng(seed),
     world,
-    map: { preset: 'flat', waterLevel: BALANCE.terrain.waterLevel.flat },
+    map: { preset, waterLevel: BALANCE.terrain.waterLevel[preset] },
     buildings: [],
     buildingIndex: new Map(),
     nextBuildingId: 1,
