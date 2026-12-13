@@ -7,7 +7,8 @@ import { desirabilityTermsAt, recomputeFields } from '../core/sim/fields.ts';
 import { shortageView } from '../core/sim/diagnostics.ts';
 import { troubleTown } from '../core/sim/diagnostics-fixtures.ts';
 import { kindUpkeepAt, upkeepAtFunding } from '../core/sim/finance.ts';
-import { allocateServices } from '../core/sim/services.ts';
+import { allocateServices, serviceDemandOf } from '../core/sim/services.ts';
+import { capacityOf, maxStageOf, stageUse } from '../core/sim/stages.ts';
 import { recomputeUtilities } from '../core/sim/utilities.ts';
 import { describeTile } from './tile-details.ts';
 import { applyDepartmentFunding } from '../core/rules/cmd-finance.ts';
@@ -35,27 +36,29 @@ describe('describeTile', () => {
   it('describes zone buildings: stage, state, capacity, age, needs', () => {
     const state = blankGame();
     state.tick = 30 * 14 + 5;
-    stampBuilding(state, { x: 2, y: 10, kind: 'R', stage: 3, bornAt: 30 * 2 });
+    const home = stampBuilding(state, { x: 2, y: 10, kind: 'R', stage: 4, bornAt: 30 * 2 });
     stampBuilding(state, { x: 4, y: 10, kind: 'I', stage: 2, state: 'abandoned', troubleMonths: 2 });
     stampBuilding(state, { x: 6, y: 10, kind: 'C', state: 'construction', readyAt: state.tick + 12, bornAt: state.tick - 8 });
-    stampBuilding(state, { x: 8, y: 10, kind: 'C', stage: 3, w: 2, h: 2 });
+    const shop = stampBuilding(state, { x: 8, y: 10, kind: 'C', stage: 3, w: 2, h: 2 });
 
     expect(describeTile(state, 2, 10)?.building).toMatchObject({
       kind: 'R',
-      stage: 3,
+      stage: 4,
       state: 'active',
-      capacity: 45,
+      capacity: capacityOf(home),
       capacityUnit: 'residents',
-      powerUse: BALANCE.consumption.power.R[3],
-      waterUse: BALANCE.consumption.water.R[3],
+      // P5-02 (AP-57): by capacity; stage 4 of R2 needs water (X38).
+      powerUse: stageUse(home, 'power'),
+      waterUse: stageUse(home, 'water'),
       ageMonths: 12,
       readyInDays: null,
       output: null,
     });
     expect(describeTile(state, 4, 10)?.building).toMatchObject({ state: 'abandoned', capacity: 0, capacityUnit: 'jobs', troubleMonths: 2, powerUse: 0 });
     expect(describeTile(state, 6, 10)?.building).toMatchObject({ state: 'construction', capacity: 0, readyInDays: 12 });
-    // Any tile of a 2×2 shows the whole building.
-    expect(describeTile(state, 9, 11)?.building).toMatchObject({ stage: 'big', capacity: 110, w: 2, h: 2 });
+    expect(stageUse(home, 'water')).toBeGreaterThan(0);
+    // Any tile of a larger lot shows the whole building.
+    expect(describeTile(state, 9, 11)?.building).toMatchObject({ stage: 3, capacity: capacityOf(shop), w: 2, h: 2 });
   });
 
   it('describes utilities: output, whether they work, upkeep', () => {
@@ -107,12 +110,13 @@ describe('describeTile', () => {
     const state = blankGame();
     pinDemand(state, { R: 50 });
     expect(describeTile(state, 3, 20)?.growth).toEqual({ status: [{ code: 'no_zone' }], next: null, checks: [], chance: null, drags: [], troubleLimit: null });
-    zoneRect(state, 'R', 3, 6);
+    // P5-02: a lot of stage 1 (1×1…1×3) touches a road with its front: the tile and the one between it and the highway.
+    zoneRect(state, 'R', 3, HIGHWAY_ROW + 1, 1, 2);
     // Nothing is built without power (P3-08): a turbine across the highway, 4 tiles from the lot (P4-01).
     place(state, 'wind_turbine', 7, HIGHWAY_ROW - 2);
     const lotGrowth = describeTile(state, 3, 6)?.growth;
     expect(lotGrowth).toMatchObject({ status: [], next: 'lot' });
-    expect(lotGrowth?.checks.map((c) => [c.code, c.blocker])).toEqual([['road', null], ['power', null], ['demand', null], ['desirability', null]]);
+    expect(lotGrowth?.checks.map((c) => [c.code, c.blocker])).toEqual([['road', null], ['power', null], ['lot', null], ['demand', null], ['desirability', null]]);
     expect(lotGrowth?.chance).toBeGreaterThan(0);
 
     // A house next to a power plant: the plant's pollution keeps it at stage 1.
@@ -150,8 +154,8 @@ describe('describeTile', () => {
       waterUse: school.waterUse,
     });
     expect(tile?.growth).toBeNull();
-    stampBuilding(state, { x: 2, y: 12, kind: 'R', w: 2, h: 2, stage: 3 });
-    expect(describeTile(state, 3, 13)?.building).toMatchObject({ class: 'zone', stage: 'big', status: null });
+    stampBuilding(state, { x: 2, y: 12, kind: 'R', w: 2, h: 3, stage: 3 });
+    expect(describeTile(state, 3, 13)?.building).toMatchObject({ class: 'zone', stage: 3, status: null });
   });
 
   it('a park says whether it works and why not; upkeep is shown either way (P2-02)', () => {
@@ -205,7 +209,7 @@ describe('describeTile: proto-2 diagnostics (P2-11)', () => {
     recomputeFields(state);
     const house = near[0]!;
     const tile = describeTile(state, house.x, house.y)!;
-    expect(tile.density).toEqual({ density: 'high', maxStage: 3, merge: true, above: false });
+    expect(tile.density).toEqual({ density: 'high', maxStage: maxStageOf('R', 'high'), above: false });
     const zone = tile.building!.zoneInfo!;
     const allocation = allocateServices(state);
     for (const s of zone.services) {
@@ -250,14 +254,20 @@ describe('describeTile: proto-2 diagnostics (P2-11)', () => {
   });
 
   it('a civic building: status, funding, capacity, load and upkeep at its funding; a park its effect', () => {
-    const { state, police, school, hospital } = troubleTown();
+    const { state, police, school, hospital, near } = troubleTown();
     const p = describeTile(state, hospital.x, hospital.y)!.building!;
-    expect(p.facility).toMatchObject({ status: 'working', funding: 10, overloaded: true });
+    const patients = near.reduce((n, b) => n + serviceDemandOf(b, 'health'), 0);
+    expect(p.facility).toMatchObject({ status: 'working', funding: 10, overloaded: patients > 50 });
     // Staff at 10 %, ambulances at 60 % (P3-07): 300 · 0.1 + 100 · 0.6.
     expect(p.upkeep).toBe(Math.round(kindUpkeepAt('clinic', 10, 60)));
     expect(p.upkeep).toBe(90);
     expect(p.upkeepFull).toBe(placeableSpec('clinic').upkeep);
     expect(p.facility).toMatchObject({ places: 50, radius: 14.4 });
+    // P5-02: SC4 lot capacities (AP-47) — the small houses by it may fit its 50 places; at 1 % it has 5 and is short.
+    hospital.funding = 1;
+    const short = describeTile(state, hospital.x, hospital.y)!.building!.facility;
+    expect(short).toMatchObject({ funding: 1, places: placeableSpec('clinic').places / 100, overloaded: true });
+    hospital.funding = 10;
     expect(describeTile(state, school.x, school.y)!.building!.facility!.status).toBe('unfunded');
     expect(describeTile(state, police.x + 1, police.y + 1)!.building!.facility!.status).toBe('unfunded');
     expect(describeTile(state, police.x, police.y)!.building!.upkeep).toBe(upkeepAtFunding(placeableSpec('police_station').upkeep, 0));

@@ -3,6 +3,7 @@ import { BALANCE } from '../core/config/balance.ts';
 import { stampBuilding } from '../core/rules/test-helpers.ts';
 import { troubleTown } from '../core/sim/diagnostics-fixtures.ts';
 import { explainDemand } from '../core/sim/economy.ts';
+import { capacityOf } from '../core/sim/stages.ts';
 import { createNewGame } from '../core/state.ts';
 import type { Speed } from './loop.ts';
 import type { SaveFile } from '../persistence/format.ts';
@@ -72,13 +73,13 @@ describe('UiBridge snapshot', () => {
 
   it('counts population and jobs live from the buildings standing now', () => {
     const { session, bridge } = setup(0);
-    stampBuilding(session.state, { x: 10, y: 10, kind: 'R', stage: 2 });
-    stampBuilding(session.state, { x: 12, y: 10, kind: 'C', stage: 1 });
+    const home = stampBuilding(session.state, { x: 10, y: 10, kind: 'R', stage: 2 });
+    const shop = stampBuilding(session.state, { x: 12, y: 10, kind: 'C', stage: 1 });
     stampBuilding(session.state, { x: 14, y: 10, kind: 'R', state: 'construction' });
     bridge.refresh();
-    expect(bridge.snapshot.population).toBe(20);
-    expect(bridge.snapshot.jobs).toBe(4);
-    expect(bridge.snapshot.workforce).toBe(8); // round(0.38 · 20)
+    expect(bridge.snapshot.population).toBe(capacityOf(home));
+    expect(bridge.snapshot.jobs).toBe(capacityOf(shop));
+    expect(bridge.snapshot.workforce).toBe(Math.round(BALANCE.demand.workforceShare * capacityOf(home)));
     expect(bridge.snapshot.stats.population).toBe(0); // the monthly record lags until the month closes
   });
 
@@ -406,9 +407,21 @@ describe('UiBridge overlays (T15)', () => {
   });
 });
 
+/**
+ * The trouble town with its clinic short of places and service gaps as warnings. P5-02: SC4 lot capacities (AP-47) —
+ * its 26 small houses ask for fewer patients than 50 places and stay below the penalty ramp, so the clinic goes down
+ * to 1 % (5 places) and the monthly population record to the end of the ramp.
+ */
+function crowdedTown(): ReturnType<typeof troubleTown> {
+  const town = troubleTown();
+  town.hospital.funding = 1;
+  town.state.stats.population = BALANCE.desirability.shortageRamp.to;
+  return town;
+}
+
 describe('UiBridge city summary and alerts (P2-11)', () => {
   it('the summary is in the snapshot only while its panel is open; the count is always there', () => {
-    const session = new GameSession(troubleTown().state, { speed: 0 });
+    const session = new GameSession(crowdedTown().state, { speed: 0 });
     const bridge = new UiBridge(session);
     expect(bridge.snapshot.issues).toBeNull();
     expect(bridge.snapshot.issueSummary.count).toBeGreaterThan(0);
@@ -456,12 +469,12 @@ describe('UiBridge city summary and alerts (P2-11)', () => {
   });
 
   it('a paused edit leaves the summary count as it was until an update ranks it again, at most every DETAILS_INTERVAL_MS (P2-13)', () => {
-    const town = troubleTown();
+    const town = crowdedTown();
     const session = new GameSession(town.state, { speed: 0 });
     const bridge = new UiBridge(session);
     const before = bridge.snapshot.issueSummary;
     const bulldoze = (b: { x: number; y: number }) => session.dispatch({ type: 'bulldoze', rect: { x: b.x, y: b.y, w: 1, h: 1 } });
-    expect(bulldoze(town.hospital).ok).toBe(true); // the unfunded hospital goes: one problem less
+    expect(bulldoze(town.hospital).ok).toBe(true); // the short hospital goes: one problem less
     expect(bridge.snapshot.issueSummary).toEqual(before); // the edit's own snapshot did not rank again
     expect(bridge.update(1000)).toBe(true);
     const after = bridge.snapshot.issueSummary;

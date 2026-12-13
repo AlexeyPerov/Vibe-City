@@ -43,7 +43,7 @@ describe('hashState', () => {
       (s) => (s.cooldowns['funds_low'] = 3),
       (s) => (s.economy.deficitStreak = 2),
       (s) => (s.stats.population = 1),
-      (s) => (s.stats.buildingsByLevel.C[2] = 1),
+      (s) => (s.stats.buildingsByStage.C[2] = 1),
       // Proto-2 authoritative state the month close reads and writes (P2-06).
       (s) => void nextU32(s.incidents.rng),
       (s) => (s.options.localFires = false),

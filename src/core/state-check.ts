@@ -11,7 +11,7 @@ import { waterField } from './sim/water-grid.ts';
 import { isTaxRate } from './sim/taxes.ts';
 import type { GameState } from './state.ts';
 import { fundingMax, isFundingLevel } from './state.ts';
-import { DEPARTMENTS, isDeveloperType, isMapPreset, isOrdinanceId, isZoneKey, RUIN_CAUSES, STRIKE_DEPARTMENTS, ZONE_KEYS, ZoneType } from './types.ts';
+import { DEPARTMENTS, isDeveloperType, isMapPreset, isOrdinanceId, isZoneKey, RUIN_CAUSES, STRIKE_DEPARTMENTS, ZONE_KEYS, ZoneType, MAX_FOOTPRINT_SIDE } from './types.ts';
 import { buildingFieldsIssue, type Building } from './world/buildings.ts';
 import { zoneLayersIssue } from './world/density.ts';
 import { wasteStoreIssue } from './world/waste-store.ts';
@@ -49,7 +49,8 @@ function keysIssue(record: Record<string, unknown>, keys: readonly string[]): st
 }
 
 /**
- * Footprint and stage by class (ARCHITECTURE §1): R/C/I are 1×1 or a merged 2×2 of stage 3; utilities
+ * Footprint and stage by class (ARCHITECTURE §1): R/C/I stand on a lot up to 8×8 at a stage of their zone (P5-02: R, C
+ * 1–8, I 1–3, a farm 1); utilities
  * and civic buildings have the catalog footprint and stage 1. The developer (proto-5, P5-00): a type of the building's
  * own zone for R/C/I — which types a density allows is checked from P5-03, when growth chooses them (DECISIONS
  * P5-D17) — and `none` for every other kind. Then the defaulted fields: their bounds,
@@ -59,9 +60,10 @@ function keysIssue(record: Record<string, unknown>, keys: readonly string[]): st
 export function buildingIssue(b: Building): string | null {
   const spec = catalogSpec(b.kind);
   if (isZoneKey(b.kind)) {
-    if (b.w !== b.h || (b.w !== 1 && b.w !== 2)) return 'an R/C/I footprint is 1×1 or 2×2';
-    if (b.w === 2 && b.stage !== 3) return 'a 2×2 R/C/I building is stage 3';
+    if (b.w > MAX_FOOTPRINT_SIDE || b.h > MAX_FOOTPRINT_SIDE) return `an R/C/I lot is at most ${MAX_FOOTPRINT_SIDE}×${MAX_FOOTPRINT_SIDE}`;
+    if (b.stage > BALANCE.stages.max[b.kind]) return `a ${b.kind} building is stage 1..${BALANCE.stages.max[b.kind]}`;
     if (!isDeveloperType(b.developer) || BALANCE.developers.types[b.developer].zone !== b.kind) return `developer: a ${b.kind} building has a developer type of its zone`;
+    if (b.developer === 'IA' && b.stage !== 1) return 'a farm has stage 1';
   } else {
     const s = placeableSpec(b.kind);
     // A beach may be turned to face water west or east (P5-01, AP-58).

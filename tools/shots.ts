@@ -149,9 +149,10 @@ function spawnShowcase(): boolean[] {
       x++;
     }
   }
-  ok.push(city.debugSpawn({ kind: 'R', x: 21, y: 32, w: 2 }).ok);
-  ok.push(city.debugSpawn({ kind: 'C', x: 23, y: 32, w: 2 }).ok);
-  ok.push(city.debugSpawn({ kind: 'I', x: 25, y: 32, w: 2 }).ok);
+  // P5-02: larger lots of higher stages.
+  ok.push(city.debugSpawn({ kind: 'R', x: 21, y: 32, w: 2, stage: 6 }).ok);
+  ok.push(city.debugSpawn({ kind: 'C', x: 23, y: 32, w: 2, stage: 7 }).ok);
+  ok.push(city.debugSpawn({ kind: 'I', x: 25, y: 32, w: 2, stage: 3 }).ok);
   ok.push(city.debugSpawn({ kind: 'C', x: 27, y: 32, w: 2, state: 'construction' }).ok);
   ok.push(city.debugSpawn({ kind: 'R', x: 29, y: 32, w: 2, state: 'abandoned' }).ok);
   ok.push(city.debugSpawn({ kind: 'coal_plant', x: 31, y: 32 }).ok);
@@ -187,19 +188,19 @@ function spawnServices(): boolean[] {
 
 /**
  * The demo city in the states of P3-12, by ordinary commands: parks at 50 % (run down), police and fire at 30 %
- * (they strike after the first month close of the demo), the coal plant at 20 % and the waste-to-energy plant at
- * 60 % — 4 200 MWh for ~4 620 of demand, a rolling blackout that still smokes; then two months.
+ * (they strike after the first month close of the demo), the wind turbines at 60 % — short of demand, a rolling
+ * blackout (P5-02: the regrown demo city runs on wind, no coal or waste-to-energy plant yet); then two months.
  */
 function stateShowcase(): boolean[] {
   const city = window.__city!;
   const state = window.__cityDev!.session.state;
-  const id = (kind: string): number => state.buildings.find((b) => b.kind === kind)!.id;
+  const turbines = state.buildings.filter((b) => b.kind === 'wind_turbine').map((b) => b.id);
   const ok = [
     city.dispatch({ type: 'setFunding', department: 'parks', level: 50 }).ok,
     city.dispatch({ type: 'setFunding', department: 'police', level: 30 }).ok,
     city.dispatch({ type: 'setFunding', department: 'fire', level: 30 }).ok,
-    city.dispatch({ type: 'setBuildingFunding', id: id('coal_plant'), funding: 20 }).ok,
-    city.dispatch({ type: 'setBuildingFunding', id: id('waste_to_energy'), funding: 60 }).ok,
+    turbines.length > 0,
+    ...turbines.map((id) => city.dispatch({ type: 'setBuildingFunding', id, funding: 60 }).ok),
   ];
   city.step(60);
   const strikes = window.__cityDev!.session.state.economy.strikes;

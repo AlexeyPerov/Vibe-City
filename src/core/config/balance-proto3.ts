@@ -289,7 +289,7 @@ export const PROTO3_BALANCE = {
      * (BALANCE §9 P, no numbers): `stageFactor` of the stage, a merged 2×2 least (P3-15 kept P3-03's shape).
      */
     incomePerUnit: { R: 5, C: 6, I: 5 },
-    stageFactor: { 1: 1, 2: 0.9, 3: 0.8, big: 0.7 },
+    // `stageFactor` by stage 1–8: `stageFigures.income` (balance-proto5.ts, P5-02).
   },
 
   // ------------------------------------------------------------------ P3-04: ordinances (GAME_DESIGN §6)
@@ -416,11 +416,7 @@ export const PROTO3_BALANCE = {
    * (the coverage figure, PLAN §6 «сила ≥ 50 над ≥ 80 % зданий»).
    */
   fire: {
-    flammability: {
-      R: { 1: 45, 2: 40, 3: 35, big: 35 },
-      C: { 1: 45, 2: 40, 3: 35, big: 35 },
-      I: { 1: 80, 2: 70, 3: 70, big: 70 },
-    },
+    // Flammability of R/C/I: `byType.flammability` by developer type (balance-proto5.ts, P5-02).
     max: 255,
     noWater: 1.25,
     abandoned: 1.5,
@@ -465,14 +461,13 @@ export const PROTO3_BALANCE = {
   /**
    * What R/C/I need to appear, keep their stage and grow (`core/sim/growth-rules.ts`, GAME_DESIGN §7):
    * - `requiresFromStage`: power from stage 1 — no building at all without it (BALANCE §10 P: «без
-   *   электричества застройки нет ни на одной стадии»), water from stage 2 — the medium-density band of the
-   *   middle class (BALANCE §10 P, X38: one threshold until the wealth classes of proto-5); a merged 2×2 needs both;
+   *   электричества застройки нет ни на одной стадии»); water by the developer type since P5-02 (`dryStage`, X38);
    * - `troubleMonths`: months in a row without what its stage needs before a building drops a stage (stage 1
-   *   and a 2×2: is abandoned) — 6 without power or water, 2 without a road (BALANCE §10 P); the counter is one
+   *   is abandoned) — 6 without power or water, 2 without a road (BALANCE §10 P); the counter is one
    *   (`Building.troubleMonths`), the limit is that of the cause now;
    * - `minDesirability`: an empty lot gets a building only at desirability ≥ 50 (BALANCE §10, §13 P, X25).
    */
-  zoneGrowth: { requiresFromStage: { power: 1, water: 2 }, troubleMonths: { resource: 6, road: 2 }, minDesirability: 50 },
+  zoneGrowth: { requiresFromStage: { power: 1 }, troubleMonths: { resource: 6, road: 2 }, minDesirability: 50 },
 
   /**
    * Air pollution (`core/sim/air.ts`, GAME_DESIGN §8; BALANCE §17 P): a source puts its full strength on every
@@ -497,11 +492,7 @@ export const PROTO3_BALANCE = {
    * `landfillAir` the landfill tiles (BALANCE §7 E).
    */
   air: {
-    zones: {
-      R: { strength: { 1: 1, 2: 2, 3: 3, big: 6 }, radius: { 1: 3, 2: 3, 3: 4, big: 5 } },
-      C: { strength: { 1: 1, 2: 2, 3: 3, big: 7 }, radius: { 1: 3, 2: 3, 3: 4, big: 5 } },
-      I: { strength: { 1: 2, 2: 4, 3: 8, big: 35 }, radius: { 1: 4, 2: 6, 3: 8, big: 16 } },
-    },
+    // R/C/I by stage: `stageFigures.air` (balance-proto5.ts, P5-02), this AP-12 row spread over stages 1–8.
     trees: { per: -2, max: -7, radius: 1 },
     layerMax: 255,
     healthPer: -0.1,
@@ -633,39 +624,9 @@ export const PROTO3_BALANCE = {
 
   // ------------------------------------------------------------------ P3-10: power, water and rolling blackouts (GAME_DESIGN §14)
 
-  /**
-   * What an active R/C/I building draws a month: power in MWh, water in m³, by zone and stage (1×1 stages 1–3, `big`
-   * the merged 2×2) — AP-08. SC4 gives consumption per building in its exemplars, not per resident (BALANCE §14, §15 E,
-   * research 04 «Потребление R/C/I»); the tables put those examples on our stages by the people they hold
-   * (`buildings.capacity`: R 8 / 20 / 45 / 220 residents, C 4 / 10 / 22 / 110, I 6 / 14 / 26 / 120 jobs):
-   * - power: a small house 1 MWh (White Cottage, Small Ranch House, 2 Story House: 1), a richer one 2–3 (Small
-   *   Estate 3), a block of flats 3, a 2×2 tower 12 (Concrete Manor 4 for 1 565 people, Tri-Tip Towers 46 for 2 692:
-   *   a large building draws less per resident); shops 1 / 1 / 2 / 8 (Bob's Grease Pit 1 for 15 jobs, Willmott
-   *   Drive-In 3 for 131, Gordon Theaters 10 for 117); industry 2 / 4 / 6 / 28 (B. Powers Cloth, IM: 12 for 53 jobs,
-   *   ≈ 0.23 a job);
-   * - water: stage 1 draws none — it does not need water (`zoneGrowth.requiresFromStage.water` 2, BALANCE §10 P,
-   *   X38), and drawing some would put a city without a pump into a shortage from its first houses; homes 2 / 5 / 24
-   *   (2 Story House 2, Small Estate 6, Apartments 7 for 119, Concrete Manor 16); shops 6 / 12 / 50 (Bob's Grease
-   *   Pit 6 for 15 jobs, Willmott Drive-In 32 for 131); industry 40 / 80 / 360 (B. Powers Cloth 197 for 53 jobs,
-   *   ≈ 3.7 a job; a large factory 450 for ~150, F) — SC4's thirsty industry.
-   * A 2×2 never draws less than the four stage-3 buildings it merges (it holds more people than they do): a merge
-   * needs spare capacity for what it adds, not a free gift of it.
-   * A city of ~30 000 residents draws ~5 000 MWh (one coal plant, 6 000) and ~30 000 m³ (two pumps). × the
-   * `power` and `water` ordinances (Power / Water Conservation 0.9, BALANCE §14, §15 P). Civic buildings draw their
-   * catalog SC4 `power` / `water` (`catalog` above); a water building draws power (pump 3, tower 1 MWh, BALANCE §15 P).
-   */
-  consumption: {
-    power: {
-      R: { 1: 1, 2: 2, 3: 3, big: 12 },
-      C: { 1: 1, 2: 1, 3: 2, big: 8 },
-      I: { 1: 2, 2: 4, 3: 6, big: 28 },
-    },
-    water: {
-      R: { 1: 0, 2: 2, 3: 5, big: 24 },
-      C: { 1: 0, 2: 6, 3: 12, big: 50 },
-      I: { 1: 0, 2: 40, 3: 80, big: 360 },
-    },
-  },
+  // What an active R/C/I building draws a month: `stageFigures.use` (balance-proto5.ts, P5-02) — this section's AP-08
+  // stage-3 rows (R 3 MWh / 5 m³ for 45 residents, C 2 / 12 for 22 jobs, I 6 / 80 for 26 jobs) as rates per head.
+
   /**
    * Rolling blackout (BALANCE §14 P: «на месяц обесточивают такую часть города, чтобы потребление ушло ниже мощности.
    * Через месяц … другую часть»; the order SC4 picks is unknown — AP-24). The power consumers of the network stand in a

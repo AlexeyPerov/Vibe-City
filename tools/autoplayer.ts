@@ -22,7 +22,7 @@ import { allocateServices, facilityStatus, serviceCoverage, type CityServices } 
 import { cityRisks } from '../src/core/sim/social.ts';
 import { createNewGame, type FundingLevels, type GameState, type PerZone, type SimMapSize, type StageCounts } from '../src/core/state.ts';
 import { isServiceKind, isZoneKey, SERVICE_KINDS, STRIKE_DEPARTMENTS, type MapPreset, type ServiceKind } from '../src/core/types.ts';
-import { stageKeyOf } from '../src/core/world/buildings.ts';
+import { stageNeedsWater } from '../src/core/sim/stages.ts';
 import { GameSession } from '../src/game/session.ts';
 
 const DAYS_PER_MONTH = 30;
@@ -65,7 +65,7 @@ export interface MonthRecord {
   income: number;
   expenses: number;
   net: number;
-  buildingsByLevel: PerZone<StageCounts>;
+  buildingsByStage: PerZone<StageCounts>;
   abandoned: PerZone<number>;
   /** Of `abandoned`: buildings a local fire damaged (proto-2, P2-06). */
   burned: PerZone<number>;
@@ -124,7 +124,7 @@ export interface NetworkRecord {
   /** Active R/C/I; of them without power for another cause than a rolling blackout of their grid. */
   rci: number;
   unpowered: number;
-  /** Active R/C/I of stage 2 and up (and 2×2); of them without water. */
+  /** Active R/C/I of a stage that needs water (P5-02: by developer type); of them without water. */
   stage2: number;
   dry: number;
   /** Plants and water buildings that wear (active), their lowest condition (%, null: none) and highest upkeep factor. */
@@ -198,12 +198,12 @@ export function networkRecord(state: GameState, events: Pick<MonthEvents, 'spark
         const g = stats.powerGrids[gridAt(state, anchor) - 1];
         if (!(g && g.supply > 0 && g.demand > g.supply)) unpowered += 1;
       }
-      if (stageKeyOf(b) !== 1) {
+      if (stageNeedsWater(b)) {
         stage2 += 1;
         if (world.water[anchor] !== 1) dry += 1;
       }
       if (b.kind === 'R') {
-        const n = capacityOf('R', stageKeyOf(b));
+        const n = capacityOf(b);
         residents += n;
         homeWater += n * Math.max(0, footprintWaterPollution(field, world.width, b));
       }
@@ -246,7 +246,7 @@ function abandonedByZone(state: GameState, cause?: 'fire'): PerZone<number> {
 }
 
 function copyLevels(levels: PerZone<StageCounts>): PerZone<StageCounts> {
-  return { R: { ...levels.R }, C: { ...levels.C }, I: { ...levels.I } };
+  return { R: [...levels.R], C: [...levels.C], I: [...levels.I] };
 }
 
 function perService<T>(fn: (service: ServiceKind) => T): Record<ServiceKind, T> {
@@ -261,7 +261,7 @@ function socialMeans(state: GameState): Pick<MonthRecord, 'education' | 'health'
   const weight = new Map<number, number>();
   for (const b of state.buildings) {
     if (b.state !== 'active' || !isZoneKey(b.kind)) continue;
-    const capacity = capacityOf(b.kind, stageKeyOf(b));
+    const capacity = capacityOf(b);
     weight.set(b.id, capacity);
     if (b.kind !== 'R') continue;
     residents += capacity;
@@ -300,7 +300,7 @@ export function monthRecord(state: GameState, month: number, events: MonthEvents
     income: report ? totalIncome(report) : 0,
     expenses: report ? totalExpenses(report) : 0,
     net: report ? monthNet(report) : 0,
-    buildingsByLevel: copyLevels(stats.buildingsByLevel),
+    buildingsByStage: copyLevels(stats.buildingsByStage),
     abandoned: abandonedByZone(state),
     burned: abandonedByZone(state, 'fire'),
     powerSupply: stats.powerSupply,

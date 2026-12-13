@@ -37,7 +37,6 @@ import {
   type TileCoord,
   type TileRect,
 } from '../src/core/types.ts';
-import { stageKeyOf } from '../src/core/world/buildings.ts';
 import { deserialize, parseSaveText, saveFileText, serialize } from '../src/persistence/format.ts';
 import { Autoplayer, type MonthRecord, type Strategy, type StrategyContext } from './autoplayer.ts';
 import { createStrategy } from './strategies/index.ts';
@@ -178,7 +177,7 @@ export function homeCrime(state: GameState): number {
   let sum = 0;
   for (const b of state.buildings) {
     if (b.state !== 'active' || b.kind !== 'R') continue;
-    const n = capacityOf('R', stageKeyOf(b));
+    const n = capacityOf(b);
     residents += n;
     sum += n * Math.min(100, (crime.raw.get(b.id) ?? 0) * (1 - suppression(crime.strength.get(b.id) ?? 0)));
   }
@@ -699,15 +698,18 @@ function neighbourPick(seed: number): NeighbourPick {
   const isFree = (rect: TileRect): boolean =>
     rectTiles(rect).every((t) => world.zone[at(t)] === ZoneType.None && world.building[at(t)] === 0 && world.road[at(t)] === RoadType.None && world.powerLine[at(t)] === 0);
   const rTiles = (rect: TileRect): number[] => rectTiles(rect).map(at).filter((i) => world.zone[i] === ZoneType.R);
-  let pick: { r: Block; free: Block; term: number } | null = null;
+  let pick: { r: Block; free: Block; term: number; good: number } | null = null;
   for (const b of layout.blocks) {
     if (b.rect.w < 4 || b.rect.h < 4 || !isFree(b.rect)) continue;
     for (const n of layout.blocks) {
       if (n.side !== b.side || Math.abs(n.k - b.k) + Math.abs(n.ring - b.ring) !== 1) continue;
       const lots = rTiles(n.rect);
       if (lots.length < 12) continue;
+      // P5-02: lots of SC4 capacities leave some blocks near a landfill or unbuilt at the young branch: a block desirable
+      // enough for a plant's harm to show (≥ 40) with built homes goes first, then the lowest park term.
+      const good = mean(lots.map((i) => world.desirability[i] ?? 0)) >= 40 && lots.some((i) => world.building[i] !== 0) ? 0 : 1;
       const term = mean(lots.map((i) => parkTermAt(base, i)));
-      if (!pick || term < pick.term) pick = { r: n, free: b, term };
+      if (!pick || good < pick.good || (good === pick.good && term < pick.term)) pick = { r: n, free: b, term, good };
     }
   }
   must(pick !== null, `no free block next to homes on seed ${seed}`);
@@ -739,6 +741,8 @@ export function neighbourScenario(seed: number): NeighbourResult {
         if (!kind) return;
         const spec = placeableSpec(kind);
         const t = toward(spec.w, spec.h);
+        // P5-02: the young city of SC4 capacities has less money at hand; a loan pays for the plant as elsewhere.
+        affordWithLoan(ctx, spec.cost);
         run(ctx, { type: 'placeBuilding', kind, x: t.x, y: t.y });
       },
     });

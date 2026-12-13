@@ -69,8 +69,11 @@ Wherever nothing serves a building, and over fire hotspots, the map and its lege
 **Inspect** (`Q`, or a right click to go back to it) and click a tile. For a home, shop or factory, the panel answers *"Why isn't it
 growing?"* with a checklist of everything the next step needs:
 - a road to the highway;
-- power, and water from stage 2;
+- power, and water from the stage that needs it (homes and shops 4, industry 2, farms never);
 - a density that allows the stage;
+- a lot not too steep for it;
+- room for a lot: for a new building free tiles of its zone with a road along one side, for a growing one a
+  larger lot around it (free tiles and lower buildings of its zone);
 - demand, desirability and age.
 
 Each condition is ticked or crossed, with its numbers. The list runs in the order to fix things. When

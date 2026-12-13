@@ -5,7 +5,7 @@ import { defaultKindOf, placeableSpec } from '../config/civic.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
 import { ALLOCATED_SERVICES, ZoneType, type ServiceKind, type TileIndex } from '../types.ts';
-import { removeBuilding, stageKeyOf } from '../world/buildings.ts';
+import { removeBuilding } from '../world/buildings.ts';
 import { deserialize, parseSaveText } from '../../persistence/format.ts';
 import { coverageField, sourceStrengthAt, strengthAt, withStations } from './coverage-field.ts';
 import { diagnosticsContext, facilityDiagnostics } from './diagnostics.ts';
@@ -101,7 +101,7 @@ describe('pollution footprint of a placement (P2-D55, P3-08)', () => {
     const homes = state.buildings.filter((b) => b.kind === 'R' && hit(at(b.x, b.y)));
     expect(homes.length).toBe(5); // 200 within 16 tiles of its edge: every house of the street
     expect(harm.homes).toBe(homes.length);
-    expect(harm.residents).toBe(homes.length * BALANCE.buildings.capacity.R[1]);
+    expect(harm.residents).toBe(homes.length * capacityOf({ kind: 'R', stage: 1, w: 1, h: 1 }));
     expect(harm.shops).toBe(1);
     let lots = 0;
     for (let i = 0; i < state.world.zone.length; i++) {
@@ -154,7 +154,7 @@ describe('pollution footprint of a placement (P2-D55, P3-08)', () => {
     expect(placementEffect(state, 'large_park', 10, NEAR)?.type).toBe('park');
   });
 
-  it('industry on new I lots: what stage-1 buildings there would add, as the air field counts it', () => {
+  it('industry on new I lots: what buildings of the top stage of the density there would add, as the air field counts it', () => {
     const state = blankGame({ funds: 100_000 });
     zone(state, 4, NEAR, 6, 2, 'R');
     for (const x of [4, 6, 8]) stampBuilding(state, { x, y: NEAR });
@@ -162,13 +162,17 @@ describe('pollution footprint of a placement (P2-D55, P3-08)', () => {
     stampPlaceable(state, 'coal_plant', 12, 0);
     recomputeFields(state);
     const lots = [at(10, NEAR), at(11, NEAR), at(10, NEAR + 1), at(11, NEAR + 1)];
-    const harm = industryHarm(state, lots);
+    // Low density grows farms (P5-02: IA, no air): nothing to price.
+    expect(industryHarm(state, lots)).toMatchObject({ stage: 1, tiles: [], homes: 0 });
+    // Medium density grows factories up to stage 2 (`stages.bands`): their air is what the preview prices.
+    const harm = industryHarm(state, lots, 'medium');
+    expect(harm.stage).toBe(2);
     const predicted = lossMap(harm);
     expect(harm.homes).toBeGreaterThan(0);
     for (const i of lots) expect(predicted.has(i)).toBe(false);
     const before = Float64Array.from(airField(state));
     zone(state, 10, NEAR, 2, 2, 'I');
-    for (const i of lots) stampBuilding(state, { kind: 'I', x: i % W, y: Math.floor(i / W) });
+    for (const i of lots) stampBuilding(state, { kind: 'I', x: i % W, y: Math.floor(i / W), stage: 2 });
     const actual = actualAirLoss(state, before);
     for (let i = 0; i < actual.length; i++) {
       if (lots.includes(i)) continue;
@@ -177,7 +181,7 @@ describe('pollution footprint of a placement (P2-D55, P3-08)', () => {
       else expect(Math.abs(actual[i]! - p), `tile ${i}`).toBeLessThanOrEqual(EXACT);
     }
     // Lots that are industrial already add nothing new.
-    expect(industryHarm(state, lots).tiles).toEqual([]);
+    expect(industryHarm(state, lots, 'medium').tiles).toEqual([]);
   });
 });
 
@@ -253,9 +257,10 @@ describe('service gain of a placement (P2-D55)', () => {
     const state = blankGame({ funds: 100_000 });
     applyDepartmentFunding(state, 'health', 20);
     zone(state, 0, NEAR, W, 2, 'R');
+    // Stage-6 homes of 35 residents (AP-47): 4 patients each, 128 in all.
     for (let x = 0; x < W; x += 2) {
-      stampBuilding(state, { x, y: NEAR, stage: 3 });
-      stampBuilding(state, { x, y: NEAR + 1, stage: 3 });
+      stampBuilding(state, { x, y: NEAR, stage: 6 });
+      stampBuilding(state, { x, y: NEAR + 1, stage: 6 });
     }
     stampWorking(state, 'health', 14, NEAR + 2);
     // Its ambulances at 100 % (24 tiles), its staff at 20 % (100 places): more patients in reach than places.
@@ -379,7 +384,7 @@ describe('police gain of a placement (P3-05)', () => {
     const fell = homesOf.filter((b) => after.get(b.id)! < before.get(b.id)!);
     expect(gain.homes).toBe(fell.length);
     expect(gain.homes).toBeGreaterThan(0);
-    expect(gain.residents).toBe(fell.reduce((n, b) => n + capacityOf('R', stageKeyOf(b)), 0));
+    expect(gain.residents).toBe(fell.reduce((n, b) => n + capacityOf(b), 0));
     const drops = fell.map((b) => before.get(b.id)! - after.get(b.id)!);
     expect(gain.most).toBe(Math.max(...drops));
     expect(gain.mean).toBeCloseTo(drops.reduce((a, b) => a + b, 0) / drops.length, 10);

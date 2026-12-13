@@ -273,7 +273,7 @@ export const inspectorTexts = {
   densityValue: (d: DensityLimit): string =>
     d.density === 'none'
       ? 'None'
-      : `${d.density.charAt(0).toUpperCase()}${d.density.slice(1)}: up to stage ${d.maxStage}${d.merge ? ', 2×2 merges' : ''}`,
+      : `${d.density.charAt(0).toUpperCase()}${d.density.slice(1)}: up to stage ${d.maxStage}`,
   densityAbove: 'Above its density: keeps its stage, grows no further',
   services: 'Services',
   serviceNames,

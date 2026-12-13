@@ -11,10 +11,11 @@
 
 import { BALANCE } from '../../core/config/balance.ts';
 import type { ValidationResult } from '../../core/rules/commands.ts';
-import { densityAllows } from '../../core/sim/growth-rules.ts';
+
 import type { GameState } from '../../core/state.ts';
 import { DensityCode, isZoneKey, type TileRect, type ZoneDensity } from '../../core/types.ts';
-import { getBuildingAt, stageKeyOf } from '../../core/world/buildings.ts';
+import { getBuildingAt } from '../../core/world/buildings.ts';
+import { densityAllows, maxStageOf } from '../../core/sim/stages.ts';
 import { rectFromCorners, sameTile } from './geometry.ts';
 import { DEFAULT_TOOL_OPTIONS, type DensityChange, type Tool } from './types.ts';
 
@@ -44,7 +45,7 @@ export function densityChange(state: GameState, density: ZoneDensity, result: Va
     if (id === 0 || seen.has(id)) continue;
     seen.add(id);
     const b = state.buildingIndex.get(id);
-    if (b && isZoneKey(b.kind) && b.state !== 'abandoned' && !densityAllows(density, stageKeyOf(b))) aboveLimit += 1;
+    if (b && isZoneKey(b.kind) && b.state !== 'abandoned' && !densityAllows(b.kind, density, b.stage)) aboveLimit += 1;
   }
   const partial: TileRect[] = [];
   const outlined = new Set<number>();
@@ -58,7 +59,7 @@ export function densityChange(state: GameState, density: ZoneDensity, result: Va
       partial.push({ x: b.x, y: b.y, w: b.w, h: b.h });
     }
   }
-  return { density, maxStage: BALANCE.density.maxStage[density], lowered, raised, aboveLimit, partial };
+  return { density, maxStage: maxStageOf('R', density), lowered, raised, aboveLimit, partial };
 }
 
 export const densityTool: Tool = {

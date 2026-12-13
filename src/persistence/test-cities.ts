@@ -9,7 +9,7 @@ import { recomputeFields } from '../core/sim/fields.ts';
 import { recomputeUtilities } from '../core/sim/utilities.ts';
 import { stepTick } from '../core/sim/tick.ts';
 import { createNewGame, type GameState, type MonthReport } from '../core/state.ts';
-import { RoadType, ZoneType, type BuildingLevel, type BuildingState } from '../core/types.ts';
+import { RoadType, ZoneType, type BuildingStage, type BuildingState } from '../core/types.ts';
 import { addBuilding } from '../core/world/buildings.ts';
 import { setZone } from '../core/world/density.ts';
 
@@ -80,7 +80,7 @@ export function denseCity(target = 3000): GameState {
       if (!utility) setZone(world, i, ZoneType[kind as 'R' | 'C' | 'I'], 'high');
       const bornAt = nextInt(rng, state.tick);
       // Drawn in the order of the fields, as before proto-4: the same city.
-      const level = utility ? 1 : ((1 + nextInt(rng, 3)) as BuildingLevel);
+      const level = utility ? 1 : ((1 + nextInt(rng, 3)) as BuildingStage);
       const variant = utility ? nextU32(rng) : nextInt(rng, 16);
       const kindState = states[nextInt(rng, states.length)]!;
       addBuilding(state, {

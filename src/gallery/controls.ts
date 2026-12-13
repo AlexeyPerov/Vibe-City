@@ -1,6 +1,6 @@
 // Gallery control panel: form fields ⇄ GalleryOptions, synced to the URL.
 
-import { formatOptions, parseOptions, type GalleryOptions, type StateFilter, type TierFilter, type ZoneFilter } from './layout.ts';
+import { formatOptions, parseOptions, type GalleryOptions, type StageFilter, type StateFilter, type ZoneFilter } from './layout.ts';
 
 export interface ControlEvents {
   /** Layout changed; `refit` is false when only the seed offset moved. */
@@ -19,7 +19,7 @@ function field<T extends HTMLElement>(form: HTMLFormElement, name: string): T {
 export function bindControls(form: HTMLFormElement, events: ControlEvents): GalleryOptions {
   const options = parseOptions(window.location.search);
   const zone = field<HTMLSelectElement>(form, 'zone');
-  const tier = field<HTMLSelectElement>(form, 'tier');
+  const stage = field<HTMLSelectElement>(form, 'stage');
   const state = field<HTMLSelectElement>(form, 'state');
   const offset = field<HTMLInputElement>(form, 'offset');
   const labels = field<HTMLInputElement>(form, 'labels');
@@ -27,12 +27,12 @@ export function bindControls(form: HTMLFormElement, events: ControlEvents): Gall
 
   const show = (): void => {
     zone.value = options.zone;
-    tier.value = String(options.tier);
+    stage.value = String(options.stage);
     state.value = options.state;
     offset.value = String(options.offset);
     // The decor, waste and states sections have no stages or states; civic buildings, parks and utilities have no stages.
     const section = options.zone === 'decor' || options.zone === 'waste' || options.zone === 'states' || options.zone === 'networks';
-    tier.disabled = section || options.zone === 'civic' || options.zone === 'parks' || options.zone === 'utility';
+    stage.disabled = section || options.zone === 'civic' || options.zone === 'parks' || options.zone === 'utility';
     state.disabled = section;
   };
   const commit = (refit: boolean): void => {
@@ -45,8 +45,8 @@ export function bindControls(form: HTMLFormElement, events: ControlEvents): Gall
     options.zone = zone.value as ZoneFilter;
     commit(true);
   });
-  tier.addEventListener('change', () => {
-    options.tier = (tier.value === 'all' || tier.value === 'large' ? tier.value : Number(tier.value)) as TierFilter;
+  stage.addEventListener('change', () => {
+    options.stage = (stage.value === 'all' ? stage.value : Number(stage.value)) as StageFilter;
     commit(true);
   });
   state.addEventListener('change', () => {

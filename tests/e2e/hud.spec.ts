@@ -102,11 +102,12 @@ test('budget: the tax slider sets the rate, the next month earns at it, Esc clos
 
   await page.evaluate(() => window.__city!.step(30));
   const after = await snapshot(page);
-  expect(after.lastMonth!.population).toBe(120);
-  expect(after.lastMonth!.income.R).toBe(Math.round((120 * 4.5 * 15) / 100)); // $4.50 per resident of stage 2 at 100% (AP-01 as tuned by P3-15, AP-02)
+  // P5-02: six stage-2 houses of 7 residents (a 1×1 lot, AP-47) pay $4.75 a resident at 100 % (AP-01 × the stage's 0.95).
+  expect(after.lastMonth!.population).toBe(42);
+  expect(after.lastMonth!.income.R).toBe(Math.round((42 * 4.75 * 15) / 100));
   expect(after.demandWhy.zones.R.demandRate).toBe(15);
   await page.getByTestId('open-budget').click();
-  await expect(page.getByTestId('budget-report')).toContainText('$81');
+  await expect(page.getByTestId('budget-report')).toContainText('$30');
   await page.getByTestId('budget-tab-history').click(); // the charts moved to the History tab (P2-10)
   await expect(page.getByTestId('spark-population')).toBeVisible();
   await page.screenshot({ path: 'test-results/shots/hud-budget.png' });
@@ -129,7 +130,7 @@ test('info panel shows the inspected tile; notifications toast, focus the camera
   await expect(page.getByTestId('info-coords')).toHaveText('Tile 30, 30');
   await expect(page.getByTestId('info-title')).toHaveText('Commercial building');
   await expect(info).toContainText('Stage 3');
-  await expect(page.getByTestId('info-capacity')).toHaveText('22');
+  await expect(page.getByTestId('info-capacity')).toHaveText('5'); // P5-02: a stage-3 shop on a 1×1 lot
   await clickTile(page, 21, 3);
   await expect(page.getByTestId('info-coords')).toHaveText('Tile 21, 3');
   await expect(page.getByTestId('info-title')).toHaveText('Industrial lot');

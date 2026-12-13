@@ -28,11 +28,10 @@ import {
   type AllocatedService,
   type PlaceableKind,
   type ServiceKind,
-  type StageKey,
   type ZoneKey,
 } from '../types.ts';
-import { stageKeyOf, type Building } from '../world/buildings.ts';
-import { capacityOf } from './economy.ts';
+import type { Building } from '../world/buildings.ts';
+import { capacityOf, type StagedBuilding } from './stages.ts';
 import { coverageField, footprintStrength, type CoverageField } from './coverage-field.ts';
 import { fundingEffect, fundingOf, strikeFactor, wholeUnits } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
@@ -102,33 +101,15 @@ export function serviceRadius(kind: PlaceableKind, fleetFunding: number): number
   return Math.round(spec.radius * fundingEffect(kind, fleetFunding, 'fleet') * 1e6) / 1e6;
 }
 
-type DemandTable = Record<AllocatedService, Record<ZoneKey, Record<StageKey, number>>>;
-
-/** `serviceDemandOf` of an active building by service, zone and stage, computed once (P2-13: a month close asks ~40 000 times on 128×128). */
-const DEMAND_TABLE: DemandTable = (() => {
-  const capacity = BALANCE.buildings.capacity;
-  const out = {} as DemandTable;
-  for (const service of ALLOCATED_SERVICES) {
-    const byZone = {} as Record<ZoneKey, Record<StageKey, number>>;
-    for (const zone of ZONE_KEYS) {
-      const c = capacity[zone];
-      const d = DEMAND[service][zone];
-      byZone[zone] = { 1: Math.round(c[1] * d), 2: Math.round(c[2] * d), 3: Math.round(c[3] * d), big: Math.round(c.big * d) };
-    }
-    out[service] = byZone;
-  }
-  return out;
-})();
-
 /**
  * Whole units of an allocated `service` an active R/C/I building needs (GAME_DESIGN §3.2): its capacity
  * (residents or jobs) times `places.demand[service][zone]` (pupils, patients a resident: AP-22), rounded. 0
  * for construction, abandoned and every non-R/C/I building. Education and health never change what a
  * building needs.
  */
-export function serviceDemandOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>, service: AllocatedService): number {
+export function serviceDemandOf(b: StagedBuilding & Pick<Building, 'state'>, service: AllocatedService): number {
   if (b.state !== 'active' || !isZoneKey(b.kind)) return 0;
-  return DEMAND_TABLE[service][b.kind][stageKeyOf(b)];
+  return Math.round(capacityOf(b) * DEMAND[service][b.kind]);
 }
 
 /**
@@ -170,22 +151,22 @@ export function serviceFacilities(state: GameState, service: AllocatedService): 
 interface ZoneConsumers {
   /** One consumer per building; `demand` is set for the service being allocated. */
   consumers: AllocationConsumer[];
-  /** Zone and stage of each consumer: its demand is looked up per service. */
+  /** Zone and capacity of each consumer: its demand of a service is the capacity × the zone's rate. */
   zones: ZoneKey[];
-  stages: StageKey[];
+  capacities: number[];
 }
 
 function activeZoneBuildings(state: GameState): ZoneConsumers {
   const consumers: AllocationConsumer[] = [];
   const zones: ZoneKey[] = [];
-  const stages: StageKey[] = [];
+  const capacities: number[] = [];
   for (const b of state.buildings) {
     if (b.state !== 'active' || !isZoneKey(b.kind)) continue;
     consumers.push({ id: b.id, x: b.x, y: b.y, w: b.w, h: b.h, demand: 0, road: hasRoadAccess(state, b) });
     zones.push(b.kind);
-    stages.push(stageKeyOf(b));
+    capacities.push(capacityOf(b));
   }
-  return { consumers, zones, stages };
+  return { consumers, zones, capacities };
 }
 
 /**
@@ -193,9 +174,9 @@ function activeZoneBuildings(state: GameState): ZoneConsumers {
  * the allocated services share one list of objects (P2-13); the next call rewrites the demands.
  */
 function consumersOf(zone: ZoneConsumers, service: AllocatedService): AllocationConsumer[] {
-  const table = DEMAND_TABLE[service];
-  const { consumers, zones, stages } = zone;
-  for (let k = 0; k < consumers.length; k++) consumers[k]!.demand = table[zones[k]!][stages[k]!];
+  const rate = DEMAND[service];
+  const { consumers, zones, capacities } = zone;
+  for (let k = 0; k < consumers.length; k++) consumers[k]!.demand = Math.round(capacities[k]! * rate[zones[k]!]);
   return consumers;
 }
 
@@ -259,7 +240,7 @@ export function policeCoverage(state: GameState, field: CoverageField = coverage
   const out: PoliceCoverage = { residents: 0, reached: 0, protected: 0 };
   for (const b of state.buildings) {
     if (b.state !== 'active' || b.kind !== 'R') continue;
-    const residents = capacityOf('R', stageKeyOf(b));
+    const residents = capacityOf(b);
     const s = footprintStrength(field, b);
     out.residents += residents;
     if (s > 0) out.reached += residents;
@@ -294,7 +275,7 @@ export function fireCoverage(state: GameState, field: CoverageField = coverageFi
   const out: FireCoverage = { buildings: 0, reached: 0, covered: 0, people: 0, coveredPeople: 0 };
   for (const b of state.buildings) {
     if (b.state !== 'active' || !isZoneKey(b.kind)) continue;
-    const people = capacityOf(b.kind, stageKeyOf(b));
+    const people = capacityOf(b);
     const s = footprintStrength(field, b);
     out.buildings += 1;
     out.people += people;

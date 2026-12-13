@@ -15,7 +15,7 @@ import { deserialize, parseSaveText } from '../src/persistence/format.ts';
 import { Autoplayer } from './autoplayer.ts';
 import { createStrategy, isStrategyName, STRATEGY_NAMES } from './strategies/index.ts';
 import { blockStreets, createLayout, findHighway, fitStreets, isRough, neighbours, PITCH, rectTiles } from './strategies/layout.ts';
-import type { PlannerStrategy } from './strategies/planner.ts';
+import { PlannerStrategy, REASONABLE, type UtilityPlan } from './strategies/planner.ts';
 
 describe('layout', () => {
   it('finds the highway and cuts both sides into blocks of lots that do not touch it or each other', () => {
@@ -137,8 +137,10 @@ describe('autoplayer', () => {
     const player = new Autoplayer({ seed: 3, strategy: createStrategy('reasonable') });
     player.runYears(15);
     const used = new Set<string>(player.session.commandLog.map(({ cmd }) => (cmd.type === 'placeBuilding' ? cmd.kind : cmd.type)));
-    // P4-01: power lines join its plants to the districts.
-    for (const what of ['setZoneDensity', 'plaza', 'zoneLandfill', 'setBuildingFunding', 'enactOrdinance', 'coal_plant', 'water_pump', 'buildPowerLine']) {
+    // P4-01: power lines join its plants to the districts. P5-02: SC4 lot capacities (AP-47), P5-09 retunes — the city
+    // draws about half proto-4's power and water per resident (`stageFigures.use`), so its cheapest kinds stay the small
+    // ones (P3-15): wind turbines and water towers, no coal plant or pump in 15 years.
+    for (const what of ['setZoneDensity', 'plaza', 'zoneLandfill', 'setBuildingFunding', 'enactOrdinance', 'wind_turbine', 'water_tower', 'buildPowerLine']) {
       expect(used.has(what), what).toBe(true);
     }
     // Every service by one of its kinds (P3-15: the most per § of upkeep where it is short).
@@ -154,20 +156,27 @@ describe('autoplayer', () => {
     expect(last.education).toBeGreaterThan(0);
     expect(last.ordinances).toBe(player.state.economy.ordinances.length);
     expect(last.ordinances).toBeGreaterThan(0);
-    // The demo strategy adds both waste plants (since P4-01 without a loan); the low-density one never raises a block.
+    // The demo strategy adds a recycling center; the low-density one never raises a block. P5-02: SC4 lot capacities
+    // (AP-47), P5-09 retunes — the demo city's monthly net (≤ ~550) no longer carries the waste-to-energy plant's upkeep
+    // (1 000), so it builds no waste-to-energy plant in 11 years.
     const demo = new Autoplayer({ seed: 4, strategy: createStrategy('demo') });
     demo.runYears(11);
     const kinds = new Set(demo.state.buildings.map((b) => b.kind));
     expect(kinds.has('recycling_center')).toBe(true);
-    expect(kinds.has('waste_to_energy')).toBe(true);
     const low = new Autoplayer({ seed: 4, strategy: createStrategy('low-density') });
     low.runYears(4);
     expect(low.session.commandLog.some(({ cmd }) => cmd.type === 'setZoneDensity')).toBe(false);
   });
 
   it('plays the networks of proto-4 (P4-08): a fuel plant in its site joined by a line, a pipe under every second street, old plants replaced', { timeout: 60_000 }, () => {
-    const player = new Autoplayer({ seed: 1, strategy: createStrategy('reasonable') });
-    player.runYears(10);
+    // P5-02: SC4 lot capacities (AP-47), P5-09 retunes — a city draws about half the power per resident it drew in
+    // proto-4 (`stageFigures.use`), so the reasonable player's 10-year city stays on wind turbines. This one starts as
+    // the reasonable player and from year 2 may build only fuel plants, as the reasonable one did at proto-4's draw.
+    const power: UtilityPlan = { ...REASONABLE.power! };
+    const player = new Autoplayer({ seed: 1, strategy: new PlannerStrategy({ ...REASONABLE, power }) });
+    player.runMonths(12);
+    power.kinds = ['coal_plant', 'gas_plant', 'oil_plant'];
+    player.runMonths(9 * 12);
     const strategy = player.strategy as PlannerStrategy;
     const { state } = player;
     const { world } = state;

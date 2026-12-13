@@ -22,7 +22,8 @@ It's open source, so do whatever you like with it: play it, fork it, change it, 
   slopes that limit roads, zones and buildings, beaches.
 - Roads and a highway link to the outside world; residential, commercial and industrial zones in three
   densities.
-- Buildings grow through three stages and merge into 2×2 landmarks.
+- Buildings take lots by the road and grow through eight stages, from houses to towers; industry through
+  three, farms on low-density industrial land.
 - Demand and desirability with SimCity 4 factors: air pollution, crime, education, health, parks and
   street waste.
 - Wind, gas, coal and oil power plants with power lines: power runs through lines, buildings and zones in

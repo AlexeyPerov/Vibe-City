@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_FOOTPRINT_SIDE } from '../types.ts';
 import { allocationIssue, type FacilityLoad, type FacilityStatus, type ServiceAllocation } from '../contracts.ts';
 import {
   allocate,
@@ -277,7 +278,9 @@ describe('allocate (GAME_DESIGN §3.2, proto-3 §12)', () => {
     expect(() => allocate('education', [{ ...facility(1, 0, 0, 10), radius: -1 }], [])).toThrow(/facility 1/);
     expect(() => allocate('education', [{ ...facility(1, 0, 0, 10), radius: Number.NaN }], [])).toThrow(/facility 1/);
     expect(() => allocate('education', [], [consumer(1, 0, 0, 1.5)])).toThrow(/consumer 1/);
-    expect(() => allocate('education', [], [{ ...consumer(1, 0, 0, 1), w: 3 as 2 }])).toThrow(/consumer 1/);
+    // A lot is at most 8 tiles a side (P5-02: farms up to 8×8): a wider consumer is bad input, 8 is not.
+    expect(() => allocate('education', [], [{ ...consumer(1, 0, 0, 1), w: MAX_FOOTPRINT_SIDE + 1 }])).toThrow(/consumer 1/);
+    expect(() => allocate('education', [], [{ ...consumer(1, 0, 0, 1), w: MAX_FOOTPRINT_SIDE }])).not.toThrow();
   });
 
   it('spatial buckets and the counting sorts give exactly the all-pairs answer on dense random layouts', () => {

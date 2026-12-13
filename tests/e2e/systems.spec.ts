@@ -159,8 +159,9 @@ test('resource outage: bulldozed water buildings leave homes, schools and clinic
     expect(await applyAt(page, pump)).toBe(pumpCost);
     expect((await tileInfo(page, pump)).buildingInfo).toMatchObject({ kind: pump.kind, state: 'active' });
   }
-  // New ones start without wear (P4-03): at least the water the aged ones gave.
-  expect((await snapshot(page)).water.supply).toBeGreaterThanOrEqual(before.water.supply);
+  // New ones bring water back (P5-02: the demo city's wind turbines are funded to need with little spare, so a new
+  // tower may wait for power; the supply is back above the cut one, and the schools and clinics have water).
+  expect((await snapshot(page)).water.supply).toBeGreaterThan(cut.water.supply);
   expect(await dry()).toEqual([]);
   await inspect(page, victim);
   await expect(page.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
@@ -378,30 +379,34 @@ test('a landfill tile holding waste refuses the dezone tool; once intake stops i
   expect(errors).toEqual([]);
 });
 
-test('a 2×2 under a lowered density: the brush takes its footprint, the building stands a year later and grows no further', async ({ page }) => {
+test('a lot under a lowered density: the brush takes its footprint, the building stands a year later and grows no further', async ({ page }) => {
   const errors = await boot(page, 'demo-64');
+  // P5-02: a home on a lot of several tiles on high density, above low density's stage 3.
   const big = await page.evaluate(() => {
     const c = window.__city!;
     const n = c.getSnapshot().mapSize;
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
-        const b = c.getTile(x, y)!.buildingInfo;
-        if (b && b.kind === 'R' && b.w === 2 && b.x === x && b.y === y && b.state === 'active') return { x, y, id: b.id, level: b.stage };
+        const t = c.getTile(x, y)!;
+        const b = t.buildingInfo;
+        if (b && b.kind === 'R' && b.w * b.h > 1 && b.stage >= 4 && t.density === 3 && b.x === x && b.y === y && b.state === 'active') {
+          return { x, y, w: b.w, h: b.h, id: b.id, level: b.stage };
+        }
       }
     }
     return null;
   });
-  expect(big, 'an active 2×2 home').not.toBeNull();
-  const corner: Tile = { x: big!.x + 1, y: big!.y + 1 };
+  expect(big, 'an active home on a larger lot').not.toBeNull();
+  const corner: Tile = { x: big!.x + big!.w - 1, y: big!.y + big!.h - 1 };
   await inspect(page, corner);
   await expect(page.getByTestId('info-density')).toHaveAttribute('data-density', 'high');
 
-  // The brush at low: a click on one tile of the 2×2 lowers its whole footprint for the previewed price.
+  // The brush at low: a click on one tile of the lot lowers its whole footprint for the previewed price.
   await page.keyboard.press('5');
   expect((await snapshot(page)).tool).toBe('density');
   await selectZoneDensity(page, 'low');
   await hoverTile(page, corner);
-  await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(4);
+  await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(big!.w * big!.h);
   const cost = await tooltipCost(page);
   expect(await applyAt(page, corner)).toBe(cost);
   for (const t of [big!, corner]) expect((await tileInfo(page, t)).density).toBe(1);
@@ -411,7 +416,7 @@ test('a 2×2 under a lowered density: the brush takes its footprint, the buildin
 
   // A year on, the same building: not demolished, not shrunk, still above its lots' new limit.
   await advance(page, 360);
-  expect((await tileInfo(page, corner)).buildingInfo).toMatchObject({ id: big!.id, w: 2, h: 2, stage: big!.level, state: 'active' });
+  expect((await tileInfo(page, corner)).buildingInfo).toMatchObject({ id: big!.id, w: big!.w, h: big!.h, stage: big!.level, state: 'active' });
   for (const t of [big!, corner]) expect((await tileInfo(page, t)).density).toBe(1);
   await inspect(page, corner);
   await expect(page.getByTestId('info-density-above')).toBeVisible();
@@ -424,8 +429,8 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   // fires break out at any size since P3-06 (~600 residents).
   const sim = await page.evaluate(() => window.__city!.getSim());
   expect(sim).toMatchObject({ options: { localFires: true }, firesAllowed: true });
-  const house: Tile = { x: 12, y: 19 }; // pinned by tools/fixtures.test.ts
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 41, kind: 'R', state: 'active' });
+  const house: Tile = { x: 29, y: 23 }; // pinned by tools/fixtures.test.ts (P5-02: a 1×3 lot)
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 43, kind: 'R', state: 'active' });
   await inspect(page, house);
   await expect(page.getByTestId('info-building')).toContainText('Active');
   await page.keyboard.press('Escape');
@@ -436,7 +441,7 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   const fire = await notificationsOf(page, 'fire_damaged');
   expect(fire).toHaveLength(1);
   expect(fire[0]!.tile).toEqual(house);
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 41, state: 'abandoned', abandonCause: 'fire' });
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 43, state: 'abandoned', abandonCause: 'fire' });
 
   // The log keeps it (a toast would be gone after 6 s): its button takes the camera to the house.
   await aimAt(page, { x: 4, y: 4 }, 30);

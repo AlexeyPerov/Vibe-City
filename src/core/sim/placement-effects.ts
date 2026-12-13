@@ -28,8 +28,9 @@ import { burnsWaste, placeableSpec, producesFor } from '../config/civic.ts';
 import type { ServiceAllocation } from '../contracts.ts';
 import type { PlacementClearance } from '../rules/cmd-place.ts';
 import type { GameState } from '../state.ts';
-import { isAllocatedService, isZoneKey, ZoneType, zoneKeyOf, type AllocatedService, type PlaceableKind, type TileIndex, type ZoneDensity } from '../types.ts';
-import { footprintTiles, stageKeyOf, type Building } from '../world/buildings.ts';
+import { isAllocatedService, isZoneKey, ZoneType, zoneKeyOf, type AllocatedService, type BuildingStage, type PlaceableKind, type TileIndex, type ZoneDensity } from '../types.ts';
+import { maxStageOf } from './stages.ts';
+import { footprintTiles, type Building } from '../world/buildings.ts';
 import { coverageField, footprintStrength, plannedSource, sourceBox, sourceStrengthAt, type CoverageSource } from './coverage-field.ts';
 import { peopleOf } from './diagnostics.ts';
 import { capacityOf } from './economy.ts';
@@ -209,18 +210,18 @@ function pollutesWhileWorking(kind: PlaceableKind): boolean {
 
 /** What new industry would pollute and the stage it was priced at. */
 export interface IndustryHarm extends DesirabilityHarm {
-  stage: 1 | 2 | 3;
+  stage: BuildingStage;
 }
 
 /**
- * What industry on new I lots would pollute once it stands — each lot a 1×1 building of the highest stage the
- * zoned `density` allows (`density.maxStage`: low 1, medium 2, high 3; a 2×2 emits more again): `lots` that are
- * not industrial yet. P3-08: stage-1 industry (SC4 air 2 / 4) costs the homes around it less than a point, so the
- * preview prices what the zone grows into.
+ * What industry on new I lots would pollute once it stands — each lot a tile of a building of the highest stage the
+ * zoned `density` allows (`stages.bands`: low — farms, no air; medium 2, high 3): `lots` that are not industrial yet.
+ * P3-08: stage-1 industry costs the homes around it little, so the preview prices what the zone grows into.
  */
 export function industryHarm(state: GameState, lots: readonly TileIndex[], density: ZoneDensity = 'low'): IndustryHarm {
-  const stage = BALANCE.density.maxStage[density] as 1 | 2 | 3;
-  const source = zoneAirOf({ kind: 'I', stage: stage, w: 1, h: 1, state: 'active' });
+  const stage = maxStageOf('I', density) as BuildingStage;
+  const farm = density === 'low';
+  const source = zoneAirOf({ kind: 'I', stage, w: 1, h: 1, state: 'active', developer: farm ? 'IA' : BALANCE.developers.bridge.I });
   const { width, zone } = state.world;
   const fresh = lots.filter((i) => zone[i] !== ZoneType.I);
   if (!source || fresh.length === 0) return { ...emptyHarm(), stage };
@@ -419,7 +420,7 @@ export function policeGain(state: GameState, kind: PlaceableKind, x: number, y: 
     const drop = suppressedCrime(raw, before) - suppressedCrime(raw, before + added / (b.w * b.h));
     if (drop <= 0) continue;
     gain.homes += 1;
-    gain.residents += capacityOf('R', stageKeyOf(b));
+    gain.residents += capacityOf(b);
     gain.most = Math.max(gain.most, drop);
     falls += drop;
   }
@@ -478,7 +479,7 @@ export function fireGain(state: GameState, kind: PlaceableKind, x: number, y: nu
     if (before < cover && after >= cover) gain.covered += 1;
     if (!(rise > 1e-12)) continue;
     gain.buildings += 1;
-    gain.people += capacityOf(b.kind, stageKeyOf(b));
+    gain.people += capacityOf(b);
     most = Math.max(most, rise);
   }
   gain.most = Math.round(most * 100);

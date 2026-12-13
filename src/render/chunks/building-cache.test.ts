@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateBuilding, utilityKey, zoneKey, type BuildingKey } from '../../procgen/buildings/index.ts';
+import { farmKey, generateBuilding, utilityKey, zoneKey, type BuildingKey } from '../../procgen/buildings/index.ts';
 import { MeshBuilder, type MeshData } from '../../procgen/mesh-data.ts';
 import { packMeshData } from '../mesh-convert.ts';
 import { BUILDING_CACHE_LIMIT, buildingCacheKey, BuildingMeshCache } from './building-cache.ts';
@@ -10,7 +10,7 @@ function counting(): { generate: (key: BuildingKey) => MeshData; calls: string[]
     calls,
     generate(key) {
       calls.push(buildingCacheKey(key));
-      return new MeshBuilder({ ao: null }).box(0, 0, 0, 1, key.level, 1, [1, 1, 1]).build();
+      return new MeshBuilder({ ao: null }).box(0, 0, 0, 1, key.stage, 1, [1, 1, 1]).build();
     },
   };
 }
@@ -47,17 +47,21 @@ describe('BuildingMeshCache', () => {
     expect(src.calls.filter((c) => c === buildingCacheKey(k2))).toHaveLength(2);
   });
 
-  it('keeps every zone key the simulation can produce, plus utilities with full uint32 variants', () => {
-    // 3 zones × 4 tiers × 16 variants × 3 states (D-36).
-    // Zone keys in three states plus burnt out, civic kinds finished and under construction (P2-08).
-    expect(BUILDING_CACHE_LIMIT).toBeGreaterThanOrEqual(3 * 4 * 16 * 4 + 8 * 16 * 2 + 32);
+  it('keeps every finished zone look of the lot tables at once, and keys stage, lot, farms and full uint32 variants', () => {
+    // 44 lot sizes over the stages of R, C, I and farms (BALANCE.zoneStages.lots) × 16 variants (D-36), plus room for
+    // sites, abandoned buildings and placed kinds.
+    expect(BUILDING_CACHE_LIMIT).toBeGreaterThanOrEqual(44 * 16 + 256);
     expect(buildingCacheKey(utilityKey('coal_plant', 0xfedcba98))).toBe('coal_plant:1:4x4:4275878552:active');
     expect(buildingCacheKey(utilityKey('wind_turbine', 7))).toBe('wind_turbine:1:2x1:7:active');
+    expect(buildingCacheKey(zoneKey('C', 8, 3, 'active', [3, 4]))).toBe('C:8:3x4:3:active');
+    expect(buildingCacheKey(farmKey(3, 'abandoned', [6, 6]))).toBe('I:farm:1:6x6:3:abandoned');
+    // A farm and a factory of the same lot are different looks.
+    expect(buildingCacheKey(farmKey(3, 'active', [4, 4]))).not.toBe(buildingCacheKey(zoneKey('I', 1, 3, 'active', [4, 4])));
   });
 
   it('defaults to the procedural generator', () => {
     const cache = new BuildingMeshCache();
-    const key = zoneKey('I', 'large', 3, 'construction');
+    const key = zoneKey('I', 3, 3, 'construction', [4, 6]);
     const mesh = generateBuilding(key);
     expect(cache.get(key)).toEqual(packMeshData(mesh));
     expect(cache.stats.generateMs).toBeGreaterThanOrEqual(0);

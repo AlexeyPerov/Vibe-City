@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
-import { DensityCode, RoadType, ZoneType } from '../types.ts';
+import { DensityCode, RoadType, ZoneType, type BuildingStage } from '../types.ts';
 import { setZone } from '../world/density.ts';
 import { idx, PowerCode } from '../world/world.ts';
+import { HIGHWAY_ROW } from '../rules/test-helpers.ts';
 import { blankGame, lot, pinDemand, place, setDesirability, wire, zoneRect } from './growth-fixtures.ts';
 import {
   abandonChance,
@@ -10,14 +11,14 @@ import {
   canUpgrade,
   checkRequirements,
   clearChance,
-  densityAllows,
   densityBlock,
-  densityFor,
+  planUpgrade,
   spawnChance,
   stageRequires,
   troubleLimit,
   upgradeChance,
 } from './growth-rules.ts';
+import { densityAllows, densityFor, stageDesirability, stageMinAge, stageUse, topStage } from './stages.ts';
 import { recomputeUtilities, spareCapacity } from './utilities.ts';
 
 const G = BALANCE.growth;
@@ -33,15 +34,18 @@ describe('canSpawn', () => {
     expect(canSpawn(state, idx(world, 3, 6))).toEqual([{ code: 'no_zone' }]);
 
     zoneRect(state, 'R', 3, 6);
-    // No building at all without power (BALANCE §10 P).
+    // No building at all without power (BALANCE §10 P); and no lot (P5-02): the tile alone does not touch the road.
+    expect(canSpawn(state, idx(world, 3, 6))).toEqual([{ code: 'no_power' }, { code: 'no_lot' }]);
+    // Zoned up to the highway, the tile is the back of a 1×2 lot facing it.
+    zoneRect(state, 'R', 3, 5);
     expect(canSpawn(state, idx(world, 3, 6))).toEqual([{ code: 'no_power' }]);
     place(state, 'wind_turbine', 24, 5);
     wire(state); // P4-01: a line from the turbine to the lot
     expect(canSpawn(state, idx(world, 3, 6))).toEqual([]);
     zoneRect(state, 'R', 3, 20); // far from any road: no network, so no power either
-    expect(canSpawn(state, idx(world, 3, 20))).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }]);
+    expect(canSpawn(state, idx(world, 3, 20))).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }, { code: 'no_lot' }]);
 
-    zoneRect(state, 'C', 4, 6);
+    zoneRect(state, 'C', 4, 5, 1, 2);
     expect(canSpawn(state, idx(world, 4, 6))).toEqual([{ code: 'zone_demand_negative', value: low, required: low }]);
     pinDemand(state, { C: low + 1 }); // mildly negative demand: developers still build ahead of it
     expect(canSpawn(state, idx(world, 4, 6))).toEqual([]);
@@ -50,6 +54,7 @@ describe('canSpawn', () => {
       { code: 'no_road_access' },
       { code: 'no_power' },
       { code: 'zone_demand_negative', value: low - 20, required: low },
+      { code: 'no_lot' },
     ]);
 
     // A lot builds only at desirability 50 and above (BALANCE §10, §13 P, X25).
@@ -58,9 +63,10 @@ describe('canSpawn', () => {
     setDesirability(state, Z.minDesirability, 3, 6);
     expect(canSpawn(state, idx(world, 3, 6))).toEqual([]);
 
-    // A plant with nothing to spare: the network shows no power on the lot — a shortage, not a missing plant.
+    // A plant with nothing to spare: the network shows no power on the lot — a shortage, not a missing plant. P5-02:
+    // a 1×1 factory draws ~1 MWh (capacity by the lot, AP-47), so the consumers are offices of the top stage.
     for (let x = 0; x < 32; x++) {
-      for (const y of [1, 2, 3]) if (world.building[idx(world, x, y)] === 0 && world.road[idx(world, x, y)] === 0) lot(state, x, y, { kind: 'I', stage: 3 });
+      for (const y of [1, 2, 3]) if (world.building[idx(world, x, y)] === 0 && world.road[idx(world, x, y)] === 0) lot(state, x, y, { kind: 'C', stage: 8 });
     }
     recomputeUtilities(state);
     expect(state.stats.powerDemand).toBeGreaterThan(state.stats.powerSupply);
@@ -75,21 +81,35 @@ describe('canSpawn', () => {
 });
 
 describe('checkRequirements', () => {
-  it('power from stage 1, water from stage 2, a 2×2 both (BALANCE §10, X38)', () => {
-    expect([1, 2, 3, 'big'].map((s) => stageRequires(s as 1, 'power'))).toEqual([true, true, true, true]);
-    expect([1, 2, 3, 'big'].map((s) => stageRequires(s as 1, 'water'))).toEqual([false, true, true, true]);
+  it('power from stage 1, water above the developer type\'s dry stage, a farm never (BALANCE §10, X38)', () => {
+    const at = (kind: 'R' | 'C' | 'I', developer: 'R2' | 'Cs2' | 'IM' | 'IA' | 'R3', resource: 'power' | 'water') =>
+      Array.from({ length: topStage(kind) }, (_, k) => stageRequires({ kind, stage: (k + 1) as BuildingStage, developer }, resource));
+    expect(at('R', 'R2', 'power').every(Boolean)).toBe(true);
+    expect(at('I', 'IA', 'power')[0]).toBe(true);
+    // The bridge types (P5-D17): R2 and Cs2 dry through stage 3, IM through stage 1; R3 needs water from stage 1.
+    const dry = (d: 'R2' | 'Cs2' | 'IM' | 'R3') => BALANCE.developers.types[d].dryStage;
+    expect(at('R', 'R2', 'water')).toEqual(Array.from({ length: 8 }, (_, k) => k + 1 > dry('R2')));
+    expect(at('C', 'Cs2', 'water')).toEqual(Array.from({ length: 8 }, (_, k) => k + 1 > dry('Cs2')));
+    expect(at('I', 'IM', 'water')).toEqual(Array.from({ length: 3 }, (_, k) => k + 1 > dry('IM')));
+    expect(at('R', 'R3', 'water').every(Boolean)).toBe(true);
+    expect(at('I', 'IA', 'water')).toEqual([false, false, false]);
+    expect([dry('R2'), dry('Cs2'), dry('IM')]).toEqual([3, 3, 1]);
+    // Without a developer (a planned building) the zone's bridge type decides.
+    expect(stageRequires({ kind: 'R', stage: 4 }, 'water')).toBe(true);
+    expect(stageRequires({ kind: 'R', stage: 3 }, 'water')).toBe(false);
 
     const state = blankGame();
-    const near = lot(state, 3, 6, { stage: 3 });
+    const near = lot(state, 3, 6, { stage: 4 });
     const far = lot(state, 3, 20);
     expect(checkRequirements(state, near, 1)).toEqual([{ code: 'no_power' }]);
     expect(checkRequirements(state, far)).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }]);
     expect(checkRequirements(state, near)).toEqual([{ code: 'no_power' }, { code: 'no_water' }]);
-    expect(checkRequirements(state, near, 2)).toEqual([{ code: 'no_power' }, { code: 'no_water' }]);
+    expect(checkRequirements(state, near, 3)).toEqual([{ code: 'no_power' }]);
     place(state, 'coal_plant', 24, 5);
     wire(state);
     expect(checkRequirements(state, near, 1)).toEqual([]);
-    expect(checkRequirements(state, near, 2)).toEqual([{ code: 'no_water' }]);
+    expect(checkRequirements(state, near, 3)).toEqual([]);
+    expect(checkRequirements(state, near)).toEqual([{ code: 'no_water' }]);
   });
 
   it('the months a building lasts follow the cause now: 2 without a road, 6 without power or water', () => {
@@ -104,7 +124,7 @@ describe('checkRequirements', () => {
     const state = blankGame();
     const turbine = place(state, 'wind_turbine', 24, 5); // 200 MWh
     place(state, 'water_pump', 22, 5);
-    const house = lot(state, 3, 6, { stage: 2 });
+    const house = lot(state, 3, 6, { stage: 4 }); // R2 needs water from stage 4 (P5-02, X38)
     const small = lot(state, 4, 6); // stage 1 draws power too since P3-10 (AP-08)
     wire(state);
     expect(checkRequirements(state, house)).toEqual([]);
@@ -132,105 +152,148 @@ describe('canUpgrade', () => {
     const state = blankGame();
     expect(canUpgrade(state, lot(state, 2, 6, { state: 'construction' }))).toEqual([{ code: 'under_construction' }]);
     expect(canUpgrade(state, lot(state, 3, 6, { state: 'abandoned' }))).toEqual([{ code: 'abandoned' }]);
-    expect(canUpgrade(state, lot(state, 4, 6, { stage: 3 }))).toEqual([{ code: 'max_level' }]);
-    expect(canUpgrade(state, lot(state, 5, 6, { stage: 3, w: 2, h: 2 }))).toEqual([{ code: 'max_level' }]);
+    // P5-02: the top stage of the zone (R, C 8; I 3); a farm has no stages.
+    expect(canUpgrade(state, lot(state, 4, 6, { stage: topStage('R') as BuildingStage }))).toEqual([{ code: 'max_level' }]);
+    expect(canUpgrade(state, lot(state, 5, 6, { kind: 'I', stage: topStage('I') as BuildingStage }))).toEqual([{ code: 'max_level' }]);
+    expect(canUpgrade(state, lot(state, 6, 6, { kind: 'I', developer: 'IA', density: 'low', w: 4, h: 4 }))).toEqual([{ code: 'max_level' }]);
   });
 
   it('lists demand, age, desirability, the next stage requirements and spare capacity', () => {
     const state = blankGame();
     state.tick = 4 * DAYS + 10;
-    const house = lot(state, 3, 6);
-    setDesirability(state, 35, 3, 6);
+    // A stage-3 house on a 2×2 lot facing the highway (row 4): stage 4 takes a 2×2, so it grows in place (P5-02).
+    zoneRect(state, 'R', 3, 5, 2, 2);
+    const house = lot(state, 3, 5, { stage: 3, w: 2, h: 2 });
+    setDesirability(state, 35, 3, 5);
     const weak = G.upgradeMinDemand - 1;
     pinDemand(state, { R: weak });
     expect(canUpgrade(state, house)).toEqual([
       { code: 'low_demand', value: weak, required: G.upgradeMinDemand },
-      { code: 'too_young', value: 4, required: G.minAgeMonths[2] },
-      { code: 'low_desirability', value: 35, required: G.levelThreshold.R[2] },
+      { code: 'too_young', value: 4, required: stageMinAge('R', 4) },
+      { code: 'low_desirability', value: 35, required: stageDesirability('R', 4) },
       { code: 'no_power' },
       { code: 'no_water' },
     ]);
 
     pinDemand(state, { R: 60 });
-    state.tick = G.minAgeMonths[2] * DAYS;
-    setDesirability(state, G.levelThreshold.R[2], 3, 6);
+    state.tick = stageMinAge('R', 4) * DAYS;
+    setDesirability(state, stageDesirability('R', 4), 3, 5);
     place(state, 'coal_plant', 24, 5);
     wire(state);
     expect(canUpgrade(state, house)).toEqual([{ code: 'no_water' }]);
-    place(state, 'water_pump', 22, 5);
+    place(state, 'water_pump', 22, HIGHWAY_ROW - 1); // by the highway's pipe, off the line the wiring laid along row 5
     expect(canUpgrade(state, house)).toEqual([]);
+    expect(planUpgrade(state, house).lot).toMatchObject({ inPlace: true, absorbed: [] });
 
     // Spare capacity of its grid below the extra need of the next stage: a shortage with the numbers.
-    const extra = BALANCE.consumption.power.R[2] - BALANCE.consumption.power.R[1];
+    const extra = stageUse({ ...house, stage: 4 }, 'power') - stageUse(house, 'power');
+    expect(extra).toBeGreaterThan(0);
     const grid = state.stats.powerGrids[0]!;
     grid.demand = grid.supply - (extra - 1);
     expect(canUpgrade(state, house)).toEqual([{ code: 'power_shortage', value: extra - 1, required: extra }]);
     expect(spareCapacity(state, 'power', house)).toBe(extra - 1);
   });
 
-  it('stage 2 → 3 waits for water (its own stage needs it too) and for the older age', () => {
+  it('no lot of the next stage around it is the last reason (P5-02): a 1×1 house off the road front cannot grow to a 2×2', () => {
+    const state = blankGame();
+    state.tick = stageMinAge('R', 4) * DAYS;
+    place(state, 'coal_plant', 24, 5);
+    place(state, 'water_pump', 22, 5);
+    // Row 6 is two tiles from the highway: the road is within reach, but no lot of stage 4 (2×3, 2×2) touches it.
+    const house = lot(state, 3, 6, { stage: 3 });
+    wire(state);
+    setDesirability(state, 90, 3, 6);
+    pinDemand(state, { R: 60 });
+    expect(canUpgrade(state, house)).toEqual([{ code: 'no_lot' }]);
+    // Zoned between it and the highway, a 2×2 lot facing the road takes it.
+    zoneRect(state, 'R', 3, 5, 2, 1);
+    zoneRect(state, 'R', 4, 6);
+    expect(canUpgrade(state, house)).toEqual([]);
+    expect(planUpgrade(state, house).lot).toMatchObject({ inPlace: false, absorbed: [], lot: { x: 3, y: 5, w: 2, h: 2, facing: 0 } });
+  });
+
+  it('stage 3 → 4 waits for water (stage 4 needs it, stage 3 does not) and for the older age', () => {
     const state = blankGame();
     place(state, 'coal_plant', 24, 5);
-    const house = lot(state, 3, 6, { stage: 2 });
+    zoneRect(state, 'R', 3, 5, 2, 2);
+    const house = lot(state, 3, 5, { stage: 3, w: 2, h: 2 });
     wire(state);
-    setDesirability(state, 80, 3, 6);
+    setDesirability(state, 80, 3, 5);
     pinDemand(state, { R: 60 });
-    state.tick = G.minAgeMonths[3] * DAYS - 1;
+    state.tick = stageMinAge('R', 4) * DAYS - 1;
     expect(canUpgrade(state, house)).toEqual([
-      { code: 'too_young', value: G.minAgeMonths[3] - 1, required: G.minAgeMonths[3] },
+      { code: 'too_young', value: stageMinAge('R', 4) - 1, required: stageMinAge('R', 4) },
       { code: 'no_water' },
     ]);
-    expect(checkRequirements(state, house)).toEqual([{ code: 'no_water' }]);
+    expect(checkRequirements(state, house)).toEqual([]);
   });
 });
 
-describe('density limit (P2-01, GAME_DESIGN proto-2 §1)', () => {
-  it('low allows stage 1, medium 1–2, high 1–3; a 2×2 merge only high', () => {
-    const stages = [1, 2, 3, 'big'] as const;
-    expect(stages.map((s) => densityFor(s))).toEqual(['low', 'medium', 'high', 'high']);
-    expect((['none', 'low', 'medium', 'high'] as const).map((d) => stages.map((s) => densityAllows(d, s)))).toEqual([
-      [false, false, false, false],
-      [true, false, false, false],
-      [true, true, false, false],
-      [true, true, true, true],
-    ]);
+describe('density limit (P2-01, GAME_DESIGN proto-2 §1; P5-02 bands)', () => {
+  it('R and C: low allows stages 1–3, medium up to 6, high up to 8; I: low 1 (farms), medium up to 2, high up to 3', () => {
+    const allows = (zone: 'R' | 'C' | 'I') =>
+      (['none', 'low', 'medium', 'high'] as const).map((d) => Array.from({ length: topStage(zone) }, (_, k) => densityAllows(zone, d, k + 1)));
+    const upTo = (n: number, length: number) => Array.from({ length }, (_, k) => k + 1 <= n);
+    for (const zone of ['R', 'C'] as const) {
+      expect(allows(zone), zone).toEqual([upTo(0, 8), upTo(3, 8), upTo(6, 8), upTo(8, 8)]);
+      expect([1, 2, 3, 4, 5, 6, 7, 8].map((s) => densityFor(zone, s)), zone).toEqual(['low', 'low', 'low', 'medium', 'medium', 'medium', 'high', 'high']);
+    }
+    expect(allows('I')).toEqual([upTo(0, 3), upTo(1, 3), upTo(2, 3), upTo(3, 3)]);
+    expect([1, 2, 3].map((s) => densityFor('I', s))).toEqual(['low', 'medium', 'high']);
     const state = blankGame();
     const { world } = state;
     setZone(world, idx(world, 3, 6), ZoneType.R, 'high');
     setZone(world, idx(world, 4, 6), ZoneType.R, 'medium');
     // A rect reports its lowest lot; a lot without a zone allows nothing.
-    expect(densityBlock(world, { x: 3, y: 6, w: 1, h: 1 }, 'big')).toBeNull();
-    expect(densityBlock(world, { x: 3, y: 6, w: 2, h: 1 }, 'big')).toEqual({ code: 'density_limit', value: DensityCode.medium, required: DensityCode.high });
-    expect(densityBlock(world, { x: 5, y: 6, w: 1, h: 1 }, 1)).toEqual({ code: 'density_limit', value: DensityCode.none, required: DensityCode.low });
+    expect(densityBlock(world, 'R', { x: 3, y: 6, w: 1, h: 1 }, 8)).toBeNull();
+    expect(densityBlock(world, 'R', { x: 3, y: 6, w: 2, h: 1 }, 6)).toBeNull();
+    expect(densityBlock(world, 'R', { x: 3, y: 6, w: 2, h: 1 }, 7)).toEqual({ code: 'density_limit', value: DensityCode.medium, required: DensityCode.high });
+    expect(densityBlock(world, 'R', { x: 5, y: 6, w: 1, h: 1 }, 1)).toEqual({ code: 'density_limit', value: DensityCode.none, required: DensityCode.low });
   });
 
   it('canUpgrade: a density below the next stage is the one reason, whatever else holds', () => {
     const state = blankGame();
-    state.tick = 2 * 12 * DAYS; // old enough for any stage
+    state.tick = 4 * 12 * DAYS; // old enough for any stage
     place(state, 'coal_plant', 24, 5);
     place(state, 'water_pump', 22, 5);
+    // 1×1 houses: a 1×1 lot is a size of stage 2, so stage 1 grows in place wherever the density allows it.
     const low1 = lot(state, 3, 6, { density: 'low' });
-    const medium1 = lot(state, 4, 6, { density: 'medium' });
-    const medium2 = lot(state, 5, 6, { density: 'medium', stage: 2 });
-    const high2 = lot(state, 6, 6, { density: 'high', stage: 2 });
-    const lowAbove = lot(state, 7, 6, { density: 'low', stage: 2 }); // above its limit (downzoned)
+    const lowTop = lot(state, 4, 6, { density: 'low', stage: 3 });
+    const medium1 = lot(state, 5, 6, { density: 'medium' });
+    const mediumTop = lot(state, 6, 6, { density: 'medium', stage: 6 });
+    const high1 = lot(state, 7, 6, { density: 'high' });
+    const lowAbove = lot(state, 8, 6, { density: 'low', stage: 6 }); // above its limit (downzoned)
     wire(state);
-    setDesirability(state, 90, 3, 6, 5, 1);
+    setDesirability(state, 90, 3, 6, 6, 1);
     pinDemand(state, { R: 100 });
     const limit = (value: number, required: number) => [{ code: 'density_limit', value, required }];
-    expect(canUpgrade(state, low1)).toEqual(limit(DensityCode.low, DensityCode.medium));
+    expect(canUpgrade(state, low1)).toEqual([]);
+    expect(canUpgrade(state, lowTop)).toEqual(limit(DensityCode.low, DensityCode.medium));
     expect(canUpgrade(state, medium1)).toEqual([]);
-    expect(canUpgrade(state, medium2)).toEqual(limit(DensityCode.medium, DensityCode.high));
-    expect(canUpgrade(state, high2)).toEqual([]);
+    expect(canUpgrade(state, mediumTop)).toEqual(limit(DensityCode.medium, DensityCode.high));
+    expect(canUpgrade(state, high1)).toEqual([]);
     expect(canUpgrade(state, lowAbove)).toEqual(limit(DensityCode.low, DensityCode.high));
 
     // Young, unwanted, without power: still the one reason.
     pinDemand(state, { R: G.upgradeMinDemand - 1 });
-    const young = lot(state, 3, 20, { density: 'low' });
+    const young = lot(state, 3, 20, { density: 'low', stage: 3 });
     young.bornAt = state.tick;
     expect(canUpgrade(state, young)).toEqual(limit(DensityCode.low, DensityCode.medium));
     // The state of the building comes first: construction and abandonment are not about density.
-    expect(canUpgrade(state, lot(state, 8, 6, { density: 'low', state: 'construction' }))).toEqual([{ code: 'under_construction' }]);
+    expect(canUpgrade(state, lot(state, 9, 6, { density: 'low', stage: 3, state: 'construction' }))).toEqual([{ code: 'under_construction' }]);
+  });
+
+  it('a steep lot holds the larger stages back (AP-43): over 4 m up to stage 5 (R/C), 2 (I)', () => {
+    const state = blankGame();
+    state.tick = 4 * 12 * DAYS;
+    const from = BALANCE.terrain.slope.lotStageFrom;
+    zoneRect(state, 'R', 3, 5, 3, 3);
+    const house = lot(state, 3, 5, { stage: BALANCE.terrain.slope.lotStageMax.R as BuildingStage, w: 3, h: 3 });
+    // The far corner of the lot rises past `lotStageFrom` metres.
+    state.world.elevation[idx(state.world, 5, 7)] = from + 1;
+    expect(canUpgrade(state, house)).toEqual([{ code: 'too_steep', value: from + 1, required: BALANCE.terrain.slope.lotStageMax.R }]);
+    state.world.elevation[idx(state.world, 5, 7)] = from;
+    expect(canUpgrade(state, house).map((b) => b.code)).not.toContain('too_steep');
   });
 });
 

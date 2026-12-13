@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
 import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlant } from '../rules/test-helpers.ts';
-import { ZoneType } from '../types.ts';
+import { ZoneType, type BuildingStage } from '../types.ts';
 import { setZone } from '../world/density.ts';
 import {
   densityLimit,
@@ -23,6 +23,7 @@ import { decomposeLandfills } from './waste.ts';
 import { desirabilityTermsAt } from './fields.ts';
 import { effectiveCapacity } from './finance.ts';
 import { recomputeUtilities } from './utilities.ts';
+import { maxStageOf } from './stages.ts';
 import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 
 const W = BALANCE.waste;
@@ -98,12 +99,13 @@ describe('zoneDiagnostics (P2-11)', () => {
   it('density: what the lot allows and whether the building stands above it', () => {
     const state = blankGame();
     roadColumn(state, 10, HIGHWAY_ROW + 1, 20);
-    const low = lot(state, 11, 8, { stage: 2, density: 'low' });
-    const medium = lot(state, 11, 9, { stage: 2, density: 'medium' });
-    const high = lot(state, 11, 10, { stage: 3, density: 'high' });
-    expect(densityLimit(state, low, low)).toEqual({ density: 'low', maxStage: 1, merge: false, above: true });
-    expect(densityLimit(state, medium, medium)).toEqual({ density: 'medium', maxStage: 2, merge: false, above: false });
-    expect(densityLimit(state, high, high)).toEqual({ density: 'high', maxStage: 3, merge: true, above: false });
+    const low = lot(state, 11, 8, { stage: (maxStageOf('R', 'low') + 1) as BuildingStage, density: 'low' });
+    const medium = lot(state, 11, 9, { stage: maxStageOf('R', 'medium') as BuildingStage, density: 'medium' });
+    const high = lot(state, 11, 10, { stage: maxStageOf('R', 'high') as BuildingStage, density: 'high' });
+    // P5-02: density bounds the stage (`stages.bands`): R low up to 3, medium up to 6, high up to 8; no merge any more.
+    expect(densityLimit(state, low, low)).toEqual({ density: 'low', maxStage: maxStageOf('R', 'low'), above: true });
+    expect(densityLimit(state, medium, medium)).toEqual({ density: 'medium', maxStage: maxStageOf('R', 'medium'), above: false });
+    expect(densityLimit(state, high, high)).toEqual({ density: 'high', maxStage: maxStageOf('R', 'high'), above: false });
     expect(densityLimit(state, { x: 20, y: 20, w: 1, h: 1 })).toMatchObject({ density: 'none', maxStage: 0 });
   });
 
@@ -153,7 +155,11 @@ describe('crime and flammability breakdowns (P3-14)', () => {
 
 describe('facilityDiagnostics (P2-11)', () => {
   it('status, funding, capacity, what it serves of the demand in its reach, its grade, overload', () => {
-    const { state, police, school, hospital } = troubleTown();
+    const { state, police, school, hospital, near } = troubleTown();
+    // P5-02: a 1×1 stage-3 house holds `capacityOf` residents (AP-47), too few to fill the clinic's 50 places; the
+    // houses by it at stage 6 ask for more than it has, as the town's stage-3 houses of proto-4 did.
+    for (const b of near) b.stage = 6;
+    recomputeUtilities(state);
     const ctx = diagnosticsContext(state);
     const d = facilityDiagnostics(state, ctx, hospital);
     const spec = placeableSpec('clinic');

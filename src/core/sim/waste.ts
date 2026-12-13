@@ -5,7 +5,7 @@
 // where `stored` is every building backlog, street pile and landfill tile (`totalStoredMass`). Recycling is not a
 // move of mass: it lowers what is generated, and the units it kept from being made are a line of their own in the
 // report (`recycled`). Moving waste between places (collection into a landfill, a demolished source leaving its
-// backlog on the street, a merge) never changes the mass; nothing is lost to rounding (fixed-point remainders).
+// backlog on the street, a rebuild on a larger lot) never changes the mass; nothing is lost to rounding (fixed-point remainders).
 //
 // No trucks or routes (P2-D06): a source is collected when it has road access to the network connected to the
 // highway; any working waste-to-energy plant or landfill tile with road access takes from any such source. Queues
@@ -23,7 +23,8 @@ import type { WasteMassReport } from '../contracts.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
 import { isCivicKind, isZoneKey, ZoneType, type CivicKind, type TileIndex } from '../types.ts';
-import { footprintTiles, stageKeyOf, type Building } from '../world/buildings.ts';
+import { footprintTiles, type Building } from '../world/buildings.ts';
+import { capacityOf, type StagedBuilding } from './stages.ts';
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import { addMass, addStreetWaste, totalStoredMass, type LandfillCell, type StreetWaste } from '../world/waste-store.ts';
 import { effectiveCapacity, type CloseFacts, type UpkeepItem } from './finance.ts';
@@ -46,13 +47,13 @@ const FIXED = W.fixedPoint;
  * jobs) times `sanitation.generationMilli` of its zone (AP-07). 0 for construction sites, abandoned buildings and
  * other classes.
  */
-export function baseGenerationMilli(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>): number {
+export function baseGenerationMilli(b: StagedBuilding & Pick<Building, 'state'>): number {
   if (b.state !== 'active' || !isZoneKey(b.kind)) return 0;
-  return BALANCE.buildings.capacity[b.kind][stageKeyOf(b)] * S.generationMilli[b.kind];
+  return capacityOf(b) * S.generationMilli[b.kind];
 }
 
 /** Milli-units a building makes a month at generation factor `factor` (`generationFactors`): rounded to whole milli-units. */
-export function generationMilliOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>, factor = 1): number {
+export function generationMilliOf(b: StagedBuilding & Pick<Building, 'state'>, factor = 1): number {
   const base = baseGenerationMilli(b);
   return base === 0 ? 0 : Math.round(base * factor);
 }
@@ -61,7 +62,7 @@ export function generationMilliOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h'
 export function cityResidents(state: GameState): number {
   let residents = 0;
   for (const b of state.buildings) {
-    if (b.state === 'active' && b.kind === 'R') residents += BALANCE.buildings.capacity.R[stageKeyOf(b)];
+    if (b.state === 'active' && b.kind === 'R') residents += capacityOf(b);
   }
   return residents;
 }
@@ -165,7 +166,7 @@ export function releaseBacklog(state: GameState, b: Building, dirty?: DirtySet):
 }
 
 /**
- * Waste fields of a 2×2 that replaces `parts` (a merge): the backlogs add up — no mass created or
+ * Waste fields of a building that replaces `parts` (a rebuild on a larger lot, P5-02): the backlogs add up — no mass created or
  * lost — and the generation remainders add up while below one unit (the excess, never yet mass, goes).
  */
 export function mergedWaste(parts: readonly Pick<Building, 'waste' | 'wasteRemainder'>[]): Pick<Building, 'waste' | 'wasteRemainder'> {

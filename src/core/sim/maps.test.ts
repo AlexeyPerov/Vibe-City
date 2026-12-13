@@ -16,7 +16,9 @@ const GAP_CELL = { none: MapCell.served, over_capacity: MapCell.over_capacity, o
 
 describe('mapData (P2-11)', () => {
   it('coverage: every consumer by what the allocation gave it, never by radius alone', () => {
-    const { state, hospital, police } = troubleTown();
+    const { state, hospital, police, near } = troubleTown();
+    // Blocks of flats by the clinic (stage 6, 35 residents, AP-47: 4 patients each) — more patients than its places.
+    for (const b of near) b.stage = 6;
     const ctx = diagnosticsContext(state);
     const all = allocateServices(state);
     for (const service of ALLOCATED_SERVICES) {
@@ -29,8 +31,9 @@ describe('mapData (P2-11)', () => {
     // Houses next to the clinic but short of places are not "served": the radius covers them.
     const data = mapData(state, 'health', 'coverage', ctx);
     const cells = [...data.cells];
-    expect(cells.filter((c) => c === MapCell.over_capacity).length).toBe(12);
-    expect(cells.filter((c) => c === MapCell.served).length).toBe(8);
+    // 50 places (10 % staff funding) for 20 blocks of 4 patients: 12 served, 8 short of places.
+    expect(cells.filter((c) => c === MapCell.over_capacity).length).toBe(8);
+    expect(cells.filter((c) => c === MapCell.served).length).toBe(12);
     // The clinic itself works; the unfunded police station is stopped and its field empty.
     expect(data.cells[hospital.y * state.world.width + hospital.x]).toBe(MapCell.facility);
     const police0 = mapData(state, 'police', 'coverage', ctx);

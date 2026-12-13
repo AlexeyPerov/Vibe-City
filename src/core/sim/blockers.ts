@@ -1,36 +1,35 @@
 // "Why isn't it growing?" (T15, GAME_DESIGN §6.3–6.4; UX review High 3, P2-D51) for the inspector: what
 // keeps a tile from its next step. The status — a building losing its stage, under construction,
 // abandoned, fully grown, a tile that is no lot — and the checklist of every condition of the next
-// step (a first building, stage 2 or 3, a 2×2 merge), met or not, with the numbers. Every check comes
+// step (a first building, the next stage 2…8), met or not, with the numbers. Every check comes
 // from the growth rules the simulation itself runs (T08: `canSpawn` and `spawnDemand`,
-// `checkRequirements`, `densityBlock` + `upgradeBlocks` = `canUpgrade`, `densityBlock` +
-// `mergeSquareBlocks` = `checkMergeSquare`, their bounds, the chance helpers); this module only picks
-// the conditions of the step, orders them (what to fix first) and refines `no_road_access` into
-// `road_not_connected`. Diagnostics only: the simulation still stops at the density (proto-2 §1).
+// `checkRequirements`, `densityBlock` + the slope + `upgradeBlocks` + `growthLot` = `planUpgrade`, their bounds, the
+// chance helpers); this module only picks the conditions of the step, orders them (what to fix first) and refines
+// `no_road_access` into `road_not_connected`. Diagnostics only: the simulation still stops at the density (proto-2 §1).
 
 import { powerDiagnosis, waterDiagnosis, type NetworkDiagnosis } from './network-diagnosis.ts';
 import { BALANCE } from '../config/balance.ts';
 import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { GameState } from '../state.ts';
-import { DensityCode, RoadType, zoneKeyOf, type StageKey, type TileRect } from '../types.ts';
-import { getBuildingAt, stageKeyOf } from '../world/buildings.ts';
+import { DensityCode, RoadType, zoneKeyOf, type BuildingStage, type TileRect } from '../types.ts';
+import { getBuildingAt } from '../world/buildings.ts';
+import { footprintRise } from '../world/terrain.ts';
 import { idx, inBounds, type World } from '../world/world.ts';
 import { noPowerCap } from './economy.ts';
 import { desirabilityTermsAt, type DesirabilityTerms } from './fields.ts';
-import { mergeBounds, mergeSquareBlocks, mergeSquares, squareBuildings } from './growth-merge.ts';
 import {
   abandonChance,
-  boundBlock,
   canSpawn,
+  checkCapacity,
   checkRequirements,
   densityBlock,
-  densityFor,
   isZoneBuilding,
   lowestDensity,
   RESOURCES,
   spawnChance,
   spawnDemand,
   spawnDesirability,
+  stageCeiling,
   stageRequires,
   troubleLimit,
   upgradeBlocks,
@@ -41,6 +40,8 @@ import {
   type GrowthBound,
   type ZoneBuilding,
 } from './growth-rules.ts';
+import { growthLot, isFarmLot } from './lots.ts';
+import { densityFor, isFarm, slopeStageCap, topStage } from './stages.ts';
 
 const G = BALANCE.growth;
 const DAYS = BALANCE.time.daysPerMonth;
@@ -52,17 +53,17 @@ export type BlockerCode = GrowthBlockCode | 'road_not_connected';
 export interface Blocker {
   code: BlockerCode;
   /**
-   * The checked quantity: demand, desirability (a 2×2 square: the average), age in whole months,
-   * spare capacity; days left for `under_construction`, demand for `abandoned`, the lot's lowest
-   * `DensityCode` for `density_limit`.
+   * The checked quantity: demand, desirability, age in whole months, spare capacity; days left for
+   * `under_construction`, demand for `abandoned`, the lot's lowest `DensityCode` for `density_limit`, its rise in metres
+   * for `too_steep`.
    */
   value?: number;
-  /** What the rule needs (`too_young`: the minimum age in months, `density_limit`: the `DensityCode`). */
+  /** What the rule needs (`too_young`: the minimum age in months, `density_limit`: the `DensityCode`, `too_steep`: the stage the slope allows). */
   required?: number;
   /** `too_young`: days until the building is old enough. */
   daysLeft?: number;
-  /** The stage the reason holds back: the next stage, `big` for a merge; the current one with `decline`. */
-  stage?: StageKey;
+  /** The stage the reason holds back: the next stage; the current one with `decline`. */
+  stage?: number;
   /**
    * The building fails its current stage (or its zone is so unwanted that buildings are abandoned):
    * after `troubleMonthsLimit` months it drops a stage or is abandoned.
@@ -80,16 +81,17 @@ export interface Blocker {
   network?: NetworkDiagnosis;
 }
 
-/** The step a tile's checklist is about: a first building on the lot, stage 2 or 3, a 2×2 merge. */
-export type GrowthStep = 'lot' | 2 | 3 | 'big';
+/** The step a tile's checklist is about: a first building on the lot, or the next stage 2…8 (P5-02). */
+export type GrowthStep = 'lot' | number;
 
 /**
- * The conditions of a growth step in the order the checklist lists them — the order to fix them: four
- * partners of a merge (nothing else matters without them), a road to the highway, power and water (through power
- * lines, buildings and zones, and pipes, since proto-4; a denser zone is no use without them),
- * the density, then the city around — demand, desirability — and last age, which only takes time.
+ * The conditions of a growth step in the order the checklist lists them — the order to fix them: a road to the
+ * highway, power and water (through power lines, buildings and zones, and pipes, since proto-4; a denser zone is no
+ * use without them), the density, the slope of the lot (P5-02, AP-43), a lot of the stage's size around it (free
+ * tiles of the zone at the front of a road, P5-02), then the city around — demand, desirability — and last age,
+ * which only takes time.
  */
-export const GROWTH_CHECKS = ['partners', 'road', 'power', 'water', 'density', 'demand', 'desirability', 'age'] as const;
+export const GROWTH_CHECKS = ['road', 'power', 'water', 'density', 'slope', 'lot', 'demand', 'desirability', 'age'] as const;
 export type GrowthCheckCode = (typeof GROWTH_CHECKS)[number];
 
 export interface GrowthCheck {
@@ -98,8 +100,8 @@ export interface GrowthCheck {
   blocker: Blocker | null;
   /**
    * The checked quantity and the rule's bound, met or not: demand (a lot needs more than `required`, a
-   * building at least `required`), desirability (a merge: the square's average), age in whole months,
-   * the lowest and the needed `DensityCode`. Absent for partners, road, power and water.
+   * building at least `required`), desirability, age in whole months, the lowest and the needed `DensityCode`, the
+   * lot's rise and the stage it allows. Absent for road, power, water and lot.
    */
   value?: number;
   required?: number;
@@ -112,7 +114,7 @@ export interface GrowthReport {
    * the road a cleared lot would need), `max_level`; `no_zone` and `on_road` for tiles that are no lot.
    */
   status: Blocker[];
-  /** The step the checks are for; `null` when there is none (construction, abandoned, a 2×2, no lot). */
+  /** The step the checks are for; `null` when there is none (construction, abandoned, the top stage, no lot). */
   next: GrowthStep | null;
   /** Every condition of `next`, in `GROWTH_CHECKS` order; all met: only chance stands before the step. */
   checks: GrowthCheck[];
@@ -141,7 +143,8 @@ const CHECK_OF: Record<BlockerCode, GrowthCheckCode | null> = {
   under_construction: null,
   abandoned: null,
   max_level: null,
-  no_merge_partners: 'partners',
+  no_lot: 'lot',
+  too_steep: 'slope',
   density_limit: 'density',
 };
 
@@ -194,12 +197,12 @@ function refine(state: GameState, block: GrowthBlock, rect: TileRect): Blocker {
 /** What the checklist of a step is made of: its blocks from the rule and the numbers of its measured conditions. */
 interface StepInput {
   zone: string;
-  /** The footprint or merge square the blocks are about (for `road_not_connected`). */
+  /** The footprint the blocks are about (for `road_not_connected`). */
   rect: TileRect;
   /** The building whose age is checked (for the days left of `too_young`). */
   bornAt?: number;
   /** The stage tag of the reasons (none for a lot, as before). */
-  stage?: StageKey;
+  stage?: number;
   /** The conditions the step has, met or not; a condition a block names is listed even when missing here. */
   codes: readonly GrowthCheckCode[];
   blocks: readonly GrowthBlock[];
@@ -232,75 +235,42 @@ function checklist(state: GameState, input: StepInput): GrowthCheck[] {
   });
 }
 
-/** The resources stage `stage` needs, as checklist lines. */
-function resourceChecks(stage: StageKey): GrowthCheckCode[] {
-  return RESOURCES.filter((r) => stageRequires(stage, r));
+/** The resources stage `stage` of `b` needs, as checklist lines. */
+function resourceChecks(b: Parameters<typeof stageRequires>[0]): GrowthCheckCode[] {
+  return RESOURCES.filter((r) => stageRequires(b, r));
 }
 
-/** Stage 2 or 3 of a 1×1: road, the resources of the stage, density, demand, desirability, age. */
-function upgradeChecks(state: GameState, b: ZoneBuilding, next: 2 | 3): GrowthCheck[] {
-  const density = densityBlock(state.world, b, next);
+/**
+ * The next stage of a building: road, the resources of the stage, density, slope, a lot of the stage (in place or
+ * larger, P5-02), demand, desirability, age.
+ */
+function upgradeChecks(state: GameState, b: ZoneBuilding, next: number): GrowthCheck[] {
+  const density = densityBlock(state.world, b.kind, b, next);
+  const rise = footprintRise(state.world, b);
+  const allowed = slopeStageCap(b.kind, rise);
+  const steep: GrowthBlock | null = allowed < next ? { code: 'too_steep', value: rise, required: allowed } : null;
+  const plan = !density && !steep ? growthLot(state, b, next) : null;
+  const noLot: GrowthBlock | null = !density && !steep && !plan ? { code: 'no_lot' } : null;
+  // Spare capacity for what the building draws at the next stage: on the lot it would take (absorbing its neighbours),
+  // in place when there is none — as `planUpgrade` prices it.
+  const blocks = upgradeBlocks(state, b, next);
+  const absorbed = (plan?.absorbed ?? []).map((id) => state.buildingIndex.get(id)).filter((o): o is NonNullable<typeof o> => o !== undefined);
+  checkCapacity(state, [b, ...absorbed], { ...b, ...(plan ? plan.lot : {}), stage: next as BuildingStage }, blocks);
   const m = upgradeBounds(state, b, next);
   return checklist(state, {
     zone: b.kind,
     rect: b,
     bornAt: b.bornAt,
     stage: next,
-    codes: ['road', ...resourceChecks(next), 'density', 'demand', 'desirability', 'age'],
-    blocks: [...(density ? [density] : []), ...upgradeBlocks(state, b, next)],
+    codes: ['road', ...resourceChecks({ ...b, stage: next as BuildingStage }), 'density', 'slope', 'lot', 'demand', 'desirability', 'age'],
+    blocks: [...(density ? [density] : []), ...(steep ? [steep] : []), ...(noLot ? [noLot] : []), ...blocks],
     bounds: {
-      density: { value: lowestDensity(state.world, b), required: DensityCode[densityFor(next)] },
+      density: { value: lowestDensity(state.world, b), required: DensityCode[densityFor(b.kind, next)] },
+      slope: { value: rise, required: BALANCE.terrain.slope.lotStageFrom },
       demand: m.demand,
       desirability: m.desirability,
       age: m.age,
     },
-  });
-}
-
-const MERGE_CHECKS: readonly GrowthCheckCode[] = ['partners', 'road', ...resourceChecks('big'), 'density', 'demand', 'desirability'];
-
-/**
- * A 2×2 merge of a stage-3 1×1: the conditions of the square of four partners closest to qualifying
- * (fewest unmet; the first in `mergeSquares` order on a tie). Without such a square: the missing
- * partners, then what the building itself can tell — its own requirements (each partner must meet
- * them), the density of its lot, demand; desirability is the square's average, so it waits for one.
- */
-function mergeChecks(state: GameState, b: ZoneBuilding): GrowthCheck[] {
-  const { world } = state;
-  let best: GrowthCheck[] | null = null;
-  let bestMissing = Infinity;
-  for (const square of mergeSquares(b.x, b.y)) {
-    const parts = squareBuildings(state, b.kind, square.x, square.y);
-    if (!parts) continue;
-    const rect = { x: square.x, y: square.y, w: 2, h: 2 };
-    const density = densityBlock(world, rect, 'big');
-    const m = mergeBounds(state, b.kind, square.x, square.y);
-    const checks = checklist(state, {
-      zone: b.kind,
-      rect,
-      stage: 'big',
-      codes: MERGE_CHECKS,
-      blocks: [...(density ? [density] : []), ...mergeSquareBlocks(state, b.kind, square.x, square.y, parts)],
-      bounds: { density: { value: lowestDensity(world, rect), required: DensityCode.high }, demand: m.demand, desirability: m.desirability },
-    });
-    const missing = checks.filter((c) => c.blocker).length;
-    if (missing < bestMissing) {
-      best = checks;
-      bestMissing = missing;
-    }
-    if (missing === 0) break;
-  }
-  if (best) return best;
-  const density = densityBlock(world, b, 'big');
-  const demand = mergeBounds(state, b.kind, b.x, b.y).demand;
-  const low = boundBlock('low_demand', demand);
-  return checklist(state, {
-    zone: b.kind,
-    rect: b,
-    stage: 'big',
-    codes: MERGE_CHECKS.filter((c) => c !== 'desirability'),
-    blocks: [{ code: 'no_merge_partners' }, ...(density ? [density] : []), ...checkRequirements(state, b), ...(low ? [low] : [])],
-    bounds: { density: { value: lowestDensity(world, b), required: DensityCode.high }, demand },
   });
 }
 
@@ -316,17 +286,14 @@ function buildingReport(state: GameState, b: ZoneBuilding): GrowthReport {
     for (const block of checkRequirements(state, b, 1)) status.push({ ...refine(state, block, b), stage: 1 });
     return { status, next: null, checks: [], troubleLimit: null };
   }
-  const stage = stageKeyOf(b);
+  const stage = b.stage;
   const failing = checkRequirements(state, b);
   const limit = failing.length > 0 ? troubleLimit(failing) : null;
   const status: Blocker[] = failing.map((block) => ({ ...refine(state, block, b), stage, decline: true }));
   if (abandonChance(state, b.kind) > 0) status.push(mark({ code: 'zone_demand_negative', value: demand, required: G.abandon.demandBelow, stage, decline: true }));
-  if (stage === 'big') return { status: [...status, { code: 'max_level', stage }], next: null, checks: [], troubleLimit: limit };
-  if (b.stage < 3) {
-    const next = b.stage === 1 ? 2 : 3;
-    return { status, next, checks: upgradeChecks(state, b, next), troubleLimit: limit };
-  }
-  return { status, next: 'big', checks: mergeChecks(state, b), troubleLimit: limit };
+  if (isFarm(b) || stage >= topStage(b.kind)) return { status: [...status, { code: 'max_level', stage }], next: null, checks: [], troubleLimit: limit };
+  const next = stage + 1;
+  return { status, next, checks: upgradeChecks(state, b, next), troubleLimit: limit };
 }
 
 /**
@@ -337,8 +304,7 @@ function buildingReport(state: GameState, b: ZoneBuilding): GrowthReport {
  * - a zone building: construction or abandonment; the requirements of its stage it no longer meets and
  *   demand low enough for abandonment (`decline`); then the checklist of its next stage — road, the
  *   stage's power and water with spare capacity, density, demand, desirability, age (`upgradeBlocks`
- *   with `densityBlock`) — or of a merge into 2×2 for stage 3 (the square closest to qualifying), or
- *   `max_level` for a 2×2. A density too low no longer hides the rest (P2-D51): the simulation stops at
+ *   with `densityBlock`, the slope and a lot), or `max_level` at the top stage. A density too low no longer hides the rest (P2-D51): the simulation stops at
  *   it, the player sees every condition still missing;
  * - utilities and civic buildings never grow: nothing.
  */
@@ -356,10 +322,11 @@ export function growthReport(state: GameState, x: number, y: number): GrowthRepo
     return { status: blocks.filter((block) => CHECK_OF[block.code] === null).map((block) => ({ code: block.code })), next: null, checks: [], troubleLimit: null };
   }
   const rect = { x, y, w: 1, h: 1 };
+  const developer = isFarmLot(state, zone, i) ? 'IA' : BALANCE.developers.bridge[zone];
   const checks = checklist(state, {
     zone,
     rect,
-    codes: ['road', ...resourceChecks(1), 'demand', 'desirability'],
+    codes: ['road', ...resourceChecks({ kind: zone, stage: 1, developer }), 'lot', 'demand', 'desirability'],
     blocks,
     bounds: { demand: spawnDemand(state, zone), desirability: spawnDesirability(state, i) },
   });
@@ -377,7 +344,7 @@ export function getDevelopmentBlockers(state: GameState, x: number, y: number, r
 
 /**
  * Monthly chance of the tile's next step once nothing blocks it: a building on an empty lot, an
- * upgrade, a merge of stage 3. `null` where no step is possible (blocked, top stage, not a zone).
+ * upgrade. `null` where no step is possible (blocked, top stage, not a zone).
  * Pass the tile's `blockers` when they are at hand.
  */
 export function growthChance(
@@ -395,7 +362,7 @@ export function growthChance(
     return zone ? spawnChance(state, zone, world.desirability[i] ?? 0) : null;
   }
   if (!isZoneBuilding(b) || b.state !== 'active') return null;
-  return b.stage < 3 && b.w === 1 ? upgradeChance(state, b.kind) : G.merge.base;
+  return b.stage < stageCeiling(state, b) ? upgradeChance(state, b.kind) : null;
 }
 
 /**

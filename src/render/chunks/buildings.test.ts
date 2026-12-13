@@ -16,10 +16,11 @@ import { idx } from '../../core/world/world.ts';
 import { placeableSpec } from '../../core/config/civic.ts';
 import type { PlaceableKind } from '../../core/types.ts';
 import { FOOTPRINT_MARGIN, generateBuilding, placedKey, zoneKey } from '../../procgen/buildings/index.ts';
+import type { Facing } from '../../core/types.ts';
 import { MeshBuilder, meshBounds, type MeshData } from '../../procgen/mesh-data.ts';
 import { packMeshData, type PackedMeshData } from '../mesh-convert.ts';
 import { BuildingMeshCache } from './building-cache.ts';
-import { assembleBuildings, buildingFacing, buildingKeyOf, BuildingLayer, buildingTurns, placedPoint, plinthMesh } from './buildings.ts';
+import { assembleBuildings, buildingFacing, buildingKeyOf, BuildingLayer, buildingTurns, facingTurns, placedPoint, plinthMesh } from './buildings.ts';
 import { terrainOf } from '../terrain/height-sampler.ts';
 import { ChunkManager, type ChunkSource } from './chunk-manager.ts';
 
@@ -101,10 +102,14 @@ describe('buildingFacing', () => {
   });
 });
 
-/** Reference: the same placement through MeshBuilder's transform stack (as the gallery does it). */
+/**
+ * Reference: the same placement through MeshBuilder's transform stack (as the gallery does it): the local w × h frame
+ * (h × w for an odd turn) turned about its centre onto the world footprint's.
+ */
 function viaBuilder(mesh: MeshData, x: number, z: number, w: number, h: number, turns: number): MeshData {
+  const odd = turns % 2 === 1;
   const b = new MeshBuilder({ ao: null });
-  b.translate(x + w / 2, 0, z + h / 2).rotateY(turns).translate(-w / 2, 0, -h / 2).merge(mesh);
+  b.translate(x + w / 2, 0, z + h / 2).rotateY(turns).translate(-(odd ? h : w) / 2, 0, -(odd ? w : h) / 2).merge(mesh);
   return b.build();
 }
 
@@ -128,7 +133,7 @@ const packed = (key: Parameters<typeof generateBuilding>[0]): PackedMeshData => 
 describe('assembleBuildings', () => {
   it('turns and moves meshes exactly like MeshBuilder.rotateY about the footprint centre', () => {
     const small = generateBuilding(zoneKey('C', 1, 3));
-    const big = generateBuilding(zoneKey('R', 'large', 4));
+    const big = generateBuilding(zoneKey('R', 7, 4, 'active', [2, 2]));
     for (let turns = 0; turns < 4; turns++) {
       for (const [mesh, size] of [[small, 1], [big, 2]] as const) {
         const got = assembleBuildings([{ mesh: packMeshData(mesh), x: 5, z: 9, w: size, h: size, turns }]);
@@ -169,6 +174,22 @@ describe('assembleBuildings', () => {
     expect(placedPoint(5, 9, 3, 2, 2, 0.5, 0.25)).toEqual([7.5, 10.75]);
   });
 
+  it('turns an oblong lot a quarter onto its swapped tiles: a 1×3 lot facing east covers 3 × 1 (P5-02)', () => {
+    const mesh = generateBuilding(zoneKey('R', 2, 5, 'active', [1, 3]));
+    for (const turns of [1, 3]) {
+      const got = assembleBuildings([{ mesh: packMeshData(mesh), x: 5, z: 9, w: 3, h: 1, turns }]);
+      expectClose(got.positions, packMeshData(viaBuilder(mesh, 5, 9, 3, 1, turns)).positions, 1e-5);
+      const { min, max } = bounds(got);
+      expect(min[0], `${turns}`).toBeGreaterThanOrEqual(5 + FOOTPRINT_MARGIN - 1e-5);
+      expect(max[0], `${turns}`).toBeLessThanOrEqual(8 - FOOTPRINT_MARGIN + 1e-5);
+      expect(min[2], `${turns}`).toBeGreaterThanOrEqual(9 + FOOTPRINT_MARGIN - 1e-5);
+      expect(max[2], `${turns}`).toBeLessThanOrEqual(10 - FOOTPRINT_MARGIN + 1e-5);
+    }
+    // The middle of the front edge (local z = 0) ends up on the east side for 3 turns, the west side for 1.
+    expect(placedPoint(5, 9, 3, 1, 3, 0.5, 0)).toEqual([8, 9.5]);
+    expect(placedPoint(5, 9, 3, 1, 1, 0.5, 0)).toEqual([5, 9.5]);
+  });
+
   it('concatenates several buildings with shifted indices', () => {
     const a = packed(zoneKey('I', 1, 0));
     const b = packed(zoneKey('I', 2, 1));
@@ -188,7 +209,7 @@ describe('BuildingLayer', () => {
   it('draws the buildings anchored in the chunk, a 2×2 over a chunk border only in its anchor chunk', () => {
     const state = game();
     spawn(state, 15, 15, { w: 2 });
-    spawn(state, 20, 20, { kind: 'C', level: 2 });
+    spawn(state, 20, 20, { kind: 'C', stage: 2 });
     const layer = new BuildingLayer();
     const at = (chunk: number): PackedMeshData | null => layer.build(state, chunk, chunkRect(state.world, chunk));
     const first = at(0)!;
@@ -207,7 +228,9 @@ describe('BuildingLayer', () => {
     const state = game();
     spawn(state, 15, 15, { w: 2, kind: 'C' });
     spawn(state, 0, 0, { w: 2, kind: 'I' });
-    spawn(state, 14, 2, { kind: 'R', level: 3 });
+    spawn(state, 14, 2, { kind: 'R', stage: 3 });
+    // A stage-8 tower on a 4×4 lot (P5-02): the tallest growing building.
+    spawn(state, 0, 5, { kind: 'C', stage: 8, w: 4, h: 4 });
     // A 4×4 coal plant (the tallest stack) anchored on the chunk's last column reaches three tiles past it.
     stampBuilding(state, { kind: 'coal_plant', x: 15, y: 9, w: 4, h: 4, variant: 1 });
     stampBuilding(state, { kind: 'waste_to_energy', x: 6, y: 10, w: 4, h: 4 });
@@ -221,7 +244,7 @@ describe('BuildingLayer', () => {
       expect(max[k]!).toBeLessThanOrEqual(box.max[k]!);
     }
     expect(max[0]).toBeGreaterThan(rect.x + rect.w + 2); // the 4×4 reaches deep into the next chunk
-    expect(max[1]).toBeGreaterThan(5);
+    expect(max[1]).toBeGreaterThan(5.5);
   });
 
   it('turns finished parks run-down below 60 % parks funding by recolouring the drawn chunk in place (P3-12)', () => {
@@ -259,7 +282,7 @@ describe('BuildingLayer', () => {
     spawn(state, 6, 6, { kind: 'C' });
     const school = stampBuilding(state, { kind: 'primary_school', x: 8, y: 6, w: 2, h: 2, variant: 5 });
     const park = stampBuilding(state, { kind: 'park', x: 12, y: 6, w: 1, h: 1, variant: 2, state: 'construction' });
-    expect(buildingKeyOf(school)).toEqual({ kind: 'primary_school', level: 1, w: 2, h: 2, variant: 5, state: 'active' });
+    expect(buildingKeyOf(school)).toEqual({ kind: 'primary_school', stage: 1, w: 2, h: 2, variant: 5, state: 'active' });
     expect(buildingKeyOf(park)?.state).toBe('construction');
     const layer = new BuildingLayer();
     expect(layer.build(state, 0, chunkRect(state.world, 0))).not.toBeNull();
@@ -288,8 +311,8 @@ describe('BuildingLayer', () => {
     const state = game();
     const burnt = stampBuilding(state, { kind: 'R', x: 6, y: 6, variant: 3, state: 'abandoned', abandonCause: 'fire' });
     const declined = stampBuilding(state, { kind: 'R', x: 8, y: 6, variant: 3, state: 'abandoned', abandonCause: 'decline' });
-    expect(buildingKeyOf(burnt)).toEqual({ kind: 'R', level: 1, w: 1, h: 1, variant: 3, state: 'abandoned', burnt: true });
-    expect(buildingKeyOf(declined)).toEqual({ kind: 'R', level: 1, w: 1, h: 1, variant: 3, state: 'abandoned' });
+    expect(buildingKeyOf(burnt)).toEqual({ kind: 'R', stage: 1, w: 1, h: 1, variant: 3, state: 'abandoned', burnt: true });
+    expect(buildingKeyOf(declined)).toEqual({ kind: 'R', stage: 1, w: 1, h: 1, variant: 3, state: 'abandoned' });
     const cache = new BuildingMeshCache();
     new BuildingLayer(cache).build(state, 0, chunkRect(state.world, 0));
     expect(cache.stats.misses).toBe(2);
@@ -311,7 +334,7 @@ describe('BuildingLayer', () => {
     const cache = new BuildingMeshCache();
     new BuildingLayer(cache).build(state, 0, chunkRect(state.world, 0));
     expect(cache.stats).toMatchObject({ misses: 2, hits: 1 });
-    expect(buildingKeyOf(state.buildings[2]!)).toEqual({ kind: 'R', level: 1, w: 1, h: 1, variant: 3, state: 'abandoned' });
+    expect(buildingKeyOf(state.buildings[2]!)).toEqual({ kind: 'R', stage: 1, w: 1, h: 1, variant: 3, state: 'abandoned' });
   });
 
   it('marks only the anchor chunk for added, changed and removed buildings and for roads beside them', () => {
@@ -320,7 +343,7 @@ describe('BuildingLayer', () => {
     const added = spawn(state, 15, 15, { w: 2 });
     const big = state.buildings.at(-1)!;
     expect([...layer.affectedChunks(added, state.world, state)]).toEqual([0]);
-    spawn(state, 20, 8, { level: 2 });
+    spawn(state, 20, 8, { stage: 2 });
     const house = state.buildings.at(-1)! as ZoneBuilding;
     for (let c = 0; c < 4; c++) layer.build(state, c, chunkRect(state.world, c));
 
@@ -332,7 +355,7 @@ describe('BuildingLayer', () => {
     expect(removed.buildingsRemoved).toEqual([big.id]);
     expect([...layer.affectedChunks(removed, state.world, state)]).toEqual([0]);
 
-    // A road two tiles east of the house, across the chunk border from nothing else: the house turns.
+    // A road two tiles east of the house, across the chunk border from nothing else: its chunk is looked at again.
     const beside = apply(state, { type: 'buildRoad', path: [{ x: 22, y: 8 }] });
     expect([...layer.affectedChunks(beside, state.world, state)]).toEqual([chunkIdOf(state.world, 20, 8)]);
     const far = apply(state, { type: 'buildRoad', path: [{ x: 28, y: 20 }] });
@@ -341,8 +364,9 @@ describe('BuildingLayer', () => {
 
   it('a rebuild copies unchanged buildings from the last mesh and equals a fresh assembly', () => {
     const state = game();
-    for (let x = 1; x < 15; x += 2) spawn(state, x, 8, { kind: 'C', level: 2 });
-    spawn(state, 2, 10, { w: 2, state: 'construction' });
+    for (let x = 1; x < 15; x += 2) spawn(state, x, 8, { kind: 'C', stage: 2 });
+    // A placed building still turns to its road (a growing one keeps its `facing`).
+    stampBuilding(state, { kind: 'primary_school', x: 2, y: 10, w: 2, h: 2, state: 'construction' });
     const layer = new BuildingLayer();
     const rect = chunkRect(state.world, 0);
     layer.build(state, 0, rect);
@@ -350,7 +374,7 @@ describe('BuildingLayer', () => {
 
     const ctx = newContext();
     upgradeBuilding(state, ctx, state.buildings[2] as ZoneBuilding); // the third shop, mid-chunk
-    apply(state, { type: 'buildRoad', path: [{ x: 4, y: 11 }] }); // the 2×2 now faces east
+    apply(state, { type: 'buildRoad', path: [{ x: 4, y: 11 }] }); // the school now faces east
     const incremental = layer.build(state, 0, rect)!;
     expect(layer.assembly).toEqual({ reused: 6, placed: 10 });
     const fresh = new BuildingLayer().build(state, 0, rect)!;
@@ -406,8 +430,8 @@ describe('BuildingLayer in the chunk manager', () => {
   it('an upgrade rebuilds exactly one chunk mesh, which casts and receives shadows', () => {
     const { session, chunks, casters } = setup();
     const { state } = session;
-    session.emit(spawn(state, 4, 6, { level: 1 }));
-    session.emit(spawn(state, 20, 20, { kind: 'I', level: 2 }));
+    session.emit(spawn(state, 4, 6, { stage: 1 }));
+    session.emit(spawn(state, 20, 20, { kind: 'I', stage: 2 }));
     chunks.update(Infinity);
     const before = chunks.stats.rebuiltTotal;
     const mesh = chunks.getMesh('buildings', 0)!;
@@ -442,6 +466,94 @@ describe('BuildingLayer in the chunk manager', () => {
     expect(layer.stats.buildings).toBe(1);
     expect(chunks.getMesh('buildings', 3)!.isEnabled()).toBe(true);
     expect(createWorldChange().full).toBe(false);
+  });
+});
+
+describe('growing buildings on lots (P5-02)', () => {
+  /** Mean (x, z) of the vertices higher than `y`: where the tall part of a building stands. */
+  function tallPart(data: { positions: Float32Array }, y: number): [number, number] {
+    let sx = 0;
+    let sz = 0;
+    let n = 0;
+    for (let i = 0; i < data.positions.length; i += 3) {
+      if (data.positions[i + 1]! <= y) continue;
+      sx += data.positions[i]!;
+      sz += data.positions[i + 2]!;
+      n++;
+    }
+    return [sx / n, sz / n];
+  }
+
+  it('turns the front to `facing`, not to the nearest road: north 0, east 3, south 2, west 1', () => {
+    expect([0, 1, 2, 3].map((f) => facingTurns(f as Facing))).toEqual([0, 3, 2, 1]);
+    const world = game().world;
+    world.road[idx(world, 10, 9)] = RoadType.Road; // a road north of it does not matter
+    for (const facing of [0, 1, 2, 3] as const) {
+      expect(buildingTurns(world, { kind: 'C', x: 10, y: 10, w: 2, h: 2, facing }), `${facing}`).toBe(facingTurns(facing));
+    }
+  });
+
+  it('keys a lot in its own frame: one facing east or west swaps its sides back; a farm is keyed as a farm', () => {
+    const state = game();
+    const north = stampBuilding(state, { kind: 'R', x: 6, y: 6, w: 1, h: 3, stage: 2, variant: 4, facing: 0 });
+    const east = stampBuilding(state, { kind: 'R', x: 8, y: 6, w: 3, h: 1, stage: 2, variant: 4, facing: 1 });
+    expect(buildingKeyOf(north)).toEqual({ kind: 'R', stage: 2, w: 1, h: 3, variant: 4, state: 'active' });
+    expect(buildingKeyOf(east)).toEqual(buildingKeyOf(north));
+    const farm = stampBuilding(state, { kind: 'I', x: 12, y: 12, w: 6, h: 6, stage: 1, developer: 'IA', facing: 3 });
+    expect(buildingKeyOf(farm)).toMatchObject({ kind: 'I', stage: 1, w: 6, h: 6, farm: true });
+    const factory = stampBuilding(state, { kind: 'I', x: 20, y: 20, w: 3, h: 4, stage: 2, facing: 2 });
+    expect(buildingKeyOf(factory)).not.toHaveProperty('farm');
+    // Placed kinds keep their catalog footprint whatever their facing.
+    const station = stampBuilding(state, { kind: 'police_station', x: 24, y: 6, w: 3, h: 2, facing: 1 });
+    expect(buildingKeyOf(station)).toMatchObject({ w: 3, h: 2 });
+  });
+
+  it('draws a 1×2 house lot with the house on the road side for every facing, on its own tiles', () => {
+    for (const facing of [0, 1, 2, 3] as const) {
+      const state = game();
+      const across = facing === 1 || facing === 3;
+      const b = stampBuilding(state, { kind: 'R', x: 8, y: 8, w: across ? 2 : 1, h: across ? 1 : 2, stage: 1, variant: 2, facing });
+      const layer = new BuildingLayer();
+      const data = layer.build(state, 0, chunkRect(state.world, 0))!;
+      const { min, max } = bounds(data);
+      expect(min[0], `${facing}`).toBeGreaterThanOrEqual(8 + FOOTPRINT_MARGIN - 1e-5);
+      expect(min[2], `${facing}`).toBeGreaterThanOrEqual(8 + FOOTPRINT_MARGIN - 1e-5);
+      expect(max[0], `${facing}`).toBeLessThanOrEqual(8 + b.w - FOOTPRINT_MARGIN + 1e-5);
+      expect(max[2], `${facing}`).toBeLessThanOrEqual(8 + b.h - FOOTPRINT_MARGIN + 1e-5);
+      // The house (everything above the yard's fence and trees) stands on the front tile.
+      const [x, z] = tallPart(data, 0.4);
+      const front: Record<Facing, [number, number]> = { 0: [8.5, 8.5], 1: [9.5, 8.5], 2: [8.5, 9.5], 3: [8.5, 8.5] };
+      expect(Math.abs(x - front[facing][0]), `${facing}: x ${x}`).toBeLessThan(0.5);
+      expect(Math.abs(z - front[facing][1]), `${facing}: z ${z}`).toBeLessThan(0.5);
+    }
+  });
+
+  it('draws every stage on a lot of its sizes inside the footprint and the chunk bounds', () => {
+    const state = game();
+    let x = 0;
+    for (const [kind, stage, w, h, facing] of [
+      ['R', 4, 2, 3, 1], ['R', 6, 3, 3, 2], ['C', 7, 4, 3, 3], ['C', 8, 4, 4, 0], ['I', 3, 6, 4, 1],
+    ] as const) {
+      stampBuilding(state, { kind, x, y: 8, w, h, stage, variant: 7, facing });
+      x += w;
+    }
+    const layer = new BuildingLayer();
+    for (let c = 0; c < 4; c++) {
+      const rect = chunkRect(state.world, c);
+      const data = layer.build(state, c, rect);
+      if (!data) continue;
+      const { min, max } = bounds(data);
+      const box = layer.bounds(rect);
+      for (let k = 0; k < 3; k++) {
+        expect(min[k]!).toBeGreaterThanOrEqual(box.min[k]!);
+        expect(max[k]!).toBeLessThanOrEqual(box.max[k]!);
+      }
+    }
+    for (const b of state.buildings) {
+      const rect = layer.footprintOf(b.id)!;
+      expect(rect).toEqual({ x: b.x, y: b.y, w: b.w, h: b.h });
+      expect(layer.heightOf(b)).toBeGreaterThan(0.5);
+    }
   });
 });
 

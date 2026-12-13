@@ -112,7 +112,7 @@ function litter(out: WasteLayout, seed: number, d: number): void {
     for (const size of [1, 2] as const) {
       const { x, z } = at(s, d);
       // Low buildings, so the litter at their front corner is not hidden behind a tower.
-      const key = size === 1 ? zoneKey('R', 1, seed + level) : zoneKey('I', 'large', seed + level);
+      const key = size === 1 ? zoneKey('R', 1, seed + level) : zoneKey('I', 1, seed + level, 'active', [2, 2]);
       out.buildings.push({ key, x, z });
       for (let v = 0; v < size; v++) for (let u = 0; u < size; u++) out.tiles.push({ kind: 'lot', x: x + u, z: z + v });
       const mesh = litterMesh(level, seed + level, size);
@@ -135,7 +135,7 @@ function litter(out: WasteLayout, seed: number, d: number): void {
 
 /** Back band: the same buildings abandoned (dusty) and burnt out by a local fire (charred). */
 function burnt(out: WasteLayout, seed: number, d: number): void {
-  const keys: BuildingKey[] = [zoneKey('R', 2, seed + 4), zoneKey('C', 3, seed + 5), zoneKey('I', 2, seed + 6), zoneKey('R', 'large', seed + 7)];
+  const keys: BuildingKey[] = [zoneKey('R', 2, seed + 4), zoneKey('C', 3, seed + 5), zoneKey('I', 2, seed + 6), zoneKey('R', 4, seed + 7, 'active', [2, 2])];
   let s = 0;
   for (const base of keys) {
     for (const burntOut of [false, true]) {
@@ -144,7 +144,7 @@ function burnt(out: WasteLayout, seed: number, d: number): void {
       out.buildings.push({ key, x, z });
       for (let v = 0; v < key.h; v++) for (let u = 0; u < key.w; u++) out.tiles.push({ kind: 'lot', x: x + u, z: z + v });
       const p = at(s + key.w, d);
-      out.labels.push({ x: p.x, z: p.z, first: burntOut ? 'burnt out' : 'abandoned', second: `${key.kind} ${key.w === 2 ? '2×2' : `stage ${key.level}`}`, title: '', over: false });
+      out.labels.push({ x: p.x, z: p.z, first: burntOut ? 'burnt out' : 'abandoned', second: `${key.kind} stage ${key.stage}${key.w * key.h > 1 ? ` · ${key.w}×${key.h}` : ''}`, title: '', over: false });
       s += key.w + 0.8;
     }
     s += 0.6;

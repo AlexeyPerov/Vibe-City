@@ -19,7 +19,9 @@ import {
   type Department,
   type FieldService,
   type ServiceKind,
+  type BuildingStage,
   type TileIndex,
+  DensityCode,
   ZoneType,
 } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
@@ -34,6 +36,7 @@ import {
   extraConsumption,
   hasRoadAccess,
   isZoneBuilding,
+  lowestDensity,
   stageRequires,
   upgradeBlocks,
   waitingOnlyFor,
@@ -50,6 +53,7 @@ import { gridAt, gridSpare } from './power-grid.ts';
 import { powerDiagnosis, waterDiagnosis, type NetworkCause, type NetworkDiagnosis } from './network-diagnosis.ts';
 import { consumptionFactor, hasResource, producerSupply, spareCapacity, type Resource } from './utilities.ts';
 import { wornOut } from './wear.ts';
+import { isFarm, topStage } from './stages.ts';
 import { pumpPolluted, waterPollutionField } from './water-pollution.ts';
 import { cityGenerationMilli, wasteCapacities, wastePlants } from './waste.ts';
 
@@ -444,19 +448,19 @@ function resourceOfBlock(code: GrowthBlockCode): Resource | null {
 }
 
 /**
- * Whether a 1×1 at stage 1 or 2 may wait for power or water: a resource its next stage needs is missing on its
- * tile, or the network has less to spare than the stage adds — the two checks of `canUpgrade` that give the
+ * Whether a building may wait for power or water for its next stage: a resource that stage needs is missing on its
+ * tile, or the network has less to spare than the stage adds in place — the two checks of `canUpgrade` that give the
  * blocks `waitingOnlyFor` looks for. Cheap, so `canUpgrade` runs only for these (P2-13: ~2 ms on 128×128).
  */
 function nextStageLacks(state: GameState, b: Building): boolean {
-  const next = b.stage === 1 ? 2 : 3;
-  return RESOURCES.some((r) => stageRequires(next, r) && lacksFor(state, b, next, r));
+  const next = b.stage + 1;
+  return RESOURCES.some((r) => stageRequires({ ...b, stage: next as BuildingStage }, r) && lacksFor(state, b, next, r));
 }
 
 /** The resource is missing on the tile of `b`, or its network (power: its grid) has less to spare than stage `next` adds. */
-function lacksFor(state: GameState, b: Building, next: 2 | 3, r: Resource): boolean {
+function lacksFor(state: GameState, b: Building, next: number, r: Resource): boolean {
   if (state.world[r][b.y * state.world.width + b.x] !== 1) return true;
-  return spareCapacity(state, r, b) < extraConsumption([b], { ...b, stage: next }, r, consumptionFactor(state, r));
+  return spareCapacity(state, r, b) < extraConsumption([b], { ...b, stage: next as BuildingStage }, r, consumptionFactor(state, r));
 }
 
 /**
@@ -464,8 +468,8 @@ function lacksFor(state: GameState, b: Building, next: 2 | 3, r: Resource): bool
  * requirements and spare capacity for what it adds), the density aside. The cheap `lacksFor` filter first,
  * so the rule runs only for buildings that may lack one.
  */
-function resourcesForNext(state: GameState, b: ZoneBuilding, next: 2 | 3): Resource[] {
-  if (!RESOURCES.some((r) => stageRequires(next, r) && lacksFor(state, b, next, r))) return [];
+function resourcesForNext(state: GameState, b: ZoneBuilding, next: number): Resource[] {
+  if (!RESOURCES.some((r) => stageRequires({ ...b, stage: next as BuildingStage }, r) && lacksFor(state, b, next, r))) return [];
   const out: Resource[] = [];
   for (const block of upgradeBlocks(state, b, next)) {
     const r = resourceOfBlock(block.code);
@@ -532,9 +536,9 @@ function growthHolds(state: GameState): GrowthHolds {
         own.push(r);
       }
     }
-    if (b.w > 1 || b.stage >= 3) continue;
-    const next = b.stage === 1 ? 2 : 3;
-    if (densityBlock(state.world, b, next)) {
+    if (isFarm(b) || b.stage >= topStage(b.kind)) continue;
+    const next = b.stage + 1;
+    if (densityBlock(state.world, b.kind, b, next)) {
       if (state.economy.demand[b.kind] < min) continue;
       const lacking = resourcesForNext(state, b, next);
       if (lacking.length > 0) {
@@ -542,7 +546,7 @@ function growthHolds(state: GameState): GrowthHolds {
         continue;
       }
       holds.density.add(state, b, 1, 0);
-      if (b.stage === 1) holds.low += 1;
+      if (lowestDensity(state.world, b) === DensityCode.low) holds.low += 1;
       else holds.medium += 1;
     } else if (nextStageLacks(state, b)) {
       // One its own stage lacks already counts as `without` (stage 2 needs water since P3-08).

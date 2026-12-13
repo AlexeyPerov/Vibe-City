@@ -12,7 +12,8 @@
 // Sections by owner task (P5-00 lays them down; the rules that read them come later): `terrain` and `beach` — P5-01;
 // `stages` — P5-02 (stage bands) and P5-03 (thresholds, shares); `developers`, `typeDemand`, `occupancy` — P5-03;
 // `demandCaps` — P5-04; `typeDesirability`, `landValue` — P5-05; `wealthTaxes` — P5-03 (rates by type in tenths) and
-// P5-06 (income); `catalogRanges`, `byType` — P5-02 (capacity, lots, consumption). Until then a section is data only.
+// P5-06 (income); `catalogRanges`, `byType`, `zoneStages`, `stageFigures` — P5-02 (lots, capacity, figures by stage).
+// Until then a section is data only.
 
 import type { DeveloperType, ZoneDensity, ZoneKey } from '../types.ts';
 
@@ -181,6 +182,96 @@ export const PROTO5_BALANCE = {
     csAnchors: { stage1: [[0, 100], [5376, 64], [125267, 40]] as readonly CurvePoint[], stage8At125267: 5 },
     /** I anchors: stage 3 share 1 % at 2 447, 11 % at 6 989, 70 % at 125 267. */
     industryStage3: [[2447, 1], [6989, 11], [125267, 70]] as readonly CurvePoint[],
+  },
+
+  /**
+   * Lots and stages of growing buildings (P5-02; GAME_DESIGN proto-5 §3, §4) — the tables derived from `catalogRanges`:
+   * - `lots` — AP-46: lot sizes `[width along the road, depth]` a building of a stage takes, the largest first (growth
+   *   takes the first that fits, so a block fills to its depth from the road; every lot of a stage fits inside a lot of
+   *   the next stage, so a building can always grow when its neighbours make room, and from stage 4 a stage keeps the
+   *   sizes of the one before, so two equal neighbours never lock each other in), from SC4's catalog (C06: houses 1×1…1×3, the villa 2×3, medium density 2×2…3×3, towers 3×3…4×4); industry
+   *   touches a road and reaches up to 6 deep (X22 → at most 8); a farm (IA, I low density) takes 4×4…8×8 of I low
+   *   density (BALANCE §10 P), the largest that fits first.
+   * - `perTile` — AP-47 (answer В5 «а»): residents (R) or jobs (C, I) a lot tile holds at each stage, rising with the
+   *   stage so the catalog's ranges come out on the lot sizes: R 6–12 a house, 12–48 a villa-sized lot, 40–315 at medium
+   *   density (catalog 20–335), 990–4 000 at stages 7–8 (catalog 1 232–6 978 at stage 8); C about half of R (offices of
+   *   stage 8 3 200 on a 4×4, catalog 1 203–5 339); I 12–120 a building (catalog 6–158); a farm one job a tile.
+   * - `minAge` (months since the building appeared) and `desirability` a stage needs, `R`/`C` 2…8, `I` 2…3 — AP-48 bridge
+   *   (DECISIONS P5-D17: until P5-03 opens stages by own-type population, a stage opens by the lot's density as in
+   *   proto-4): proto-4's stage 2 / 3 values (6 / 12 months; R and C 40 / 55, I 30 / 45), then a little more for each
+   *   stage, as proto-4's merge needed 60 / 62.
+   * - `slope` — AP-43: a lot rising more than `terrain.slope.lot` (6 m) is not built; one rising more than
+   *   `lotStageFrom` (4 m) reaches stage `lotStageMax` at most (R/C 5, I 2) — «the steeper, the rarer the large stages»
+   *   (BALANCE §10 P).
+   * - `rebuildDays`: a building that moves to a larger lot (absorbing lower neighbours, P5-D08) is a construction site
+   *   for this long — proto-4's merge (60 days), which it replaces.
+   */
+  zoneStages: {
+    lots: {
+      R: [
+        [[1, 3], [1, 2], [1, 1]],
+        [[1, 3], [1, 2], [1, 1]],
+        [[2, 3], [1, 3], [1, 2]],
+        [[2, 3], [2, 2]],
+        [[3, 3], [2, 3], [2, 2]],
+        [[3, 3], [2, 3]],
+        [[3, 4], [3, 3], [2, 3]],
+        [[4, 4], [3, 4], [3, 3], [2, 3]],
+      ],
+      C: [
+        [[1, 3], [1, 2], [1, 1]],
+        [[2, 2], [1, 3], [1, 2], [1, 1]],
+        [[2, 3], [2, 2], [1, 3], [1, 2]],
+        [[2, 3], [2, 2]],
+        [[3, 3], [2, 3], [2, 2]],
+        [[3, 3], [2, 3]],
+        [[3, 4], [3, 3], [2, 3]],
+        [[4, 4], [3, 4], [3, 3], [2, 3]],
+      ],
+      I: [
+        [[3, 3], [2, 3], [2, 2]],
+        [[3, 4], [3, 3]],
+        [[4, 6], [4, 4]],
+      ],
+      farm: [[8, 8], [6, 6], [5, 5], [4, 4]],
+    },
+    perTile: { R: [6, 7, 8, 10, 20, 35, 110, 250], C: [3, 4, 5, 6, 12, 22, 70, 200], I: [3, 4, 5], farm: 1 },
+    minAge: { R: [0, 6, 12, 12, 18, 24, 30, 36], C: [0, 6, 12, 12, 18, 24, 30, 36], I: [0, 6, 12] },
+    desirability: { R: [0, 40, 55, 55, 57, 60, 62, 65], C: [0, 40, 55, 55, 57, 60, 62, 66], I: [0, 30, 45] },
+    rebuildDays: 60,
+  },
+
+  /**
+   * Figures of growing buildings by stage (P5-02, AP-57; GAME_DESIGN proto-5 §9) that replace proto-3's and proto-4's
+   * tables by stage 1 / 2 / 3 / merged 2×2. SC4 gives them per exemplar, not per stage (BALANCE §14, §15, §17 E):
+   * - `use` — power (MWh) and water (m³) a month per resident or job: proto-3's stage-3 rows (AP-08: R 3 MWh and 5 m³ for
+   *   45 residents, C 2 and 12 for 22 jobs, I 6 and 80 for 26 jobs) — the exemplar examples put on our people —
+   *   scaled to the capacity of the building (AP-57: «the rest by capacity»); a building draws power from stage 1 (at
+   *   least 1 MWh) and water only from the stage that needs it (`developers.types[*].dryStage`, X38), a farm none;
+   * - `air` and `water` — strength and radius of an active building's pollution by stage, R and C 1…8, I 1…3: proto-3's
+   *   AP-12 and proto-4's AP-31 rows spread over the stages by people (R/C stages 1–2 ≈ old 1, 3–4 ≈ 2, 5–6 ≈ 3, 7–8 ≈ the
+   *   2×2; I 1 ≈ old 2, 2 ≈ 3, 3 ≈ the 2×2 minus its 2×2 radius); a farm makes no air pollution and pollutes water by
+   *   `byType.farmWaterPollution` (BALANCE §17 P);
+   * - `income` — the factor of proto-3's `incomePerUnit` by stage (AP-02: larger buildings pay less per head; R/C
+   *   1.0 → 0.7 over the stages as proto-3's 1 → 2×2, I over three) — the bridge to P5-06's building values (P5-D17).
+   * Flammability by developer type is `byType.flammability`.
+   */
+  stageFigures: {
+    use: {
+      power: { R: 3 / 45, C: 2 / 22, I: 6 / 26 },
+      water: { R: 5 / 45, C: 12 / 22, I: 80 / 26 },
+    },
+    air: {
+      R: { strength: [1, 1, 2, 2, 3, 4, 5, 6], radius: [3, 3, 3, 3, 4, 4, 5, 5] },
+      C: { strength: [1, 1, 2, 2, 3, 4, 6, 7], radius: [3, 3, 3, 3, 4, 4, 5, 5] },
+      I: { strength: [4, 8, 20], radius: [6, 8, 12] },
+    },
+    water: {
+      R: { strength: [1, 1, 1, 2, 2, 3, 3, 4], radius: [4, 4, 4, 5, 5, 5, 6, 6] },
+      C: { strength: [1, 1, 2, 2, 3, 3, 4, 5], radius: [4, 4, 5, 5, 5, 5, 6, 6] },
+      I: { strength: [3, 6, 15], radius: [9, 12, 16] },
+    },
+    income: { R: [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.72, 0.7], C: [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.72, 0.7], I: [1, 0.85, 0.7], farm: 1 },
   },
 
   // ------------------------------------------------------------------ demand by type (GAME_DESIGN proto-5 §5)

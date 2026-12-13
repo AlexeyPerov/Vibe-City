@@ -2,35 +2,26 @@
 // building needs to keep its stage and to grow, and the chances of the random steps. Checks return the reasons
 // that block growth — an empty list means nothing does — so the simulation and the "why isn't it
 // growing?" inspector (T15) share one set of rules. Everything here only reads the state.
-// Proto-3 (SC4, BALANCE §10): power from stage 1 — an empty lot gets no building without it — and water from
-// stage 2; a lot needs desirability ≥ 50; a building that lost what its stage needs lasts 6 months without
-// power or water, 2 without a road (`troubleLimit`).
+// Proto-3 (SC4, BALANCE §10): power from stage 1 — an empty lot gets no building without it; a lot needs desirability
+// ≥ 50; a building that lost what its stage needs lasts 6 months without power or water, 2 without a road
+// (`troubleLimit`). Proto-5 (P5-02): stages 1–8 (I 1–3) up to what the lot's density allows (the bridge of P5-D17),
+// water from the stage its developer type needs it (`stageNeedsWater`, X38), a building grows onto a larger lot
+// (`lots.ts`) — there is no 2×2 merge any more —, and a steep lot holds lower stages (AP-43).
 
 import { BALANCE } from '../config/balance.ts';
 import type { GameState } from '../state.ts';
-import {
-  DensityCode,
-  densityOf,
-  isZoneKey,
-  RoadType,
-  ZONE_DENSITIES,
-  zoneKeyOf,
-  type Density,
-  type StageKey,
-  type TileIndex,
-  type TileRect,
-  type ZoneDensity,
-  type ZoneKey,
-} from '../types.ts';
-import { stageKeyOf, type Building } from '../world/buildings.ts';
+import { DensityCode, densityOf, isZoneKey, RoadType, zoneKeyOf, type BuildingStage, type Developer, type TileIndex, type TileRect, type ZoneKey } from '../types.ts';
+import { bridgeDeveloperOf, type Building } from '../world/buildings.ts';
+import { footprintRise } from '../world/terrain.ts';
 import type { World } from '../world/world.ts';
+import { growthLot, isFarmLot, spawnLot, type GrowthLot, type Lot } from './lots.ts';
+import { densityAllows, densityFor, isFarm, maxStageOf, slopeStageCap, stageDesirability, stageMinAge, stageNeedsWater, topStage } from './stages.ts';
 import { joinedGrid, sourceGrids } from './power-grid.ts';
 import { waterNetworkOf, waterNetworkWorks } from './water-grid.ts';
 import { consumptionFactor, consumptionOf, spareCapacity, type Resource } from './utilities.ts';
 
 const G = BALANCE.growth;
 const ZG = BALANCE.zoneGrowth;
-const D = BALANCE.density;
 const DAYS = BALANCE.time.daysPerMonth;
 export const RESOURCES: readonly Resource[] = ['power', 'water'];
 
@@ -47,7 +38,7 @@ export type GrowthBlockCode =
   | 'no_road_access'
   /** Spawning needs demand above `spawnMinDemand` (value: demand, required: the bound). */
   | 'zone_demand_negative'
-  /** Upgrades and merges need demand of at least `required`. */
+  /** Upgrades need demand of at least `required`. */
   | 'low_demand'
   /** No working producer in the network (or the building is not in it). */
   | 'no_power'
@@ -61,13 +52,18 @@ export type GrowthBlockCode =
   | 'under_construction'
   | 'abandoned'
   | 'max_level'
-  /** The 2×2 square is not four active stage-3 buildings of this zone. */
-  | 'no_merge_partners'
   /**
-   * The lot's density (proto-2, GAME_DESIGN §1) does not allow the next stage, or a tile of the merge
-   * square is not `high`. Value: the lowest `DensityCode` of the lots, required: the code the stage needs.
-   * The simulation's one reason (`canUpgrade`, `checkMergeSquare`); the inspector's checklist lists it
-   * with the other conditions of the step (`upgradeBlocks`, `mergeSquareBlocks`, P2-D51).
+   * P5-02: no lot of the stage's sizes fits — for a new building around the empty tile (free tiles of its zone at a
+   * density that allows it, a road along the front), for a growing one around its lot (free tiles and lower buildings
+   * of its zone wholly inside).
+   */
+  | 'no_lot'
+  /** P5-02 (AP-43): the lot rises too much for the stage (value: the rise in metres, required: the stage it allows). */
+  | 'too_steep'
+  /**
+   * The lot's density (proto-2, GAME_DESIGN §1) does not allow the next stage. Value: the lowest `DensityCode` of the
+   * lot, required: the code the stage needs. The simulation's one reason (`canUpgrade`); the inspector's checklist
+   * lists it with the other conditions of the step (`upgradeBlocks`, P2-D51).
    */
   | 'density_limit';
 
@@ -97,35 +93,17 @@ export function isZoneBuilding(b: Building): b is ZoneBuilding {
   return isZoneKey(b.kind);
 }
 
-/** Density a 2×2 merge needs on all four lots (GAME_DESIGN §1). */
-export const MERGE_DENSITY: ZoneDensity = 'high';
-
-/** Lowest density that allows `stage` (`density.maxStage`); a 2×2 merge needs `MERGE_DENSITY`. */
-export function densityFor(stage: StageKey): ZoneDensity {
-  if (stage === 'big') return MERGE_DENSITY;
-  const density = ZONE_DENSITIES.find((d) => D.maxStage[d] >= stage);
-  if (!density) throw new Error(`No density allows stage ${stage}`);
-  return density;
-}
-
-/** Whether a lot of `density` may hold (or grow) a building of `stage`; `none` allows nothing. */
-export function densityAllows(density: Density, stage: StageKey): boolean {
-  if (density === 'none') return false;
-  return stage === 'big' ? density === MERGE_DENSITY : D.maxStage[density] >= stage;
-}
-
 /**
- * `density_limit` when a lot of `rect` (a footprint or a merge square) is zoned below what `stage`
- * needs, else null. The one density check of upgrades, merges and the inspector (GAME_DESIGN §1):
- * a building above its density keeps its stage, it only cannot grow further.
+ * `density_limit` when a lot of `rect` of `zone` is zoned below what `stage` needs, else null. The one density check
+ * of upgrades and the inspector (GAME_DESIGN §1): a building above its density keeps its stage, it only cannot grow.
  */
-export function densityBlock(world: World, rect: TileRect, stage: StageKey): GrowthBlock | null {
+export function densityBlock(world: World, zone: ZoneKey, rect: TileRect, stage: number): GrowthBlock | null {
   const lowest = lowestDensity(world, rect);
-  if (densityAllows(densityOf(lowest) ?? 'none', stage)) return null;
-  return { code: 'density_limit', value: lowest, required: DensityCode[densityFor(stage)] };
+  if (densityAllows(zone, densityOf(lowest) ?? 'none', stage)) return null;
+  return { code: 'density_limit', value: lowest, required: DensityCode[densityFor(zone, stage)] };
 }
 
-/** The lowest `DensityCode` of the lots of `rect` (a footprint or a merge square): what `densityBlock` checks. */
+/** The lowest `DensityCode` of the lots of `rect` (a footprint): what `densityBlock` checks. */
 export function lowestDensity(world: World, rect: TileRect): number {
   let lowest: number = DensityCode.high;
   for (let y = rect.y; y < rect.y + rect.h; y++) {
@@ -134,9 +112,12 @@ export function lowestDensity(world: World, rect: TileRect): number {
   return lowest;
 }
 
-/** Whether a stage needs the resource (GAME_DESIGN proto-3 §7): power from stage 1, water from 2, a 2×2 both. */
-export function stageRequires(stage: StageKey, resource: Resource): boolean {
-  return stage === 'big' || stage >= ZG.requiresFromStage[resource];
+/**
+ * Whether a building at `stage` needs the resource: power from stage 1 (GAME_DESIGN proto-3 §7), water from the stage
+ * its developer type needs it (P5-02, X38: `stageNeedsWater`; a farm never).
+ */
+export function stageRequires(b: Pick<Building, 'kind' | 'stage'> & Partial<Pick<Building, 'developer'>>, resource: Resource): boolean {
+  return resource === 'power' ? b.stage >= ZG.requiresFromStage.power : stageNeedsWater(b);
 }
 
 /**
@@ -180,15 +161,15 @@ function missingResource(state: GameState, b: Building, resource: Resource): Gro
 /**
  * Requirements of `stage` (default: the building's own) for building `b` (GAME_DESIGN §6.2): road
  * access, then power and water by the layers — a consumer's tiles show whether it is served, other
- * tiles whether the network reaches them with capacity to spare (D-34). A 2×2 shows one value.
+ * tiles whether the network reaches them with capacity to spare (D-34). A lot shows one value.
  */
-export function checkRequirements(state: GameState, b: Building, stage: StageKey = stageKeyOf(b)): GrowthBlock[] {
+export function checkRequirements(state: GameState, b: Building, stage: number = b.stage): GrowthBlock[] {
   const { world } = state;
   const out: GrowthBlock[] = [];
   if (!hasRoadAccess(state, b)) out.push({ code: 'no_road_access' });
   const i = b.y * world.width + b.x;
   for (const r of RESOURCES) {
-    if (stageRequires(stage, r) && world[r][i] !== 1) out.push({ code: missingResource(state, b, r) });
+    if (stageRequires({ ...b, stage: stage as BuildingStage }, r) && world[r][i] !== 1) out.push({ code: missingResource(state, b, r) });
   }
   return out;
 }
@@ -203,38 +184,58 @@ export function spawnDesirability(state: GameState, i: TileIndex): GrowthBound {
   return { value: state.world.desirability[i] ?? 0, required: ZG.minDesirability };
 }
 
-/** A stage-1 building of `zone` as it would stand on lot (x, y): what the lot's checks price. */
-function firstBuilding(zone: ZoneKey, x: number, y: number): Pick<Building, 'kind' | 'stage' | 'x' | 'y' | 'w' | 'h'> {
-  return { kind: zone, stage: 1, x, y, w: 1, h: 1 };
+/** The developer a new building of `zone` on tile `i` gets: a farm on I low density (IA), else the bridge type (P5-D17). */
+export function spawnDeveloper(state: GameState, zone: ZoneKey, i: TileIndex): Developer {
+  return isFarmLot(state, zone, i) ? 'IA' : bridgeDeveloperOf(zone);
+}
+
+/** A stage-1 building of `zone` as it would stand on `lot`: what the lot's checks price. */
+function firstBuilding(zone: ZoneKey, developer: Developer, lot: TileRect): Pick<Building, 'kind' | 'stage' | 'x' | 'y' | 'w' | 'h' | 'developer'> {
+  return { kind: zone, stage: 1, developer, x: lot.x, y: lot.y, w: lot.w, h: lot.h };
 }
 
 /**
  * Reasons an empty lot gets no building (GAME_DESIGN proto-3 §7): road access, the resources of stage 1 — power
  * on the lot (its layer: the lot's grid has a working plant and power to spare, P4-01) and spare capacity for a stage-1 building —
  * demand above `spawnMinDemand`, desirability of at least `zoneGrowth.minDesirability` (BALANCE §10, §13 P);
- * desirability above it only raises the chance.
+ * desirability above it only raises the chance. Once those hold, a lot of the stage's sizes around the tile
+ * (`spawnLot`, P5-02: `no_lot` without one); its spare capacity is priced for that lot.
  */
 export function canSpawn(state: GameState, i: TileIndex): GrowthBlock[] {
+  return planSpawn(state, i).blocks;
+}
+
+/** The reasons of `canSpawn` and, when there are none, the lot the new building takes. */
+export function planSpawn(state: GameState, i: TileIndex): { blocks: GrowthBlock[]; lot: Lot | null } {
+  const blocks = spawnChecks(state, i);
+  return blocks.lot ? { blocks: blocks.out, lot: blocks.lot } : { blocks: blocks.out, lot: null };
+}
+
+function spawnChecks(state: GameState, i: TileIndex): { out: GrowthBlock[]; lot: Lot | null } {
+  const plain = (out: GrowthBlock[]): { out: GrowthBlock[]; lot: Lot | null } => ({ out, lot: null });
   const { world } = state;
   const zone = zoneKeyOf(world.zone[i] ?? 0);
-  if (!zone) return [{ code: 'no_zone' }];
-  if (world.road[i] !== RoadType.None) return [{ code: 'on_road' }];
-  if (world.building[i] !== 0) return [{ code: 'occupied' }];
+  if (!zone) return plain([{ code: 'no_zone' }]);
+  if (world.road[i] !== RoadType.None) return plain([{ code: 'on_road' }]);
+  if (world.building[i] !== 0) return plain([{ code: 'occupied' }]);
   const out: GrowthBlock[] = [];
   const access = world.access[i] === 1;
   if (!access) out.push({ code: 'no_road_access' });
   const x = i % world.width;
-  const lot = { x, y: (i - x) / world.width, w: 1, h: 1 };
+  const tile = { x, y: (i - x) / world.width, w: 1, h: 1 };
+  const developer = spawnDeveloper(state, zone, i);
   for (const r of RESOURCES) {
-    if (!stageRequires(1, r) || world[r][i] === 1) continue;
-    out.push({ code: hasSource(state, lot, r) ? shortageCode(r) : r === 'power' ? 'no_power' : 'no_water' });
+    if (!stageRequires({ kind: zone, stage: 1, developer }, r) || world[r][i] === 1) continue;
+    out.push({ code: hasSource(state, tile, r) ? shortageCode(r) : r === 'power' ? 'no_power' : 'no_water' });
   }
-  checkCapacity(state, [], firstBuilding(zone, lot.x, lot.y), out);
   const demand = spawnDemand(state, zone);
   if (!(demand.value > demand.required)) out.push({ code: 'zone_demand_negative', ...demand });
   const desirability = boundBlock('low_desirability', spawnDesirability(state, i));
   if (desirability) out.push(desirability);
-  return out;
+  const lot = spawnLot(state, zone, i);
+  if (!lot) out.push({ code: 'no_lot' });
+  checkCapacity(state, [], firstBuilding(zone, developer, lot ?? tile), out);
+  return { out, lot: out.length === 0 ? lot : null };
 }
 
 /** The state that stops a building from being evaluated at all, if any. */
@@ -247,7 +248,7 @@ export function stateBlock(b: Building): GrowthBlock | null {
 /** Extra consumption of `resource` when the active buildings `from` become one active `to`, × the ordinances' `factor`. */
 export function extraConsumption(
   from: readonly Building[],
-  to: Pick<Building, 'kind' | 'stage' | 'w' | 'h'>,
+  to: Pick<Building, 'kind' | 'stage' | 'w' | 'h'> & Partial<Pick<Building, 'developer'>>,
   resource: Resource,
   factor = 1,
 ): number {
@@ -263,7 +264,7 @@ export function extraConsumption(
 export function checkCapacity(
   state: GameState,
   from: readonly Building[],
-  to: Pick<Building, 'kind' | 'stage' | 'x' | 'y' | 'w' | 'h'>,
+  to: Pick<Building, 'kind' | 'stage' | 'x' | 'y' | 'w' | 'h'> & Partial<Pick<Building, 'developer'>>,
   out: GrowthBlock[],
 ): GrowthBlock[] {
   for (const r of RESOURCES) {
@@ -276,7 +277,7 @@ export function checkCapacity(
   return out;
 }
 
-/** The measured conditions of a 1×1 building's next stage: demand, age in whole months, desirability. */
+/** The measured conditions of a building's next stage: demand, age in whole months, desirability. */
 export interface UpgradeBounds {
   demand: GrowthBound;
   age: GrowthBound;
@@ -284,20 +285,20 @@ export interface UpgradeBounds {
 }
 
 /** Demand of its zone, its age (whole months) and the desirability of its lot, each with the bound of stage `next`. */
-export function upgradeBounds(state: GameState, b: ZoneBuilding, next: 2 | 3): UpgradeBounds {
+export function upgradeBounds(state: GameState, b: ZoneBuilding, next: number): UpgradeBounds {
   return {
     demand: { value: state.economy.demand[b.kind], required: G.upgradeMinDemand },
-    age: { value: Math.floor((state.tick - b.bornAt) / DAYS), required: G.minAgeMonths[next] },
-    desirability: { value: state.world.desirability[b.y * state.world.width + b.x] ?? 0, required: G.levelThreshold[b.kind][next] },
+    age: { value: Math.floor((state.tick - b.bornAt) / DAYS), required: stageMinAge(b.kind, next) },
+    desirability: { value: state.world.desirability[b.y * state.world.width + b.x] ?? 0, required: stageDesirability(b.kind, next) },
   };
 }
 
 /**
- * Every condition of stage `next` of a 1×1 building but its density (GAME_DESIGN §6.3, item 3): demand,
- * age, desirability, the requirements of the next stage and spare capacity for the extra consumption.
- * `canUpgrade` runs it once the density allows the stage; the inspector's checklist also when it does not.
+ * Every condition of stage `next` of a building but its density and lot (GAME_DESIGN §6.3, item 3): demand, age,
+ * desirability and the requirements of the next stage. `canUpgrade` runs it once the density allows the stage; the
+ * inspector's checklist also when it does not.
  */
-export function upgradeBlocks(state: GameState, b: ZoneBuilding, next: 2 | 3): GrowthBlock[] {
+export function upgradeBlocks(state: GameState, b: ZoneBuilding, next: number): GrowthBlock[] {
   const m = upgradeBounds(state, b, next);
   const out: GrowthBlock[] = [];
   const demand = boundBlock('low_demand', m.demand);
@@ -307,20 +308,50 @@ export function upgradeBlocks(state: GameState, b: ZoneBuilding, next: 2 | 3): G
   const desirability = boundBlock('low_desirability', m.desirability);
   if (desirability) out.push(desirability);
   out.push(...checkRequirements(state, b, next));
-  return checkCapacity(state, [b], { ...b, stage: next }, out);
+  return out;
+}
+
+/** The highest stage a building may reach where it stands: its zone's top, its lot's density and slope (AP-43). */
+export function stageCeiling(state: GameState, b: ZoneBuilding): number {
+  if (isFarm(b)) return 1;
+  const density = densityOf(lowestDensity(state.world, b)) ?? 'none';
+  return Math.min(topStage(b.kind), maxStageOf(b.kind, density), slopeStageCap(b.kind, footprintRise(state.world, b)));
+}
+
+/** What `canUpgrade` found: the reasons, and when there are none the next stage and the lot it takes. */
+export interface UpgradePlan {
+  blocks: GrowthBlock[];
+  next: number;
+  lot: GrowthLot | null;
 }
 
 /**
- * Reasons a 1×1 building does not go up a stage (GAME_DESIGN §6.3, item 3): the density of its lot
- * (alone, proto-2 §1), then the rest of `upgradeBlocks`. The chance (`upgradeChance`) is not a reason.
+ * Reasons a building does not go up a stage (GAME_DESIGN §6.3, item 3): the density of its lot (alone, proto-2 §1)
+ * and its slope (AP-43), then `upgradeBlocks`, then a lot of the next stage's sizes (`growthLot`, P5-02: in place or
+ * larger, absorbing lower neighbours) and spare capacity for what the larger building draws. The chance
+ * (`upgradeChance`) is not a reason.
  */
-export function canUpgrade(state: GameState, b: Building): GrowthBlock[] {
+export function planUpgrade(state: GameState, b: Building): UpgradePlan {
   const blocked = stateBlock(b);
-  if (blocked) return [blocked];
-  if (!isZoneBuilding(b) || stageKeyOf(b) === 'big' || b.stage === 3) return [{ code: 'max_level' }];
-  const next = b.stage === 1 ? 2 : 3;
-  const limit = densityBlock(state.world, b, next);
-  return limit ? [limit] : upgradeBlocks(state, b, next);
+  if (blocked) return { blocks: [blocked], next: b.stage, lot: null };
+  if (!isZoneBuilding(b) || isFarm(b) || b.stage >= topStage(b.kind)) return { blocks: [{ code: 'max_level' }], next: b.stage, lot: null };
+  const next = b.stage + 1;
+  const limit = densityBlock(state.world, b.kind, b, next);
+  if (limit) return { blocks: [limit], next, lot: null };
+  const rise = footprintRise(state.world, b);
+  if (slopeStageCap(b.kind, rise) < next) return { blocks: [{ code: 'too_steep', value: rise, required: slopeStageCap(b.kind, rise) }], next, lot: null };
+  const out = upgradeBlocks(state, b, next);
+  if (out.length > 0) return { blocks: out, next, lot: null };
+  const lot = growthLot(state, b, next);
+  if (!lot) return { blocks: [{ code: 'no_lot' }], next, lot: null };
+  const absorbed = lot.absorbed.map((id) => state.buildingIndex.get(id)).filter((o): o is Building => o !== undefined);
+  checkCapacity(state, [b, ...absorbed], { ...b, ...lot.lot, stage: next as BuildingStage }, out);
+  return { blocks: out, next, lot: out.length === 0 ? lot : null };
+}
+
+/** The reasons of `planUpgrade` alone. */
+export function canUpgrade(state: GameState, b: Building): GrowthBlock[] {
+  return planUpgrade(state, b).blocks;
 }
 
 /**

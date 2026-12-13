@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BALANCE } from './config/balance.ts';
 import { placeableSpec } from './config/civic.ts';
 import { cloneRng, fork, seedRng } from './rng.ts';
 import { demolitionCost } from './rules/cmd-bulldoze.ts';
@@ -11,7 +12,7 @@ import { roadColumn, zoneRect } from './sim/growth-fixtures.ts';
 import { consumptionOf, recomputeUtilities } from './sim/utilities.ts';
 import { buildingIssue, fundingIssue, stateIssue } from './state-check.ts';
 import { createNewGame, defaultFunding, defaultTaxPeaks, INCIDENT_SALT, isFundingLevel, noStrikes } from './state.ts';
-import { DEPARTMENTS, ORDINANCE_IDS, ZoneType } from './types.ts';
+import { DEPARTMENTS, MAX_FOOTPRINT_SIDE, ORDINANCE_IDS, ZoneType } from './types.ts';
 import { bridgeDeveloperOf, neutralBuildingFields, type Building } from './world/buildings.ts';
 import { idx } from './world/world.ts';
 
@@ -29,14 +30,15 @@ describe('a 2×2 civic building is not a zone building (P2-00)', () => {
     return { state, school };
   }
 
-  it('adds no residents, jobs or stage counts, and no big stage', () => {
+  it('adds no residents, jobs or stage counts', () => {
     const plain = computeStats(block(false).state);
     const { state, school } = block(true);
     const stats = computeStats(state);
     expect(stats.population).toBe(plain.population);
     expect([stats.jobsC, stats.jobsI]).toEqual([plain.jobsC, plain.jobsI]);
-    expect(stats.buildingsByLevel).toEqual(plain.buildingsByLevel);
-    expect(stats.buildingsByLevel.R.big).toBe(1);
+    expect(stats.buildingsByStage).toEqual(plain.buildingsByStage);
+    // P5-02: the 2×2 house is counted at its stage (index 0 = stage 1); the school at none.
+    expect(stats.buildingsByStage.R[2]).toBe(1);
     expect(school).not.toBeNull();
   });
 
@@ -123,7 +125,7 @@ describe('state checks (P2-00, P3-00)', () => {
     expect(fundingIssue({ ...defaultFunding(), police: 33 })).toMatch(/police/);
   });
 
-  it('buildings: catalog footprints for placed kinds, 2×2 R/C/I only at stage 3', () => {
+  it('buildings: catalog footprints for placed kinds, R/C/I lots up to 8×8 at a stage of their zone, a farm at 1', () => {
     const base = { id: 1, x: 0, y: 0, variant: 0, state: 'active', readyAt: 0, bornAt: 0, troubleMonths: 0, ...neutralBuildingFields('active') } as const;
     const issue = (b: Partial<Building>) => buildingIssue({ ...base, kind: 'R', w: 1, h: 1, stage: 1, developer: bridgeDeveloperOf(b.kind ?? 'R'), ...b } as Building);
     expect(issue({})).toBeNull();
@@ -135,9 +137,16 @@ describe('state checks (P2-00, P3-00)', () => {
     expect(issue({ kind: 'police_station', w: 2, h: 3 })).toMatch(/police_station is 3×2/);
     expect(issue({ kind: 'park', w: 2, h: 2 })).toMatch(/park is 1×1/);
     expect(issue({ kind: 'clinic', w: 2, h: 2, stage: 3 })).toMatch(/stage 1/);
-    expect(issue({ kind: 'C', w: 2, h: 2, stage: 2 })).toMatch(/stage 3/);
-    expect(issue({ kind: 'I', w: 2, h: 1 })).toMatch(/1×1 or 2×2/);
-    expect(issue({ kind: 'R', w: 3, h: 3, stage: 3 })).toMatch(/1×1 or 2×2/);
+    // P5-02: an R/C/I building stands on a lot of any size up to MAX_FOOTPRINT_SIDE (the 1×1 / 2×2 rule of the merge
+    // is gone), at a stage up to its zone's top; a farm (IA) is stage 1.
+    expect(issue({ kind: 'C', w: 2, h: 2, stage: 2 })).toBeNull();
+    expect(issue({ kind: 'I', w: 2, h: 1 })).toBeNull();
+    expect(issue({ kind: 'R', w: 3, h: 3, stage: 3 })).toBeNull();
+    expect(issue({ kind: 'R', w: 4, h: 4, stage: BALANCE.stages.max.R })).toBeNull();
+    expect(issue({ kind: 'I', w: MAX_FOOTPRINT_SIDE, h: MAX_FOOTPRINT_SIDE, developer: 'IA' })).toBeNull();
+    expect(issue({ kind: 'R', w: MAX_FOOTPRINT_SIDE + 1, h: 1 })).toMatch(new RegExp(`at most ${MAX_FOOTPRINT_SIDE}×${MAX_FOOTPRINT_SIDE}`));
+    expect(issue({ kind: 'I', w: 4, h: 6, stage: (BALANCE.stages.max.I + 1) as Building['stage'] })).toMatch(new RegExp(`stage 1\\.\\.${BALANCE.stages.max.I}`));
+    expect(issue({ kind: 'I', w: 4, h: 4, stage: 2, developer: 'IA' })).toMatch(/a farm has stage 1/);
     expect(issue({ health: 120 })).toMatch(/health/);
     // Proto-5 (P5-00): R/C/I have a developer type of their own zone, every other kind none.
     expect(issue({ developer: 'R3' })).toBeNull();

@@ -63,12 +63,11 @@ import {
   zoneKeyOf,
   type BuildingClass,
   type BuildingKind,
-  type BuildingLevel,
+  type BuildingStage,
   type BuildingState,
-  type StageKey,
   type ZoneKey,
 } from '../core/types.ts';
-import { getBuildingAt, stageKeyOf, type Building } from '../core/world/buildings.ts';
+import { getBuildingAt, type Building } from '../core/world/buildings.ts';
 import { buildingFundingView, type BuildingFundingView } from './ui-management.ts';
 import { streetWasteAt } from '../core/world/waste-store.ts';
 import { idx, inBounds, PipeCode, PowerLineCode } from '../core/world/world.ts';
@@ -92,11 +91,11 @@ export interface BuildingDetails {
   kind: BuildingKind;
   /** R/C/I (`zone`), power plant or water pump (`utility`), park, service or waste plant (`civic`). */
   class: BuildingClass;
-  level: BuildingLevel;
+  level: BuildingStage;
   w: number;
   h: number;
-  /** Stage of an R/C/I building, `big` for a merged 2×2; `null` for every other kind. */
-  stage: StageKey | null;
+  /** Stage of an R/C/I building (1–8, I 1–3); `null` for every other kind. */
+  stage: number | null;
   state: BuildingState;
   /** Residents (R) or jobs (C, I) while active; 0 under construction or abandoned. */
   capacity: number;
@@ -157,7 +156,7 @@ export interface TileGrowth {
    * abandonment, fully grown, a tile that is no lot (`growthReport`).
    */
   status: Blocker[];
-  /** The step the checklist is about: a first building, stage 2 or 3, a 2×2 merge; `null` when there is none. */
+  /** The step the checklist is about: a first building or the next stage; `null` when there is none. */
   next: GrowthStep | null;
   /** Every condition of `next`, met or not, in the order to fix them (the first unmet one first). */
   checks: GrowthCheck[];
@@ -329,7 +328,7 @@ function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsC
   const { world } = state;
   const active = b.state === 'active';
   const cls = buildingClassOf(b.kind);
-  let stage: StageKey | null = null;
+  let stage: number | null = null;
   let capacity = 0;
   let capacityUnit: BuildingDetails['capacityUnit'] = null;
   let output: UtilityOutput | null = null;
@@ -339,9 +338,9 @@ function describeBuilding(state: GameState, b: Building, ctx: () => DiagnosticsC
   let facility: FacilityDiagnostics | null = null;
   let park: ParkDiagnostics | null = null;
   if (isZoneKey(b.kind)) {
-    stage = stageKeyOf(b);
+    stage = b.stage;
     capacityUnit = b.kind === 'R' ? 'residents' : 'jobs';
-    capacity = active ? capacityOf(b.kind, stage) : 0;
+    capacity = active ? capacityOf(b) : 0;
     zoneInfo = zoneDiagnostics(state, ctx(), b);
   } else {
     const spec = placeableSpec(b.kind);

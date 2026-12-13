@@ -2,7 +2,7 @@
 
 import type {
   BuildingKind,
-  BuildingLevel,
+  BuildingStage,
   BuildingState,
   CivicKind,
   Department,
@@ -51,7 +51,7 @@ export type Command =
   | { type: 'setCityName'; name: string }
   /**
    * Density of R/C/I tiles that are already zoned (`cmd-density.ts`), buildings kept (a higher building
-   * stays, it just cannot grow further); a 2×2 changes only as a whole (`partial_footprint` otherwise).
+   * stays, it just cannot grow further); a lot larger than 1×1 changes only as a whole (`partial_footprint` otherwise).
    */
   | { type: 'setZoneDensity'; rect: TileRect; density: ZoneDensity }
   /**
@@ -95,21 +95,22 @@ export type Command =
    */
   | { type: 'undo'; action: UndoRecord }
   /**
-   * Debug only (T12, `cmd-debug.ts`): any building on free tiles. Defaults: 1×1, stage 1 (a 2×2 zone
-   * building is stage 3), `active`, variant from the simulation RNG.
+   * Debug only (T12, `cmd-debug.ts`): any building on free tiles. Defaults: 1×1, stage 1, `active`, variant from the
+   * simulation RNG; a zone building any lot up to 8×8 (P5-02).
    */
   | {
       type: 'debugSpawnBuilding';
       kind: BuildingKind;
       x: number;
       y: number;
-      stage?: BuildingLevel;
+      stage?: BuildingStage;
       /** Proto-5 (P5-00): a developer type of the zone (default: the zone's bridge type, DECISIONS P5-D17). */
       developer?: Developer;
       /** Proto-5 (P5-00): the side facing the road, 0..3 (default 0). */
       facing?: Facing;
-      /** Zone buildings: 1 or 2 (a merged 2×2); a utility's must match its catalog size. */
+      /** Zone buildings: the lot, 1..8 each side (`h` defaults to `w`); a utility's `w` must match its catalog size. */
       w?: number;
+      h?: number;
       state?: BuildingState;
       variant?: number;
     }
@@ -206,7 +207,7 @@ export type IssueCode =
   | 'same_zone'
   /** The tile already has this zone and density: skipped for free (proto-2 §1). */
   | 'same_density'
-  /** A 2×2 building only partly inside the rect: its tiles are skipped (density changes as a whole). */
+  /** A building's lot only partly inside the rect: its tiles are skipped (density changes with the whole lot). */
   | 'partial_footprint'
   /** A landfill tile is skipped by R/C/I zoning and density (P2-05: free it and dezone first). */
   | 'special_zone'

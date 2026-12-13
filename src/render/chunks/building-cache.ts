@@ -1,11 +1,12 @@
 // Cache of procedural building meshes (ARCHITECTURE §7, D-25): the mesh of every visual key
-// (kind, level, w, h, variant, state), generated lazily on first use, packed for chunk meshes
+// (kind, stage, lot, variant, state), generated lazily on first use, packed for chunk meshes
 // (`PackedMeshData`: byte normals and colours) and kept in LRU order.
 //
-// Zone buildings have 16 variants (D-36): 3 zones × 4 tiers × 16 × 3 states = 576 keys at most, plus
-// burnt-out ones (192 more, only after fires). Placed buildings (utilities and civic, 25 kinds since
-// proto-3) draw a full uint32 variant, so each one has its own key, finished and under construction:
-// the default limit leaves room for a few hundred of them before the least used are regenerated.
+// Zone buildings have 16 variants (D-36). Since proto-5 (P5-02) a growing building's key also carries its stage (R and
+// C 1–8, I 1–3) and its lot (one to three sizes a stage, 1×1 up to 4×6, a farm up to 8×8) in the lot's own frame, so a
+// lot facing east shares the mesh of the same lot facing north: a few thousand keys at most, of which a city uses a
+// fraction at a time. Placed buildings (utilities and civic) draw a full uint32 variant, so each one has its own key,
+// finished and under construction. The least used are regenerated when the limit is reached.
 
 import { generateBuilding, type BuildingKey } from '../../procgen/buildings/index.ts';
 import type { MeshData } from '../../procgen/mesh-data.ts';
@@ -15,7 +16,7 @@ import { packMeshData, type PackedMeshData } from '../mesh-convert.ts';
 export const BUILDING_CACHE_LIMIT = 1152;
 
 export function buildingCacheKey(key: BuildingKey): string {
-  return `${key.kind}:${key.level}:${key.w}x${key.h}:${key.variant >>> 0}:${key.state}${key.burnt ? ':burnt' : ''}${key.neglected ? ':neglected' : ''}${key.wear ? `:wear${key.wear}` : ''}${key.ruin ? `:${key.ruin}` : ''}`;
+  return `${key.kind}${key.farm ? ':farm' : ''}:${key.stage}:${key.w}x${key.h}:${key.variant >>> 0}:${key.state}${key.burnt ? ':burnt' : ''}${key.neglected ? ':neglected' : ''}${key.wear ? `:wear${key.wear}` : ''}${key.ruin ? `:${key.ruin}` : ''}`;
 }
 
 export interface BuildingCacheStats {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { capacityOf } from '../../core/sim/stages.ts';
 import { BALANCE } from '../../core/config/balance.ts';
 import { placeableSpec } from '../../core/config/civic.ts';
 import { demolitionCost } from '../../core/rules/cmd-bulldoze.ts';
@@ -182,7 +183,7 @@ describe('what a placement would do around it (UX review, Medium 2, P2-D55)', ()
     const effect = p.info?.type === 'placement' ? p.info.effect : null;
     expect(effect?.type).toBe('police');
     if (effect?.type !== 'police') return;
-    const residents = 6 * BALANCE.buildings.capacity.R[1];
+    const residents = 6 * capacityOf({ kind: 'R', stage: 1, w: 1, h: 1 });
     expect(effect.gain).toMatchObject({ strength: 200, radius: 24, inReach: 6, homes: 6, residents });
     expect(previewTiles(state.world, p).harm).toEqual([[], [], []]);
     const park = previewOf(state, 'place-park', 8, NEAR + 2);
@@ -199,6 +200,6 @@ describe('what a placement would do around it (UX review, Medium 2, P2-D55)', ()
     expect(p.severity).toBe('ok');
     const effect = p.info?.type === 'placement' ? p.info.effect : null;
     // Of six houses, the two under the 3×2 station (x 2 and 4) go: four are left to protect.
-    expect(effect).toMatchObject({ type: 'police', gain: { homes: 4, residents: 4 * BALANCE.buildings.capacity.R[1] } });
+    expect(effect).toMatchObject({ type: 'police', gain: { homes: 4, residents: 4 * capacityOf({ kind: 'R', stage: 1, w: 1, h: 1 }) } });
   });
 });

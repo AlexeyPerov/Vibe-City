@@ -330,18 +330,18 @@ test('proto-2 city: densities, a park and a plaza, a landfill, services and a lo
     await expect(page.getByTestId('budget-panel')).toHaveCount(0);
   });
 
-  await test.step('a year in: low lots stay at stage 1, medium at 2 at most; the town grows', async () => {
+  await test.step('a year in: every lot within its density (P5-02: low up to stage 3, medium up to 6, industry 2); the town grows', async () => {
     const now = (await snapshot(page)).tick;
     const s = await advance(page, 360 - now);
     expect(s.tick).toBe(360);
     expect(s.population).toBeGreaterThan(0);
     const low = await levelsOn(page, zones.rLow);
-    const medium = await levelsOn(page, [...zones.rMedium, ...zones.iMedium]);
-    const all = [...low, ...medium, ...(await levelsOn(page, [...zones.rHigh, ...zones.cHigh]))];
+    const rMedium = await levelsOn(page, zones.rMedium);
+    const iMedium = await levelsOn(page, zones.iMedium);
     expect(low.length).toBeGreaterThan(0);
-    expect(Math.max(...low)).toBe(1);
-    expect(Math.max(...medium)).toBeLessThanOrEqual(2);
-    expect(all.some((level) => level >= 2)).toBe(true);
+    expect(Math.max(...low)).toBeLessThanOrEqual(3);
+    expect(Math.max(0, ...rMedium)).toBeLessThanOrEqual(6);
+    expect(Math.max(0, ...iMedium)).toBeLessThanOrEqual(2);
   });
 
   await test.step('Save, reload, Load: the same city, and the same month after it as without the reload', async () => {

@@ -81,8 +81,9 @@ function taxOption(value: string | undefined): PerZone<number> | undefined {
   return { R: parts[0]!, C: parts[1]!, I: parts[2]! };
 }
 
-function stages(s: StageCounts): string {
-  return `${s[1]}/${s[2]}/${s[3]}/${s.big}`;
+/** Buildings by stage: R and C 1–8, I 1–3 (P5-02). */
+function stages(s: StageCounts, top = 8): string {
+  return s.slice(0, top).join('/');
 }
 
 function pad(value: string | number, width: number): string {
@@ -100,9 +101,9 @@ const COLUMNS: [title: string, width: number, cell: (r: MonthRecord) => string |
   ['dI', 4, (r) => Math.round(r.demand.I)],
   ['funds', 8, (r) => r.funds],
   ['net', 6, (r) => r.net],
-  ['R 1/2/3/2x2', 15, (r) => stages(r.buildingsByLevel.R)],
-  ['C 1/2/3/2x2', 14, (r) => stages(r.buildingsByLevel.C)],
-  ['I 1/2/3/2x2', 14, (r) => stages(r.buildingsByLevel.I)],
+  ['R 1/2/3/4/5/6/7/8', 30, (r) => stages(r.buildingsByStage.R)],
+  ['C 1/2/3/4/5/6/7/8', 30, (r) => stages(r.buildingsByStage.C)],
+  ['I 1/2/3', 12, (r) => stages(r.buildingsByStage.I, 3)],
   ['aband', 5, (r) => r.abandoned.R + r.abandoned.C + r.abandoned.I],
   ['power', 9, (r) => `${r.powerDemand}/${r.powerSupply}`],
   ['water', 9, (r) => `${r.waterDemand}/${r.waterSupply}`],
@@ -157,7 +158,7 @@ const WASTE_FIELDS = [
  */
 const CSV_HEADER = [
   'month', 'date', 'P', 'Jc', 'Ji', 'demandR', 'demandC', 'demandI', 'funds', 'income', 'expenses', 'net',
-  ...ZONE_KEYS.flatMap((z) => [`${z}1`, `${z}2`, `${z}3`, `${z}2x2`]),
+  ...ZONE_KEYS.flatMap((z) => Array.from({ length: BALANCE.stages.max[z] }, (_, k) => `${z}${k + 1}`)),
   'abandoned', 'powerSupply', 'powerDemand', 'waterSupply', 'waterDemand',
   'cashflow', 'capital', 'loanDraws', 'principal', 'debt',
   ...EXPENSE_LINES.map((l) => `exp_${l}`),
@@ -173,8 +174,8 @@ const CSV_HEADER = [
 
 function csvRow(r: MonthRecord): string {
   const levels = ZONE_KEYS.flatMap((z) => {
-    const s = r.buildingsByLevel[z];
-    return [s[1], s[2], s[3], s.big];
+    const s = r.buildingsByStage[z];
+    return s.slice(0, BALANCE.stages.max[z]);
   });
   return [
     r.month, r.date, r.population, r.jobsC, r.jobsI,
@@ -214,7 +215,7 @@ function whySummary(player: Autoplayer): string {
       if (!zone) continue;
       const b = getBuildingAt(state, x, y);
       if (b && (b.x !== x || b.y !== y)) continue;
-      const what = b ? `${zone}${b.w > 1 ? '2x2' : b.stage}` : `${zone} lot`;
+      const what = b ? `${zone}${b.stage} ${b.w}x${b.h}` : `${zone} lot`;
       const blockers = getDevelopmentBlockers(state, x, y);
       const key = `${what}: ${blockers.length === 0 ? 'growing' : blockers.map((c) => c.code).join('+')}`;
       counts.set(key, (counts.get(key) ?? 0) + 1);

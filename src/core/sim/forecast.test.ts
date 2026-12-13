@@ -121,6 +121,9 @@ describe('12-month forecast of a proto-3 city (P3-11)', () => {
     stampPlaceable(state, 'police_station', 26, HIGHWAY_ROW + 1);
     stampPlaceable(state, 'recycling_center', 2, HIGHWAY_ROW + 2);
     stampPlaceable(state, 'park', 9, HIGHWAY_ROW + 2); // finished: youth sports needs one (the town's own is a site)
+    // An office tower (stage 8, 200 jobs, AP-47) makes 12 units a month: waste to collect at every close (the town's
+    // small houses and shops make a unit only every few months since P5-02).
+    stampBuilding(state, { kind: 'C', stage: 8, x: 11, y: HIGHWAY_ROW + 2 });
     expect(run(state, { type: 'zoneLandfill', rect: { x: 6, y: HIGHWAY_ROW + 2, w: 2, h: 2 } }).result.ok).toBe(true);
     for (let d = 0; d < 35; d++) stepTick(state, [], STILL); // into month 2: ordinances are open, waste on the streets
     const school = state.buildings.find((b) => b.kind === 'primary_school')!;

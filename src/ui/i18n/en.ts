@@ -3,7 +3,7 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import type { NotificationSeverity } from '../../core/events.ts';
 import type { IssueCode } from '../../core/rules/commands.ts';
-import type { BuildingKind, BuildingState, MapPreset, StageKey, ZoneDensity, ZoneKey } from '../../core/types.ts';
+import type { BuildingKind, BuildingState, MapPreset, ZoneDensity, ZoneKey } from '../../core/types.ts';
 import type { ToolId } from '../../game/tools/types.ts';
 import type { SaveErrorCode } from '../../persistence/errors.ts';
 import { formatAmount, formatCount, formatMoney, formatMoneyRate } from '../format.ts';
@@ -35,7 +35,9 @@ const toolNames: Record<ToolId, string> = {
 
 const { money } = BALANCE;
 const { zoneCost } = money;
-const { maxStage } = BALANCE.density;
+/** The highest stage each density allows homes and shops (R, C) and industry (I), P5-02. */
+const maxStage = { low: BALANCE.stages.bands.R.low[1], medium: BALANCE.stages.bands.R.medium[1], high: BALANCE.stages.bands.R.high[1] };
+const maxStageI = { medium: BALANCE.stages.bands.I.medium[1], high: BALANCE.stages.bands.I.high[1] };
 const perTile = (n: number): string => `${formatMoney(n)} per tile`;
 /** The zone tools are priced by the density chosen in the HUD (P2-09). */
 const zoneToolCost = `Low ${formatMoney(zoneCost.low)}, medium ${formatMoney(zoneCost.medium)}, high ${formatMoney(zoneCost.high)} per tile`;
@@ -68,15 +70,15 @@ const toolHints: Record<ToolId, string> = {
 const densityNames: Record<ZoneDensity, string> = { low: 'Low', medium: 'Medium', high: 'High' };
 /** What a density allows, as the end of a sentence. */
 const densityHints: Record<ZoneDensity, string> = {
-  low: `grows up to stage ${maxStage.low}`,
-  medium: `grows up to stage ${maxStage.medium} (stage 2 needs water)`,
-  high: `grows up to stage ${maxStage.high}, four neighbours can merge into 2×2 (stage 2 and up need water)`,
+  low: `homes and shops grow up to stage ${maxStage.low}; industry is farms`,
+  medium: `homes and shops grow up to stage ${maxStage.medium}, industry ${maxStageI.medium} (water from stage 4, industry from 2)`,
+  high: `homes and shops grow up to stage ${maxStage.high}, industry ${maxStageI.high} (water from stage 4, industry from 2)`,
 };
 /** The picker button's second line: price and the stage it allows. */
 const densityStages: Record<ZoneDensity, string> = {
-  low: `stage ${maxStage.low}`,
-  medium: `stage ${maxStage.medium}`,
-  high: `stage ${maxStage.high}, 2×2`,
+  low: `stages 1–${maxStage.low}`,
+  medium: `stages 1–${maxStage.medium}`,
+  high: `stages 1–${maxStage.high}`,
 };
 
 /** Why a tool action cannot (fully) happen, by validation issue code. */
@@ -88,7 +90,7 @@ const issues: Record<IssueCode, string> = {
   on_road: 'Zones cannot go on roads',
   same_zone: 'Already zoned',
   same_density: 'Already zoned at this density',
-  partial_footprint: 'A 2×2 building changes density only as a whole: include all of its outlined tiles',
+  partial_footprint: 'A building changes density only with its whole lot: include all of its outlined tiles',
   special_zone: 'Landfill: free it and remove the zone first',
   buildings_in_way: 'Buildings in the way: hold Shift to replace them',
   power_line: 'A power line runs here: bulldoze it first',
@@ -281,7 +283,7 @@ export const en = {
     building: 'Building',
     buildings: buildingNames,
     states: buildingStates,
-    stage: (stage: StageKey): string => (stage === 'big' ? 'Large (2×2)' : `Stage ${stage}`),
+    stage: (stage: number): string => `Stage ${stage}`,
     residents: 'Residents',
     jobs: 'Jobs',
     output: { power: 'Power output', water: 'Water output' } as const,

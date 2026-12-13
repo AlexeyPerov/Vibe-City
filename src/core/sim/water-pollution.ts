@@ -22,7 +22,8 @@ import { BALANCE } from '../config/balance.ts';
 import { burnsWaste, catalogSpec } from '../config/civic.ts';
 import type { GameState } from '../state.ts';
 import { isZoneKey } from '../types.ts';
-import { stageKeyOf, type Building } from '../world/buildings.ts';
+import type { Building } from '../world/buildings.ts';
+import { stageWaterPollution, type StagedBuilding } from './stages.ts';
 import { stampEdgeSourceScaled, stampEdgeSourceTo } from './edge-field.ts';
 import { fundingEffect, strikeFactor } from './funding.ts';
 import { hasRoadAccess } from './growth-rules.ts';
@@ -44,11 +45,10 @@ export interface WaterPollutionSource {
   radius: number;
 }
 
-/** What an active R/C/I building pollutes by stage (AP-31); `null` for anything else. */
-export function zoneWaterOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>): { strength: number; edge: number; radius: number } | null {
+/** What an active R/C/I building pollutes by stage (AP-31, by stage 1–8 since P5-02; a farm BALANCE §17); `null` for anything else. */
+export function zoneWaterOf(b: StagedBuilding & Pick<Building, 'state'>): { strength: number; edge: number; radius: number } | null {
   if (b.state !== 'active' || !isZoneKey(b.kind)) return null;
-  const s = WP.zones[b.kind][stageKeyOf(b)];
-  return { strength: s.strength, edge: s.edge, radius: s.radius };
+  return stageWaterPollution(b);
 }
 
 /**
@@ -126,7 +126,7 @@ function packedSources(state: GameState): Float64Array {
   for (const b of state.buildings) {
     if (b.state !== 'active') continue;
     if (isZoneKey(b.kind)) {
-      const z = WP.zones[b.kind][stageKeyOf(b)];
+      const z = stageWaterPollution(b);
       if (z.strength !== 0) push(b, z.strength, z.edge, z.radius);
       continue;
     }

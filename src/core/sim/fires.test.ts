@@ -6,6 +6,7 @@ import { hashState } from '../hash.ts';
 import { cloneRng, fork } from '../rng.ts';
 import { blankGame, HIGHWAY_ROW, newContext, stampBuilding, stampPlaceable, stampPlant, wire } from '../rules/test-helpers.ts';
 import { INCIDENT_SALT, type GameState } from '../state.ts';
+import type { BuildingStage, DeveloperType } from '../types.ts';
 import { totalStoredMass } from '../world/waste-store.ts';
 import { coverageField, coverageSources, footprintStrength } from './coverage-field.ts';
 import {
@@ -42,7 +43,7 @@ function hotBlock(tiles: number, x0 = 10, y0 = 10, cols = 10): Uint8Array {
 }
 
 /**
- * Factories (I, stage 1: flammability 80, hot) in a block under the highway, with water (a pump and a plant),
+ * Factories (I, stage 1 of the bridge type IM: flammability 70, hot) in a block under the highway, with water (a pump and a plant),
  * `count` of them row by row ten wide from x 8; optionally a fire station at (x, y).
  */
 function factories(count: number, station: { x: number; y: number } | null = null, seed = 1): GameState {
@@ -56,7 +57,11 @@ function factories(count: number, station: { x: number; y: number } | null = nul
   return state;
 }
 
-/** Houses of stage `level` in three rows under the highway (x 3..26), with or without water; an optional fire station. */
+/**
+ * Houses of stage `level` in three rows under the highway (x 3..26), with or without water; an optional fire station.
+ * Low-wealth homes (R§, flammability 45, research 05): without water they are hot (45 × 1.25 ≥ 54), the bridge type R§§
+ * (40) is not.
+ */
 function houses(seed: number, options: { water?: boolean; station?: { x: number; y: number } | null; level?: 1 | 2 | 3 } = {}): GameState {
   const state = blankGame();
   state.incidents.rng = fork(seed, INCIDENT_SALT);
@@ -64,7 +69,7 @@ function houses(seed: number, options: { water?: boolean; station?: { x: number;
   if (options.water ?? true) stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
   if (options.station) stampPlaceable(state, 'fire_station', options.station.x, options.station.y);
   for (const y of [HIGHWAY_ROW + 1, HIGHWAY_ROW + 2, HIGHWAY_ROW + 3]) {
-    for (let x = 3; x <= 26; x++) if (state.world.building[y * W + x] === 0) stampBuilding(state, { kind: 'R', x, y, stage: options.level ?? 1 });
+    for (let x = 3; x <= 26; x++) if (state.world.building[y * W + x] === 0) stampBuilding(state, { kind: 'R', x, y, stage: options.level ?? 1, developer: 'R1' });
   }
   wire(state); // P4-01, P4-02: power lines and pipes, not the roads
   return state;
@@ -86,11 +91,19 @@ function playMonths(state: GameState, months: number, systems: readonly SimSyste
 }
 
 describe('flammability (GAME_DESIGN §11, AP-10)', () => {
-  it('R/C/I by zone and stage, civic and utility kinds from the catalog', () => {
-    const at = (kind: 'R' | 'C' | 'I', level: 1 | 2 | 3, w = 1) => baseFlammability({ kind, stage: level, w, h: w });
-    expect([at('R', 1), at('R', 2), at('R', 3), at('R', 3, 2)]).toEqual([45, 40, 35, 35]);
-    expect([at('C', 1), at('C', 2), at('C', 3)]).toEqual([45, 40, 35]);
-    expect([at('I', 1), at('I', 2), at('I', 3), at('I', 3, 2)]).toEqual([80, 70, 70, 70]);
+  it('R/C/I by developer type (P5-02, research 05), civic and utility kinds from the catalog', () => {
+    const at = (kind: 'R' | 'C' | 'I', level: number, w = 1, developer?: DeveloperType) =>
+      baseFlammability({ kind, stage: level as BuildingStage, w, h: w, ...(developer ? { developer } : {}) });
+    // The type, not the stage or the lot: every stage of R§§ burns as 40; without a developer the zone's bridge type.
+    expect([at('R', 1), at('R', 4), at('R', 8, 2)]).toEqual([40, 40, 40]);
+    expect([at('R', 1, 1, 'R1'), at('R', 1, 1, 'R3')]).toEqual([45, 35]);
+    expect([at('C', 1), at('C', 6, 1, 'Co3')]).toEqual([40, 35]);
+    expect([at('I', 1), at('I', 3, 2)]).toEqual([70, 70]);
+    expect([at('I', 1, 4, 'IA'), at('I', 1, 1, 'ID'), at('I', 3, 1, 'IHT')]).toEqual([50, 80, 45]);
+    for (const [developer, value] of Object.entries(BALANCE.byType.flammability)) {
+      const zone = BALANCE.developers.types[developer as DeveloperType].zone;
+      expect(at(zone, 1, 1, developer as DeveloperType), developer).toBe(value);
+    }
     expect(baseFlammability({ kind: 'fire_station', stage: 1, w: 1, h: 2 })).toBe(32);
     expect(baseFlammability({ kind: 'coal_plant', stage: 1, w: 4, h: 4 })).toBe(100);
     expect(baseFlammability({ kind: 'park', stage: 1, w: 1, h: 1 })).toBe(10);
@@ -130,11 +143,11 @@ describe('flammability (GAME_DESIGN §11, AP-10)', () => {
     const before = state.buildings.filter((b) => b.kind === 'I').map((b) => flammabilityOf(state, b));
     state.economy.ordinances = ['smoke_detectors'];
     const after = state.buildings.filter((b) => b.kind === 'I').map((b) => flammabilityOf(state, b));
-    expect(before.every((f) => f === 80)).toBe(true);
+    expect(before.every((f) => f === BALANCE.byType.flammability.IM)).toBe(true);
     after.forEach((f, k) => expect(f / before[k]!).toBeCloseTo(0.95, 12));
     // The random chance follows: × 0.95, and the hazard reads the same numbers.
     expect(randomFireChance(after[0]!) / randomFireChance(before[0]!)).toBeCloseTo(0.95, 12);
-    expect(fireHazard(state).flammability.get(state.buildings.find((b) => b.kind === 'I')!.id)).toBeCloseTo(76);
+    expect(fireHazard(state).flammability.get(state.buildings.find((b) => b.kind === 'I')!.id)).toBeCloseTo(0.95 * 70);
   });
 });
 
@@ -210,7 +223,7 @@ describe('hotspots on a synthetic map (BALANCE §19 P)', () => {
     expect((a!.x - b!.x) ** 2 + (a!.y - b!.y) ** 2).toBeGreaterThan((2 * F.hotspot.radius) ** 2);
   });
 
-  it('from buildings: 39 factories (flammability 80) make none, 40 one at 7 %; houses without water make one', () => {
+  it('from buildings: 39 factories (flammability 70) make none, 40 one at 7 %; houses without water make one', () => {
     expect(fireHazard(factories(39)).hotspots).toEqual([]);
     const forty = fireHazard(factories(40));
     expect(forty.hotspots).toHaveLength(1);

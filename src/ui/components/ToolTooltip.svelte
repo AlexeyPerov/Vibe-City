@@ -26,7 +26,7 @@
     /** What it would do to the city around it (P2-D55): pollution, people served, lots lifted. */
     effects: Effect[];
     reason: string | null;
-    /** Further reasons for red tiles (a road and part of a 2×2 in one drag). */
+    /** Further reasons for red tiles (a road and part of a lot in one drag). */
     more: string[];
     /** What it would lack to work: shown in the warning colour, never a refusal. */
     warnings: string[];

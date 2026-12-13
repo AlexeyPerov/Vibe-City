@@ -1,10 +1,13 @@
 // Buildings of one chunk (D-17, ARCHITECTURE §7): the cached procedural mesh of every building whose
 // anchor (top-left footprint tile) lies in the chunk, turned to face its road and moved into place,
 // merged into one mesh that casts and receives shadows. A building straddling a chunk border (up to
-// 4×4 since proto-3) belongs to its anchor's chunk only. An oblong footprint (3×2, 1×2, 2×1) only
-// faces north or south, so it stays w × h; a square one faces any side; a beach faces its water
-// (`buildingTurns`). On terrain (P5-01) a building stands at the highest ground of its footprint, on a
-// plinth down to the lowest (`plinthMesh`). Pure geometry here; the chunk manager owns the Babylon meshes.
+// 8×8 since proto-5) belongs to its anchor's chunk only. A growing building (R/C/I, P5-02) turns its front
+// to `Building.facing`, the side of its lot on the road; its key is the lot in its own frame (width along
+// the front, depth), so a lot facing east or west swaps its sides back (`buildingKeyOf`) and turns by an odd
+// quarter. A placed building faces its nearest road: an oblong one (3×2, 1×2, 2×1) only north or south, so it
+// stays w × h, a square one any side; a beach faces its water (`buildingTurns`). On terrain (P5-01) a
+// building stands at the highest ground of its footprint, on a plinth down to the lowest (`plinthMesh`).
+// Pure geometry here; the chunk manager owns the Babylon meshes.
 //
 // The layer remembers the footprint of every building it drew, so a removed building (gone from the
 // state) still names its chunk, and effects can puff dust where it stood. It also keeps each chunk's
@@ -14,12 +17,13 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import type { WorldChange } from '../../core/events.ts';
 import type { GameState } from '../../core/state.ts';
-import { MAX_FOOTPRINT_SIDE, RoadType, type TileIndex, type TileRect } from '../../core/types.ts';
+import { isZoneKey, MAX_FOOTPRINT_SIDE, RoadType, type Facing, type TileIndex, type TileRect } from '../../core/types.ts';
 import type { Building } from '../../core/world/buildings.ts';
 import { chunkIdOf, type ChunkId, type DirtyChannel } from '../../core/world/chunks.ts';
 import type { World } from '../../core/world/world.ts';
 import { isPark, isRenderableKind, MAX_BUILDING_HEIGHT, type BuildingKey } from '../../procgen/buildings/index.ts';
 import { parksNeglected } from '../../core/sim/parks.ts';
+import { isFarm } from '../../core/sim/stages.ts';
 import { wearStageOf } from '../../core/sim/wear.ts';
 import { packMeshData, type MeshBounds, type PackedMeshData } from '../mesh-convert.ts';
 import { MeshBuilder } from '../../procgen/mesh-data.ts';
@@ -32,15 +36,20 @@ import type { QuarterTurns } from './road-pieces.ts';
 /**
  * Visual key of a building (D-25): the state is part of it (construction and abandoned look different),
  * and so is a fire (P2-08: abandoned with cause `fire` is burnt out) and, for a finished park, the city's
- * parks funding below 60 % (P3-12: `neglected`, `parksNeglected`). `null` for a kind the generator does not
- * know (none since P2-08): not drawn.
+ * parks funding below 60 % (P3-12: `neglected`, `parksNeglected`). A growing building (P5-02) is keyed by
+ * its stage and its lot in the lot's own frame — width along the front, depth — so one facing east or west
+ * has its world sides swapped; a farm (developer IA) is keyed as one. `null` for a kind the generator does
+ * not know (none since P2-08): not drawn.
  */
 export function buildingKeyOf(
-  b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'variant' | 'state'> & Partial<Pick<Building, 'abandonCause' | 'wear'>>,
+  b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'variant' | 'state'> & Partial<Pick<Building, 'abandonCause' | 'wear' | 'facing' | 'developer'>>,
   neglectedParks = false,
 ): BuildingKey | null {
   if (!isRenderableKind(b.kind)) return null;
-  const key: BuildingKey = { kind: b.kind, level: b.stage, w: b.w, h: b.h, variant: b.variant, state: b.state };
+  const zone = isZoneKey(b.kind);
+  const across = zone && (b.facing === 1 || b.facing === 3);
+  const lot = { w: across ? b.h : b.w, h: across ? b.w : b.h };
+  const key: BuildingKey = { kind: b.kind, stage: b.stage, ...lot, variant: b.variant, state: b.state, ...(zone && isFarm(b) ? { farm: true as const } : {}) };
   if (b.state === 'abandoned' && b.abandonCause === 'fire') return { ...key, burnt: true };
   // Ruins (P4-06): a plant that exploded, any building a sinkhole swallowed (P4-03, P4-05).
   if (b.state === 'abandoned' && (b.abandonCause === 'explosion' || b.abandonCause === 'sinkhole')) return { ...key, ruin: b.abandonCause };
@@ -93,13 +102,20 @@ export function buildingFacing(
   return 0;
 }
 
+/** Quarter turns that put the generator's −Z front on side `facing` (0 north, 1 east, 2 south, 3 west; `SIDES`). */
+export function facingTurns(facing: Facing): QuarterTurns {
+  return SIDES[facing].turns;
+}
+
 /**
- * Quarter turns a building is drawn with: towards its road (`buildingFacing`), but a beach towards its water
+ * Quarter turns a building is drawn with: a growing building (R/C/I, P5-02) towards the side of its lot on the road
+ * (`Building.facing`), a placed one towards its road (`buildingFacing`), but a beach towards its water
  * (`Building.facing`, P5-01): its generator draws the water side at −Z (3×2) or −X (2×3), so it stays as drawn for
  * water to the north or west and turns round for water to the south or east.
  */
 export function buildingTurns(world: World, b: Pick<Building, 'kind' | 'x' | 'y' | 'w' | 'h' | 'facing'>): QuarterTurns {
   if (b.kind === 'beach') return b.facing === 2 || b.facing === 1 ? 2 : 0;
+  if (isZoneKey(b.kind)) return facingTurns(b.facing);
   return buildingFacing(world, b);
 }
 
@@ -128,14 +144,14 @@ export interface PlacedBuilding {
   /** World position of the footprint's (0, 0) corner. */
   x: number;
   z: number;
-  /** Footprint in tiles along X and Z. */
+  /** Footprint in tiles along world X and Z. */
   w: number;
   h: number;
   /** Height the mesh stands at (its lot on the terrain, P5-01); 0 when omitted. */
   y?: number;
   /**
-   * Quarter turns about the footprint centre (`MeshBuilder.rotateY` sense). An oblong footprint takes
-   * only 0 or 2 (an odd turn would swap its sides and leave the w × h tiles).
+   * Quarter turns about the footprint centre (`MeshBuilder.rotateY` sense). The mesh is drawn on its local
+   * frame: w × h for an even turn, h × w for an odd one (a 1×3 lot facing east covers 3 × 1 world tiles).
    */
   turns: number;
   /**
@@ -154,16 +170,17 @@ const TURNS: readonly (readonly [number, number, number, number])[] = [
 ];
 
 /**
- * World (x, z) of a point (lx, lz) of a building's local frame, the w × h footprint's (0, 0) corner
- * at (x, z) and turned like `assembleBuildings` turns it (smoke of the waste-to-energy stack, P2-08).
+ * World (x, z) of a point (lx, lz) of a building's local frame, the world w × h footprint's (0, 0) corner
+ * at (x, z) and turned like `assembleBuildings` turns it (smoke of the waste-to-energy stack, P2-08): the
+ * local frame is w × h for an even turn and h × w for an odd one, turned about its centre onto the footprint's.
  */
 export function placedPoint(x: number, z: number, w: number, h: number, turns: number, lx: number, lz: number): [number, number] {
-  const [a, b, c, d] = TURNS[((Math.round(turns) % 4) + 4) % 4]!;
-  const hw = w / 2;
-  const hh = h / 2;
-  const dx = lx - hw;
-  const dz = lz - hh;
-  return [x + hw + a * dx + b * dz, z + hh + c * dx + d * dz];
+  const k = ((Math.round(turns) % 4) + 4) % 4;
+  const [a, b, c, d] = TURNS[k]!;
+  const odd = k % 2 === 1;
+  const dx = lx - (odd ? h : w) / 2;
+  const dz = lz - (odd ? w : h) / 2;
+  return [x + w / 2 + a * dx + b * dz, z + h / 2 + c * dx + d * dz];
 }
 
 /**
@@ -212,13 +229,14 @@ export function assembleBuildings(parts: readonly PlacedBuilding[]): PackedMeshD
       normals.set(nrm, v * 4);
     } else {
       const [a, b, c, d] = TURNS[k]!;
-      const hw = w / 2;
-      const hh = h / 2;
-      const cx = x + hw;
-      const cz = z + hh;
+      // The local frame is h × w for an odd turn: its centre goes onto the world footprint's.
+      const lw = k % 2 === 1 ? h : w;
+      const lh = k % 2 === 1 ? w : h;
+      const cx = x + w / 2;
+      const cz = z + h / 2;
       for (let j = 0; j < src.length; j += 3) {
-        const dx = src[j]! - hw;
-        const dz = src[j + 2]! - hh;
+        const dx = src[j]! - lw / 2;
+        const dz = src[j + 2]! - lh / 2;
         positions[o + j] = cx + a * dx + b * dz;
         positions[o + j + 1] = src[j + 1]! + lift;
         positions[o + j + 2] = cz + c * dx + d * dz;

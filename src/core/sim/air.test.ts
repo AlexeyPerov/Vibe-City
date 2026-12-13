@@ -7,12 +7,17 @@ import { airAt, airField, airSources, buildingAirOf, layerValue, withAirSources,
 const A = BALANCE.air;
 
 describe('air sources (GAME_DESIGN proto-3 §8, AP-12)', () => {
-  it('an active R/C/I by zone and stage; nothing under construction or abandoned', () => {
+  it('an active R/C/I by zone and stage (P5-02, AP-57); a farm none; nothing under construction or abandoned', () => {
     const state = blankGame({ highwayRow: null });
+    const SA = BALANCE.stageFigures.air;
     const factory = stampBuilding(state, { x: 5, y: 5, kind: 'I', stage: 3 });
-    expect(zoneAirOf(factory)).toEqual({ strength: A.zones.I.strength[3], radius: A.zones.I.radius[3] });
-    const big = stampBuilding(state, { x: 8, y: 8, kind: 'I', stage: 3, w: 2, h: 2 });
-    expect(zoneAirOf(big)).toEqual({ strength: A.zones.I.strength.big, radius: A.zones.I.radius.big });
+    expect(zoneAirOf(factory)).toEqual({ strength: SA.I.strength[2], radius: SA.I.radius[2] });
+    // By stage, not by lot: a stage-3 factory on 2×2 emits what one on a tile does; a tower of stage 8 the most of R.
+    expect(zoneAirOf(stampBuilding(state, { x: 8, y: 8, kind: 'I', stage: 3, w: 2, h: 2 }))).toEqual(zoneAirOf(factory));
+    const tower = stampBuilding(state, { x: 12, y: 8, kind: 'R', stage: 8, w: 2, h: 2 });
+    expect(zoneAirOf(tower)).toEqual({ strength: SA.R.strength[7], radius: SA.R.radius[7] });
+    const farm = stampBuilding(state, { x: 16, y: 16, kind: 'I', stage: 1, developer: 'IA', w: 4, h: 4 });
+    expect(zoneAirOf(farm)).toEqual({ strength: 0, radius: 0 });
     expect(zoneAirOf({ ...factory, state: 'construction' })).toBeNull();
     expect(zoneAirOf({ ...factory, state: 'abandoned' })).toBeNull();
   });

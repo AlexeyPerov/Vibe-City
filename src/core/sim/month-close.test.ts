@@ -16,11 +16,12 @@ import { isCivicKind, ZoneType } from '../types.ts';
 import { setZone } from '../world/density.ts';
 import { totalStoredMass } from '../world/waste-store.ts';
 import { coverageField } from './coverage-field.ts';
-import { capacityOf } from './economy.ts';
+import { capacityOf as capacityOfBuilding } from './economy.ts';
 import { recomputeFields } from './fields.ts';
 import { forecast } from './forecast.ts';
-import { mergeBuildings, upgradeBuilding } from './growth-actions.ts';
+import { rebuildBuilding, upgradeBuilding } from './growth-actions.ts';
 import type { ZoneBuilding } from './growth-rules.ts';
+import { growthLot } from './lots.ts';
 import { allocateServices } from './services.ts';
 import { cityRisks } from './social.ts';
 import { stepTick, SYSTEMS, type MonthClose, type SimSystem } from './tick.ts';
@@ -30,6 +31,8 @@ import { burnerOutput } from './waste.ts';
 const DAYS = BALANCE.time.daysPerMonth;
 const ROW = HIGHWAY_ROW + 1;
 const N = BALANCE.social.neutral;
+/** Residents of a stage-`stage` R on one tile (AP-47). */
+const capacityOf = (kind: 'R', stage: 1 | 2 | 3): number => capacityOfBuilding({ kind, stage, w: 1, h: 1 });
 
 /** Houses, shops and a school under the highway, power and water, a landfill row by the highway. */
 function town(): GameState {
@@ -150,11 +153,12 @@ describe('the order of the proto-3 close (ARCHITECTURE proto-3 §5, P3-11)', () 
     stampPlant(state);
     stampBuilding(state, { kind: 'water_pump', x: 30, y: HIGHWAY_ROW - 1 });
     const clinic = stampPlaceable(state, 'clinic', 0, ROW);
-    for (let x = 2; x < 26; x++) for (let y = ROW; y < ROW + 3; y++) stampBuilding(state, { kind: 'R', x, y, stage: 3 });
+    // Stage-7 homes of 110 residents (AP-47): 14 patients each.
+    for (let x = 2; x < 26; x++) for (let y = ROW; y < ROW + 3; y++) stampBuilding(state, { kind: 'R', x, y, stage: 7 });
     stampPlaceable(state, 'fire_station', 0, ROW + 3);
     wire(state); // P4-01, P4-02: power lines and pipes, not the roads
     run(state, { type: 'setFunding', department: 'fire', level: 50 }); // a 10 % chance a month (AP-04)
-    run(state, { type: 'setBuildingFunding', id: clinic.id, funding: 20 }); // ~70 homes on 100 places
+    run(state, { type: 'setBuildingFunding', id: clinic.id, funding: 20 }); // ~70 homes (~1 000 patients) on 100 places
     const closes: { fireStrength: number; clinicPlaces: number; struck: string[] }[] = [];
     const systems = spied({
       after: (name, st, month) => {
@@ -233,6 +237,8 @@ describe('the order of the proto-3 close (ARCHITECTURE proto-3 §5, P3-11)', () 
       },
     });
     closeMonth(state); // the first close leaves the month's waste on the street; the second collects it
+    // Homes of 7 and shops of 3 (AP-47) make less than a unit a month each: a backlog of two units a home to collect.
+    for (const b of state.buildings) if (b.kind === 'R') b.waste += 2;
     closeMonth(state, [], systems);
     expect(JSON.stringify([state.buildings, state.economy, state.rng, state.incidents, state.waste, state.stats])).toBe(atEconomy);
     expect(collected).toBeGreaterThan(0); // the fee of the economy step is what step 4 collected
@@ -299,7 +305,7 @@ describe('derived recomputes never age the city (ARCHITECTURE §4)', () => {
 });
 
 describe('growth carries indicators and waste (P2-D19, P2-D20)', () => {
-  it('an upgrade brings neutral newcomers; a merge takes the residents-weighted mean and sums the backlogs', () => {
+  it('an upgrade brings neutral newcomers; a rebuild takes the residents-weighted mean and sums the backlogs', () => {
     const state = blankGame();
     const ctx = newContext();
     const house = stampBuilding(state, { kind: 'R', x: 4, y: ROW, health: 80, education: 70 }) as ZoneBuilding;
@@ -308,6 +314,9 @@ describe('growth carries indicators and waste (P2-D19, P2-D20)', () => {
     expect(house.health).toBe(Math.round((80 * c1 + N.health * (c2 - c1)) / c2));
     expect(house.education).toBe(Math.round((70 * c1 + N.education * (c2 - c1)) / c2));
 
+    // Four stage-3 houses on a 2×3 block zoned high under the highway: the first one's stage 4 takes the block
+    // (a 2×3 lot, AP-46), absorbing the other three (P5-D08).
+    for (let y = ROW; y < ROW + 3; y++) for (const x of [10, 11]) setZone(state.world, y * state.world.width + x, ZoneType.R, 'high');
     const parts = [
       [10, ROW, 90, 30, 3],
       [11, ROW, 70, 50, 5],
@@ -317,8 +326,11 @@ describe('growth carries indicators and waste (P2-D19, P2-D20)', () => {
       stampBuilding(state, { kind: 'R', x: x!, y: y!, stage: 3, health, education, waste }),
     ) as ZoneBuilding[];
     const mass = totalStoredMass(state.buildings, state.waste);
-    const big = mergeBuildings(state, ctx, parts, 10, ROW, { power: 0, water: 0 });
-    expect(big).toMatchObject({ health: 65, education: 60, waste: 15 });
+    const plan = growthLot(state, parts[0]!, 4);
+    expect(plan).toMatchObject({ inPlace: false, lot: { x: 10, y: ROW, w: 2, h: 3 }, absorbed: parts.slice(1).map((p) => p.id) });
+    const big = rebuildBuilding(state, ctx, parts[0]!, plan!, { power: 0, water: 0 });
+    // Equal residents (8 each): the plain mean.
+    expect(big).toMatchObject({ stage: 4, health: 65, education: 60, waste: 15 });
     expect(totalStoredMass(state.buildings, state.waste)).toBe(mass);
   });
 });
@@ -336,6 +348,6 @@ describe('a small town grows without the four facilities (GAME_DESIGN §3.3)', (
     for (let m = 0; m < 24; m++) closeMonth(state);
     expect(state.buildings.some((b) => isCivicKind(b.kind))).toBe(false);
     expect(state.stats.population).toBeGreaterThan(200);
-    expect(state.stats.buildingsByLevel.R[2]).toBeGreaterThan(0);
+    expect(state.stats.buildingsByStage.R[1]).toBeGreaterThan(0); // stage 2 (index 0 = stage 1)
   });
 });

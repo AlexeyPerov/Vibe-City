@@ -23,7 +23,7 @@
 // `allocationGrade`) are what strikes of schools and health and the services window read (P3-07).
 
 import type { ConsumerCoverage, CoverageGap, FacilityLoad, FacilityStatus, ServiceAllocation } from '../contracts.ts';
-import type { ServiceKind } from '../types.ts';
+import { MAX_FOOTPRINT_SIDE, type ServiceKind } from '../types.ts';
 
 /** A footprint: top-left tile and size. */
 export interface Footprint {
@@ -98,8 +98,8 @@ export function withinRadius(a: Footprint, b: Footprint, radius: number): boolea
 
 /** Side of a spatial bucket, in tiles. */
 const BUCKET = 8;
-/** A consumer footprint is at most this many tiles wide or tall (2×2 R/C/I). */
-const MAX_SIDE = 2;
+/** A consumer footprint is at most this many tiles wide or tall (an R/C/I lot, P5-02: up to 8×8). */
+const MAX_SIDE = MAX_FOOTPRINT_SIDE;
 
 /** Facilities grouped by the buckets their reach box overlaps (compressed rows: `start[k]..start[k + 1]`). */
 interface Buckets {

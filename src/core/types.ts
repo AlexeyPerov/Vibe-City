@@ -183,7 +183,7 @@ export function buildingClassOf(kind: BuildingKind): BuildingClass {
 
 /**
  * Longest side of a building footprint in tiles (SC4 sizes 1 : 1: the water treatment plant is 7×6 since
- * proto-4, the other placeable kinds at most 4×4; R/C/I are 1×1 or a merged 2×2 until proto-5 P5-02 grows lots up
+ * proto-4, the other placeable kinds at most 4×4; R/C/I stand on lots up
  * to 8×8 — industry 8 deep, farms 8×8: GAME_DESIGN proto-5 §3, X22). Loaders reject anything larger.
  */
 export const MAX_FOOTPRINT_SIDE = 8;
@@ -306,17 +306,15 @@ export function isOrdinanceId(value: unknown): value is OrdinanceId {
 }
 
 /**
- * The growth stage of an R/C/I building (`Building.stage`; 1 for every other kind). Proto-5 brings stages 1–8 for R
- * and C and 1–3 for I (GAME_DESIGN proto-5 §4); until P5-02 widens this type and the per-stage tables, growth uses
- * 1–3 and a merged 2×2 is stage 3.
+ * The growth stage of an R/C/I building (`Building.stage`; 1 for every other kind): R and C 1–8, I 1–3, a farm 1
+ * (GAME_DESIGN proto-5 §4, P5-02). The density of the lot is the upper bound (`stages.bands`).
  */
-export type BuildingLevel = 1 | 2 | 3;
-/**
- * Row of the per-stage balance tables of zone buildings: stage 1..3 of a 1×1, or `big` for a merged
- * 2×2. Only R/C/I have one (`stageKeyOf`); a 2×2 school or a 4×4 power plant is never `big`.
- */
-export type StageKey = BuildingLevel | 'big';
-export const STAGE_KEYS: readonly StageKey[] = [1, 2, 3, 'big'];
+export type BuildingStage = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export const MAX_STAGE = 8;
+
+export function isBuildingStage(value: unknown): value is BuildingStage {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_STAGE;
+}
 export type BuildingState = 'construction' | 'active' | 'abandoned';
 /**
  * Why a building is abandoned (`none` while it is not): ordinary decline (demand, requirements), a local fire,

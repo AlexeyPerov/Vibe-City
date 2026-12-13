@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../../core/config/balance.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding } from '../../core/rules/test-helpers.ts';
 import { validateCommand } from '../../core/rules/validate.ts';
-import { DensityCode, type ZoneDensity } from '../../core/types.ts';
+import { maxStageOf } from '../../core/sim/stages.ts';
+import { DensityCode, type BuildingStage, type ZoneDensity } from '../../core/types.ts';
 import { densityChange } from './density.ts';
 import { describePreview, previewTiles } from './preview-model.ts';
 import { TOOLS } from './registry.ts';
@@ -18,16 +19,19 @@ const gesture = (sx: number, sy: number, ex: number, ey: number): ToolGesture =>
   dragging: !(sx === ex && sy === ey),
 });
 
+/** A stage just above what `density` allows homes (P5-02: R low 1–3, medium up to 6). */
+const ABOVE = (density: ZoneDensity): BuildingStage => (maxStageOf('R', density) + 1) as BuildingStage;
+
 /**
- * A high-density block x 2..9, y Y..Y+2 with a stage-3 house on (2, Y), a stage-1 house on (3, Y) and a
- * 2×2 tower on (5..6, Y..Y+1); the other lots are empty.
+ * A high-density block x 2..9, y Y..Y+2 with a house just above low density on (2, Y), a stage-1 house on (3, Y)
+ * and a 2×2 tower above medium density on (5..6, Y..Y+1); the other lots are empty.
  */
 function district() {
   const state = blankGame({ funds: 100_000 });
   run(state, { type: 'zone', rect: { x: 2, y: Y, w: 8, h: 3 }, zone: 'R', density: 'high' });
-  stampBuilding(state, { x: 2, y: Y, stage: 3 });
+  stampBuilding(state, { x: 2, y: Y, stage: ABOVE('low') });
   stampBuilding(state, { x: 3, y: Y, stage: 1 });
-  stampBuilding(state, { x: 5, y: Y, w: 2, h: 2, stage: 3 });
+  stampBuilding(state, { x: 5, y: Y, w: 2, h: 2, stage: ABOVE('medium') });
   return state;
 }
 
@@ -46,12 +50,12 @@ describe('density brush (P2-09)', () => {
     expect(p.cmd).toEqual({ type: 'setZoneDensity', rect: { x: 2, y: Y, w: 3, h: 3 }, density: 'low' });
     expect(p.okTiles).toHaveLength(9);
     expect(p.result.cost).toBe(9 * BALANCE.money.zoneCost.low);
-    expect(p.info).toMatchObject({ type: 'density', change: { density: 'low', maxStage: 1, lowered: 9, raised: 0, aboveLimit: 1, partial: [] } });
+    expect(p.info).toMatchObject({ type: 'density', change: { density: 'low', maxStage: maxStageOf('R', 'low'), lowered: 9, raised: 0, aboveLimit: 1, partial: [] } });
     const { spent } = run(state, p.cmd);
     expect(spent).toBe(p.result.cost);
     expect(state.world.density[at(2, Y)]).toBe(DensityCode.low);
     // The downzone keeps the building: same stage, same record.
-    expect(state.buildings.find((b) => b.x === 2 && b.y === Y)).toMatchObject({ stage: 3, state: 'active' });
+    expect(state.buildings.find((b) => b.x === 2 && b.y === Y)).toMatchObject({ stage: ABOVE('low'), state: 'active' });
   });
 
   it('a 2×2 covered in part: those tiles red with partial_footprint, its whole footprint outlined, the rest applies', () => {
@@ -75,7 +79,7 @@ describe('density brush (P2-09)', () => {
     expect(p.cmd).toMatchObject({ rect: { x: 5, y: Y, w: 2, h: 2 } });
     expect(p.outline).toEqual({ x: 5, y: Y, w: 2, h: 2 });
     expect(p.okTiles).toHaveLength(4);
-    expect(p.info).toMatchObject({ change: { lowered: 4, aboveLimit: 1 } }); // a 2×2 needs high
+    expect(p.info).toMatchObject({ change: { lowered: 4, aboveLimit: 1 } }); // the tower needs high
     expect(brush(state, gesture(8, Y, 8, Y), 'low').cmd).toMatchObject({ rect: { x: 8, y: Y, w: 1, h: 1 } });
   });
 

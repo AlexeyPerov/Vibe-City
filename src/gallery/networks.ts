@@ -66,7 +66,7 @@ export function buildNetworksScene(layout: NetworksLayout, scene: Scene, materia
   for (const { key, x, z } of layout.buildings) placed.group(() => placed.translate(x, 0, z).merge(generateBuilding(key)));
   // The pump that stands on the pipe world.
   for (const p of layout.pipeBuildings) {
-    placed.group(() => placed.translate(p.x, 0, layout.pipesZ + p.y).merge(generateBuilding({ kind: p.kind as 'water_pump', level: 1, w: p.w, h: p.h, variant: 1, state: 'active' })));
+    placed.group(() => placed.translate(p.x, 0, layout.pipesZ + p.y).merge(generateBuilding({ kind: p.kind as 'water_pump', stage: 1, w: p.w, h: p.h, variant: 1, state: 'active' })));
   }
   const buildingData = placed.build();
 

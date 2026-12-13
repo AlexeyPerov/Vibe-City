@@ -9,19 +9,33 @@ const MONTHS_IN_1000_YEARS = 1000 * BALANCE.time.monthsPerYear;
 describe('waste mass bounds (P2-00)', () => {
   it('generation upper bounds on 256×256 leave the integer types far from overflow', () => {
     const b = wasteBounds(256);
-    // Densest tile: 2×2 R holds 55 residents a tile; I stage 3 / 2×2 the most waste per job.
-    expect(b.capacityPerTile).toBe(55);
-    expect(b.perTileMonth).toBeCloseTo(3.6);
-    expect(b.perBuildingMonth).toBeCloseTo(14.4);
-    expect(b.cityMonth).toBeCloseTo(3.6 * 65536);
+    // Densest tile (P5-02, AP-47): R stage 8 holds 250 residents a tile; C stage 8 (200 jobs a tile, 60 milli a job)
+    // makes the most waste a tile, 12 units a month, and on its largest lot (4×4) the most a building.
+    const { perTile, lots } = BALANCE.zoneStages;
+    const milli = BALANCE.sanitation.generationMilli;
+    expect(b.capacityPerTile).toBe(perTile.R[7]);
+    expect(b.capacityPerTile).toBe(250);
+    const towerTile = (perTile.C[7] * milli.C) / BALANCE.waste.fixedPoint;
+    expect(b.perTileMonth).toBeCloseTo(towerTile);
+    expect(b.perTileMonth).toBeCloseTo(12);
+    const [w, d] = lots.C[7][0];
+    expect(b.perBuildingMonth).toBeCloseTo(towerTile * w * d);
+    expect(b.cityMonth).toBeCloseTo(towerTile * 65536);
     // A backlog nobody ever collects, for a thousand years, still fits one Uint32 field.
     expect(b.perBuildingMonth * MONTHS_IN_1000_YEARS).toBeLessThan(MAX_STORED_MASS / 1000);
-    // Everything the largest city generates in a thousand years fits Uint32 and is a safe integer.
-    expect(b.cityMonth * MONTHS_IN_1000_YEARS).toBeLessThan(MAX_STORED_MASS);
+    // Everything the largest city generates in a thousand years is a safe integer in milli-units.
     expect(b.cityMonth * MONTHS_IN_1000_YEARS * 1000).toBeLessThan(Number.MAX_SAFE_INTEGER);
     // Landfill numbers fit one place, the milli-unit remainder fits Uint16.
     expect(BALANCE.sanitation.landfill.capacityPerTile).toBeLessThan(MAX_STORED_MASS);
     expect(BALANCE.waste.fixedPoint - 1).toBeLessThan(0xffff);
+  });
+
+  // P5-02: with SC4 capacities (AP-47: C stage 8 makes 12 units a tile a month) the whole 256×256 city of stage-8 offices
+  // makes 9.4e9 units in a thousand years, over the Uint32 of one place; it fits ~455 years. Two centuries of the densest
+  // map is still far beyond any game (a place only ever holds one tile's pile or landfill cell).
+  it('everything the largest city generates in two centuries fits one Uint32 place', () => {
+    const b = wasteBounds(256);
+    expect(b.cityMonth * 200 * 12).toBeLessThan(MAX_STORED_MASS);
   });
 
   it('addMass refuses to leave the range instead of losing mass', () => {

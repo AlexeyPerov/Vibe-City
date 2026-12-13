@@ -148,8 +148,9 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
 
   const road = Array.from({ length: ROAD_LENGTH }, (_, k) => at(14, k + 1));
   const zoneR = tilesOf(at(11, 1), at(13, ROAD_LENGTH));
-  const zoneC = tilesOf(at(15, 1), at(17, 5));
-  const zoneI = tilesOf(at(15, 6), at(17, ROAD_LENGTH));
+  // P5-02: industry by the highway (its logistics term keeps its lots at desirability 50), shops behind it.
+  const zoneI = tilesOf(at(15, 1), at(17, 5));
+  const zoneC = tilesOf(at(15, 6), at(17, ROAD_LENGTH));
   const plantSite = at(24, -4); // a 4×4 coal plant across the highway, far enough for its smoke to miss the homes
   const pumpSite = at(14, -2);
   const loneRoad = { from: at(50, 15), to: at(50, 24) }; // not connected to the highway
@@ -173,7 +174,7 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
   });
 
   await test.step('5. R, C and I zones at high density dragged as rectangles along the road; a power plant and a water pump by click', async () => {
-    // Density (proto-2): a new zone is low and stays at stage 1; high lets the town grow to stage 3.
+    // Density (proto-2, P5-02): a new zone is low and grows up to stage 3; high lets the town grow to stage 8.
     await expect(page.getByTestId('zone-density')).toHaveCount(0);
     await selectTool(page, 'zone-r');
     await expect(page.getByTestId('zone-density-low')).toHaveAttribute('aria-pressed', 'true');
@@ -236,13 +237,13 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
   });
 
   await test.step('7–9. buildings appear in the zones and develop; population and the economy change', async () => {
-    const levels = grown.stats.buildingsByLevel;
+    const levels = grown.stats.buildingsByStage;
     for (const zone of ['R', 'C', 'I'] as const) {
       const total = Object.values(levels[zone]).reduce((a, b) => a + b, 0);
       expect(total, `${zone} buildings`).toBeGreaterThan(0);
     }
-    // Stage 2 and up need power (and stage 3 water): the plant and the pump made them possible.
-    const developed = (['R', 'C', 'I'] as const).reduce((n, z) => n + levels[z][2] + levels[z][3] + levels[z].big, 0);
+    // Every stage needs power (P5-02: homes and shops water from stage 4, industry from 2): the plant made them possible.
+    const developed = (['R', 'C', 'I'] as const).reduce((n, z) => n + levels[z].slice(1).reduce((a, n) => a + n, 0), 0);
     expect(developed).toBeGreaterThan(0);
     expect(grown.power.demand).toBeGreaterThan(0);
     expect(grown.population).toBeGreaterThan(0);

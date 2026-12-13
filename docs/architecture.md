@@ -49,6 +49,10 @@ rules, and also bans `Math.random`, the wall clock and browser APIs in `core` an
   the preset's heights from the seed. Heights never change after founding, so nothing about them is saved but the
   layer itself. A bridge is a road tile over water; the rules of roads, zones, placements and landfills refuse water
   and steep ground with `on_water`, `bridge_shape`, `bridge_too_long` and `too_steep`.
+- **Lots and stages.** Growing buildings take a lot when they go up (`src/core/sim/lots.ts`): free tiles of their
+  zone with a road along the front, the largest size the stage allows. They grow through stages 1–8 (industry 1–3)
+  up to what the density allows, in place or onto a larger lot that absorbs lower neighbours. `src/core/sim/stages.ts`
+  is the one place for what a stage holds, draws and emits, so no reader keeps a table of its own.
 - **Determinism.** Randomness comes from seeded RNG streams kept in the state (`src/core/rng.ts`). The same
   seed and the same commands always give the same city. Tests check this with state hashes
   (`src/core/hash.ts`, `src/core/determinism.test.ts`).

@@ -12,9 +12,11 @@ import type { Building } from '../world/buildings.ts';
 import { MAX_STORED_MASS, streetWasteAt, totalStoredMass } from '../world/waste-store.ts';
 import { idx } from '../world/world.ts';
 import { operatingExpenses } from './finance.ts';
-import { clearBuilding, mergeBuildings } from './growth-actions.ts';
+import { clearBuilding, rebuildBuilding } from './growth-actions.ts';
 import { completeConstructions } from './growth.ts';
 import type { ZoneBuilding } from './growth-rules.ts';
+import { growthLot } from './lots.ts';
+import { capacityOf } from './stages.ts';
 import { stepTick, SYSTEMS, type SimSystem } from './tick.ts';
 import { recomputeUtilities, utilitiesSystem } from './utilities.ts';
 import {
@@ -43,8 +45,14 @@ const L = S.landfill;
 const ROW = HIGHWAY_ROW + 1;
 /** Top row of the 2-high landfill strips: rows 6 and 7, both within the highway's access radius. */
 const LANDFILL_ROW = HIGHWAY_ROW + 2;
+/** A big I: stage 3 on the largest I lot, 4×6 (P5-02, AP-46), 120 jobs (AP-47). */
+const BIG_I = { kind: 'I', stage: 3, w: 4, h: 6 } as const;
 /** A big I (120 jobs · 120 milli) makes 14.4 units a month. */
-const BIG_I_MILLI = 14_400;
+const BIG_I_MILLI = capacityOf(BIG_I) * S.generationMilli.I;
+/** A stage-1 house on one tile: 6 residents (AP-47) · 40 milli. */
+const HOUSE_MILLI = capacityOf({ kind: 'R', stage: 1, w: 1, h: 1 }) * S.generationMilli.R;
+/** A residential tower: stage 8 on a 2×2 (stamped), 1 000 residents (AP-47). */
+const TOWER = { kind: 'R', stage: 8, w: 2, h: 2 } as const;
 
 /** 32×32 with a power plant (tiles 26..29, 0..3) and a water pump on the highway at the right edge. */
 function poweredTown(): GameState {
@@ -67,8 +75,9 @@ function plant(state: GameState, kind: CivicKind, x: number, extra: Partial<Buil
   return b;
 }
 
+/** A big I with its top-left at (x, y): tiles x..x+3, y..y+5. */
 function bigI(state: GameState, x: number, y = ROW): Building {
-  return stampBuilding(state, { kind: 'I', x, y, w: 2, h: 2, stage: 3 });
+  return stampBuilding(state, { ...BIG_I, x, y });
 }
 
 /** Zones a landfill `w` tiles wide and `h` high (blocks of at least 2×2). */
@@ -91,22 +100,24 @@ function stored(state: GameState): number {
   return totalStoredMass(state.buildings, state.waste);
 }
 
-/** Exactly 10 000 residents out of road reach (they draw no power): 45 big homes (220) and 5 of stage 2 (20). */
+/** Exactly 10 000 residents out of road reach (they draw no power): 10 towers of 1 000. */
 function tenThousand(state: GameState): void {
-  for (let k = 0; k < 45; k++) stampBuilding(state, { kind: 'R', x: (k % 15) * 2, y: 10 + Math.floor(k / 15) * 2, w: 2, h: 2, stage: 3 });
-  for (let k = 0; k < 5; k++) stampBuilding(state, { kind: 'R', x: k, y: 20, stage: 2 });
+  expect(capacityOf(TOWER)).toBe(1000);
+  for (let k = 0; k < 10; k++) stampBuilding(state, { ...TOWER, x: (k % 5) * 2, y: 10 + Math.floor(k / 5) * 2 });
   expect(cityResidents(state)).toBe(10_000);
 }
 
 describe('generation (GAME_DESIGN §13, AP-07)', () => {
   it('milli-units per resident or job of active R/C/I only, times the factor', () => {
-    const at = (kind: 'R' | 'C' | 'I', level: 1 | 2 | 3, big = false, state: Building['state'] = 'active') =>
-      ({ kind, stage: level, w: big ? 2 : 1, h: big ? 2 : 1, state }) as Building;
-    expect(generationMilliOf(at('R', 1))).toBe(8 * 40);
-    expect(generationMilliOf(at('C', 2))).toBe(10 * 60);
+    const at = (kind: 'R' | 'C' | 'I', level: number, big = false, state: Building['state'] = 'active') =>
+      ({ kind, stage: level, w: big ? BIG_I.w : 1, h: big ? BIG_I.h : 1, state }) as Building;
+    // Residents and jobs of the stage on its lot (AP-47): a house 6, a stage-2 shop 4, a big I 120.
+    expect(generationMilliOf(at('R', 1))).toBe(6 * 40);
+    expect(generationMilliOf(at('C', 2))).toBe(4 * 60);
     expect(generationMilliOf(at('I', 3, true))).toBe(BIG_I_MILLI);
+    expect(BIG_I_MILLI).toBe(14_400);
     expect(generationMilliOf(at('I', 3, true), 0.8)).toBe(11_520);
-    expect(generationMilliOf(at('R', 1), 0.9)).toBe(288);
+    expect(generationMilliOf(at('R', 1), 0.9)).toBe(216);
     expect(generationMilliOf(at('R', 3, false, 'construction'))).toBe(0);
     expect(generationMilliOf(at('R', 3, false, 'abandoned'))).toBe(0);
     expect(generationMilliOf({ kind: 'primary_school', stage: 1, w: 2, h: 2, state: 'active' })).toBe(0);
@@ -117,12 +128,13 @@ describe('generation (GAME_DESIGN §13, AP-07)', () => {
     const house = stampBuilding(state, { x: 10, y: ROW });
     const units: number[] = [];
     for (let m = 0; m < 25; m++) units.push(month(state).generated);
-    // 320 milli a month: 0, 0, 0 (960), 1 (1280 → 280), ... — 25 · 320 = 8 000 = 8 whole units exactly.
-    expect(units.slice(0, 4)).toEqual([0, 0, 0, 1]);
-    expect(house.waste).toBe(8);
+    // 240 milli a month: 0, 0, 0, 0 (960), 1 (1200 → 200), ... — 25 · 240 = 6 000 = 6 whole units exactly.
+    expect(HOUSE_MILLI).toBe(240);
+    expect(units.slice(0, 5)).toEqual([0, 0, 0, 0, 1]);
+    expect(house.waste).toBe(6);
     expect(house.wasteRemainder).toBe(0);
     for (let m = 0; m < 1200; m++) month(state);
-    expect(house.waste).toBe(8 + 384); // 100 years: nothing lost to rounding
+    expect(house.waste).toBe(6 + 288); // 100 years: nothing lost to rounding
   });
 
   it('masses never wrap', () => {
@@ -162,7 +174,7 @@ describe('recycling (GAME_DESIGN §13, BALANCE §16 P, X32)', () => {
     const state = poweredTown();
     tenThousand(state);
     const before = cityGenerationMilli(state);
-    expect(before).toBe(45 * 220 * 40 + 5 * 20 * 40);
+    expect(before).toBe(10 * 1000 * S.generationMilli.R);
     const centre = plant(state, 'recycling_center', RECYCLING_X);
     expect(recyclingEffect(state)).toEqual({ centres: 1, served: 25_000, population: 10_000, share: 0.2 });
     expect(cityGenerationMilli(state)).toBe(before * 0.8);
@@ -177,7 +189,7 @@ describe('recycling (GAME_DESIGN §13, BALANCE §16 P, X32)', () => {
   it('it lowers generation, it moves no mass: old backlog stays, the prevented units are a line of their own', () => {
     const state = poweredTown();
     plant(state, 'recycling_center', RECYCLING_X);
-    const sources = [0, 2, 4, 6, 8].map((x) => bigI(state, x));
+    const sources = [0, 4, 8, 12, 16].map((x) => bigI(state, x));
     sources[0]!.waste = 1000;
     const r = month(state);
     // 5 × 14 400 × 0.8 = 57 600 milli: 11 units each, 520 milli carried; 5 × 2 880 milli = 14 units not made.
@@ -212,7 +224,7 @@ describe('the waste-to-energy plant (GAME_DESIGN §13, AP-16)', () => {
     expect(wte.output).toBe(0);
     expect(state.stats.powerSupply).toBe(supply); // nothing burnt yet: no power
     const a = bigI(state, 0);
-    const b = bigI(state, 2);
+    const b = bigI(state, 4);
     a.waste = 300;
     b.waste = 400;
     const r = month(state);
@@ -405,16 +417,16 @@ describe('the collection fee (BALANCE §16 P)', () => {
 
 describe('overload and recovery (GAME_DESIGN §5.2, A13–A14)', () => {
   /**
-   * A street off the highway: a road from (16, 5) down to (16, 16), four big I along it (x 17..18,
-   * rows 9..16, out of the highway's reach) making 57.6 units a month, and a 2-high landfill strip `w` wide
+   * A street off the highway: a road from (16, 5) down to (16, 20), four big I along it on both sides (x 12..15 and
+   * 17..20, rows 9..20, out of the highway's reach) making 57.6 units a month, and a 2-high landfill strip `w` wide
    * under the highway.
    */
   function district(w: number): { state: GameState; sources: Building[] } {
     const state = blankGame({ funds: 1_000_000 });
     const path = [];
-    for (let y = HIGHWAY_ROW + 1; y <= 16; y++) path.push({ x: 16, y });
+    for (let y = HIGHWAY_ROW + 1; y <= 20; y++) path.push({ x: 16, y });
     expect(run(state, { type: 'buildRoad', path }).result.ok).toBe(true);
-    const sources = [9, 11, 13, 15].map((y) => bigI(state, 17, y));
+    const sources = [[12, 9], [17, 9], [12, 15], [17, 15]].map(([x, y]) => bigI(state, x!, y!));
     zoneLandfill(state, 0, LANDFILL_ROW, w);
     return { state, sources };
   }
@@ -477,24 +489,31 @@ describe('sources that go keep their waste (GAME_DESIGN §5.1)', () => {
     expect(state.waste.street).toEqual([]);
   });
 
-  it('the city clearing an abandoned building, a merge and a density change keep every unit', () => {
+  it('the city clearing an abandoned building, a rebuild onto a larger lot and a density change keep every unit', () => {
     const state = blankGame({ funds: 1_000_000 });
     const ctx = newContext();
     const ruin = stampBuilding(state, { x: 2, y: ROW, state: 'abandoned', abandonCause: 'decline', waste: 9 });
     clearBuilding(state, ctx, ruin as ZoneBuilding);
     expect(streetWasteAt(state.waste, idx(state.world, 2, ROW))).toBe(9);
 
+    // A stage-3 house at (10, ROW) and three lower neighbours on a 2×3 block under the highway zoned high: stage 4
+    // takes a 2×3 or 2×2 lot (AP-46), so the house rebuilds onto the block, absorbing them (P5-D08).
+    expect(run(state, { type: 'zone', rect: { x: 10, y: ROW, w: 2, h: 3 }, zone: 'R', density: 'high' }).result.ok).toBe(true);
     const corners = [
-      { x: 10, y: ROW },
-      { x: 11, y: ROW },
-      { x: 10, y: ROW + 1 },
-      { x: 11, y: ROW + 1 },
-    ];
-    const parts = corners.map((at, k) => stampBuilding(state, { ...at, kind: 'R', stage: 3, waste: 10 * (k + 1), wasteRemainder: 400 }) as ZoneBuilding);
+      { x: 10, y: ROW, stage: 3 },
+      { x: 11, y: ROW, stage: 1 },
+      { x: 10, y: ROW + 1, stage: 2 },
+      { x: 11, y: ROW + 1, stage: 3 },
+    ] as const;
+    const parts = corners.map((at, k) => stampBuilding(state, { ...at, kind: 'R', waste: 10 * (k + 1), wasteRemainder: 400 }) as ZoneBuilding);
     expect(mergedWaste(parts)).toEqual({ waste: 100, wasteRemainder: 999 });
     const before = stored(state);
-    const big = mergeBuildings(state, ctx, parts, 10, ROW, { power: 0, water: 0 });
-    expect(big.waste).toBe(100);
+    const [grower] = parts;
+    const plan = growthLot(state, grower!, 4);
+    expect(plan).toMatchObject({ inPlace: false, lot: { x: 10, y: ROW, w: 2, h: 3, facing: 0 }, absorbed: parts.slice(1).map((p) => p.id) });
+    const big = rebuildBuilding(state, ctx, grower!, plan!, { power: 0, water: 0 });
+    expect(big).toMatchObject({ stage: 4, w: 2, h: 3, state: 'construction', waste: 100, wasteRemainder: 999 });
+    expect(parts.some((p) => state.buildingIndex.has(p.id))).toBe(false);
     expect(stored(state)).toBe(before);
 
     run(state, { type: 'zone', rect: { x: 20, y: ROW, w: 1, h: 1 }, zone: 'R', density: 'high' });
@@ -511,9 +530,9 @@ describe('determinism, preview and the month system', () => {
     const state = poweredTown();
     plant(state, 'recycling_center', RECYCLING_X);
     plant(state, 'waste_to_energy', BURNER_X);
-    [0, 2, 4, 6].map((x) => bigI(state, x));
+    [0, 4, 8, 12].map((x) => bigI(state, x));
     stampBuilding(state, { x: 9, y: 20, waste: 40 }); // unreachable
-    zoneLandfill(state, 10, LANDFILL_ROW, 4);
+    zoneLandfill(state, 16, LANDFILL_ROW, 4);
     return state;
   }
 
@@ -528,7 +547,7 @@ describe('determinism, preview and the month system', () => {
     const hash = hashState(a);
     const previews: Command[] = [
       { type: 'bulldoze', rect: { x: 0, y: ROW, w: 8, h: 2 } },
-      { type: 'dezone', rect: { x: 10, y: LANDFILL_ROW, w: 4, h: 2 } },
+      { type: 'dezone', rect: { x: 16, y: LANDFILL_ROW, w: 4, h: 2 } },
       { type: 'zoneLandfill', rect: { x: 0, y: 12, w: 4, h: 4 } },
       { type: 'placeBuilding', kind: 'waste_to_energy', x: 20, y: 20 },
     ];
@@ -545,10 +564,10 @@ describe('determinism, preview and the month system', () => {
     const commands: Command[][] = [
       [{ type: 'bulldoze', rect: { x: 0, y: ROW, w: 1, h: 1 } }],
       [{ type: 'setFunding', department: 'waste', level: 0 }],
-      [{ type: 'dezone', rect: { x: 10, y: LANDFILL_ROW, w: 4, h: 2 } }],
+      [{ type: 'dezone', rect: { x: 16, y: LANDFILL_ROW, w: 4, h: 2 } }],
       [{ type: 'setFunding', department: 'waste', level: 55 }],
       [{ type: 'bulldoze', rect: { x: BURNER_X, y: HIGHWAY_ROW - 2, w: 1, h: 1 } }],
-      [{ type: 'zoneLandfill', rect: { x: 14, y: LANDFILL_ROW, w: 2, h: 2 } }],
+      [{ type: 'zoneLandfill', rect: { x: 20, y: LANDFILL_ROW, w: 2, h: 2 } }],
       [{ type: 'bulldoze', rect: { x: 0, y: 0, w: 32, h: 32 } }],
     ];
     let last = stored(state);

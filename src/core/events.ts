@@ -5,12 +5,12 @@ import type { LocalFireReport, WasteMassReport } from './contracts.ts';
 import type { Command, Issue } from './rules/commands.ts';
 import type { NotificationKey } from './sim/notifications.ts';
 import type { MonthReport } from './state.ts';
-import type { BuildingLevel, ServiceKind, StrikeDepartment, TileIndex, TileRect, ZoneKey } from './types.ts';
+import type { BuildingStage, ServiceKind, StrikeDepartment, TileIndex, TileRect, ZoneKey } from './types.ts';
 import { createDirtySet, isDirtyEmpty, mergeDirty, type DirtySet } from './world/chunks.ts';
 
 /**
  * Building ids are listed in order of the changes; a batch merged over several ticks may name one id
- * in more than one list (spawned, then completed; merged away): consumers look the id up in the state.
+ * in more than one list (spawned, then completed; rebuilt away): consumers look the id up in the state.
  */
 export interface WorldChange {
   /** Everything changed (new game or load): consumers rebuild from scratch. */
@@ -33,24 +33,24 @@ export interface BuildingRef {
   kind: ZoneKey;
   x: number;
   y: number;
-  /** 1×1 or a merged 2×2. */
+  /** The lot (P5-02: up to 8×8). */
   w: number;
   h: number;
   /** Stage after the change (proto-5 P5-00: was `level`). */
-  stage: BuildingLevel;
+  stage: BuildingStage;
 }
 
 /** Growth of zone buildings (sim/growth.ts): one event per building state transition. */
 export type GrowthEvent =
   /** An empty lot got a stage-1 construction site. */
   | { kind: 'buildingSpawned'; building: BuildingRef }
-  /** Construction (a new building or a merged 2×2) finished: the building is `active`. */
+  /** Construction (a new building or a rebuild on a larger lot) finished: the building is `active`. */
   | { kind: 'buildingCompleted'; building: BuildingRef }
-  | { kind: 'buildingUpgraded'; building: BuildingRef; from: BuildingLevel }
+  | { kind: 'buildingUpgraded'; building: BuildingRef; from: BuildingStage }
   /** Lost the requirements of its stage for `troubleMonthsLimit` months. */
-  | { kind: 'buildingDowngraded'; building: BuildingRef; from: BuildingLevel }
-  /** Four stage-3 buildings (`merged`, removed) became one 2×2 construction site. */
-  | { kind: 'buildingMerged'; building: BuildingRef; merged: number[] }
+  | { kind: 'buildingDowngraded'; building: BuildingRef; from: BuildingStage }
+  /** P5-02: a building grew onto a larger lot — `replaced` are it and the lower buildings the lot absorbed. */
+  | { kind: 'buildingRebuilt'; building: BuildingRef; from: BuildingStage; replaced: number[] }
   | { kind: 'buildingAbandoned'; building: BuildingRef }
   /** An abandoned building was torn down by the city itself; the lot is free again. */
   | { kind: 'buildingCleared'; building: BuildingRef };

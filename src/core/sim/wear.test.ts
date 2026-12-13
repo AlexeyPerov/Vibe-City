@@ -14,6 +14,7 @@ import { forecast } from './forecast.ts';
 import { notificationsSystem } from './notifications.ts';
 import { stepTick, type SimSystem } from './tick.ts';
 import { isConductor } from './power-grid.ts';
+import { stageUse } from './stages.ts';
 import { producerSupply, recomputeUtilities } from './utilities.ts';
 import {
   agingRate,
@@ -35,7 +36,9 @@ const W = BALANCE.wear;
 const COAL = placeableSpec('coal_plant');
 const PUMP = placeableSpec('water_pump');
 const WIND = placeableSpec('wind_turbine');
-const BIG_I_POWER = BALANCE.consumption.power.I.big;
+/** A big factory: stage 3 on a 4×6 lot, the largest I lot (P5-02, AP-46; 28 MWh, AP-57). */
+const BIG_I = { kind: 'I', stage: 3, w: 4, h: 6 } as const;
+const BIG_I_POWER = stageUse(BIG_I, 'power');
 
 /** Years until a building of `life` years ends at `rate` (`end` millionths), by whole monthly steps. */
 function yearsToEnd(life: number, rate: number, end = W.scale): number {
@@ -57,7 +60,7 @@ function windTown(factories: number): { state: GameState; wind: Building } {
   const state = blankGame();
   state.world.access.fill(1);
   const wind = stampPlaceable(state, 'wind_turbine', 6, HIGHWAY_ROW - 2);
-  for (let k = 0; k < factories; k++) stampBuilding(state, { kind: 'I', stage: 3, w: 2, h: 2, x: 4 + 2 * k, y: HIGHWAY_ROW + 2 });
+  for (let k = 0; k < factories; k++) stampBuilding(state, { ...BIG_I, x: 4 + BIG_I.w * k, y: HIGHWAY_ROW + 2 });
   wirePower(state);
   return { state, wind };
 }
@@ -127,8 +130,10 @@ describe('wear tables (P4-03, BALANCE §5, §14 P, AP-29)', () => {
 
 describe('the wear step of the month close (P4-03, AP-30)', () => {
   it('ages by the load of the grid: a turbine at 84 % load wears 1.06 years of life a year', () => {
-    const { state, wind } = windTown(Math.round((0.84 * WIND.output!.amount) / BIG_I_POWER));
-    const load = (6 * BIG_I_POWER) / WIND.output!.amount;
+    const factories = Math.round((0.84 * WIND.output!.amount) / BIG_I_POWER);
+    const { state, wind } = windTown(factories);
+    const load = (factories * BIG_I_POWER) / WIND.output!.amount;
+    expect(load).toBe(0.84);
     expect(wearInfo(state, wind)).toMatchObject({ condition: 100, load, yearsLeft: yearsToEnd(WIND.life!, agingRate(100, load)) });
     stepToClose(state);
     expect(wind.wear).toBe(monthlyWear(WIND.life!, agingRate(100, load)));
@@ -233,7 +238,7 @@ describe('the wear step of the month close (P4-03, AP-30)', () => {
 
   it('the forecast sees upkeep grow, output fall and a plant explode as the closes do', () => {
     const { state, wind } = windTown(6);
-    const coal = stampPlaceable(state, 'coal_plant', 24, HIGHWAY_ROW + 2); // its own grid, nothing to feed
+    const coal = stampPlaceable(state, 'coal_plant', 24, HIGHWAY_ROW + 12); // its own grid 4 rows below the factories, nothing to feed
     wirePower(state);
     recomputeUtilities(state);
     run(state, { type: 'debugSetWear', id: wind.id, wear: 940_000 });

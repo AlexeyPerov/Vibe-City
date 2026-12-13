@@ -33,6 +33,8 @@
 // decision is the one proto-4's planner made (the save fixtures depend on it).
 
 import { BALANCE } from '../../src/core/config/balance.ts';
+import { maxStageOf } from '../../src/core/sim/stages.ts';
+import { spawnLot } from '../../src/core/sim/lots.ts';
 import { burnsWaste, defaultKindOf, kindsOf, placeableSpec, producesFor, serviceOfKind, utilityKindsOf } from '../../src/core/config/civic.ts';
 import type { ServiceAllocation } from '../../src/core/contracts.ts';
 import type { Command } from '../../src/core/rules/commands.ts';
@@ -72,7 +74,7 @@ import {
   type ZoneKey,
 } from '../../src/core/types.ts';
 import { HIGHWAY_NET } from '../../src/core/rules/roads.ts';
-import { getBuilding, stageKeyOf, type Building } from '../../src/core/world/buildings.ts';
+import { getBuilding, type Building } from '../../src/core/world/buildings.ts';
 import { footprintRise, isWaterTile, rectHasWater, slopeOf } from '../../src/core/world/terrain.ts';
 import type { Strategy, StrategyContext } from '../autoplayer.ts';
 import { blockStreets, createLayout, fitStreets, isRough, neighbours, PITCH, rectTiles, waterStreet, type Block, type Layout } from './layout.ts';
@@ -409,7 +411,7 @@ function belowField(state: GameState, service: CoverageService): Unserved[] {
   for (const b of state.buildings) {
     if (b.state !== 'active' || !isZoneKey(b.kind) || (service === 'police' && b.kind !== 'R')) continue;
     const s = footprintStrength(field, b);
-    if (s < mark) out.push({ x: b.x, y: b.y, w: b.w, h: b.h, units: capacityOf(b.kind, stageKeyOf(b)), lack: mark - s });
+    if (s < mark) out.push({ x: b.x, y: b.y, w: b.w, h: b.h, units: capacityOf(b), lack: mark - s });
   }
   return out;
 }
@@ -529,7 +531,8 @@ export class PlannerStrategy implements Strategy {
   /**
    * Free (unbuilt) lots of each zone in the planner's blocks that a building may come to: desirable enough
    * (`zoneGrowth.minDesirability`, proto-3 P3-08) — a lot below it waits for the city around it, so it does not
-   * count as room to grow.
+   * count as room to grow — and with room for a lot by a road around it (P5-02: `spawnLot`; a tile deep inside a
+   * block waits for a building next to it to grow onto it).
    */
   freeLots(ctx: StrategyContext): PerZone<number> {
     const { world } = ctx.state;
@@ -542,7 +545,7 @@ export class PlannerStrategy implements Strategy {
         const i = t.y * world.width + t.x;
         // On terrain (P5-01) a lot without access or too steep to grow is no room to grow.
         if (this.#rough && (world.access[i] !== 1 || !this.#good(ctx, i, use))) continue;
-        if (world.zone[i] === zone && world.building[i] === 0 && (world.desirability[i] ?? 0) >= min) out[use] += 1;
+        if (world.zone[i] === zone && world.building[i] === 0 && (world.desirability[i] ?? 0) >= min && spawnLot(ctx.state, use, i)) out[use] += 1;
       }
     }
     return out;
@@ -698,7 +701,7 @@ export class PlannerStrategy implements Strategy {
         if (code >= target) continue;
         below = true;
         const b = getBuilding(state, world.building[i] ?? 0);
-        const limit = BALANCE.density.maxStage[code === DensityCode.low ? 'low' : 'medium'];
+        const limit = maxStageOf(use, code === DensityCode.low ? 'low' : 'medium');
         if (b && b.state === 'active' && b.stage >= limit) capped += 1;
       }
       if (!below || zoned === 0 || capped / zoned < UPZONE_CAPPED) continue;
@@ -1538,7 +1541,7 @@ function homeWaterPollution(state: GameState, field: Float64Array): number {
   let sum = 0;
   for (const b of state.buildings) {
     if (b.state !== 'active' || b.kind !== 'R') continue;
-    const n = capacityOf('R', stageKeyOf(b));
+    const n = capacityOf(b);
     residents += n;
     sum += n * Math.max(0, footprintWaterPollution(field, state.world.width, b));
   }
@@ -1697,7 +1700,7 @@ function homeMeans(state: GameState): { crime: number; health: number } {
   let h = 0;
   for (const b of state.buildings) {
     if (b.state !== 'active' || b.kind !== 'R') continue;
-    const n = capacityOf('R', stageKeyOf(b));
+    const n = capacityOf(b);
     residents += n;
     c += n * (crime.get(b.id) ?? 0);
     h += n * b.health;

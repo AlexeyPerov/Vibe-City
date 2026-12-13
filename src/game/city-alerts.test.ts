@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../core/config/balance.ts';
+import { placeableSpec } from '../core/config/civic.ts';
 import { blankGame, HIGHWAY_ROW, stampPlaceable, stampPlant } from '../core/rules/test-helpers.ts';
 import { diagnosticsContext } from '../core/sim/diagnostics.ts';
 import { civic, troubleTown } from '../core/sim/diagnostics-fixtures.ts';
 import { lot, roadColumn } from '../core/sim/growth-fixtures.ts';
 import { newLoan } from '../core/sim/finance.ts';
+import { serviceDemandOf } from '../core/sim/services.ts';
+import { capacityOf } from '../core/sim/stages.ts';
 import { recomputeUtilities } from '../core/sim/utilities.ts';
 import type { GameState } from '../core/state.ts';
 import { ALERT_RULES, alertConditions, CityAlerts, type Alert } from './city-alerts.ts';
@@ -57,7 +60,8 @@ describe('CityAlerts (P2-11)', () => {
     applyDepartmentFunding(state, 'police', 0); // ten houses lose the police at once
     const first = close(alerts, state);
     expect(keys(first)).toEqual(['facilities_stopped']);
-    expect(first[0]).toMatchObject({ severity: 'warning', params: { reason: 'unfunded', count: 1, people: 450 } });
+    const people = state.buildings.filter((b) => b.kind === 'R').reduce((n, b) => n + capacityOf(b), 0);
+    expect(first[0]).toMatchObject({ severity: 'warning', params: { reason: 'unfunded', count: 1, people } });
     expect(first[0]!.tile).not.toBeNull();
     for (let m = 0; m < 3; m++) expect(close(alerts, state)).toEqual([]);
     applyDepartmentFunding(state, 'police', 100);
@@ -100,12 +104,19 @@ describe('CityAlerts (P2-11)', () => {
   });
 
   it('overload has hysteresis: raised above the raise threshold, kept down to the hold threshold', () => {
-    const { state } = troubleTown();
+    const { state, near, hospital } = troubleTown();
+    // P5-02: SC4 lot capacities (AP-47) — 1×1 houses of stage 3 ask for one patient each; at stage 6 the 20 next to
+    // the clinic ask for more than its 50 places by more than the raise threshold.
+    for (const b of near) b.stage = 6;
+    const patients = near.reduce((n, b) => n + serviceDemandOf(b, 'health'), 0);
+    const places = (placeableSpec('clinic').places * hospital.funding) / 100;
+    expect(patients - places).toBeGreaterThan(ALERT_RULES.overload.raiseUnits);
     const ctx = diagnosticsContext(state);
     const overload = alertConditions(state, ctx).find((c) => c.slot === 'overload:health')!;
-    // 70 patients unserved of 156 needed (50 places for the 120 next to it): well above 25 and 5%.
-    expect(overload).toMatchObject({ raise: true, measure: 70 });
-    applyDepartmentFunding(state, 'health', 60); // 300 places for 120 next to it (radius 14.4): none left short
+    // The patients unserved next to it: above 25 and 5% of what the town needs.
+    expect(overload).toMatchObject({ raise: true, measure: patients - places });
+    applyDepartmentFunding(state, 'health', 60); // 300 places for those next to it (radius 14.4): none left short
+    expect(placeableSpec('clinic').places * 0.6).toBeGreaterThanOrEqual(patients);
     expect(alertConditions(state, diagnosticsContext(state)).some((c) => c.slot === 'overload:health')).toBe(false);
     // Police has no places (P3-05): it never overloads.
     expect(alertConditions(state, ctx).some((c) => c.slot === 'overload:police')).toBe(false);

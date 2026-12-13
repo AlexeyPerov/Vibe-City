@@ -7,7 +7,7 @@ import type { FirstStepId } from '../../game/first-steps.ts';
 import { formatCount } from '../format.ts';
 
 const { accessRadius } = BALANCE.roads;
-const { maxStage } = BALANCE.density;
+const maxStage = { low: BALANCE.stages.bands.R.low[1] };
 const penaltyRamp = BALANCE.desirability.shortageRamp;
 
 export const firstStepsTexts = {

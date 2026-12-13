@@ -60,7 +60,7 @@ describe('the incidents step (ARCHITECTURE proto-3 §5 step 6)', () => {
 
   it('a fire at the end of the month keeps the service, the waste and the taxes of the month; the end figures show the loss', () => {
     // The full close: the first month with a damaging fire. Stage-3 houses without water: the town's own
-    // residents, flammability 35 × 1.25 — random fires only.
+    // residents, flammability 40 (R§§, research 05) × 1.25 — random fires only.
     const state = town(11, 3);
     for (const b of state.buildings) if (b.kind === 'R') b.waste = 2;
     let month: SimEvent[] = [];
@@ -76,7 +76,7 @@ describe('the incidents step (ARCHITECTURE proto-3 §5 step 6)', () => {
     for (const f of burnt) {
       const b = state.buildingIndex.get(f.buildingId)!;
       expect(b).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
-      lost += capacityOf('R', b.stage);
+      lost += capacityOf(b);
       expect(f.chance).toBeGreaterThan(0);
     }
     expect(report.populationForTaxes - report.populationEnd).toBe(lost);

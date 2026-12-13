@@ -6,7 +6,7 @@ import { openLedger, type CashLedger, type LoanState, type MonthReportProto2 } f
 import { fork, seedRng, type RngState } from './rng.ts';
 import { recomputeRoadNetwork } from './rules/roads.ts';
 import { recomputeFields } from './sim/fields.ts';
-import { DEPARTMENTS, isMapPreset, MAP_PRESETS, STRIKE_DEPARTMENTS, type Department, type MapPreset, type MapSize, type OrdinanceId, type StageKey, type StrikeDepartment, type ZoneKey } from './types.ts';
+import { DEPARTMENTS, isMapPreset, MAP_PRESETS, STRIKE_DEPARTMENTS, type Department, type MapPreset, type MapSize, type OrdinanceId, type StrikeDepartment, type ZoneKey } from './types.ts';
 import type { Building } from './world/buildings.ts';
 import { generateMap, MAPGEN_SALT } from './world/mapgen.ts';
 import { emptyWasteStore, type WasteStore } from './world/waste-store.ts';
@@ -140,7 +140,8 @@ export function emptyGrowthState(): GrowthState {
 }
 
 /** Count of buildings per row of the stage tables. */
-export type StageCounts = Record<StageKey, number>;
+/** Counts by stage of one zone, index 0 = stage 1 (8 entries; I uses 1–3). */
+export type StageCounts = number[];
 
 /**
  * City totals (GAME_DESIGN §9.1). Population and jobs count only `active` buildings and are refreshed
@@ -160,8 +161,13 @@ export interface CityStats {
   unemployment: number;
   /** employed / max(Jc + Ji, 1), 0..1. */
   jobFill: number;
-  /** Active R/C/I buildings by stage (`big` — merged 2×2), for the UI. */
-  buildingsByLevel: PerZone<StageCounts>;
+  /** Active R/C/I buildings by stage (index 0 = stage 1), for the UI. */
+  buildingsByStage: PerZone<StageCounts>;
+  /**
+   * Residents (R) and jobs (C, I) of the active R/C/I buildings, each weighted by the income factor of its stage
+   * (`stageIncomeFactor`, AP-02): what the taxes of a zone count (P5-02).
+   */
+  taxUnits: PerZone<number>;
   /** Power: sums over the power grids (P4-01). */
   powerSupply: number;
   powerDemand: number;
@@ -263,7 +269,7 @@ export function perZone<T>(make: () => T): PerZone<T> {
 }
 
 export function emptyStageCounts(): StageCounts {
-  return { 1: 0, 2: 0, 3: 0, big: 0 };
+  return [0, 0, 0, 0, 0, 0, 0, 0];
 }
 
 export function emptyStats(): CityStats {
@@ -275,7 +281,8 @@ export function emptyStats(): CityStats {
     employed: 0,
     unemployment: 0,
     jobFill: 0,
-    buildingsByLevel: perZone(emptyStageCounts),
+    buildingsByStage: perZone(emptyStageCounts),
+    taxUnits: perZone(() => 0),
     powerSupply: 0,
     powerDemand: 0,
     waterSupply: 0,

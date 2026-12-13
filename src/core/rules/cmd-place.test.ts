@@ -7,6 +7,7 @@ import { CIVIC_KINDS, DensityCode, RoadType, UTILITY_KINDS, ZoneType, type Utili
 import type { Building, NewBuilding } from '../world/buildings.ts';
 import { streetWasteAt } from '../world/waste-store.ts';
 import { idx } from '../world/world.ts';
+import { capacityOf } from '../sim/stages.ts';
 import { demolitionCost } from './cmd-bulldoze.ts';
 import { placementClearance } from './cmd-place.ts';
 import { PLANNED_PLACEMENTS, type Command } from './commands.ts';
@@ -285,8 +286,8 @@ describe('placeBuilding over zoned lots and buildings (P2-D53)', () => {
     const c = placementClearance(state, footprint);
     expect(c).toMatchObject({ buildings: [home.id, shop.id, ruin.id, site.id], demolished: footprint.slice().sort((a, b) => a - b), demolition });
     // Finished ones only: the stage-2 home and the shop; the ruin and the site house nobody.
-    expect(c.residents).toBe(BALANCE.buildings.capacity.R[2]);
-    expect(c.jobs).toBe(BALANCE.buildings.capacity.C[1]);
+    expect(c.residents).toBe(capacityOf(home));
+    expect(c.jobs).toBe(capacityOf(shop));
 
     const preview = validateCommand(state, clinic(10, 10, true));
     const { result, spent, ctx } = run(state, clinic(10, 10, true));

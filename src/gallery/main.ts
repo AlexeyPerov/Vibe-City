@@ -1,5 +1,5 @@
 // Building gallery (gallery.html): every procedural building key on one page for visual review —
-// zones, utilities, civic buildings and parks at their catalog footprints (proto-3) — plus the decor
+// growing buildings by stage on the lot sizes they take (P5-02), farms, utilities, civic buildings and parks at their catalog footprints (proto-3) — plus the decor
 // section (zone filter "Decor", T10), the waste section ("Waste", P2-08, with the waste plants) and the
 // states section ("States", P3-12: markers and the strike, the blackout, smoke, run-down parks) and the networks section
 // ("Networks", P4-06: power lines, pipes on the Underground view, wear, ruins and craters, the treatment plant).
@@ -9,7 +9,7 @@ import { Color4 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
-import { describeBuilding, type BuildingKind } from '../procgen/buildings/index.ts';
+import { describeBuilding, triangleBudget, type BuildingKind } from '../procgen/buildings/index.ts';
 import { MeshBuilder, triangleCount, type Rgb } from '../procgen/mesh-data.ts';
 import { hex } from '../procgen/palette.ts';
 import { createLighting } from '../render/lighting.ts';
@@ -258,12 +258,14 @@ function rebuild(options: GalleryOptions, refit: boolean): void {
       meshes.push(mesh);
       total += tris;
       count += 1;
-      const over = tris > row.budget;
+      const over = tris > triangleBudget(key);
       if (over) overBudget += 1;
       const name = describeBuilding(key);
       const label = labels.add(new Vector3(x + key.w, 0, z), 'item');
-      label.title = `${name}: variant ${key.variant}, ${tris} of ${row.budget} triangles`;
-      twoLines(label, name.replace(' (abandoned)', ''), `v${key.variant} · ${tris}▲`, over);
+      // A growing building's lot (P5-02): width along the front × depth, the front towards the camera.
+      const lot = key.kind === 'R' || key.kind === 'C' || key.kind === 'I' ? ` · ${key.w}×${key.h}` : '';
+      label.title = `${name}: variant ${key.variant}${lot}, ${tris} of ${triangleBudget(key)} triangles`;
+      twoLines(label, name.replace(' (abandoned)', ''), `v${key.variant}${lot} · ${tris}▲`, over);
     }
   }
   for (const c of layout.captions) {

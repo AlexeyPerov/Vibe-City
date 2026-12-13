@@ -26,7 +26,7 @@ import { initialFunding } from '../sim/funding.ts';
 import { isParkBuilding, parkStatus } from '../sim/parks.ts';
 import type { GameState } from '../state.ts';
 import { isCivicKind, isUtilityKind, isZoneKey, RoadType, ZoneType, type Facing, type PlaceableKind, type TileIndex } from '../types.ts';
-import { addBuilding, footprintTiles, stageKeyOf, type Building } from '../world/buildings.ts';
+import { addBuilding, footprintTiles, type Building } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
 import { setZone } from '../world/density.ts';
 import { isWaterTile, surfaceHeight } from '../world/terrain.ts';
@@ -106,7 +106,7 @@ export function placementClearance(state: GameState, tiles: readonly TileIndex[]
       c.demolition += demolitionCost(b);
       c.demolished.push(...footprintTiles(world, b));
       if (b.state === 'active') {
-        const n = capacityOf(b.kind, stageKeyOf(b));
+        const n = capacityOf(b);
         if (b.kind === 'R') c.residents += n;
         else c.jobs += n;
       }

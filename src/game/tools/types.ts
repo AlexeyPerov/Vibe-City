@@ -73,7 +73,7 @@ export type ToolWarning = PlacementGap;
 /** A density change of the brush (`setZoneDensity`): what the release does to the lots and buildings. */
 export interface DensityChange {
   density: ZoneDensity;
-  /** Highest stage a building may reach at `density` (`density.maxStage`); 2×2 merges need high. */
+  /** Highest stage homes and shops may reach at `density` (`stages.bands`, P5-02; industry: `maxStageOf('I', …)`). */
   maxStage: number;
   /** Tiles that get a lower / higher density. */
   lowered: number;

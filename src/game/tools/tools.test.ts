@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { stageUse } from '../../core/sim/stages.ts';
 import { BALANCE } from '../../core/config/balance.ts';
 import { recomputeRoadNetwork } from '../../core/rules/roads.ts';
 import { validateCommand } from '../../core/rules/validate.ts';
@@ -229,7 +230,7 @@ describe('power line tool (P4-01)', () => {
     const line = tool.target(state, drag(2, y, 8, y));
     const result = validateCommand(state, line.cmd!);
     const info = tool.inform!(state, { ...line, cmd: line.cmd! }, result);
-    expect(info).toMatchObject({ type: 'line', outlook: { tiles: 6, skipped: 1, grids: 2, powered: 1, newlyPowered: BALANCE.consumption.power.R[1] } });
+    expect(info).toMatchObject({ type: 'line', outlook: { tiles: 6, skipped: 1, grids: 2, powered: 1, newlyPowered: stageUse({ kind: 'R', stage: 1, w: 1, h: 1 }, 'power') } });
     // 6 tiles × 0.10 = 0.60 a month: the line rounds to 1.
     expect(info?.type === 'line' && info.outlook.upkeep).toBe(1);
   });

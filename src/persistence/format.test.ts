@@ -62,7 +62,9 @@ describe('save format: round trip', () => {
 
   it('a grown town (buildings, history, flags, cooldowns, growth counters) keeps every field', () => {
     const state = grownTown(2 * 360 + 15);
-    expect(state.buildings.length).toBeGreaterThan(20);
+    // P5-02: buildings take lots of their stage (1×1…1×3 at stage 1, AP-46): fewer buildings on the same zones.
+    expect(state.buildings.length).toBeGreaterThan(15);
+    expect(state.buildings.some((b) => (b.kind === 'R' || b.kind === 'C' || b.kind === 'I') && b.w * b.h > 1)).toBe(true);
     expect(state.economy.history.length).toBe(24);
     expect(Object.keys(state.cooldowns).length + Object.keys(state.flags).length).toBeGreaterThan(0);
     const loaded = deserialize(viaText(serialize(state, SAVED_AT)));

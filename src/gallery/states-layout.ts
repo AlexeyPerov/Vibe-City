@@ -122,7 +122,7 @@ function blackout(out: StatesLayout, seed: number, d: number): void {
   const keys: BuildingKey[] = [zoneKey('R', 2, seed + 3), zoneKey('C', 2, seed + 4), zoneKey('I', 2, seed + 5), zoneKey('R', 1, seed + 6)];
   let s = 0;
   for (const key of keys) {
-    const what = `${key.kind} ${key.w === 2 ? '2×2' : `stage ${key.level}`}`;
+    const what = `${key.kind} stage ${key.stage}${key.w * key.h > 1 ? ` · ${key.w}×${key.h}` : ''}`;
     put(out, key, s, d, 'powered', what);
     s += key.w + 0.6;
     out.signs.push({ sign: 'dark', building: put(out, key, s, d, SIGN_NAMES.dark, what) });

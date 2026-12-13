@@ -5,19 +5,20 @@
 import { BALANCE } from '../../core/config/balance.ts';
 import type { Blocker, BlockerCode, DesirabilityDrag, GrowthCheck, GrowthCheckCode, GrowthStep } from '../../core/sim/blockers.ts';
 import type { NetworkDiagnosis } from '../../core/sim/network-diagnosis.ts';
-import { DensityCode, densityOf, type StageKey, type ZoneKey } from '../../core/types.ts';
+import { DensityCode, densityOf, type ZoneKey } from '../../core/types.ts';
 import { isDataMode, type DensityLevel, type LegendItem, type OverlayCategory, type OverlayKind } from '../../render/overlay-modes.ts';
 import { mapTexts } from './diagnostics.ts';
 import { formatAmount, formatCount, formatSigned } from '../format.ts';
 
 const RADIUS = BALANCE.roads.accessRadius;
-const T = BALANCE.growth.levelThreshold;
+const T = BALANCE.zoneStages.desirability;
+const BANDS = BALANCE.stages.bands;
 
 const zoneNouns: Record<ZoneKey, string> = { R: 'homes', C: 'shops', I: 'industry' };
 
-/** "stage 2", "a 2×2 merge"; a reason of an empty lot has no stage: its first building (P3-08: power, desirability). */
-function goal(stage: StageKey | undefined): string {
-  return stage === 'big' ? 'a 2×2 merge' : stage === undefined ? 'a new building' : `stage ${stage}`;
+/** "stage 2"; a reason of an empty lot has no stage: its first building (P3-08: power, desirability). */
+function goal(stage: number | undefined): string {
+  return stage === undefined ? 'a new building' : `stage ${stage}`;
 }
 
 function capital(text: string): string {
@@ -114,35 +115,37 @@ const reasons: Texts = {
       : b.decline
         ? 'Not served: the water pumps are at capacity'
         : `${capital(goal(b.stage))} needs water: the pumps are at capacity`,
-  // A 2×2 square averages its tiles: floor, so 39.75 does not read as "40 / 40".
+  // Floor, so 39.75 does not read as "40 / 40".
   low_desirability: (b) => `Desirability ${formatCount(Math.floor(v(b)))} / ${formatCount(req(b))} needed for ${goal(b.stage)}`,
   too_young: (b) => `Too young for ${goal(b.stage)}: ${wait(b.daysLeft ?? (req(b) - v(b)) * DAYS)} to go`,
   under_construction: (b) => `Under construction: ready in ${days(v(b))}`,
   abandoned: (b, noun) => `Abandoned: torn down once demand for ${noun} is above ${formatSigned(req(b))} (now ${formatSigned(v(b))})`,
   max_level: () => 'Fully grown: the largest building there is',
-  no_merge_partners: () => 'Top stage of a single lot: four stage-3 neighbours in a square can merge into 2×2',
+  no_lot: (b) =>
+    b.stage === undefined
+      ? 'No room for a lot: a building needs free tiles of its zone with a road along one side'
+      : `No room to grow: ${goal(b.stage)} needs a larger lot — free tiles or lower buildings of its zone beside it, a road along the front`,
+  too_steep: (b) => `Too steep: its lot rises ${formatCount(v(b))} m, which allows stage ${formatCount(req(b))} at most`,
   density_limit: (b) => {
     const now = `${capital(densityName(v(b)))} density`;
-    if (b.stage === 'big') return `${now}: a 2×2 merge needs high density on all four lots`;
     const need = req(b) >= DensityCode.high ? 'high density' : `${densityName(req(b))} or high density`;
     return `${now}: ${goal(b.stage)} needs ${need}`;
   },
 };
 
-/** "stage 2", "a 2×2 merge" for a step of the checklist. */
+/** "stage 2" for a step of the checklist. */
 const stepGoal = (step: GrowthStep): string => (step === 'lot' ? 'a building' : goal(step));
 
 /** A met condition: what it is, with its numbers. */
 const met: { [K in GrowthCheckCode]: (c: GrowthCheck, step: GrowthStep, noun: string) => string } = {
-  partners: () => 'Four stage-3 neighbours in a 2×2 square',
   road: () => 'Road to the highway',
   power: () => 'Power',
   water: () => 'Water',
-  density: (c, step) =>
-    // A merge without a square of partners yet checks the building's own lot.
-    step === 'big' ? 'High density: a 2×2 merge needs it on all four lots' : `${capital(densityName(c.value ?? 0))} density allows ${stepGoal(step)}`,
+  density: (c, step) => `${capital(densityName(c.value ?? 0))} density allows ${stepGoal(step)}`,
+  slope: (c) => `Lot level enough: it rises ${formatCount(c.value ?? 0)} m`,
+  lot: (_c, step) => (step === 'lot' ? 'Room for a lot by a road' : 'Room to grow on its lot'),
   demand: (c, step, noun) => `Demand for ${noun} ${formatSigned(c.value ?? 0)} (${need(c, step)})`,
-  // A 2×2 square averages its tiles: floor, so 39.75 does not read as enough for 40.
+  // Floor, so 39.75 does not read as enough for 40.
   desirability: (c) => `Desirability ${formatCount(Math.floor(c.value ?? 0))} (needs ${formatCount(c.required ?? 0)})`,
   age: (c) => `Old enough: ${months(c.value ?? 0)} (needs ${formatCount(c.required ?? 0)})`,
 };
@@ -155,8 +158,10 @@ const need = (c: GrowthCheck, step: GrowthStep): string =>
 function unmet(c: GrowthCheck, step: GrowthStep, noun: string): string {
   const b = c.blocker!;
   switch (b.code) {
-    case 'no_merge_partners':
-      return 'No 2×2 square of four stage-3 neighbours yet';
+    case 'no_lot':
+      return step === 'lot' ? 'No room for a lot: too few free tiles of its zone at a road' : 'No room to grow: no larger lot of its zone around it at a road';
+    case 'too_steep':
+      return `Too steep: its lot rises ${formatCount(v(b))} m (stage ${formatCount(req(b))} at most)`;
     case 'no_power':
       return b.network ? `No power: ${networkCauseText(b.network)}` : 'No power: no working power plant in its grid (connect one with a power line)';
     case 'power_shortage':
@@ -213,11 +218,11 @@ const overlayNames: Record<OverlayKind, string> = {
 const overlayHints: Record<OverlayKind, string> = {
   access: `Lots grow within ${RADIUS} tiles of a road that leads to the highway`,
   power: `Power reaches ${BALANCE.networks.powerLine.reach} tiles from a plant, a power line, a building or a zone; roads carry none. No lot is built without it`,
-  water: `Stage ${BALANCE.zoneGrowth.requiresFromStage.water} and up and 2×2 need water. Pipes water ${BALANCE.networks.pipe.reach} tiles around them; pumps need power`,
+  water: `Homes and shops need water from stage 4, industry from stage 2, farms never. Pipes water ${BALANCE.networks.pipe.reach} tiles around them; pumps need power`,
   underground: `The pipes under the city and the tiles they water (${BALANCE.networks.pipe.reach} around them). Short of water, the farthest go dry first`,
   pollution: 'Power plants, industry and waste plants pollute the air; parks and trees clean it; homes nearby lose desirability',
-  desirability: `Stage 2 / 3 / 2×2 needs ${T.R[2]} / ${T.R[3]} / ${T.R.big} (industry ${T.I[2]} / ${T.I[3]} / ${T.I.big})`,
-  density: 'Low allows stage 1, medium up to 2, high up to 3 and 2×2; the tint is the zone colour, stronger when denser',
+  desirability: `Stage 2 / 4 / 8 needs ${T.R[1]} / ${T.R[3]} / ${T.R[7]} (industry stage 2 / 3: ${T.I[1]} / ${T.I[2]})`,
+  density: `Low allows stages 1–${BANDS.R.low[1]} (industry: farms), medium up to ${BANDS.R.medium[1]}, high up to ${BANDS.R.high[1]}; the tint is the zone colour, stronger when denser`,
   ...mapTexts.hints,
 };
 
@@ -236,9 +241,9 @@ const undergroundLabels: Readonly<Partial<Record<LegendItem['key'], string>>> = 
 };
 
 const densityLabels: Record<DensityLevel, string> = {
-  low: 'Low: stage 1',
-  medium: 'Medium: up to stage 2',
-  high: 'High: up to stage 3 and 2×2',
+  low: `Low: up to stage ${BANDS.R.low[1]}, farms`,
+  medium: `Medium: up to stage ${BANDS.R.medium[1]}`,
+  high: `High: up to stage ${BANDS.R.high[1]}`,
   landfill: 'Landfill',
 };
 
@@ -254,7 +259,7 @@ export const growthTexts = {
   drags: (list: readonly { term: DesirabilityDrag; value: number }[]): string =>
     `Pulled down by ${list.map((d) => `${drags[d.term]} ${formatSigned(d.value)}`).join(', ')}`,
   next: (step: GrowthStep): string =>
-    step === 'lot' ? 'Ready for a building' : step === 'big' ? 'Ready to merge into 2×2' : `Ready for stage ${step}`,
+    step === 'lot' ? 'Ready for a building' : `Ready for stage ${step}`,
   chance: (p: number): string => `~${Math.max(1, Math.round(p * 100))}% chance each month`,
   /** Heading of the checklist: every condition is needed, not one of them. */
   needs: (step: GrowthStep): string => `${capital(stepGoal(step))} needs all of these`,

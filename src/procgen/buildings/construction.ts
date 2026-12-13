@@ -28,12 +28,18 @@ function crane(ctx: Ctx, x: number, z: number, height: number, jib: number, cj: 
   b.box(hx - 0.04, hy - 0.04, z - 0.03, hx + 0.04, hy, z + 0.03, pick(ctx, COMMON.crates));
 }
 
+/** What a site is building, when the footprint and stage alone do not say it (the lots of growing buildings, P5-02). */
+export interface SiteSpec {
+  /** Floors of the frame, `[min, max]` (clamped to the height limit). */
+  floors: readonly [number, number];
+}
+
 /**
- * Site for any building kind and footprint (1×1 up to 4×4, also oblong ones): size and level pick
+ * Site for any building kind and footprint (1×1 up to 8×8, also oblong ones): size and stage pick
  * the frame (columns per tile, floors) and whether a crane is up. A square 1×1 or 2×2 site is the
- * same as before proto-3.
+ * same as before proto-3; a growing building's lot passes the floors of its stage (`spec`).
  */
-export function constructionSite(ctx: Ctx): void {
+export function constructionSite(ctx: Ctx, spec?: SiteSpec): void {
   const { w, h } = ctx;
   const large = w >= 2 && h >= 2;
   lot(ctx, 'gravel');
@@ -45,8 +51,10 @@ export function constructionSite(ctx: Ctx): void {
   ctx.b.box(x0 - 0.03, LOT_TOP, z0 - 0.03, x1 + 0.03, SLAB_TOP, z1 + 0.03, COMMON.concrete);
   // Low buildings (civic, P2-08) get a frame that fits their height limit and no crane; zone
   // buildings are never clamped (their limits are far above the frame).
-  const crane_ = (large || ctx.level === 3) && ctx.maxHeight >= CRANE_MIN_HEIGHT;
-  const [fMin, fMax, fh] = large ? [6, 8, 0.21] : ctx.level === 3 ? [4, 5, 0.2] : ctx.level === 2 ? [2, 3, 0.2] : [1, 2, 0.18];
+  const crane_ = (large || ctx.stage >= 3) && ctx.maxHeight >= CRANE_MIN_HEIGHT;
+  const [fMin, fMax, fh] = spec
+    ? [spec.floors[0], spec.floors[1], large ? 0.21 : 0.2]
+    : large ? [6, 8, 0.21] : ctx.stage === 3 ? [4, 5, 0.2] : ctx.stage === 2 ? [2, 3, 0.2] : [1, 2, 0.18];
   const floors = Math.max(1, Math.min(randInt(ctx, fMin, fMax), Math.floor((ctx.maxHeight - 0.12 - SLAB_TOP) / fh)));
   const top = SLAB_TOP + floors * fh;
   // Concrete frame: columns on a grid (more of them on a bigger site), floor slabs, the top floor only half poured.

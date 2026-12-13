@@ -7,11 +7,10 @@ import {
   isZoneKey,
   type AbandonCause,
   type BuildingKind,
-  type BuildingLevel,
+  type BuildingStage,
   type BuildingState,
   type Developer,
   type Facing,
-  type StageKey,
   type TileIndex,
 } from '../types.ts';
 import { MAX_STORED_MASS } from './waste-store.ts';
@@ -24,11 +23,11 @@ export interface Building {
   /** Top-left tile of the footprint. */
   x: number;
   y: number;
-  /** Footprint in tiles: 1×1 or a merged 2×2 for R/C/I, the catalog size for the rest (up to `MAX_FOOTPRINT_SIDE`). */
+  /** Footprint in tiles: the lot of an R/C/I building (P5-02, up to 8×8), the catalog size for the rest (up to `MAX_FOOTPRINT_SIDE`). */
   w: number;
   h: number;
-  /** Growth stage for R/C/I (proto-5 P5-00: was `level`); always 1 for utilities and civic buildings. */
-  stage: BuildingLevel;
+  /** Growth stage for R/C/I: R, C 1–8, I 1–3, a farm 1 (proto-5 P5-02; was `level` 1–3); always 1 for utilities and civic buildings. */
+  stage: BuildingStage;
   /** Appearance seed, drawn from the simulation RNG when the building appears. */
   variant: number;
   state: BuildingState;
@@ -73,7 +72,7 @@ export interface Building {
    * demand and desirability, every R/C/I building gets its zone's bridge type (`bridgeDeveloperOf`, DECISIONS P5-D17).
    */
   developer: Developer;
-  /** Side that faces the road (proto-5 lots, P5-02); 0 until then and for every kind without a lot. */
+  /** Side of the lot that faces the road (proto-5 lots, P5-02: 0 north, 1 east, 2 south, 3 west); a beach's water side; 0 for the rest. */
   facing: Facing;
 }
 
@@ -134,16 +133,6 @@ export interface BuildingStore {
   buildings: Building[];
   buildingIndex: Map<number, Building>;
   nextBuildingId: number;
-}
-
-/**
- * Which row of the per-stage balance tables (capacity, consumption) applies to an R/C/I building:
- * its stage, or `big` for a merged 2×2. Only zone buildings have a stage — a 2×2 school or a 4×4 power
- * plant is not `big` — so any other kind throws: callers branch on `buildingClassOf` first.
- */
-export function stageKeyOf(b: Pick<Building, 'kind' | 'w' | 'h' | 'stage'>): StageKey {
-  if (!isZoneKey(b.kind)) throw new TypeError(`stageKeyOf: ${b.kind} is not an R/C/I building`);
-  return b.w > 1 || b.h > 1 ? 'big' : b.stage;
 }
 
 export function footprintTiles(world: World, b: Pick<Building, 'x' | 'y' | 'w' | 'h'>): TileIndex[] {

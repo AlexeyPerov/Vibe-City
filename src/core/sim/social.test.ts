@@ -348,7 +348,7 @@ describe('crime bred by homes (P3-05, GAME_DESIGN proto-3 §10, AP-05, AP-06)', 
     const big = stampBuilding(state, { kind: 'R', x: 12, y: ROW + 5, stage: 3, education: 50 }); // 2 tiles away
     stampBuilding(state, { kind: 'R', x: 20, y: ROW + 4, stage: 3, education: 100 }); // 10 tiles: not in its district
     const crime = cityCrime(state);
-    const [a, b] = [capacityOf('R', 1), capacityOf('R', 3)];
+    const [a, b] = [capacityOf({ kind: 'R', stage: 1, w: 1, h: 1 }), capacityOf({ kind: 'R', stage: 3, w: 1, h: 1 })];
     const mean = (homeCrime(0, 0) * a + homeCrime(50, 0) * b) / (a + b);
     expect(crime.raw.get(shop.id)).toBeCloseTo(mean, 10);
     expect(crime.byId.get(shop.id)).toBe(Math.round(mean));

@@ -58,13 +58,14 @@ describe('build tool texts (P2-09)', () => {
   });
 
   it('the downzone hint: buildings stay, growth is limited; raising says what lots may reach', () => {
-    const down: DensityChange = { density: 'low', maxStage: 1, lowered: 4, raised: 0, aboveLimit: 2, partial: [] };
+    // P5-02: homes and shops reach stage 3 on low density, 8 on high (`stages.bands`).
+    const down: DensityChange = { density: 'low', maxStage: 3, lowered: 4, raised: 0, aboveLimit: 2, partial: [] };
     expect(en.tools.densityLines(down)).toEqual([
-      'Lower density: buildings stay as they are; new growth only up to stage 1',
+      'Lower density: buildings stay as they are; new growth only up to stage 3',
       '2 buildings are above that: kept, but no longer grow',
     ]);
-    expect(en.tools.densityLines({ ...down, density: 'high', maxStage: 3, lowered: 0, raised: 3, aboveLimit: 0 })).toEqual([
-      'Higher density: lots may grow up to stage 3 and 2×2 merges',
+    expect(en.tools.densityLines({ ...down, density: 'high', maxStage: 8, lowered: 0, raised: 3, aboveLimit: 0 })).toEqual([
+      'Higher density: lots may grow up to stage 8',
     ]);
     expect(en.tools.densityLines({ ...down, lowered: 0 })).toEqual([]);
   });

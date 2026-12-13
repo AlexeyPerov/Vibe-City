@@ -8,13 +8,14 @@ import { BALANCE } from '../config/balance.ts';
 import { catalogSpec, EXPENSE_LINES, type ExpenseLine } from '../config/civic.ts';
 import { annuityPayment, emptyExpenses, ledgerClosing, loanInterest, loanPrincipalDue, type CashLedger, type LoanState, type MonthCashflow } from '../contracts.ts';
 import type { CityStats, EconomyState, GameState, PerZone } from '../state.ts';
-import { RoadType, STAGE_KEYS, ZONE_KEYS, ZoneType, type BuildingKind, type StageKey, type ZoneKey } from '../types.ts';
+import { RoadType, ZONE_KEYS, ZoneType, type BuildingKind, type ZoneKey } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { PipeCode, PowerLineCode } from '../world/world.ts';
 import { fundingOf } from './funding.ts';
 import { ordinanceUpkeep } from './ordinances.ts';
 import { wearUpkeepFactor } from './wear.ts';
 import { collectionFeeUpkeep } from './waste.ts';
+import { stageIncomeFactor } from './stages.ts';
 
 // ---------------------------------------------------------------- funding
 
@@ -239,28 +240,24 @@ export function sumExpenses(expenses: Readonly<Record<ExpenseLine, number>>): nu
 // ---------------------------------------------------------------- taxes
 
 /**
- * Tax income a month per resident (R) or filled job (C, I) of a building of `zone` at `stage` at a 100 %
- * rate (GAME_DESIGN proto-3 §5): `taxes.incomePerUnit` (AP-01) × the stage's `stageFactor` (AP-02: larger
- * buildings pay less per head).
+ * Tax income a month per resident (R) or filled job (C, I) of a building at a 100 % rate (GAME_DESIGN proto-3 §5):
+ * `taxes.incomePerUnit` (AP-01) × its stage's factor (AP-02: larger buildings pay less per head; by stage 1–8 since
+ * P5-02, `stageIncomeFactor`).
  */
-export function incomePerUnitOf(zone: ZoneKey, stage: StageKey): number {
-  const { incomePerUnit, stageFactor } = BALANCE.taxes;
-  return incomePerUnit[zone] * stageFactor[stage];
+export function incomePerUnitOf(b: Pick<Building, 'kind' | 'stage' | 'developer'> & { kind: ZoneKey }): number {
+  return BALANCE.taxes.incomePerUnit[b.kind] * stageIncomeFactor(b);
 }
 
 /**
  * Tax income of a month at the rates set now (not the remembered peak: income follows the current rate,
  * GAME_DESIGN proto-3 §5), whole dollars per zone: rate × income per unit of the stage × residents (R) or
- * jobs × the job fill (C, I), summed over the finished buildings by stage (`buildingsByLevel`) and rounded
+ * jobs × the job fill (C, I), summed over the finished buildings weighted by their stage (`taxUnits`) and rounded
  * once per zone.
  */
-export function taxIncome(stats: Pick<CityStats, 'buildingsByLevel' | 'jobFill'>, taxRates: PerZone<number>): PerZone<number> {
+export function taxIncome(stats: Pick<CityStats, 'taxUnits' | 'jobFill'>, taxRates: PerZone<number>): PerZone<number> {
   const out: PerZone<number> = { R: 0, C: 0, I: 0 };
   for (const zone of ZONE_KEYS) {
-    let units = 0;
-    for (const stage of STAGE_KEYS) {
-      units += stats.buildingsByLevel[zone][stage] * BALANCE.buildings.capacity[zone][stage] * incomePerUnitOf(zone, stage);
-    }
+    const units = stats.taxUnits[zone] * BALANCE.taxes.incomePerUnit[zone];
     const fill = zone === 'R' ? 1 : stats.jobFill;
     out[zone] = roundMoney((units * fill * taxRates[zone]) / 100);
   }

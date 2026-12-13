@@ -5,7 +5,7 @@ import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding, stampPlaceable,
 import { recomputeRoadNetwork } from '../rules/roads.ts';
 import type { SimEvent } from '../events.ts';
 import { createNewGame, type GameState } from '../state.ts';
-import { RoadType, type UtilityKind } from '../types.ts';
+import { RoadType, type BuildingStage, type UtilityKind } from '../types.ts';
 import type { Building, NewBuilding } from '../world/buildings.ts';
 import { createDirtySet } from '../world/chunks.ts';
 import { idx, PowerCode, PowerLineCode } from '../world/world.ts';
@@ -14,13 +14,12 @@ import { stepTick } from './tick.ts';
 import { computeDemand, computeStats } from './economy.ts';
 import { blackoutPhase, consumptionOf, recomputeUtilities, reserveCapacity, spareCapacity, utilitiesMonthly, utilitiesSystem } from './utilities.ts';
 import { WaterCode } from './water-grid.ts';
+import { stageNeedsWater, stageUse, topStage } from './stages.ts';
 
 // The coal plant (4×4): 6 000 MWh a month (P3-10); the pump 20 000 m³ for 3 MWh, the tower 2 400 m³ for 1 MWh.
 const PLANT = placeableSpec('coal_plant');
 const PUMP = placeableSpec('water_pump');
 const TOWER = placeableSpec('water_tower');
-const BIG_I_POWER = BALANCE.consumption.power.I.big;
-const BIG_I_WATER = BALANCE.consumption.water.I.big;
 
 /** A road along column `x` from `y0` to `y1` built with the real command. */
 function roadColumn(state: GameState, x: number, y0: number, y1: number): void {
@@ -33,6 +32,7 @@ function place(state: GameState, kind: UtilityKind, x: number, y: number): Build
   return state.buildings.at(-1)!;
 }
 
+/** A factory of the top stage on a 2×2 lot (stamped: the test needs its footprint, not a lot size). */
 const bigI = (x: number, y: number): Partial<NewBuilding> & Pick<NewBuilding, 'x' | 'y'> => ({
   x,
   y,
@@ -41,6 +41,10 @@ const bigI = (x: number, y: number): Partial<NewBuilding> & Pick<NewBuilding, 'x
   w: 2,
   h: 2,
 });
+const BIG_I_POWER = stageUse({ kind: 'I', stage: 3, w: 2, h: 2 }, 'power');
+const BIG_I_WATER = stageUse({ kind: 'I', stage: 3, w: 2, h: 2 }, 'water');
+/** What a 1×1 R/C/I of `stage` draws (P5-02, AP-57: capacity × the rate of its zone). */
+const use1 = (kind: 'R' | 'C' | 'I', stage: number, resource: 'power' | 'water'): number => stageUse({ kind, stage: stage as BuildingStage, w: 1, h: 1 }, resource);
 
 function tile(state: GameState, layer: 'power' | 'water', x: number, y: number): number {
   return state.world[layer][idx(state.world, x, y)] ?? -1;
@@ -55,34 +59,40 @@ function closeMonth(state: GameState): ReturnType<typeof stepTick>['events'] {
 }
 
 describe('consumptionOf', () => {
-  it('R/C/I draw MWh and m³ by zone and stage (AP-08): power from stage 1, water from stage 2; only active buildings draw', () => {
+  it('R/C/I draw MWh and m³ by capacity and stage (AP-57): power from stage 1, water from the stage the type needs it; only active buildings draw', () => {
     const b = { kind: 'R', stage: 1, w: 1, h: 1, state: 'active' } as const;
-    const C = BALANCE.consumption;
     // Stage 1 needs power and draws it; it needs no water and draws none (P3-08, P3-10).
-    expect(consumptionOf(b, 'power')).toBe(C.power.R[1]);
-    expect(C.power.R[1]).toBeGreaterThan(0);
+    expect(consumptionOf(b, 'power')).toBe(use1('R', 1, 'power'));
+    expect(use1('R', 1, 'power')).toBeGreaterThan(0);
     expect(consumptionOf(b, 'water')).toBe(0);
     for (const zone of ['R', 'C', 'I'] as const) {
-      for (const stage of [1, 2, 3, 'big'] as const) {
-        expect(C.power[zone][stage], `${zone} ${stage} power`).toBeGreaterThan(0);
-        expect(C.water[zone][stage] > 0, `${zone} ${stage} water`).toBe(stage !== 1);
+      for (let stage = 1; stage <= topStage(zone); stage++) {
+        expect(use1(zone, stage, 'power'), `${zone} ${stage} power`).toBeGreaterThan(0);
+        // Water only above the bridge type's dry stage (R2 / Cs2 from stage 4, IM from stage 2; X38).
+        const wet = stageNeedsWater({ kind: zone, stage: stage as BuildingStage });
+        expect(use1(zone, stage, 'water') > 0, `${zone} ${stage} water`).toBe(wet);
+        // A larger building draws more, never less.
+        if (stage > 1) {
+          expect(use1(zone, stage, 'power')).toBeGreaterThanOrEqual(use1(zone, stage - 1, 'power'));
+          expect(use1(zone, stage, 'water')).toBeGreaterThanOrEqual(use1(zone, stage - 1, 'water'));
+        }
       }
-      // A larger building draws more, never less.
-      expect(C.power[zone][1] <= C.power[zone][2] && C.power[zone][2] <= C.power[zone][3] && C.power[zone][3] < C.power[zone].big).toBe(true);
-      expect(C.water[zone][2] < C.water[zone][3] && C.water[zone][3] < C.water[zone].big).toBe(true);
+      const lot = (stage: number): number => stageUse({ kind: zone, stage: stage as BuildingStage, w: 4, h: 4 }, 'power');
+      expect(lot(topStage(zone))).toBeGreaterThan(lot(1));
     }
-    expect(consumptionOf({ ...b, stage: 2 }, 'water')).toBe(C.water.R[2]);
-    expect(consumptionOf({ ...b, kind: 'I', stage: 3 }, 'water')).toBe(C.water.I[3]);
-    expect(consumptionOf({ ...b, kind: 'C', stage: 3, w: 2, h: 2 }, 'power')).toBe(C.power.C.big);
+    expect(consumptionOf({ ...b, stage: 4 }, 'water')).toBe(use1('R', 4, 'water'));
+    expect(consumptionOf({ ...b, kind: 'I', stage: 3 }, 'water')).toBe(use1('I', 3, 'water'));
+    // A larger lot holds more people and draws more (capacity × the rate).
+    expect(consumptionOf({ ...b, kind: 'C', stage: 8, w: 2, h: 2 }, 'power')).toBeGreaterThan(use1('C', 8, 'power'));
     expect(consumptionOf({ ...b, stage: 3, state: 'construction' }, 'power')).toBe(0);
-    expect(consumptionOf({ ...b, stage: 3, state: 'abandoned' }, 'water')).toBe(0);
+    expect(consumptionOf({ ...b, stage: 4, state: 'abandoned' }, 'water')).toBe(0);
     // A pump draws 3 MWh, a tower 1 (BALANCE §15 P); plants draw nothing.
     expect(consumptionOf({ ...b, kind: 'water_pump' }, 'power')).toBe(3);
     expect(consumptionOf({ ...b, kind: 'water_tower' }, 'power')).toBe(1);
     expect(consumptionOf({ ...b, kind: 'water_pump' }, 'water')).toBe(0);
     expect(consumptionOf({ ...b, kind: 'coal_plant', w: PLANT.w, h: PLANT.h }, 'power')).toBe(0);
     // The ordinances' factor multiplies every consumer.
-    expect(consumptionOf({ ...b, kind: 'I', stage: 3 }, 'power', 0.9)).toBeCloseTo(0.9 * C.power.I[3], 10);
+    expect(consumptionOf({ ...b, kind: 'I', stage: 3 }, 'power', 0.9)).toBeCloseTo(0.9 * use1('I', 3, 'power'), 10);
   });
 
   it('Power Conservation takes 10% off every power consumer, Water Conservation off water; the networks follow at once', () => {
@@ -90,12 +100,13 @@ describe('consumptionOf', () => {
     roadColumn(state, 5, 5, 12);
     place(state, 'coal_plant', 6, 5);
     place(state, 'water_pump', 4, 9);
-    for (let y = 6; y <= 12; y++) stampBuilding(state, { x: 3, y, kind: 'C', stage: 3 });
+    for (let y = 6; y <= 12; y++) stampBuilding(state, { x: 3, y, kind: 'C', stage: 4 });
     recomputeUtilities(state);
     const power = state.stats.powerDemand;
     const water = state.stats.waterDemand;
-    expect(power).toBe(7 * BALANCE.consumption.power.C[3] + PUMP.powerUse);
-    expect(water).toBe(7 * BALANCE.consumption.water.C[3]);
+    expect(power).toBe(7 * use1('C', 4, 'power') + PUMP.powerUse);
+    expect(water).toBe(7 * use1('C', 4, 'water'));
+    expect(water).toBeGreaterThan(0);
     state.tick = 40; // ordinances are offered from the second month
     expect(run(state, { type: 'enactOrdinance', id: 'power_saving' }).result.ok).toBe(true);
     expect(state.stats.powerDemand).toBeCloseTo(0.9 * power, 9);
@@ -113,18 +124,18 @@ describe('recomputeUtilities', () => {
     roadColumn(state, 5, 5, 10);
     // A pipe under the road (P4-02): the house is in its network, which has no pump.
     expect(run(state, { type: 'buildPipe', path: Array.from({ length: 6 }, (_, k) => ({ x: 5, y: 5 + k })) }).result.ok).toBe(true);
-    stampBuilding(state, { x: 6, y: 8, kind: 'R', stage: 2 });
+    stampBuilding(state, { x: 6, y: 8, kind: 'R', stage: 4 });
     const report = recomputeUtilities(state);
-    expect(report.power).toMatchObject({ supply: 0, demand: BALANCE.consumption.power.R[2], spare: 0, served: 0, blackout: null });
+    expect(report.power).toMatchObject({ supply: 0, demand: use1('R', 4, 'power'), spare: 0, served: 0, blackout: null });
     expect(state.world.power.every((v) => v === 0)).toBe(true);
     // In reach of the pipe, but no pump: no tile has water (P4-02, `WaterCode.Short`).
     expect(state.world.water.every((v) => v !== WaterCode.On)).toBe(true);
     expect(state.world.water[idx(state.world, 6, 8)]).toBe(WaterCode.Short);
     expect(state.stats).toMatchObject({
       powerSupply: 0,
-      powerDemand: BALANCE.consumption.power.R[2],
+      powerDemand: use1('R', 4, 'power'),
       waterSupply: 0,
-      waterDemand: BALANCE.consumption.water.R[2],
+      waterDemand: use1('R', 4, 'water'),
     });
   });
 
@@ -172,7 +183,7 @@ describe('recomputeUtilities', () => {
 
     expect(state.world.access[idx(state.world, house.x, house.y)]).toBe(0);
     expect(tile(state, 'power', house.x, house.y)).toBe(PowerCode.On);
-    expect(report.power).toMatchObject({ supply: PLANT.capacity, demand: BALANCE.consumption.power.R[2], consumers: 1, served: 1 });
+    expect(report.power).toMatchObject({ supply: PLANT.capacity, demand: use1('R', 2, 'power'), consumers: 1, served: 1 });
     expect(report.grids).toHaveLength(1);
   });
 
@@ -348,17 +359,17 @@ describe('recomputeUtilities', () => {
     });
   });
 
-  it('a water pump without power gives no water; with power it serves the stage-3 houses', () => {
+  it('a water pump without power gives no water; with power it serves the stage-4 houses', () => {
     const state = blankGame();
     roadColumn(state, 5, 5, 20);
     const pump = place(state, 'water_pump', 6, 15);
-    const house = stampBuilding(state, { x: 4, y: 16, kind: 'R', stage: 3 });
+    const house = stampBuilding(state, { x: 4, y: 16, kind: 'R', stage: 4 });
     recomputeUtilities(state);
     expect(state.stats).toMatchObject({
       powerSupply: 0,
-      powerDemand: PUMP.powerUse + BALANCE.consumption.power.R[3],
+      powerDemand: PUMP.powerUse + use1('R', 4, 'power'),
       waterSupply: 0,
-      waterDemand: BALANCE.consumption.water.R[3],
+      waterDemand: use1('R', 4, 'water'),
     });
     expect(tile(state, 'power', pump.x, pump.y)).toBe(0);
     // The pump waters 6 tiles around itself (P4-02) — once it pumps.
@@ -396,7 +407,7 @@ describe('recomputeUtilities', () => {
     expect(tile(state, 'power', 16, 5)).toBe(PowerCode.On); // the plant still works
     expect(ctx.changes.dirty.tiles.overlays.has(idx(state.world, house.x, house.y))).toBe(true);
     expect(state.stats.powerGrids).toHaveLength(2);
-    expect(state.stats.powerGrids[1]).toEqual({ supply: 0, demand: BALANCE.consumption.power.R[2] });
+    expect(state.stats.powerGrids[1]).toEqual({ supply: 0, demand: use1('R', 2, 'power') });
   });
 
   it('marks exactly the tiles whose power or water changed on the overlays channel', () => {
@@ -433,7 +444,7 @@ describe('spare capacity', () => {
     place(state, 'coal_plant', 6, 5);
     stampBuilding(state, { x: 4, y: 10, kind: 'C', stage: 2 });
     recomputeUtilities(state);
-    const use = BALANCE.consumption.power.C[2];
+    const use = use1('C', 2, 'power');
     const shop = { x: 4, y: 10 };
     expect(spareCapacity(state, 'power', shop)).toBe(PLANT.capacity - use);
     expect(spareCapacity(state, 'water', shop)).toBe(0);
@@ -463,8 +474,10 @@ describe('monthly system', () => {
   it('warns about a shortage with supply, demand and the first consumer left out, then cools down', () => {
     const state = blankGame();
     roadColumn(state, 5, 5, 31);
-    // A wind turbine above the highway: 200 MWh for 24 big factories (672 MWh) — a rolling blackout — and water with no pump at all.
-    place(state, 'wind_turbine', 6, HIGHWAY_ROW - 2);
+    // A wind turbine above the highway at half funding for 24 big factories (5 MWh each since P5-02) — a rolling blackout —
+    // and water with no pump at all.
+    const turbine = place(state, 'wind_turbine', 6, HIGHWAY_ROW - 2);
+    turbine.funding = 50;
     for (let y = 8; y <= 30; y += 2) for (const x of [3, 6]) stampBuilding(state, bigI(x, y));
     // A short line below the highway joins the turbine (6, 2) and the factories from row 8 into one grid (P4-01); a
     // pipe under the road gives the factories a water network without a pump (P4-02).
@@ -475,12 +488,15 @@ describe('monthly system', () => {
     const events = closeMonth(state).filter(isShortage);
     expect(events).toHaveLength(2);
     const [power, water] = events;
-    // The close recomputes for the coming month 1: its window starts at 0.618 of the ring and darkens 472 MWh or more.
-    expect(power).toMatchObject({ kind: 'notification', key: 'rolling_blackout', severity: 'warning', params: { supply: 200, demand: 24 * BIG_I_POWER, grids: 1 } });
+    // The close recomputes for the coming month 1: its window starts at 0.618 of the ring and darkens the shortfall or more.
+    const supply = 100; // 200 MWh at half funding
+    const demand = 24 * BIG_I_POWER;
+    expect(demand).toBe(120);
+    expect(power).toMatchObject({ kind: 'notification', key: 'rolling_blackout', severity: 'warning', params: { supply, demand, grids: 1 } });
     if (power?.kind !== 'notification') throw new Error('no notification');
-    // Arcs of 28 MWh: the window [415.3, 887.3) of the 672 ring meets arcs 14–23 and, wrapped, 0–7 — 18 factories.
-    expect(power.params.buildings).toBe(18);
-    expect(Number(power.params.cut)).toBeGreaterThanOrEqual(472);
+    // Arcs of 5 MWh: the window [74.2, 94.2) of the 120 ring meets arcs 14–18 — 5 factories.
+    expect(power.params.buildings).toBe(5);
+    expect(Number(power.params.cut)).toBeGreaterThanOrEqual(demand - supply);
     expect(water).toEqual({
       kind: 'notification',
       key: 'water_shortage',

@@ -29,8 +29,9 @@ describe('balance-proto5 sources (K20)', () => {
 
   it('names only proto-5 approximations (AP-39 and up) or borrowed proto-3 shapes', () => {
     const named = [...body.matchAll(/AP-(\d+)/g)].map((m) => Number(m[1]));
-    // AP-11 — proto-3's desirability curve shapes, reused by AP-53.
-    const borrowed = new Set([11]);
+    // AP-11 — proto-3's desirability curve shapes, reused by AP-53; AP-02, AP-08, AP-12 (proto-3) and AP-31 (proto-4) —
+    // the income, use and pollution rows that `stageFigures` spreads over the stages (AP-57, P5-02).
+    const borrowed = new Set([2, 8, 11, 12, 31]);
     for (const n of named) expect(n >= 39 || borrowed.has(n), `AP-${n}`).toBe(true);
   });
 

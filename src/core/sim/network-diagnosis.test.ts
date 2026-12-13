@@ -30,9 +30,9 @@ describe('power causes (P4-07)', () => {
     // The line the diagnosis names lights the house.
     wirePower(state);
     expect(powerDiagnosis(state, far)).toBeNull();
-    // Too many factories for one wind turbine: a rolling blackout.
+    // Too many factories for one wind turbine at a quarter of its funding (50 MWh for 12 × 5): a rolling blackout.
     const small = town();
-    stampPlaceable(small, 'wind_turbine', 6, HIGHWAY_ROW - 2);
+    stampPlaceable(small, 'wind_turbine', 6, HIGHWAY_ROW - 2, { funding: 25 });
     for (let k = 0; k < 12; k++) stampBuilding(small, { x: 2 + 2 * (k % 6), y: HIGHWAY_ROW + 2 + 2 * Math.floor(k / 6), kind: 'I', stage: 3, w: 2, h: 2 });
     wirePower(small);
     const dark = small.buildings.filter((b) => b.kind === 'I' && small.world.power[idx(small.world, b.x, b.y)] !== 1);
@@ -78,7 +78,7 @@ describe('water causes (P4-07)', () => {
     const state = town();
     stampPlaceable(state, 'coal_plant', 24, HIGHWAY_ROW - 4);
     stampPlaceable(state, 'water_pump', 26, HIGHWAY_ROW + 1);
-    for (let y = 22; y < 26; y++) stampBuilding(state, { x: 4, y, kind: 'R', stage: 2 });
+    for (let y = 22; y < 26; y++) stampBuilding(state, { x: 4, y, kind: 'R', stage: 4 }); // R§§ needs water from stage 4
     recomputeUtilities(state);
     run(state, { type: 'setTaxRate', zone: 'R', rate: 9 });
     const list = cityProblems(state, diagnosticsContext(state));
@@ -119,7 +119,8 @@ describe('line and pipe previews (P4-07)', () => {
     const state = town();
     stampPlaceable(state, 'coal_plant', 24, HIGHWAY_ROW - 4);
     stampPlaceable(state, 'water_tower', 2, 20); // 2 400 m³
-    const factories = [4, 8, 12, 16].map((x) => stampBuilding(state, { x, y: 22, kind: 'I', stage: 3, w: 2, h: 2 })); // 360 m³ each
+    // Office towers (stage-8 C on 2×2, 436 m³ each, AP-57): four fit the tower's 2 400 m³.
+    const factories = [4, 8, 12, 16].map((x) => stampBuilding(state, { x, y: 22, kind: 'C', stage: 8, w: 2, h: 2 }));
     wirePower(state);
     const path = Array.from({ length: 16 }, (_, k) => idx(state.world, 3 + k, 20));
     const o = pipeOutlook(state, path, path.length);
@@ -129,8 +130,8 @@ describe('line and pipe previews (P4-07)', () => {
     expect(dryBefore).toBe(2);
     expect(o.watered).toBe(dryBefore);
     expect(o.dry).toBe(0);
-    // Twelve more factories on the same pipe: the tower cannot water them all.
-    for (let k = 0; k < 6; k++) stampBuilding(state, { x: 4 + 2 * k, y: 17, kind: 'I', stage: 3, w: 2, h: 2 });
+    // Six more towers on the same pipe: the tower cannot water them all.
+    for (let k = 0; k < 6; k++) stampBuilding(state, { x: 4 + 2 * k, y: 17, kind: 'C', stage: 8, w: 2, h: 2 });
     wirePower(state);
     const more = pipeOutlook(state, path, path.length);
     expect(more.dry).toBeGreaterThan(0);

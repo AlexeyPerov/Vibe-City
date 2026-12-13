@@ -9,6 +9,7 @@ import { RoadType, ZoneType } from '../types.ts';
 import { setZone } from '../world/density.ts';
 import { idx, PowerCode, PowerLineCode, type World } from '../world/world.ts';
 import { dilate, gridAt, gridsNear, labelGrids, lineRoute, wouldGetPower } from './power-grid.ts';
+import { stageUse } from './stages.ts';
 import { recomputeUtilities } from './utilities.ts';
 
 const PLANT = placeableSpec('coal_plant');
@@ -72,7 +73,7 @@ describe('power grids (P4-01, GAME_DESIGN proto-4 §2, AP-25, AP-26)', () => {
     expect(result.affected).toHaveLength(8);
     expect(spent).toBe(8 * BALANCE.networks.powerLine.cost);
     for (let y = 6; y < 12; y++) for (let x = 18; x < 24; x++) expect(power(state, x, y), `${x},${y}`).toBe(PowerCode.On);
-    expect(state.stats.powerGrids).toEqual([{ supply: PLANT.capacity, demand: BALANCE.consumption.power.R[1] }]);
+    expect(state.stats.powerGrids).toEqual([{ supply: PLANT.capacity, demand: stageUse({ kind: 'R', stage: 1, w: 1, h: 1 }, 'power') }]);
 
     // A second block 3 tiles from the plant's other side needs no line.
     run(state, { type: 'zone', zone: 'C', rect: { x: 2, y: 13, w: 3, h: 2 } });

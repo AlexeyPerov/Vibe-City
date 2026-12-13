@@ -238,19 +238,19 @@ test('a pump over dirty water (e2e-networks): it stops, City issues asks for a t
   expect(errors).toEqual([]);
 });
 
-test('water at 40 % (demo-64): a pipe bursts at the third close and its sinkhole wrecks a house; at 95 % the next close repairs it', async ({ page }) => {
-  test.slow(); // demo-64, the budget and four month closes on software WebGL
+test('water at 40 % (demo-64): a pipe bursts at the first close and its sinkhole wrecks houses; at 95 % the next close repairs it', async ({ page }) => {
+  test.slow(); // demo-64, the budget and two month closes on software WebGL
   const errors = await boot(page, 'demo-64');
   await setFundingInBudget(page, 'water', 40);
-  // The month closes draw the bursts from the city's seed (DECISIONS P4-D18): the first one at the third close.
-  await advance(page, 60);
-  expect(await notificationsOf(page, 'pipe_burst')).toEqual([]);
+  // The month closes draw the bursts from the city's seed (DECISIONS P4-D18): in the demo city regrown by P5-02 the
+  // first one comes at the first close.
   await advance(page, 30);
   const [burst] = await notificationsOf(page, 'pipe_burst');
-  expect(burst).toMatchObject({ params: { tiles: 1, wrecked: 1, funding: 40 } });
+  expect(burst).toMatchObject({ params: { tiles: 1, funding: 40 } });
+  expect(Number(burst!.params.wrecked)).toBeGreaterThan(0);
   const tile: Tile = burst!.tile!;
   expect((await tileInfo(page, tile)).pipe).toBe(2);
-  // The sinkhole (P4-D02 3в): the house beside the burst is abandoned with its cause.
+  // The sinkhole (P4-D02 3в): a house beside the burst is abandoned with its cause.
   const wrecked = await page.evaluate(([x, y]) => {
     const c = window.__city!;
     const out: { state: string; cause: string | null }[] = [];
@@ -275,9 +275,16 @@ test('water at 40 % (demo-64): a pipe bursts at the third close and its sinkhole
   expect(errors).toEqual([]);
 });
 
-test('power at 40 % (demo-64): the power department strikes at the fourth close for a year, a line sparks at the fifth', async ({ page }) => {
-  test.slow(); // demo-64, the budget and five month closes on software WebGL
+test('power at 40 % (demo-64): the power department strikes at the fourth close for a year; a new line sparks at the seventh', async ({ page }) => {
+  test.slow(); // demo-64, the budget and seven month closes on software WebGL
   const errors = await boot(page, 'demo-64');
+  // P5-02: the demo city runs on wind with few power lines, so the player draws one over open land (20 tiles at
+  // (40..59, 40)) for the sparks to come from.
+  await selectFamilyTool(page, 'power', 'power-line');
+  await aimAt(page, { x: 50, y: 40 }, 34);
+  await dragTiles(page, { x: 40, y: 40 }, { x: 59, y: 40 });
+  expect((await tileInfo(page, { x: 52, y: 40 })).powerLine).toBe(1);
+  await page.keyboard.press('Escape');
   await setFundingInBudget(page, 'power', 40);
   await advance(page, 90);
   expect((await snapshot(page)).funding.power).toBe(40);
@@ -290,7 +297,7 @@ test('power at 40 % (demo-64): the power department strikes at the fourth close 
   await page.getByTestId('budget-tab-funding').click();
   await expect(page.getByTestId('funding-strike-power')).toBeVisible();
   await page.keyboard.press('Escape');
-  await advance(page, 30);
+  await advance(page, 90);
   const [spark] = await notificationsOf(page, 'power_line_spark');
   expect(spark).toMatchObject({ params: { sparks: 1, funding: 40 } });
   expect((await tileInfo(page, spark!.tile!)).powerLine).toBe(1);

@@ -33,7 +33,11 @@ it, content our own). Player and contributor docs: [`README.md`](README.md) and 
   Lakes in the New city dialog (`?preset=` in the URL); bridges, slope and water rules (`on_water`, `bridge_shape`,
   `bridge_too_long`, `too_steep`); the beach park; the renderer and picking on the terrain (`src/render/terrain/`);
   the autoplayer on every preset (`npm run sim -- --preset river`); the `e2e-terrain` fixture (DECISIONS P5-D19).
-  Start the next task (P5-02, lots and stages) only when the user asks.
+  **P5-02 is done** (2026-12-13): lots and stages — buildings take lots by the road (`src/core/sim/lots.ts`) and grow
+  through stages 1–8 (I 1–3) up to what the density allows, moving onto larger lots instead of the 2×2 merge; farms on
+  I low density; capacity, use and pollution by stage and lot in `src/core/sim/stages.ts` (SC4 capacities, AP-47); 13
+  proto-4 balance targets on some seeds are handed to P5-09 (`DEFERRED_P5_09`, DECISIONS P5-D20). Start the next task
+  (P5-03, developers and demand by type) only when the user asks.
 - Start a new stage or implement a stage task only when the user explicitly asks for it.
 - Without `specs/`, the code, its tests and `docs/` are the source of truth.
 

@@ -20,7 +20,8 @@ import { BALANCE } from '../config/balance.ts';
 import { catalogSpec } from '../config/civic.ts';
 import type { GameState } from '../state.ts';
 import { ORDINANCE_IDS, ZoneType, type OrdinanceId } from '../types.ts';
-import { stageKeyOf, type Building } from '../world/buildings.ts';
+import type { Building } from '../world/buildings.ts';
+import { capacityOf } from './stages.ts';
 import { monthIndexOf } from './clock.ts';
 import { buildingUpkeepOf, roundMoney, type UpkeepItem } from './finance.ts';
 
@@ -166,7 +167,7 @@ export function ordinanceAvailability(state: GameState, id: OrdinanceId): Ordina
 export function residentsOf(state: GameState): number {
   let residents = 0;
   for (const b of state.buildings) {
-    if (b.kind === 'R' && b.state === 'active') residents += BALANCE.buildings.capacity.R[stageKeyOf(b)];
+    if (b.kind === 'R' && b.state === 'active') residents += capacityOf(b);
   }
   return residents;
 }

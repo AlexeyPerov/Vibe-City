@@ -2,19 +2,19 @@ import { expect, test } from '@playwright/test';
 import { collectConsoleErrors } from './helpers.ts';
 
 // Building gallery (T09), its decor section (T10), civic buildings and the waste section (P2-08):
-// every view renders without console errors and within budget.
+// every view renders without console errors and within budget. P5-02: views by stage 1–8 (R, C), 1–3 (I) and farms.
 // Screenshots go to test-results/shots/gallery-*.png for the style review.
 
 const VIEWS = [
-  { name: 'overview', query: 'zone=all&tier=all&state=active' },
-  { name: 'stage1', query: 'zone=all&tier=1&state=active' },
-  { name: 'stage2', query: 'zone=all&tier=2&state=active' },
-  { name: 'stage3', query: 'zone=all&tier=3&state=active' },
-  { name: '2x2', query: 'zone=all&tier=large&state=active' },
-  { name: 'service', query: 'zone=utility&tier=all&state=active' },
-  { name: 'states', query: 'zone=C&tier=2&state=all' },
-  { name: 'abandoned', query: 'zone=all&tier=2&state=abandoned' },
-  { name: 'construction', query: 'zone=R&tier=all&state=construction' },
+  { name: 'overview', query: 'zone=all&stage=all&state=active' },
+  { name: 'stage1', query: 'zone=all&stage=1&state=active' },
+  { name: 'stage4', query: 'zone=all&stage=4&state=active' },
+  { name: 'stage8', query: 'zone=all&stage=8&state=active' },
+  { name: 'industry-farms', query: 'zone=I&stage=all&state=active' },
+  { name: 'service', query: 'zone=utility&stage=all&state=active' },
+  { name: 'states', query: 'zone=C&stage=2&state=all' },
+  { name: 'abandoned', query: 'zone=all&stage=5&state=abandoned' },
+  { name: 'construction', query: 'zone=R&stage=all&state=construction' },
   { name: 'decor', query: 'zone=decor' },
   { name: 'civic', query: 'zone=civic&state=all' },
   { name: 'waste', query: 'zone=waste' },
@@ -36,6 +36,9 @@ for (const view of VIEWS) {
     expect(info.buildings).toBeGreaterThan(0);
     expect(info.overBudget).toBe(0);
     if (view.name === 'decor') expect(info.decor).toBeGreaterThan(100);
+    // P5-02: R and C stages 1–8, I 1–3 and the farms, a band each.
+    if (view.name === 'overview') expect(info.buildings).toBe(144);
+    if (view.name === 'stage8') expect(info.buildings).toBe(12);
     if (view.name === 'waste') expect(info.decor).toBeGreaterThan(20);
     await expect(page.getByTestId('stats')).toContainText(`${info.buildings} buildings`);
 

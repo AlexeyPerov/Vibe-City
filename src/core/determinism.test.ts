@@ -65,7 +65,8 @@ const SCRIPT: [tick: number, cmd: Command][] = [
   // a NIMBY within 32 tiles.
   [35, { type: 'zoneLandfill', rect: { x: 48, y: 21, w: 3, h: 2 } }],
   [40, { type: 'zone', rect: { x: 6, y: 30, w: 4, h: 6 }, zone: 'I', density: 'medium' }],
-  [100, { type: 'dezone', rect: { x: 11, y: 10, w: 2, h: 2 } }],
+  // The far column of the R block: four tiles from the road, past the depth of the lots of stages 1–6 (P5-02, AP-46).
+  [100, { type: 'dezone', rect: { x: 14, y: 10, w: 1, h: 2 } }],
   [200, { type: 'setTaxRate', zone: 'I', rate: 14 }],
   [200, { type: 'bulldoze', rect: { x: 9, y: 40, w: 3, h: 3 } }],
   [300, { type: 'setZoneDensity', rect: { x: 13, y: 17, w: 2, h: 2 }, density: 'low' }], // P2-01: buildings kept
@@ -155,9 +156,10 @@ describe('determinism', () => {
     // The run exercises growth for real: buildings appeared, reached stage 3, some were abandoned and cleared.
     for (const state of [a, b]) {
       const zoned = state.buildings.filter((x) => x.kind === 'R' || x.kind === 'C' || x.kind === 'I');
-      expect(zoned.length).toBeGreaterThan(20);
-      expect(zoned.some((x) => x.stage === 3)).toBe(true);
-      expect(state.nextBuildingId - 1).toBeGreaterThan(zoned.length + 3); // cleared (and merged) ids are gone
+      // P5-02: buildings take lots of up to three tiles (AP-46), so fewer of them fill the same blocks.
+      expect(zoned.length).toBeGreaterThan(12);
+      expect(zoned.some((x) => x.stage >= 3)).toBe(true);
+      expect(state.nextBuildingId - 1).toBeGreaterThan(zoned.length + 3); // cleared (and rebuilt) ids are gone
       expect(state.stats.population).toBeGreaterThan(0);
     }
   });

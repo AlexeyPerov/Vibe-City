@@ -1,7 +1,7 @@
 // The `density` layer next to `zone` (GAME_DESIGN proto-2 §1): R/C/I tiles always have a density,
 // every other tile (no zone, landfill) has `none`. Every write of the zone layer goes through
 // `setZone`, so the two layers never disagree. P2-00 only stores the density: limits on stages and
-// merges, density commands and prices are P2-01.
+// density commands and prices are P2-01; the stages a density allows are `stages.bands` (P5-02).
 
 import { BALANCE } from '../config/balance.ts';
 import {

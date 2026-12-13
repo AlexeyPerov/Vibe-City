@@ -21,7 +21,8 @@ import { BALANCE } from '../config/balance.ts';
 import { catalogSpec } from '../config/civic.ts';
 import type { GameState } from '../state.ts';
 import { isZoneKey, type ZoneKey } from '../types.ts';
-import { stageKeyOf, type Building } from '../world/buildings.ts';
+import type { Building } from '../world/buildings.ts';
+import { stageAir, type StagedBuilding } from './stages.ts';
 import { squareSum, summedArea } from '../world/summed-area.ts';
 import { stampEdgeSource } from './edge-field.ts';
 import { ordinanceFactor } from './ordinances.ts';
@@ -40,19 +41,17 @@ export interface AirSource {
   radius: number;
 }
 
-/** What an active R/C/I building of `kind` and stage emits (AP-12); `null` for anything else. */
-export function zoneAirOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>): { strength: number; radius: number } | null {
+/** What an active R/C/I building emits by stage (AP-12, by stage 1–8 since P5-02: `stageAir`); `null` for anything else. */
+export function zoneAirOf(b: StagedBuilding & Pick<Building, 'state'>): { strength: number; radius: number } | null {
   if (b.state !== 'active' || !isZoneKey(b.kind)) return null;
-  const table = A.zones[b.kind as ZoneKey];
-  const stage = stageKeyOf(b);
-  return { strength: table.strength[stage], radius: table.radius[stage] };
+  return stageAir(b);
 }
 
 /**
  * What a building emits by itself as of now: an active R/C/I by stage, an active catalog kind its SC4 `air`
  * (a finished park cleans). Waste plants are not here: they emit only while they work (`wastePollutionSources`).
  */
-export function buildingAirOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>): { strength: number; radius: number } | null {
+export function buildingAirOf(b: StagedBuilding & Pick<Building, 'state'>): { strength: number; radius: number } | null {
   if (b.state !== 'active') return null;
   if (isZoneKey(b.kind)) return zoneAirOf(b);
   const spec = catalogSpec(b.kind);
@@ -157,10 +156,7 @@ function packedSources(state: GameState): Float64Array {
     let strength: number;
     let radius: number;
     if (isZoneKey(b.kind)) {
-      const table = A.zones[b.kind];
-      const stage = stageKeyOf(b);
-      strength = table.strength[stage];
-      radius = table.radius[stage];
+      ({ strength, radius } = stageAir(b));
     } else {
       const spec = catalogSpec(b.kind);
       if (!spec || !spec.air || spec.role === 'waste') continue;

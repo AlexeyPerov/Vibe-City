@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BALANCE } from '../core/config/balance.ts';
 import type { CityProblem } from '../core/contracts.ts';
 import { diagnosticsContext } from '../core/sim/diagnostics.ts';
 import { civic, troubleTown } from '../core/sim/diagnostics-fixtures.ts';
@@ -14,7 +15,12 @@ const byCode = (list: readonly CityProblem[], code: CityProblem['code'], service
 
 describe('City issues follows a fix (UX review Low 1)', () => {
   it('the bar finds its cause in later rankings by the core key, with the numbers the core gives it then', () => {
-    const { state, far } = troubleTown();
+    const { state, far, hospital } = troubleTown();
+    // P5-02: SC4 lot capacities (AP-47) — the town's small houses stay below the penalty ramp and fit the clinic's
+    // 50 places: its population record goes to the end of the ramp (service gaps are district causes, not notes) and
+    // the clinic to 1 % (5 places, short of its patients).
+    state.stats.population = BALANCE.desirability.shortageRamp.to;
+    hospital.funding = 1;
     const before = rank(state);
     const missing = byCode(before, 'service_missing', 'fire');
     const fix = startFix(missing, before, 120, 3);

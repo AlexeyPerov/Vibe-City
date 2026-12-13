@@ -5,11 +5,14 @@ import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, wirePower }
 import type { GameState } from '../state.ts';
 import type { Building } from '../world/buildings.ts';
 import { idx, PipeCode } from '../world/world.ts';
+import { stageUse } from './stages.ts';
 import { recomputeUtilities } from './utilities.ts';
 import { footprintWater, pipeRoute, waterField, WaterCode } from './water-grid.ts';
 
 const PUMP = placeableSpec('water_pump');
-const BIG_I_WATER = BALANCE.consumption.water.I.big;
+/** An office tower: a stage-8 C on a 2×2 lot (stamped), the thirstiest building that fits here since P5-02 (AP-57). */
+const TOWER_C = { kind: 'C', stage: 8, w: 2, h: 2 } as const;
+const TOWER_C_WATER = stageUse(TOWER_C, 'water');
 
 /** A town on a blank map with power everywhere it needs it: a coal plant above the highway, lines to whatever stands. */
 function town(): GameState {
@@ -72,26 +75,27 @@ describe('water networks (P4-02, GAME_DESIGN proto-4 §3, AP-25, AP-27, AP-28)',
   });
 
   it('short of water the radius shrinks: the farthest go dry; a second pipe cuts the far ones more; a new pump brings water back', () => {
-    // A tower (2 400 m³) at (2, 20) on a pipe along row 20; big factories (360 m³) at 1..6 tiles from the pipe.
+    // A tower (2 400 m³) at (2, 20) on a pipe along row 20; office towers (436 m³) at 1..6 tiles from the pipe.
     const state = town();
     stampPlaceable(state, 'water_tower', 2, 20);
     pipes(state, Array.from({ length: 26 }, (_, k) => ({ x: 3 + k, y: 20 })));
     const factories: Building[] = [];
     for (const [x, y] of [[4, 21], [8, 21], [12, 22], [16, 23], [20, 24], [24, 25], [12, 16], [16, 15]] as const) {
-      factories.push(stampBuilding(state, { x, y, kind: 'I', stage: 3, w: 2, h: 2 }));
+      factories.push(stampBuilding(state, { x, y, ...TOWER_C }));
     }
     wirePower(state);
     let report = recomputeUtilities(state);
-    // 8 factories × 360 = 2 880 > 2 400: 6 of them fit, the two farthest (5 and 4 tiles off, nearest first) go dry.
+    // 8 towers × 436 = 3 488 > 2 400: the 5 within 3 tiles fit (2 180), the three farthest (4, 4 and 5 tiles off) go dry.
+    expect(TOWER_C_WATER).toBe(436);
     const net = report.networks.find((n) => n.supply > 0)!;
-    expect(net).toMatchObject({ supply: 2400, demand: 8 * BIG_I_WATER, served: 6 });
+    expect(net).toMatchObject({ supply: 2400, demand: 8 * TOWER_C_WATER, served: 5 });
     const dry = factories.filter((b) => water(state, b.x, b.y) !== WaterCode.On);
-    expect(dry.map((b) => footprintWater(state.world, waterField(state), b).dist).sort()).toEqual([4, 5]);
+    expect(dry.map((b) => footprintWater(state.world, waterField(state), b).dist).sort()).toEqual([4, 4, 5]);
     expect(net.radius).toBe(4);
     // A second pipe, joined to the first, by the far ones brings them close to a pipe: now others are the farthest.
     pipes(state, [...Array.from({ length: 6 }, (_, k) => ({ x: 28, y: 21 + k })), ...Array.from({ length: 8 }, (_, k) => ({ x: 20 + k, y: 26 }))]);
     report = recomputeUtilities(state);
-    expect(report.networks.find((n) => n.supply > 0)!.served).toBe(6);
+    expect(report.networks.find((n) => n.supply > 0)!.served).toBe(5);
     expect(factories.filter((b) => water(state, b.x, b.y) !== WaterCode.On)).not.toEqual(dry);
     // A pump on the pipe: water for everyone.
     stampPlaceable(state, 'water_pump', 3, 21); // beside the pipe by side: in its network

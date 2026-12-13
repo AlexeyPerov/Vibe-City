@@ -11,7 +11,7 @@ import { nextFloat, nextInt, seedRng } from '../rng.ts';
 import { validateCommand } from '../rules/validate.ts';
 import type { GameState } from '../state.ts';
 import { ZONE_KEYS, ZoneType, type ZoneKey } from '../types.ts';
-import type { NewBuilding } from '../world/buildings.ts';
+import { bridgeDeveloperOf, type NewBuilding } from '../world/buildings.ts';
 import { idx } from '../world/world.ts';
 import { isMonthStart } from './clock.ts';
 import {
@@ -30,6 +30,7 @@ import { avgDesirability } from './fields.ts';
 import { incomePerUnitOf } from './finance.ts';
 import { demandTaxRates, taxDemandFactor } from './taxes.ts';
 import { place, setDesirability, zoneRect } from './growth-fixtures.ts';
+import { capacityOf } from './stages.ts';
 import { stepTick, SYSTEMS } from './tick.ts';
 
 const { historyMonths } = BALANCE.finance;
@@ -60,6 +61,11 @@ function connectedRoad(state: GameState, x = 5, length = 4): void {
 
 type Spec = Partial<NewBuilding> & { kind: NewBuilding['kind'] };
 
+/** Residents or jobs of an R/C/I of `stage` on a `w` × `h` lot (AP-47). */
+const cap = (kind: ZoneKey, stage: number, w = 1, h = 1): number => capacityOf({ kind, stage: stage as NewBuilding['stage'], w, h });
+/** Tax income a resident or job of the stage pays at 100 % (AP-02, the zone's bridge developer). */
+const perUnit = (kind: ZoneKey, stage: number): number => incomePerUnitOf({ kind, stage: stage as NewBuilding['stage'], developer: bridgeDeveloperOf(kind) });
+
 /** Stamps `count` buildings of `spec` on free tiles of a row below the highway (x from `x0`). */
 function stampRow(state: GameState, y: number, x0: number, count: number, spec: Spec): void {
   const step = spec.w === 2 ? 2 : 1;
@@ -82,24 +88,30 @@ describe('computeStats', () => {
     stampBuilding(state, { x: 22, y: 10, kind: 'R', stage: 3, w: 2, h: 2 });
 
     const stats = computeStats(state);
-    const P = 8 + 45 + 220 + 220;
-    expect(stats).toMatchObject({ population: P, jobsC: 10, jobsI: 120, powerSupply: 500, waterDemand: 12 });
-    expect(BALANCE.demand.workforceShare * P).toBeCloseTo(187.34);
-    expect(stats.workforce).toBe(187); // rounded
-    expect(stats.employed).toBe(130);
-    expect(stats.unemployment).toBeCloseTo((187 - 130) / 187);
+    // Capacity of the stage a tile × the lot (AP-47): 6 + 8 + 32 + 32 residents, 4 shop and 20 factory jobs.
+    const P = cap('R', 1) + cap('R', 3) + 2 * cap('R', 3, 2, 2);
+    expect(P).toBe(78);
+    const Jc = cap('C', 2);
+    const Ji = cap('I', 3, 2, 2);
+    expect(stats).toMatchObject({ population: P, jobsC: Jc, jobsI: Ji, powerSupply: 500, waterDemand: 12 });
+    const W = Math.round(BALANCE.demand.workforceShare * P);
+    expect(stats.workforce).toBe(W); // rounded
+    expect(W).toBeGreaterThan(Jc + Ji);
+    expect(stats.employed).toBe(Jc + Ji);
+    expect(stats.unemployment).toBeCloseTo((W - Jc - Ji) / W);
     expect(stats.jobFill).toBe(1);
     // Fewer workers than jobs: everybody works, some jobs stay open.
     const small = computeStats(blankGame());
     expect(small).toMatchObject({ workforce: 0, employed: 0 });
     stampBuilding(state, { x: 10, y: 14, kind: 'I', stage: 3, w: 2, h: 2 });
     const busy = computeStats(state);
-    expect(busy).toMatchObject({ jobsI: 240, employed: 187, unemployment: 0 });
-    expect(busy.jobFill).toBeCloseTo(187 / 250);
-    expect(stats.buildingsByLevel).toEqual({
-      R: { 1: 1, 2: 0, 3: 1, big: 2 },
-      C: { 1: 0, 2: 1, 3: 0, big: 0 },
-      I: { 1: 0, 2: 0, 3: 0, big: 1 },
+    expect(busy).toMatchObject({ jobsI: 2 * Ji, employed: W, unemployment: 0 });
+    expect(busy.jobFill).toBeCloseTo(W / (Jc + 2 * Ji));
+    // Buildings by stage, index 0 = stage 1 (P5-02: stages 1–8, no merged 2×2 any more).
+    expect(stats.buildingsByStage).toEqual({
+      R: [1, 0, 3, 0, 0, 0, 0, 0],
+      C: [0, 1, 0, 0, 0, 0, 0, 0],
+      I: [0, 0, 1, 0, 0, 0, 0, 0],
     });
   });
 
@@ -149,11 +161,11 @@ describe('demand', () => {
   it('more residents without jobs lower R demand and raise unemployment', () => {
     const state = blankGame();
     connectedRoad(state);
-    stampRow(state, 10, 8, 5, { kind: 'R' }); // P = 40, W = 20
-    stampRow(state, 12, 8, 1, { kind: 'C', stage: 3 }); // 22 jobs: everybody works
+    stampRow(state, 10, 8, 5, { kind: 'R' }); // P = 30, W = 11
+    stampRow(state, 12, 8, 3, { kind: 'C', stage: 3 }); // 15 jobs: everybody works
     const statsBefore = computeStats(state);
     const before = computeDemand(state, statsBefore).target.R;
-    stampRow(state, 11, 8, 10, { kind: 'R' }); // P = 120, W = 60
+    stampRow(state, 11, 8, 10, { kind: 'R' }); // P = 90, W = 34
     const statsAfter = computeStats(state);
     expect(statsBefore.unemployment).toBe(0);
     expect(statsAfter.unemployment).toBeGreaterThan(BALANCE.notifications.highUnemployment);
@@ -266,10 +278,11 @@ describe('demand', () => {
 
     const state = blankGame();
     connectedRoad(state);
-    stampRow(state, 10, 2, 25, { kind: 'R', stage: 1 }); // P = 200
-    stampRow(state, 11, 2, 25, { kind: 'R', stage: 1 }); // P = 400
-    stampRow(state, 12, 2, 25, { kind: 'R', stage: 1 }); // P = 600
-    stampRow(state, 13, 2, 25, { kind: 'I', stage: 3 }); // plenty of jobs: raw R demand is high
+    stampRow(state, 10, 2, 25, { kind: 'R', stage: 3 }); // P = 200 (8 a stage-3 house)
+    stampRow(state, 11, 2, 25, { kind: 'R', stage: 3 }); // P = 400
+    stampRow(state, 12, 2, 25, { kind: 'R', stage: 3 }); // P = 600
+    // Plenty of jobs (24 factories of 20, AP-47): raw R demand is high.
+    for (const y of [13, 15]) stampRow(state, y, 2, 12, { kind: 'I', stage: 3, w: 2, h: 2 });
     const stats = computeStats(state);
     expect(stats.population).toBe(600);
     const dark = computeDemand(state, { ...stats, powerSupply: 0 });
@@ -333,7 +346,7 @@ describe('explainDemand', () => {
   it('a young town with homes and no jobs: homes want jobs, shops and industry want to grow', () => {
     const state = blankGame();
     connectedRoad(state);
-    stampRow(state, 10, 2, 25, { kind: 'R' }); // P = 200, W = 76, no jobs
+    stampRow(state, 10, 2, 25, { kind: 'R', stage: 3 }); // P = 200 (8 a stage-3 house), W = 76, no jobs
     closeMonth(state);
     const why = expectExact(state);
     const R = why.zones.R;
@@ -379,8 +392,8 @@ describe('explainDemand', () => {
     const state = blankGame();
     state.options.localFires = false; // dry houses and factories make a hotspot (P3-06): not this test's subject
     connectedRoad(state);
-    for (let y = 10; y < 13; y++) stampRow(state, y, 2, 25, { kind: 'R', stage: 1 }); // P = 600
-    stampRow(state, 13, 2, 25, { kind: 'I', stage: 3 }); // plenty of jobs
+    for (let y = 10; y < 13; y++) stampRow(state, y, 2, 25, { kind: 'R', stage: 3 }); // P = 600 (8 a stage-3 house)
+    for (const y of [13, 15]) stampRow(state, y, 2, 12, { kind: 'I', stage: 3, w: 2, h: 2 }); // plenty of jobs
     closeMonth(state);
     const why = expectExact(state);
     const R = why.zones.R;
@@ -454,7 +467,7 @@ describe('explainDemand', () => {
     setDesirability(state, 100, 8, 10, 10, 1);
     expect(term(explainDemand(state), 'R', 'desirability')).toBeCloseTo(D.desirabilityFactor * (100 - BALANCE.desirability.base));
     // Workers and newcomers in balance (no jobs, 30 workers), homes unattractive: the map that shows why.
-    stampRow(state, 12, 8, 10, { kind: 'R' }); // P = 80, W = 30
+    stampRow(state, 12, 8, 10, { kind: 'R', stage: 3 }); // P = 80, W = 30
     setDesirability(state, 0, 8, 10, 10, 1);
     const balanced = explainDemand(state);
     expect(Math.abs(term(balanced, 'R', 'balance')!)).toBeLessThan(Math.abs(term(balanced, 'R', 'desirability')!));
@@ -480,8 +493,8 @@ describe('explainDemand', () => {
 
   it('factories without a road to the highway: the road comes first', () => {
     const state = blankGame();
-    stampRow(state, 10, 8, 5, { kind: 'R' }); // P = 40 → industry wanted 12.8, 62.8 with outside trade
-    stampRow(state, 12, 8, 4, { kind: 'I', stage: 3 }); // Ji = 104
+    stampRow(state, 10, 8, 5, { kind: 'R', stage: 3 }); // P = 40 → industry wanted 12.8, 62.8 with outside trade
+    stampRow(state, 12, 8, 4, { kind: 'I', stage: 3, w: 2, h: 2 }); // Ji = 80
     const why = expectExact(state);
     expect(why.connected).toBe(false);
     expect(why.zones.I.driver).toEqual({ term: 'balance', sign: -1, fix: 'road' });
@@ -491,7 +504,7 @@ describe('explainDemand', () => {
 
   it('nothing moves a zone by the minimum: no driver', () => {
     const state = blankGame(); // no road to the highway: no outside trade
-    stampRow(state, 10, 8, 3, { kind: 'C', stage: 1 }); // the 12 shop jobs an empty city wants
+    stampRow(state, 10, 8, 3, { kind: 'C', stage: 2 }); // the 12 shop jobs an empty city wants (4 a stage-2 shop)
     const why = expectExact(state);
     expect(why.zones.C.terms).toEqual([
       { key: 'balance', value: 0 },
@@ -553,7 +566,7 @@ describe('taxes (GAME_DESIGN proto-3 §5)', () => {
     return state;
   }
 
-  const incomeR = (rate: number): number => Math.round((80 * incomePerUnitOf('R', 1) * rate) / 100);
+  const incomeR = (rate: number): number => Math.round((10 * cap('R', 1) * perUnit('R', 1) * rate) / 100);
 
   it('raising R tax 9 → 15: R income and R demand both react the same month', () => {
     const control = settledCity();
@@ -627,9 +640,13 @@ describe('monthly budget', () => {
   it('income follows the formulas at the set rates; roads cost upkeep per tile, the highway is free', () => {
     const state = blankGame();
     connectedRoad(state, 5, 6);
-    stampRow(state, 10, 8, 7, { kind: 'R', stage: 2 }); // P = 140, W = round(0.38 · 140) = 53
-    stampRow(state, 12, 8, 3, { kind: 'C', stage: 3 }); // Jc = 66
-    stampRow(state, 13, 8, 2, { kind: 'I', stage: 3 }); // Ji = 52 → J = 118, jobFill = 53/118
+    stampRow(state, 10, 8, 7, { kind: 'R', stage: 2 }); // P = 7 · 7 = 49, W = round(0.38 · 49) = 19
+    stampRow(state, 12, 8, 3, { kind: 'C', stage: 3 }); // Jc = 3 · 5 = 15
+    stampRow(state, 13, 8, 2, { kind: 'I', stage: 3 }); // Ji = 2 · 5 = 10 → J = 25, jobFill = 19/25
+    const P = 7 * cap('R', 2);
+    const Jc = 3 * cap('C', 3);
+    const Ji = 2 * cap('I', 3);
+    const W = Math.round(BALANCE.demand.workforceShare * P);
     stampPlaceable(state, 'coal_plant', 20, 20); // 4×4: tiles 20..23
     stampPlaceable(state, 'water_pump', 24, 20);
     stampPlaceable(state, 'water_pump', 25, 20);
@@ -639,14 +656,15 @@ describe('monthly budget', () => {
     const funds = state.economy.funds;
     const events = closeMonth(state);
 
-    expect(state.stats.workforce).toBe(53);
-    const fill = 53 / 118;
+    expect(state.stats.workforce).toBe(W);
+    expect(W).toBe(19);
+    const fill = W / (Jc + Ji);
     const report = state.economy.lastMonth;
     expect(report).not.toBeNull();
     expect(report?.income).toEqual({
-      R: Math.round((140 * incomePerUnitOf('R', 2) * 9) / 100),
-      C: Math.round((66 * fill * incomePerUnitOf('C', 3) * 11) / 100),
-      I: Math.round((52 * fill * incomePerUnitOf('I', 3) * 13) / 100),
+      R: Math.round((P * perUnit('R', 2) * 9) / 100),
+      C: Math.round((Jc * fill * perUnit('C', 3) * 11) / 100),
+      I: Math.round((Ji * fill * perUnit('I', 3) * 13) / 100),
     });
     expect(report?.expenses).toEqual({
       ...emptyExpenses(),
@@ -655,7 +673,7 @@ describe('monthly budget', () => {
       water: 2 * placeableSpec('water_pump').upkeep,
     });
     expect(state.economy.funds).toBe(funds + monthNet(report!));
-    expect(report).toMatchObject({ monthStartTick: 0, funds: state.economy.funds, population: 140 });
+    expect(report).toMatchObject({ monthStartTick: 0, funds: state.economy.funds, population: P });
     expect(report?.demand).toEqual(state.economy.demand);
     expect(state.economy.history).toEqual([report]);
     expect(events).toContainEqual({ kind: 'monthlyBudget', report });
@@ -690,7 +708,7 @@ describe('monthly budget', () => {
       streak.push(state.economy.deficitStreak);
     }
     expect(streak).toEqual([1, 2, 3]);
-    stampRow(state, 10, 8, 10, { kind: 'R' }); // 80 residents · 10 · 7% = 56 a month
+    stampRow(state, 10, 8, 10, { kind: 'R' }); // 60 residents · 5 · 9 % = 27 a month
     closeMonth(state);
     expect(monthNet(state.economy.lastMonth!)).toBeGreaterThan(0);
     expect(state.economy.deficitStreak).toBe(0);

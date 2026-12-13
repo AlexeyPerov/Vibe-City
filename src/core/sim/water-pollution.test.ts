@@ -96,8 +96,12 @@ describe('the field (P4-04, P4-D09, BALANCE §17 P)', () => {
     const state = town();
     const home = stampBuilding(state, { x: 10, y: 20, kind: 'R', stage: 3 });
     const factory = stampBuilding(state, { x: 20, y: 20, kind: 'I', stage: 3, w: 2, h: 2 });
-    expect(buildingWaterOf(state, home)).toEqual(WP.zones.R[3]);
-    expect(buildingWaterOf(state, factory)).toEqual(WP.zones.I.big);
+    // By stage (P5-02, AP-57: `stageFigures.water`); a farm by `byType.farmWaterPollution` (BALANCE §17 P).
+    const SW = BALANCE.stageFigures.water;
+    expect(buildingWaterOf(state, home)).toEqual({ strength: SW.R.strength[2], edge: 0, radius: SW.R.radius[2] });
+    expect(buildingWaterOf(state, factory)).toEqual({ strength: SW.I.strength[2], edge: 0, radius: SW.I.radius[2] });
+    const farm = stampBuilding(state, { x: 24, y: 24, kind: 'I', stage: 1, developer: 'IA', w: 4, h: 4 });
+    expect(buildingWaterOf(state, farm)).toEqual({ ...BALANCE.byType.farmWaterPollution, edge: 0 });
     const plant = stampPlaceable(state, 'coal_plant', 2, HIGHWAY_ROW + 2);
     run(state, { type: 'setBuildingFunding', id: plant.id, funding: 0 });
     expect(buildingWaterOf(state, plant)).toBeNull(); // 0 % funding: it makes nothing, it burns nothing

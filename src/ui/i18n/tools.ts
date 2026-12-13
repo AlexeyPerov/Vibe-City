@@ -19,7 +19,7 @@ const PIPE = BALANCE.networks.pipe;
 const landfill = { ...BALANCE.sanitation.landfill, ...BALANCE.money.landfill };
 const S = BALANCE.sanitation;
 const { zoneCost } = BALANCE.money;
-const { maxStage } = BALANCE.density;
+const maxStage = { low: BALANCE.stages.bands.R.low[1], medium: BALANCE.stages.bands.R.medium[1], high: BALANCE.stages.bands.R.high[1] };
 const plural = (n: number, one: string, many: string): string => `${formatCount(n)} ${n === 1 ? one : many}`;
 const tiles = (n: number): string => plural(n, 'tile', 'tiles');
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
@@ -237,8 +237,7 @@ const serviceLacks: Record<AllocatedService, { without: string; needs: string; h
 const STOPS: readonly PlacementGap[] = ['no_road', 'no_power', 'no_water'];
 
 /** Density as the end of a sentence: what a lot may grow to. */
-const growsTo = (density: ZoneDensity): string =>
-  density === 'high' ? `stage ${maxStage.high} and 2×2 merges` : `stage ${maxStage[density]}`;
+const growsTo = (density: ZoneDensity): string => `stage ${maxStage[density]}`;
 
 export const toolTexts = {
   families: familyNames,

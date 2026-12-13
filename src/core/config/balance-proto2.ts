@@ -8,10 +8,11 @@
 // wires it (the owner is named per section).
 
 export const PROTO2_BALANCE = {
-  /** Zone density (GAME_DESIGN §1). Owner: P2-01. */
+  /**
+   * Zone density (GAME_DESIGN §1). Owner: P2-01. The stages a density allows are `stages.bands` (balance-proto5.ts,
+   * P5-02: low 1–3, medium up to 6, high up to 8; I medium 1–2, high 3).
+   */
   density: {
-    /** Highest stage a building may reach on its density. A 2×2 merge needs `high` on all four tiles. */
-    maxStage: { low: 1, medium: 2, high: 3 },
     /** Density of new R/C/I zoning when the command names none. */
     zoneDefault: 'low',
   },

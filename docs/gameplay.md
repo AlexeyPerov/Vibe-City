@@ -57,10 +57,16 @@ The highway always crosses the map on a level strip. The land stays as it was ma
 - **Zones**: residential (`1`), commercial (`2`), industrial (`3`). A lot develops only within
   **3 tiles** of a connected road. Lots beyond that show **yellow** in the preview: you can zone them
   and pay for them, but nothing is built there until a connected road comes close.
+- **Lots.** Nothing marks lots when you zone: a building takes a lot when it goes up, a rectangle of free
+  tiles of its zone with a road along its front. Houses and shops face the road with their width (1×1 to
+  1×3 at first, up to 4×4 for towers); industry touches a road with any side and reaches up to 6 tiles deep.
+  A building that outgrows its lot moves onto a larger one around it, taking the empty tiles and the lower
+  buildings of its zone next to it.
 - **Density**: pick it above the toolbar while a zone tool is active, or step it with `-` and `=`.
-  - Low density lets buildings reach stage 1.
-  - Medium allows stage 2.
-  - High allows stage 3 and 2×2 merges.
+  - Low density lets homes and shops reach stage 3. Industry on low density is **farms**: fields of 4×4 to
+    8×8 tiles that need no water.
+  - Medium allows stage 6 (industry 2).
+  - High allows stage 8 (industry 3).
   
   Denser zoning costs more per tile. The **density brush** (`5`) repaints the density of zoned lots,
   built or not. A building above the new limit stays as it is and simply stops growing.
@@ -125,9 +131,10 @@ then a water tower and a pump
 - A pump or tower needs a road and power from its grid. Each pipe network has its own supply; a building
   watered by two networks takes the nearer.
 - An empty lot is built on only with power, a road, demand and desirability of at least 50.
-- Buildings need power from stage 1 and water from stage 2. A 2×2 building needs both.
-- What a building draws grows with its stage. A small house takes 1 MWh, a 2×2 tower 12 MWh and 24 m³.
-  Industry is the thirstiest: a stage-3 factory takes 6 MWh and 80 m³. A city of ~30,000 people needs
+- Buildings need power from stage 1. Homes and shops need water from stage 4, industry from stage 2;
+  farms never.
+- What a building draws grows with the people it holds. A small house takes 1 MWh; a stage-8 tower of
+  4,000 people about 270 MWh and 440 m³. Industry is the thirstiest: about 3 m³ a job. A city of ~30,000 people needs
   about one coal plant and two pumps. The Power Saving and Water Saving ordinances cut use by 10 %.
 - A water pump or tower runs on power: 3 MWh for a pump, 1 for a tower. Without power it pumps nothing.
 - **Power short of demand in a grid: a rolling blackout.** For a month, enough of the grid goes dark to
@@ -175,8 +182,10 @@ the other kinds.
 
 ## Growth and desirability
 
-Buildings grow through 3 stages: houses → apartments → towers, workshops → factories. Four stage-3
-neighbours in a square, with strong demand and high desirability, can merge into a 2×2 landmark.
+Homes and shops grow through 8 stages, industry through 3: houses → apartment blocks → towers, workshops →
+factories. Each stage holds more people a tile: a small house 6 a tile, a stage-8 tower 250. A stage needs its
+age, desirability and demand; where steep, a lot rising over 4 m grows to stage 5 at most (industry 2), one
+over 6 m not at all.
 
 Desirability starts at 50. These factors raise or lower it, depending on the zone:
 - air pollution (homes mind it most, industry hardly at all);
@@ -254,7 +263,7 @@ Every city starts with $100,000 and 9 % taxes; there is no difficulty to choose.
 |---|---|---|---|
 | Road | $10 a tile | $0.10 a tile | Connects lots within 3 tiles to the highway |
 | Bridge | $50 a tile of water | $0.10 a tile | A road over water: straight, land at both ends, up to 16 tiles |
-| Zoning low / medium / high | $10 / $20 / $50 a tile | — | Lots grow up to stage 1 / 2 / 3 and 2×2; up to twice the price on slopes |
+| Zoning low / medium / high | $10 / $20 / $50 a tile | — | Lots grow up to stage 3 / 6 / 8 (industry: farms / 2 / 3); up to twice the price on slopes |
 | Wind turbine (2×1) | $500 | $50 | 200 MWh a month; no pollution |
 | Gas power plant (4×4) | $9,000 | $400 | 3,000 MWh a month; air +60 within 12 tiles |
 | Coal power plant (4×4) | $10,000 | $250 | 6,000 MWh a month; air +200 within 16 tiles |

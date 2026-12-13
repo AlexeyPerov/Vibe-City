@@ -40,7 +40,7 @@ describe('mesh-convert', () => {
 
   it('agrees on whole buildings too', () => {
     // Shared vertices would average normals, ours are per face: compare face by face.
-    for (const key of [zoneKey('C', 3, 5), zoneKey('I', 'large', 1), zoneKey('R', 2, 2)]) {
+    for (const key of [zoneKey('C', 3, 5), zoneKey('I', 3, 1, 'active', [4, 4]), zoneKey('R', 2, 2)]) {
       const m = generateBuilding(key);
       expectBabylonAgrees(m.positions, m.indices, m.normals);
     }

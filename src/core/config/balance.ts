@@ -1,6 +1,6 @@
 // Every tunable number of the game (GAME_DESIGN.md is the narrative; this file is the source of truth).
 // Systems never hard-code balance values: they read them from BALANCE.
-// Stage tables use keys 1/2/3 for 1×1 buildings and `big` for merged 2×2 buildings.
+// Stage tables of growing buildings (stages 1–8 on lots) are in balance-proto5.ts (`zoneStages`, `stageFigures`, P5-02).
 // The proto-2 systems keep their starting numbers in balance-proto2.ts and proto-3 its SC4 numbers in
 // balance-proto3.ts and proto-4 its network numbers in balance-proto4.ts, spread in at the end in that order
 // (a later stage's key overrides an earlier one).
@@ -53,17 +53,11 @@ export const BALANCE = {
   // Prices of zoning, roads, landfill and demolition: `money` (balance-proto3.ts, P3-01).
 
   buildings: {
-    /** Residents (R) or jobs (C, I) per building. */
-    capacity: {
-      R: { 1: 8, 2: 20, 3: 45, big: 220 },
-      C: { 1: 4, 2: 10, 3: 22, big: 110 },
-      I: { 1: 6, 2: 14, 3: 26, big: 120 },
-    },
-    // Power (MWh) and water (m³) a building draws a month by zone and stage: `consumption` (balance-proto3.ts, P3-10, AP-08).
+    // Residents and jobs by stage and lot, power and water by stage: `zoneStages`, `stageFigures` (balance-proto5.ts,
+    // P5-02: stages 1–8 on lots; proto-4's capacity by stage 1 / 2 / 3 / merged 2×2 is gone).
     constructionDays: 20,
-    mergeConstructionDays: 60,
     /**
-     * R/C/I appearance variants: `variant` is drawn from [0, variants) on spawn, upgrade and merge, so
+     * R/C/I appearance variants: `variant` is drawn from [0, variants) on spawn, upgrade and rebuild, so
      * the renderer's mesh cache (kind, level, size, variant, state) stays small (D-36).
      */
     variants: 16,
@@ -86,19 +80,12 @@ export const BALANCE = {
     upgradeMinDemand: 5,
     // The first stage that needs power or water, the months a building lasts without them or a road, and the
     // desirability a lot needs: `zoneGrowth` (balance-proto3.ts, P3-08).
-    /** Age since the building appeared (`bornAt`), in months, to reach a stage. */
-    minAgeMonths: { 2: 6, 3: 12 },
-    /** Minimum desirability to reach a stage. */
-    levelThreshold: {
-      R: { 2: 40, 3: 55, big: 60 },
-      C: { 2: 40, 3: 55, big: 62 },
-      I: { 2: 30, 3: 45, big: 55 },
-    },
+    // Age and desirability a stage needs: `zoneStages.minAge`, `zoneStages.desirability` (balance-proto5.ts, P5-02).
     /** demand < demandBelow: p = base · (demandBelow − demand)/span of being abandoned. */
     abandon: { demandBelow: -25, base: 0.08, span: 75 },
     /** An abandoned building is cleared with this chance a month while demand > demandAbove. */
     abandonedSelfClear: { demandAbove: 10, chance: 0.15 },
-    merge: { base: 0.12, minDemand: 10 },
+    // The 2×2 merge of proto-1…proto-4 is gone (P5-02): a building grows onto a larger lot (`zoneStages`).
   },
 
   // Air pollution (`air`) and desirability (`desirability`): balance-proto3.ts, P3-08 (SC4 scale and terms).

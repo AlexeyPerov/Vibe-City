@@ -136,8 +136,8 @@ describe('tile categories', () => {
     wire(state);
     expect(tileCategory('power', world, 3, 6)).toBe('good');
     // A plant without spare power: everything in its reach is partial, its own footprint still works.
-    plant.funding = 1; // 60 MWh for three big factories of 28
-    for (const x of [22, 24, 26]) stampBuilding(state, { x, y: 10, kind: 'I', stage: 3, w: 2, h: 2 });
+    plant.funding = 1; // 60 MWh for three stage-3 works of 4×6 (P5-02: 120 jobs, 28 MWh each)
+    for (const x of [16, 20, 24]) stampBuilding(state, { x, y: 10, kind: 'I', stage: 3, w: 4, h: 6 });
     recomputeUtilities(state);
     expect(tileCategory('power', world, 20, 9)).toBe('partial');
     expect(tileCategory('power', world, 24, 5)).toBe('good');

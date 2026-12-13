@@ -4,13 +4,14 @@ import { placeableSpec } from '../config/civic.ts';
 import { recomputeRoadNetwork } from '../rules/roads.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
 import { createNewGame, type GameState } from '../state.ts';
-import { RoadType, ZoneType, type ZoneKey } from '../types.ts';
+import { RoadType, ZoneType, type BuildingStage, type ZoneKey } from '../types.ts';
 import { createDirtySet } from '../world/chunks.ts';
 import { createWorld, idx } from '../world/world.ts';
 import { airAt, airField } from './air.ts';
 import { isMonthStart } from './clock.ts';
 import { curveTerm } from './desirability-curves.ts';
 import { avgDesirability, desirabilityTermsAt, recomputeDesirability, recomputeFields, recomputePollution } from './fields.ts';
+import { capacityOf, stageAir, topStage } from './stages.ts';
 import { stepTick, SYSTEMS } from './tick.ts';
 
 const { desirability: D, air: A } = BALANCE;
@@ -58,11 +59,12 @@ describe('pollution (P3-08: SC4 air from the footprint edge)', () => {
 
   it('a 1×1 factory of every stage: its own strength on the footprint, 0 at its radius; homes and shops emit a little', () => {
     for (const zone of ['R', 'C', 'I'] as const) {
-      for (const level of [1, 2, 3] as const) {
+      for (let level = 1; level <= topStage(zone); level++) {
         const state = blankGame({ highwayRow: null });
-        stampBuilding(state, { x: 16, y: 16, kind: zone, stage: level });
-        const strength = A.zones[zone].strength[level];
-        const radius = A.zones[zone].radius[level];
+        stampBuilding(state, { x: 16, y: 16, kind: zone, stage: level as BuildingStage });
+        // By stage (P5-02, AP-57: `stageFigures.air`).
+        const { strength, radius } = stageAir({ kind: zone, stage: level as BuildingStage, w: 1, h: 1 });
+        expect(strength).toBe(BALANCE.stageFigures.air[zone].strength[level - 1]);
         expect(airAt(state, 16, 16), `${zone}${level}`).toBe(strength);
         expect(airAt(state, 16 + radius, 16), `${zone}${level}`).toBe(0);
         expect(airAt(state, 16 + radius - 1, 16), `${zone}${level}`).toBeCloseTo(strength / radius);
@@ -237,13 +239,14 @@ describe('desirability (P3-08: SC4 terms)', () => {
     const state = blankGame();
     zoneAt(state, 'C', 16, 20);
     const customers = (): number => desirabilityTermsAt(state, 16, 20).customers;
-    stampBuilding(state, { x: 22, y: 20, kind: 'R', stage: 3 }); // 45 residents, 6 away
-    stampBuilding(state, { x: 23, y: 20, kind: 'R', stage: 3 }); // 7 away
-    stampBuilding(state, { x: 16, y: 26, kind: 'R', stage: 3, state: 'abandoned' });
-    stampBuilding(state, { x: 15, y: 26, kind: 'R', stage: 3, state: 'construction' });
-    expect(customers()).toBeCloseTo((24 * 45) / D.customers.full);
-    stampBuilding(state, { x: 9, y: 13, kind: 'R', stage: 3, w: 2, h: 2 }); // (10, 14): 6 away, 220 residents
-    stampBuilding(state, { x: 9, y: 26, kind: 'R', stage: 3, w: 2, h: 2 });
+    const flats = capacityOf({ kind: 'R', stage: 7, w: 1, h: 1 }); // 110 residents (AP-47)
+    stampBuilding(state, { x: 22, y: 20, kind: 'R', stage: 7 }); // 6 away
+    stampBuilding(state, { x: 23, y: 20, kind: 'R', stage: 7 }); // 7 away
+    stampBuilding(state, { x: 16, y: 26, kind: 'R', stage: 7, state: 'abandoned' });
+    stampBuilding(state, { x: 15, y: 26, kind: 'R', stage: 7, state: 'construction' });
+    expect(customers()).toBeCloseTo((24 * flats) / D.customers.full);
+    stampBuilding(state, { x: 9, y: 13, kind: 'R', stage: 8, w: 2, h: 2 }); // (10, 14): 6 away, 1 000 residents
+    stampBuilding(state, { x: 9, y: 26, kind: 'R', stage: 8, w: 2, h: 2 });
     expect(customers()).toBe(24);
     zoneAt(state, 'R', 16, 20);
     expect(desirabilityTermsAt(state, 16, 20).customers).toBe(0);

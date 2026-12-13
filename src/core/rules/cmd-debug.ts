@@ -1,4 +1,4 @@
-// debugSpawnBuilding (T12): puts any building — zone stage 1–3 or 2×2 with a developer type (proto-5), utility, civic building (proto-3 P3-12:
+// debugSpawnBuilding (T12): puts any building — a zone building of any stage on a lot up to 8×8 with a developer type (proto-5), utility, civic building (proto-3 P3-12:
 // the showcase of every kind for screenshots), construction site or abandoned — on free tiles, so the renderer can be checked without waiting for growth. A debug-only
 // command (`devOnly`): the session accepts it only with `devCommands: true` (dev builds, `?debug=1`).
 // It is an ordinary command otherwise — validate → apply at a tick boundary, logged, deterministic
@@ -19,8 +19,9 @@ import {
   ZoneType,
   zoneTypeOf,
   isDeveloperType,
+  MAX_FOOTPRINT_SIDE,
   type BuildingKind,
-  type BuildingLevel,
+  type BuildingStage,
   type BuildingState,
   type Developer,
   type Facing,
@@ -43,10 +44,10 @@ export interface DebugSpawnSpec {
   kind: BuildingKind;
   x: number;
   y: number;
-  /** Footprint: 1×1 or 2×2 for a zone building, the catalog size for a utility or a civic building. */
+  /** Footprint: the lot of a zone building (up to 8×8), the catalog size for a utility or a civic building. */
   w: number;
   h: number;
-  stage: BuildingLevel;
+  stage: BuildingStage;
   state: BuildingState;
   /** `null`: drawn from the simulation RNG on apply. */
   variant: number | null;
@@ -57,8 +58,8 @@ export interface DebugSpawnSpec {
 }
 
 /**
- * Checks the arguments and fills the defaults: zone buildings are 1×1 stage 1 unless told otherwise,
- * a 2×2 zone building is always stage 3 (D-07), utilities take their size from the catalog.
+ * Checks the arguments and fills the defaults: zone buildings are 1×1 stage 1 unless told otherwise, on a lot up to
+ * 8×8 at any stage of their zone (P5-02: R, C 1–8, I 1–3, a farm 1), utilities take their size from the catalog.
  */
 export function debugSpawnSpec(cmd: CommandOf<'debugSpawnBuilding'>): DebugSpawnSpec | string {
   const { kind, x, y } = cmd;
@@ -66,17 +67,18 @@ export function debugSpawnSpec(cmd: CommandOf<'debugSpawnBuilding'>): DebugSpawn
   if (!zone && !isUtilityKind(kind) && !isCivicKind(kind)) return 'kind must be R, C, I, a utility or a civic building';
   if (!Number.isInteger(x) || !Number.isInteger(y)) return 'x and y must be integers';
   const size = zone ? (cmd.w ?? 1) : placeableSpec(kind).w;
-  const depth = zone ? size : placeableSpec(kind).h;
-  if (zone && size !== 1 && size !== 2) return 'w must be 1 or 2';
+  const depth = zone ? (cmd.h ?? size) : placeableSpec(kind).h;
+  const side = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= MAX_FOOTPRINT_SIDE;
+  if (zone && (!side(size) || !side(depth))) return `w and h must be 1..${MAX_FOOTPRINT_SIDE}`;
   if (!zone && cmd.w !== undefined && cmd.w !== size) return `a ${kind} is ${size}×${depth}`;
-  const stage = zone ? (cmd.stage ?? (size === 2 ? 3 : 1)) : (cmd.stage ?? 1);
-  if (stage !== 1 && stage !== 2 && stage !== 3) return 'stage must be 1, 2 or 3';
-  if (zone && size === 2 && stage !== 3) return 'a 2×2 zone building is stage 3';
-  if (!zone && stage !== 1) return 'utilities and civic buildings have stage 1';
+  const stage = cmd.stage ?? 1;
+  const top = zone ? BALANCE.stages.max[kind] : 1;
+  if (!Number.isInteger(stage) || stage < 1 || stage > top) return zone ? `stage must be 1..${top}` : 'utilities and civic buildings have stage 1';
   const developer = cmd.developer ?? bridgeDeveloperOf(kind);
   if (zone ? !isDeveloperType(developer) || BALANCE.developers.types[developer].zone !== kind : developer !== 'none') {
     return zone ? `developer must be a type of zone ${kind}` : `a ${kind} has no developer`;
   }
+  if (developer === 'IA' && stage !== 1) return 'a farm has stage 1';
   const facing = cmd.facing ?? 0;
   if (facing !== 0 && facing !== 1 && facing !== 2 && facing !== 3) return 'facing must be 0, 1, 2 or 3';
   const state = cmd.state ?? 'active';
@@ -87,7 +89,7 @@ export function debugSpawnSpec(cmd: CommandOf<'debugSpawnBuilding'>): DebugSpawn
     const max = zone ? BALANCE.buildings.variants : 2 ** 32;
     if (!Number.isInteger(variant) || variant < 0 || variant >= max) return `variant must be an integer in [0, ${max})`;
   }
-  return { kind, x, y, w: size, h: depth, stage, state, variant, developer, facing };
+  return { kind, x, y, w: size, h: depth, stage: stage as BuildingStage, state, variant, developer, facing };
 }
 
 export const debugSpawnBuilding: CommandHandler<CommandOf<'debugSpawnBuilding'>> = {
@@ -121,8 +123,8 @@ export const debugSpawnBuilding: CommandHandler<CommandOf<'debugSpawnBuilding'>>
     const tiles: TileIndex[] = validation.affected;
     for (const i of tiles) {
       // Zone buildings stand on their zone (growth evaluates them as grown ones); utilities clear it.
-      // `high` density: any stage, a 2×2 included, is within the limit of its lot (P2-01).
-      if (setZone(world, i, zone, 'high')) markTileDirty(dirty, world, 'ground', i);
+      // `high` density: any stage is within the limit of its lot (P2-01, P5-02); a farm stands on I low density.
+      if (setZone(world, i, zone, spec.developer === 'IA' ? 'low' : 'high')) markTileDirty(dirty, world, 'ground', i);
       if (world.tree[i] !== 0) {
         world.tree[i] = 0;
         markTileDirty(dirty, world, 'decor', i);
@@ -130,7 +132,7 @@ export const debugSpawnBuilding: CommandHandler<CommandOf<'debugSpawnBuilding'>>
       markTileDirty(dirty, world, 'buildings', i);
     }
     const variant = spec.variant ?? (isZoneKey(spec.kind) ? nextInt(state.rng, BALANCE.buildings.variants) : nextU32(state.rng));
-    const days = isZoneKey(spec.kind) && spec.w === 2 ? BALANCE.buildings.mergeConstructionDays : BALANCE.buildings.constructionDays;
+    const days = isZoneKey(spec.kind) && spec.w * spec.h > 1 ? BALANCE.zoneStages.rebuildDays : BALANCE.buildings.constructionDays;
     const building = addBuilding(state, {
       kind: spec.kind,
       x: spec.x,

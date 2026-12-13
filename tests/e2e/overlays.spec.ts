@@ -10,6 +10,7 @@ import {
   mapCoverage,
   NEW_PLAYER,
   selectFamilyTool,
+  selectZoneDensity,
   selectTool,
   settleChunks,
   snapshot,
@@ -187,9 +188,9 @@ test('the inspector says why a tile does not grow: no road, cut-off road, no pow
 
   await town(page);
   const info = page.getByTestId('growth-blockers');
-  // 1. No road within reach (off the network: no power either).
+  // 1. No road within reach (off the network: no power either), so no road for a lot to face (P5-02).
   await page.evaluate(() => window.__city!.dispatch({ type: 'zone', rect: { x: 31, y: 20, w: 2, h: 2 }, zone: 'R' }));
-  expect(await reasons(page, 32, 21)).toEqual(['no_road_access', 'no_power']);
+  expect(await reasons(page, 32, 21)).toEqual(['no_road_access', 'no_power', 'no_lot']);
   await expect(info).toContainText('No road to the highway within 3 tiles');
   // 2. A road that does not reach the highway.
   await page.evaluate(() => {
@@ -209,9 +210,9 @@ test('the inspector says why a tile does not grow: no road, cut-off road, no pow
   await page.evaluate(() => {
     const c = window.__city!;
     c.dispatch({ type: 'buildPowerLine', path: Array.from({ length: 15 }, (_, k) => ({ x: 32 + k, y: 37 })) });
-    c.dispatch({ type: 'zone', rect: { x: 50, y: 37, w: 3, h: 1 }, zone: 'R' });
+    c.dispatch({ type: 'zone', rect: { x: 50, y: 38, w: 3, h: 1 }, zone: 'R' }); // P5-02: a lot faces the highway
   });
-  expect(await reasons(page, 51, 37)).toEqual([]);
+  expect(await reasons(page, 51, 38)).toEqual([]);
   await expect(page.getByTestId('growth-ok')).toHaveText('Growing normally');
   // 5. No power: a young shop next to the street, no plant on its roads after the plant goes.
   await page.evaluate(() => window.__city!.dispatch({ type: 'bulldoze', rect: { x: 22, y: 35, w: 1, h: 1 } }));
@@ -225,11 +226,14 @@ test('the inspector says why a tile does not grow: no road, cut-off road, no pow
   expect(errors).toEqual([]);
 });
 
-test('a low-density house without water: the checklist names water and density, City issues asks for a water pump first (P2-D51)', async ({ page }) => {
+test('a low-density house without water: the checklist names water and density; a pump leaves the density (P2-D51)', async ({ page }) => {
   // The UX review: a new town of low-density homes and industry. The inspector named only the density and
-  // City issues said "Raise the density"; medium density bought that way grew nothing, as stage 2 needs a
-  // resource as well — since P3-08 water (power is needed from stage 1: a plant comes first, far from the
-  // homes). Everything by mouse and HUD buttons; the debug API aims, steps time and reads.
+  // City issues said "Raise the density"; medium density bought that way grew nothing, as the next stage needs a
+  // resource as well. Since P5-02 a home on low density grows to stage 3 and stage 4 needs both water and medium
+  // density (power is needed from stage 1: a plant comes first, far from the homes). A small town of homes alone
+  // has no demand to grow them so far, so three stage-3 homes are set up by the debug API; the density, the
+  // pipe, the plant, the line and the pump are the player's, by mouse. City issues putting water before density
+  // is `problems.test.ts`'s (the `denser` count).
   const errors = await boot(page, '?seed=7&speed=0&autosave=0');
   const at = await highwayFrame(page);
   await selectTool(page, 'road');
@@ -237,8 +241,6 @@ test('a low-density house without water: the checklist names water and density, 
   await selectTool(page, 'zone-r'); // low density: the picker's default
   await expect(page.getByTestId('zone-density-low')).toHaveAttribute('aria-pressed', 'true');
   await dragTiles(page, at(31, 1), at(33, 10));
-  await selectTool(page, 'zone-i');
-  await dragTiles(page, at(27, 1), at(29, 6));
   // A pipe under the street (P4-02: water goes only through pipes); no pump on it yet.
   await selectFamilyTool(page, 'water', 'pipe');
   await dragTiles(page, at(30, 1), at(30, 11));
@@ -252,59 +254,42 @@ test('a low-density house without water: the checklist names water and density, 
   await dragTiles(page, at(49, -2), at(37, -2));
   expect((await tileInfo(page, at(40, -2))).powerLine).toBe(1);
   await page.keyboard.press('Escape');
-  await advance(page, 8 * 30);
+  // Three stage-3 homes by the street (the debug spawn zones them high), then the density brush back to low by mouse.
+  const homes = [at(31, 2), at(31, 4), at(31, 6)];
+  expect(await page.evaluate((hs) => hs.map((h) => window.__city!.debugSpawn({ kind: 'R', x: h.x, y: h.y, stage: 3 }).ok), homes)).toEqual([true, true, true]);
+  await page.keyboard.press('5');
+  await selectZoneDensity(page, 'low');
+  await dragTiles(page, at(31, 1), at(33, 10));
+  await page.keyboard.press('Escape');
+  for (const h of homes) expect((await tileInfo(page, h)).density).toBe(1);
+  await advance(page, 30);
 
-  const houses = await buildingsOfKind(page, 'R');
-  let house: { x: number; y: number } | null = null;
-  for (const h of houses) if ((await tileInfo(page, h)).buildingInfo?.state === 'active') house = house ?? h;
-  expect(house, 'an active house').not.toBeNull();
-  await clickTile(page, house!.x, house!.y);
+  const house = homes[1]!;
+  await clickTile(page, house.x, house.y);
   const list = page.getByTestId('growth-checklist');
-  await expect(list).toHaveAttribute('data-step', '2');
-  await expect(list).toContainText('Stage 2 needs all of these');
+  await expect(list).toHaveAttribute('data-step', '4');
+  await expect(list).toContainText('Stage 4 needs all of these');
   await expect(page.getByTestId('growth-ok')).toHaveCount(0);
-  // Every condition of stage 2 is listed, met or not; water and density are both unmet, water first.
+  // Every condition of stage 4 is listed, met or not; water and density are both unmet, water first.
   const lines = await list.locator('li').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check')}:${e.getAttribute('data-code') ?? 'ok'}`));
-  expect(lines.map((l) => l.split(':')[0])).toEqual(['road', 'power', 'water', 'density', 'demand', 'desirability', 'age']);
+  expect(lines.map((l) => l.split(':')[0])).toEqual(['road', 'power', 'water', 'density', 'slope', 'lot', 'demand', 'desirability', 'age']);
   expect(lines.slice(0, 4)).toEqual(['road:ok', 'power:ok', 'water:no_water', 'density:density_limit']);
   const checks = (await snapshot(page)).selected!.growth!.checks;
   expect(lines).toEqual(checks.map((c) => `${c.code}:${c.blocker?.code ?? 'ok'}`));
   await expect(list.locator('[data-check="water"]')).toContainText('No water: its pipes have no working water pump or tower');
-  await expect(list.locator('[data-check="density"]')).toContainText('Low density: stage 2 needs medium or high density');
+  await expect(list.locator('[data-check="density"]')).toContainText('Low density: stage 4 needs medium or high density');
   await expect(page.getByTestId('growth-missing')).toHaveText(`${checks.filter((c) => c.blocker).length} missing`);
   await page.getByTestId('info-panel').screenshot({ path: 'test-results/shots/inspector-checklist.png' });
   await page.keyboard.press('Escape');
 
-  // City issues: water first — no "Raise the density" for houses that would not grow with it anyway.
-  await page.getByTestId('open-issues').click();
-  const panel = page.getByTestId('city-issues');
-  await expect(panel).toBeVisible();
-  await expect(panel.locator('[data-testid="issue"][data-code="density_limit"]')).toHaveCount(0);
-  await expect(panel.locator('[data-testid="issue"][data-code="power_shortage"]')).toHaveCount(0);
-  const water = panel.locator('[data-testid="issue"][data-code="water_shortage"]');
-  await expect(water).toContainText('Growth waits for water');
-  await expect(water).toContainText('need water to grow, then denser zoning');
-  await expect(water.getByTestId('issue-action')).toHaveText(['Build a water pump']);
-  await water.getByTestId('issue-action').click();
-  await expect(panel).toHaveCount(0);
-  expect(await snapshot(page)).toMatchObject({ tool: 'place-water_pump', overlay: 'water' });
-
-  // A pump at the end of the pipe (P4-02: beside it by side, in the homes' power grid): water is there, and now the
-  // density is what the summary and the inspector name. The fix bar says so at once; leaving the tool brings the
-  // list back by itself (UX review Low 1).
+  // A pump at the end of the pipe (P4-02: beside it, in the homes' power grid): water is there, and now the
+  // density is what the inspector names.
+  await selectFamilyTool(page, 'water', 'place-water_pump');
   const site = at(30, 12);
   await clickAt(page, site);
   expect((await tileInfo(page, site)).buildingInfo).toMatchObject({ kind: 'water_pump', state: 'active' });
-  await expect(page.getByTestId('issue-fix')).toHaveAttribute('data-state', 'resolved');
   await page.keyboard.press('Escape');
-  await expect(panel).toBeVisible();
-  await expect(panel.getByTestId('issue-resolved')).toContainText('Growth waits for water');
-  await expect(panel.locator('[data-testid="issue"][data-code="water_shortage"]')).toHaveCount(0);
-  const density = panel.locator('[data-testid="issue"][data-code="density_limit"]');
-  await expect(density).toContainText('Density holds growth back');
-  await expect(density.getByTestId('issue-action')).toHaveText(['Raise the density']);
-  await page.getByRole('button', { name: 'Close city issues' }).click();
-  await clickTile(page, house!.x, house!.y);
+  await clickTile(page, house.x, house.y);
   await expect(list.locator('[data-check="water"]')).toHaveAttribute('data-testid', 'growth-met');
   await expect(list.locator('[data-check="density"]')).toHaveAttribute('data-code', 'density_limit');
   expect(errors).toEqual([]);

@@ -32,7 +32,8 @@ import { nextFloat } from '../rng.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
 import { isZoneKey } from '../types.ts';
-import { stageKeyOf, type Building } from '../world/buildings.ts';
+import type { Building } from '../world/buildings.ts';
+import { stageFlammability } from './stages.ts';
 import { coverageField, footprintStrength, type CoverageField } from './coverage-field.ts';
 import { burnBuilding } from './growth-actions.ts';
 import type { ZoneBuilding } from './growth-rules.ts';
@@ -48,9 +49,9 @@ function clamp(value: number, min: number, max: number): number {
 
 // ---------------------------------------------------------------- flammability
 
-/** Flammability of a building's kind and stage before modifiers: R/C/I by zone and stage, other kinds from the catalog. */
-export function baseFlammability(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h'>): number {
-  if (isZoneKey(b.kind)) return F.flammability[b.kind][stageKeyOf(b)];
+/** Flammability of a building before modifiers: R/C/I by developer type (P5-02, research 05), other kinds from the catalog. */
+export function baseFlammability(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h'> & Partial<Pick<Building, 'developer'>>): number {
+  if (isZoneKey(b.kind)) return stageFlammability(b);
   return catalogSpec(b.kind)?.flammability ?? 0;
 }
 

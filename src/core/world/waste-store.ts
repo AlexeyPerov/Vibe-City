@@ -103,7 +103,7 @@ export function addMass(a: number, b: number): number {
 }
 
 export interface WasteBounds {
-  /** Most residents or jobs per tile of any zone building (a 2×2 counts a quarter per tile). */
+  /** Most residents or jobs per tile of any zone building (the densest stage, P5-02). */
   capacityPerTile: number;
   /** Most units one tile of buildings generates a month. */
   perTileMonth: number;
@@ -118,7 +118,7 @@ export interface WasteBounds {
  * zoned and built at the densest stage of the worst zone.
  */
 export function wasteBounds(side: number): WasteBounds {
-  const { capacity } = BALANCE.buildings;
+  const { perTile: perTileOf, lots } = BALANCE.zoneStages;
   const { fixedPoint } = BALANCE.waste;
   // The most a building makes: no ordinance or recycling lowers it (`sanitation.generationMilli`, P3-09).
   const { generationMilli } = BALANCE.sanitation;
@@ -126,11 +126,14 @@ export function wasteBounds(side: number): WasteBounds {
   let perBuilding = 0;
   let capacityPerTile = 0;
   for (const zone of ['R', 'C', 'I'] as const) {
-    const rows = capacity[zone];
-    const tileCap = Math.max(rows[1], rows[2], rows[3], rows.big / 4);
-    capacityPerTile = Math.max(capacityPerTile, tileCap);
-    perTile = Math.max(perTile, (tileCap * generationMilli[zone]) / fixedPoint);
-    perBuilding = Math.max(perBuilding, (Math.max(rows[3], rows.big) * generationMilli[zone]) / fixedPoint);
+    const rows: readonly number[] = perTileOf[zone];
+    const sizes: readonly (readonly (readonly [number, number])[])[] = lots[zone];
+    rows.forEach((tileCap, k) => {
+      const area = Math.max(...(sizes[k] ?? []).map(([w, d]) => w * d));
+      capacityPerTile = Math.max(capacityPerTile, tileCap);
+      perTile = Math.max(perTile, (tileCap * generationMilli[zone]) / fixedPoint);
+      perBuilding = Math.max(perBuilding, (tileCap * area * generationMilli[zone]) / fixedPoint);
+    });
   }
   return { capacityPerTile, perTileMonth: perTile, perBuildingMonth: perBuilding, cityMonth: perTile * side * side };
 }

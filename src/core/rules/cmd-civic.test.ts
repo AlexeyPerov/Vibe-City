@@ -320,7 +320,7 @@ describe('parks are neutral to the R/C/I economy (P2-02)', () => {
     expect(stats.population).toBe(plainStats.population);
     expect(stats.jobsC).toBe(plainStats.jobsC);
     expect(stats.jobsI).toBe(plainStats.jobsI);
-    expect(stats.buildingsByLevel).toEqual(plainStats.buildingsByLevel);
+    expect(stats.buildingsByStage).toEqual(plainStats.buildingsByStage);
     expect([state.stats.powerDemand, state.stats.waterDemand]).toEqual([plain.stats.powerDemand, plain.stats.waterDemand]);
     const budget = computeBudget(state, stats);
     const plainBudget = computeBudget(plain, plainStats);

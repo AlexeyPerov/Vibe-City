@@ -15,15 +15,15 @@
 
   const t = en.growth;
 
-  /** The building's zone wins over the tile's (a 2×2 keeps its kind). */
+  /** The building's zone wins over the tile's (a lot keeps its kind). */
   const kind = $derived(building && isZoneKey(building.kind) ? building.kind : zone);
   /**
-   * Fails the requirements of its stage: drops a stage (stage 1 and 2×2: abandoned) after the months its cause
+   * Fails the requirements of its stage: drops a stage (stage 1: abandoned) after the months its cause
    * allows (`troubleLimit`: 2 without a road, 6 without power or water, proto-3 P3-08).
    */
   const losing = $derived(growth.status.some((b) => b.decline && b.code !== 'zone_demand_negative'));
   const monthsLeft = $derived(Math.max(1, (growth.troubleLimit ?? 1) - (building?.troubleMonths ?? 0)));
-  const abandon = $derived(building !== null && (building.stage === 1 || building.stage === 'big'));
+  const abandon = $derived(building !== null && building.stage === 1);
   const missing = $derived(growth.checks.filter((c) => c.blocker !== null).length);
   /** Nothing holds the tile back: only chance stands before its next step. */
   const ok = $derived(growth.status.length === 0 && missing === 0);

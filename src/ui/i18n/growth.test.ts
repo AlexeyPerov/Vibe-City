@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GROWTH_CHECKS, type Blocker, type BlockerCode, type GrowthCheck } from '../../core/sim/blockers.ts';
+import { GROWTH_CHECKS, type Blocker, type BlockerCode, type GrowthCheck, type GrowthStep } from '../../core/sim/blockers.ts';
 import { MAP_VIEWS } from '../../core/sim/maps.ts';
 import { OVERLAY_KINDS, overlayLegend } from '../../render/overlay-modes.ts';
 import { growthTexts, overlayTexts } from './growth.ts';
@@ -7,14 +7,14 @@ import { growthTexts, overlayTexts } from './growth.ts';
 const ALL: BlockerCode[] = [
   'no_zone', 'on_road', 'occupied', 'no_road_access', 'road_not_connected', 'zone_demand_negative', 'low_demand',
   'no_power', 'no_water', 'power_shortage', 'water_shortage', 'low_desirability', 'too_young', 'under_construction',
-  'abandoned', 'max_level', 'no_merge_partners', 'density_limit',
+  'abandoned', 'max_level', 'no_lot', 'too_steep', 'density_limit',
 ];
 
 describe('growth texts', () => {
   it('say every reason with its numbers', () => {
     const r = (b: Blocker, zone: 'R' | 'C' | 'I' | null = 'R'): string => growthTexts.reason(b, zone);
     expect(r({ code: 'low_desirability', value: 32, required: 40, stage: 2 })).toBe('Desirability 32 / 40 needed for stage 2');
-    expect(r({ code: 'low_desirability', value: 64.75, required: 65, stage: 'big' })).toBe('Desirability 64 / 65 needed for a 2×2 merge');
+    expect(r({ code: 'low_desirability', value: 64.75, required: 65, stage: 8 })).toBe('Desirability 64 / 65 needed for stage 8');
     expect(r({ code: 'too_young', value: 4, required: 6, daysLeft: 50, stage: 2 })).toBe('Too young for stage 2: ~2 months to go');
     expect(r({ code: 'too_young', value: 5, required: 6, daysLeft: 12, stage: 2 })).toBe('Too young for stage 2: 12 days to go');
     expect(r({ code: 'zone_demand_negative', value: -12, required: 0 }, 'C')).toBe('No demand for shops (-12)');
@@ -27,10 +27,13 @@ describe('growth texts', () => {
     expect(r({ code: 'under_construction', value: 1 })).toBe('Under construction: ready in 1 day');
     expect(r({ code: 'road_not_connected' })).toBe('The road nearby is not connected to the highway');
     expect(r({ code: 'density_limit', value: 1, required: 2, stage: 2 })).toBe('Low density: stage 2 needs medium or high density');
-    expect(r({ code: 'density_limit', value: 2, required: 3, stage: 3 })).toBe('Medium density: stage 3 needs high density');
-    expect(r({ code: 'density_limit', value: 2, required: 3, stage: 'big' })).toBe(
-      'Medium density: a 2×2 merge needs high density on all four lots',
+    expect(r({ code: 'density_limit', value: 2, required: 3, stage: 7 })).toBe('Medium density: stage 7 needs high density');
+    // P5-02: a lot of the stage's size, the slope of the lot (AP-43).
+    expect(r({ code: 'no_lot' })).toBe('No room for a lot: a building needs free tiles of its zone with a road along one side');
+    expect(r({ code: 'no_lot', stage: 4 })).toBe(
+      'No room to grow: stage 4 needs a larger lot — free tiles or lower buildings of its zone beside it, a road along the front',
     );
+    expect(r({ code: 'too_steep', value: 5, required: 5, stage: 6 })).toBe('Too steep: its lot rises 5 m, which allows stage 5 at most');
     for (const code of ALL) expect(r({ code, value: 1, required: 2, stage: 2 }, null).length).toBeGreaterThan(10);
     expect(growthTexts.drags([{ term: 'air', value: -21 }, { term: 'noise', value: -5 }])).toBe(
       'Pulled down by air pollution -21, highway noise -5',
@@ -39,7 +42,7 @@ describe('growth texts', () => {
   });
 
   it('say each line of the checklist: a met condition with its numbers, an unmet one with what is wrong (P2-D51)', () => {
-    const c = (check: GrowthCheck, step: 'lot' | 2 | 3 | 'big' = 2, zone: 'R' | 'C' | 'I' | null = 'R'): string => growthTexts.check(check, step, zone);
+    const c = (check: GrowthCheck, step: GrowthStep = 2, zone: 'R' | 'C' | 'I' | null = 'R'): string => growthTexts.check(check, step, zone);
     // The review's house: low density, no power plant.
     expect(growthTexts.needs(2)).toBe('Stage 2 needs all of these');
     expect(growthTexts.missing(2)).toBe('2 missing');
@@ -68,11 +71,18 @@ describe('growth texts', () => {
     expect(c({ code: 'demand', value: -45, required: -40, blocker: { code: 'zone_demand_negative', value: -45, required: -40 } }, 'lot', 'C')).toBe(
       'No demand for shops: -45 (needs above -40)',
     );
-    // A merge.
-    expect(growthTexts.needs('big')).toBe('A 2×2 merge needs all of these');
-    expect(c({ code: 'partners', blocker: { code: 'no_merge_partners', stage: 'big' } }, 'big')).toBe('No 2×2 square of four stage-3 neighbours yet');
-    expect(c({ code: 'density', value: 3, required: 3, blocker: null }, 'big')).toBe('High density: a 2×2 merge needs it on all four lots');
-    expect(c({ code: 'desirability', value: 59.75, required: 60, blocker: { code: 'low_desirability', value: 59.75, required: 60, stage: 'big' } }, 'big')).toBe(
+    // A larger stage (P5-02): its lot, its slope (AP-43), the density.
+    expect(growthTexts.needs(8)).toBe('Stage 8 needs all of these');
+    expect(c({ code: 'lot', blocker: null }, 4)).toBe('Room to grow on its lot');
+    expect(c({ code: 'lot', blocker: null }, 'lot')).toBe('Room for a lot by a road');
+    expect(c({ code: 'lot', blocker: { code: 'no_lot', stage: 4 } }, 4)).toBe('No room to grow: no larger lot of its zone around it at a road');
+    expect(c({ code: 'lot', blocker: { code: 'no_lot' } }, 'lot')).toBe('No room for a lot: too few free tiles of its zone at a road');
+    expect(c({ code: 'slope', value: 3, required: 8, blocker: null }, 8)).toBe('Lot level enough: it rises 3 m');
+    expect(c({ code: 'slope', value: 5, required: 5, blocker: { code: 'too_steep', value: 5, required: 5, stage: 6 } }, 6)).toBe(
+      'Too steep: its lot rises 5 m (stage 5 at most)',
+    );
+    expect(c({ code: 'density', value: 3, required: 3, blocker: null }, 8)).toBe('High density allows stage 8');
+    expect(c({ code: 'desirability', value: 59.75, required: 60, blocker: { code: 'low_desirability', value: 59.75, required: 60, stage: 8 } }, 8)).toBe(
       'Desirability 59 (needs 60)',
     );
     for (const code of GROWTH_CHECKS) expect(c({ code, value: 1, required: 2, blocker: null }, 3, null).length).toBeGreaterThan(4);
@@ -80,7 +90,7 @@ describe('growth texts', () => {
 
   it('the folded checklist of a tile with nothing unmet, and the Maps button of a short window (UX review Medium 7)', () => {
     expect(growthTexts.allMet(2, 6)).toBe('Stage 2: all 6 conditions met');
-    expect(growthTexts.allMet('big', 7)).toBe('A 2×2 merge: all 7 conditions met');
+    expect(growthTexts.allMet(8, 9)).toBe('Stage 8: all 9 conditions met');
     expect(growthTexts.allMet('lot', 4)).toBe('A building: all 4 conditions met');
     expect(overlayTexts.menuLabel(null)).toBe('Maps');
     expect(overlayTexts.menuLabel(overlayTexts.names.police)).toBe(`Maps: ${overlayTexts.names.police}`);

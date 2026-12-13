@@ -3,7 +3,7 @@
 // Kinds, footprints by class and the proto-2…proto-5 fields follow the core checks (state-check.ts).
 
 import { buildingIssue } from '../core/state-check.ts';
-import { isBuildingKind, isDeveloperType, MAX_FOOTPRINT_SIDE } from '../core/types.ts';
+import { isBuildingKind, isDeveloperType, MAX_FOOTPRINT_SIDE, MAX_STAGE } from '../core/types.ts';
 import type { Building } from '../core/world/buildings.ts';
 import type { World } from '../core/world/world.ts';
 import { corrupted } from './errors.ts';
@@ -55,8 +55,8 @@ function checkRecord(b: Record<string, unknown>, world: World, path: string): vo
   if (!isWhole(b.id, 1, 0x7fff_ffff)) throw corrupted(`${path}.id: bad id`);
   if (!isBuildingKind(b.kind)) throw corrupted(`${path}.kind: unknown kind`);
   if (!STATES.includes(b.state)) throw corrupted(`${path}.state: unknown state`);
-  // Stages 1–3 until P5-02 widens them to 1–8 with the lots (DECISIONS proto-5 P5-D09).
-  if (!isWhole(b.stage, 1, 3)) throw corrupted(`${path}.stage: must be 1..3`);
+  // Stages 1–8 (R, C; I 1–3, a farm 1 — the state check knows the zone), P5-02.
+  if (!isWhole(b.stage, 1, MAX_STAGE)) throw corrupted(`${path}.stage: must be 1..${MAX_STAGE}`);
   if (!isDeveloper(b.developer)) throw corrupted(`${path}.developer: unknown developer type`);
   if (!isWhole(b.w, 1, MAX_FOOTPRINT_SIDE) || !isWhole(b.h, 1, MAX_FOOTPRINT_SIDE)) {
     throw corrupted(`${path}: footprint must be 1..${MAX_FOOTPRINT_SIDE} tiles a side`);

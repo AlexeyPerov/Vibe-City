@@ -181,19 +181,15 @@ export const PROTO4_BALANCE = {
   /**
    * - `pumpStopsAbove`: a water pump or tower whose footprint has more water pollution stops — BALANCE §15, §17 P
    *   (D01 p. 169, 213: > 512).
-   * - `zones`: water pollution of R/C/I by stage 1 / 2 / 3 / merged 2×2 — AP-31, a first cut from the exemplar
-   *   examples (research 04 D05, WP / R: house 1 / 4, apartments 2 / 5, IM 10 / 17 on 53 jobs, a big I 34 / 25):
-   *   about 0.7 of the air strength of AP-12 and its radius × 1.3. P4-04 tunes it.
+   * - water pollution of R/C/I by stage — AP-31, a first cut from the exemplar examples (research 04 D05, WP / R:
+   *   house 1 / 4, apartments 2 / 5, IM 10 / 17 on 53 jobs, a big I 34 / 25): about 0.7 of the air strength of AP-12 and
+   *   its radius × 1.3; since P5-02 by stage 1–8 in `stageFigures.water` (balance-proto5.ts).
    * - `healthPer`: points of the health target per unit of water pollution on a home, positive part only — AP-32
    *   (as air, AP-12: SC4 subtracts the cell's pollution from HQ, the factor is unknown).
    */
   waterPollution: {
     pumpStopsAbove: 512,
-    zones: {
-      R: { 1: { strength: 1, edge: 0, radius: 4 }, 2: { strength: 1, edge: 0, radius: 4 }, 3: { strength: 2, edge: 0, radius: 5 }, big: { strength: 4, edge: 0, radius: 6 } },
-      C: { 1: { strength: 1, edge: 0, radius: 4 }, 2: { strength: 2, edge: 0, radius: 5 }, 3: { strength: 3, edge: 0, radius: 5 }, big: { strength: 5, edge: 0, radius: 6 } },
-      I: { 1: { strength: 1, edge: 0, radius: 6 }, 2: { strength: 3, edge: 0, radius: 9 }, 3: { strength: 6, edge: 0, radius: 12 }, big: { strength: 25, edge: 0, radius: 20 } },
-    } satisfies Record<'R' | 'C' | 'I', Record<1 | 2 | 3 | 'big', WaterSource>>,
+    // R/C/I by stage: `stageFigures.water` (balance-proto5.ts, P5-02), this AP-31 row spread over stages 1–8.
     healthPer: -0.1,
   },
 

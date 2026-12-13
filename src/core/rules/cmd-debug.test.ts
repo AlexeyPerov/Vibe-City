@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../config/balance.ts';
 import { placeableSpec } from '../config/civic.ts';
 import { hashState } from '../hash.ts';
-import { CIVIC_KINDS, UTILITY_KINDS, ZoneType } from '../types.ts';
+import { CIVIC_KINDS, MAX_FOOTPRINT_SIDE, UTILITY_KINDS, ZoneType } from '../types.ts';
 import { idx } from '../world/world.ts';
 import type { Command, CommandOf } from './commands.ts';
 import { debugSpawnSpec } from './cmd-debug.ts';
@@ -12,11 +12,20 @@ import { validateCommand } from './validate.ts';
 const spawn = (spec: Omit<CommandOf<'debugSpawnBuilding'>, 'type'>): Command => ({ type: 'debugSpawnBuilding', ...spec });
 
 describe('debugSpawnBuilding', () => {
-  it('fills defaults: 1×1 stage 1 active, a 2×2 zone building is stage 3, utilities take their catalog size', () => {
+  it('fills defaults: 1×1 stage 1 active, a lot of w × h (square without h) at stage 1, utilities take their catalog size', () => {
     expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'R', x: 1, y: 2 })).toEqual({
       kind: 'R', x: 1, y: 2, w: 1, h: 1, stage: 1, state: 'active', variant: null, developer: 'R2', facing: 0,
     });
-    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'C', x: 0, y: 0, w: 2 })).toMatchObject({ w: 2, h: 2, stage: 3 });
+    // P5-02: a zone building stands on a lot up to MAX_FOOTPRINT_SIDE at any stage of its zone; no 2×2 is stage 3 by itself.
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'C', x: 0, y: 0, w: 2 })).toMatchObject({ w: 2, h: 2, stage: 1 });
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'R', x: 0, y: 0, w: 4, h: 4, stage: 8 })).toMatchObject({ w: 4, h: 4, stage: 8 });
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'I', x: 0, y: 0, w: 1, h: 3 })).toMatchObject({ w: 1, h: 3, stage: 1 });
+    expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind: 'I', x: 0, y: 0, w: MAX_FOOTPRINT_SIDE, developer: 'IA' })).toMatchObject({
+      w: MAX_FOOTPRINT_SIDE,
+      h: MAX_FOOTPRINT_SIDE,
+      stage: 1,
+      developer: 'IA',
+    });
     for (const kind of UTILITY_KINDS) {
       const { w, h } = placeableSpec(kind);
       expect(debugSpawnSpec({ type: 'debugSpawnBuilding', kind, x: 0, y: 0 }), kind).toMatchObject({ w, h, stage: 1 });
@@ -52,9 +61,12 @@ describe('debugSpawnBuilding', () => {
     const bad: Command[] = [
       spawn({ kind: 'X' as 'R', x: 1, y: 1 }),
       spawn({ kind: 'R', x: 1.5, y: 1 }),
-      spawn({ kind: 'R', x: 1, y: 1, w: 3 }),
-      spawn({ kind: 'R', x: 1, y: 1, w: 2, stage: 2 }),
-      spawn({ kind: 'R', x: 1, y: 1, stage: 4 as 3 }),
+      spawn({ kind: 'R', x: 1, y: 1, w: MAX_FOOTPRINT_SIDE + 1 }),
+      spawn({ kind: 'R', x: 1, y: 1, w: 1, h: 0 }),
+      spawn({ kind: 'R', x: 1, y: 1, w: 1.5 }),
+      spawn({ kind: 'R', x: 1, y: 1, stage: (BALANCE.stages.max.R + 1) as 8 }),
+      spawn({ kind: 'I', x: 1, y: 1, stage: (BALANCE.stages.max.I + 1) as 8 }),
+      spawn({ kind: 'I', x: 1, y: 1, w: 4, stage: 2, developer: 'IA' }),
       spawn({ kind: 'water_pump', x: 1, y: 1, w: 2 }),
       spawn({ kind: 'coal_plant', x: 1, y: 1, w: 2 }),
       spawn({ kind: 'coal_plant', x: 1, y: 1, stage: 2 }),
@@ -75,8 +87,8 @@ describe('debugSpawnBuilding', () => {
     const { world } = state;
     world.tree[idx(world, 11, 11)] = 2;
     const before = snapshotBase(state);
-    const preview = validateCommand(state, spawn({ kind: 'C', x: 10, y: 10, w: 2, state: 'construction' }));
-    const { result, ctx, spent } = run(state, spawn({ kind: 'C', x: 10, y: 10, w: 2, state: 'construction' }));
+    const preview = validateCommand(state, spawn({ kind: 'C', x: 10, y: 10, w: 2, stage: 3, state: 'construction' }));
+    const { result, ctx, spent } = run(state, spawn({ kind: 'C', x: 10, y: 10, w: 2, stage: 3, state: 'construction' }));
     const footprint = [idx(world, 10, 10), idx(world, 11, 10), idx(world, 10, 11), idx(world, 11, 11)];
     expect(result).toEqual({ ok: true, cost: 0, affected: footprint, issues: [] });
     expect(preview).toEqual(result);
@@ -84,7 +96,8 @@ describe('debugSpawnBuilding', () => {
     expect(changedTiles(before, state)).toEqual(footprint);
     const b = state.buildings.at(-1)!;
     expect(b).toMatchObject({ kind: 'C', x: 10, y: 10, w: 2, h: 2, stage: 3, state: 'construction' });
-    expect(b.readyAt).toBe(state.tick + BALANCE.buildings.mergeConstructionDays);
+    // A site larger than a tile takes the rebuild time (P5-02: `zoneStages.rebuildDays`, was the merge's).
+    expect(b.readyAt).toBe(state.tick + BALANCE.zoneStages.rebuildDays);
     expect(b.variant).toBeGreaterThanOrEqual(0);
     expect(b.variant).toBeLessThan(BALANCE.buildings.variants);
     for (const i of footprint) {

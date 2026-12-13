@@ -4,14 +4,21 @@
 // The camera looks from +X/-Z (game iso view), so screen-right is the world (1, 0, 1) diagonal and
 // "into the screen" is (-1, 0, 1). Zones are groups side by side along screen-right; stages are
 // bands stacked into the screen, tallest at the back, so no band hides the one in front of it.
+//
+// Growing buildings (P5-02): R and C stages 1–8, I 1–3 and farms, each row cycling through the lot sizes its stage
+// takes in the simulation (`BALANCE.zoneStages.lots`, width along the front × depth), shown unturned (front to −Z).
 
+import { BALANCE } from '../core/config/balance.ts';
 import { placeableSpec, type KindRole } from '../core/config/civic.ts';
+import { MAX_STAGE, type BuildingStage } from '../core/types.ts';
 import { meshBounds, type MeshData } from '../procgen/mesh-data.ts';
 import {
   CIVIC_KINDS,
+  farmKey,
   generateBuilding,
   heightLimit,
   placedKey,
+  TOP_STAGE,
   triangleBudget,
   UTILITY_KINDS,
   zoneKey,
@@ -21,7 +28,6 @@ import {
   type PlaceableKind,
   type UtilityKind,
   type ZoneKind,
-  type ZoneTier,
 } from '../procgen/buildings/index.ts';
 
 /**
@@ -30,16 +36,17 @@ import {
  * section (states-layout.ts, P3-12: markers and the strike, the blackout, smoke, run-down parks); stage and
  * state do not apply there. `utility` shows the power and water buildings, `civic` the police, fire, school
  * and health buildings, `parks` the eight parks — one row per kind at its catalog footprint (stage
- * does not apply; placed buildings are never abandoned).
+ * does not apply; placed buildings are never abandoned). `I` shows industry and farms.
  */
 export type ZoneFilter = 'all' | ZoneKind | 'utility' | 'civic' | 'parks' | 'decor' | 'waste' | 'states' | 'networks';
-export type TierFilter = 'all' | ZoneTier;
+/** One growth stage (R and C 1–8, I 1–3; farms show with stage 1) or all of them. */
+export type StageFilter = 'all' | BuildingStage;
 /** `neglected`: the parks run down (parks funding below 60 %, P3-12); every other section shows them active. */
 export type StateFilter = 'all' | BuildingState | 'neglected';
 
 export interface GalleryOptions {
   zone: ZoneFilter;
-  tier: TierFilter;
+  stage: StageFilter;
   state: StateFilter;
   /** Added to every variant number, to browse more seeds. */
   offset: number;
@@ -76,9 +83,15 @@ export interface GalleryLayout {
   captions: Caption[];
 }
 
-export const DEFAULT_OPTIONS: GalleryOptions = { zone: 'all', tier: 'all', state: 'active', offset: 0, perRow: 6 };
+export const DEFAULT_OPTIONS: GalleryOptions = { zone: 'all', stage: 'all', state: 'active', offset: 0, perRow: 6 };
 
 const ZONE_NAMES: Record<ZoneKind, string> = { R: 'Residential', C: 'Commercial', I: 'Industrial' };
+
+/** Lot sizes `[width along the front, depth]` a row of `zone` at `stage` cycles through (the simulation's own). */
+export function galleryLots(zone: ZoneKind | 'farm', stage: number): readonly (readonly [number, number])[] {
+  if (zone === 'farm') return BALANCE.zoneStages.lots.farm;
+  return BALANCE.zoneStages.lots[zone][stage - 1] ?? [[1, 1]];
+}
 /** Display names of the placed kinds (proto-3 catalog, GAME_DESIGN §2). */
 export const PLACED_NAMES: Record<PlaceableKind, string> = {
   police_post: 'Police post',
@@ -119,14 +132,13 @@ export function civicKindsOf(section: 'civic' | 'parks' | 'waste'): CivicKind[] 
   return CIVIC_KINDS.filter((k) => roles.includes(placeableSpec(k).role));
 }
 
-/** Utilities in the overview, one per stage band: the small ones in front, the coal plant with the 2×2 buildings. */
-const OVERVIEW_UTILITIES: readonly (readonly [UtilityKind, ZoneTier])[] = [
+/** Utilities in the overview, one per stage band: the small ones in front, the coal plant with the towers of stage 7. */
+const OVERVIEW_UTILITIES: readonly (readonly [UtilityKind, BuildingStage])[] = [
   ['water_pump', 1],
   ['water_tower', 2],
   ['wind_turbine', 3],
-  ['coal_plant', 'large'],
+  ['coal_plant', 7],
 ];
-const TIER_NAMES: Record<string, string> = { 1: 'Stage 1', 2: 'Stage 2', 3: 'Stage 3', large: '2×2' };
 const STATES: readonly BuildingState[] = ['active', 'construction', 'abandoned'];
 const ITEM_GAP = 0.3;
 const GROUP_GAP = 1.6;
@@ -139,7 +151,17 @@ interface RowSpec {
   groupLabel: string;
   band: string;
   bandLabel: string;
-  make: (variant: number) => BuildingKey;
+  /** The key of the row's `index`-th item (a growing building's row cycles through its lot sizes). */
+  make: (variant: number, index: number) => BuildingKey;
+}
+
+/** The key of a growing building's row: the `index`-th lot size of its stage, in turn. */
+function lotKey(zone: ZoneKind | 'farm', stage: number, state: BuildingState): (variant: number, index: number) => BuildingKey {
+  const lots = galleryLots(zone, stage);
+  return (v, i) => {
+    const lot = lots[i % lots.length]!;
+    return zone === 'farm' ? farmKey(v, state, lot) : zoneKey(zone, stage, v, state, lot);
+  };
 }
 
 function stateSuffix(states: readonly BuildingState[], state: BuildingState): string {
@@ -151,25 +173,31 @@ function rowSpecs(o: GalleryOptions): RowSpec[] {
   const states = o.state === 'all' ? STATES : [o.state === 'neglected' ? 'active' : o.state];
   const specs: RowSpec[] = [];
   const zones: ZoneKind[] = o.zone === 'R' || o.zone === 'C' || o.zone === 'I' ? [o.zone] : o.zone === 'all' ? ['R', 'C', 'I'] : [];
-  const tiers: ZoneTier[] = o.tier === 'all' ? [1, 2, 3, 'large'] : [o.tier];
-  // One stage in one state: zones become rows (R above C above I) for a side-by-side comparison.
-  const zonesAsRows = tiers.length === 1 && states.length === 1;
-  for (const zone of zones) {
-    for (const tier of tiers) {
+  const stages: number[] = o.stage === 'all' ? Array.from({ length: MAX_STAGE }, (_, i) => i + 1) : [o.stage];
+  // One stage in one state: zones become rows (R above C above I, then farms) for a side-by-side comparison.
+  const zonesAsRows = stages.length === 1 && states.length === 1;
+  const rows: (ZoneKind | 'farm')[] = [...zones, ...(zones.includes('I') ? (['farm'] as const) : [])];
+  for (const zone of rows) {
+    const name = zone === 'farm' ? 'Farms' : ZONE_NAMES[zone];
+    for (const stage of stages) {
+      // Farms have no stages: they show once, with stage 1.
+      if (zone === 'farm' ? stage !== 1 : stage > TOP_STAGE[zone]) continue;
       for (const state of states) {
-        const bandLabel = `${TIER_NAMES[tier]}${stateSuffix(states, state)}`;
+        const what = zone === 'farm' ? 'Farm' : `Stage ${stage}`;
+        const bandLabel = `${what}${stateSuffix(states, state)}`;
+        const make = lotKey(zone, stage, state);
         specs.push(
           zonesAsRows
-            ? { group: 'zones', groupLabel: '', band: zone, bandLabel: `${ZONE_NAMES[zone]} · ${bandLabel}`, make: (v) => zoneKey(zone, tier, v, state) }
-            : { group: zone, groupLabel: ZONE_NAMES[zone], band: `${tier}|${state}`, bandLabel, make: (v) => zoneKey(zone, tier, v, state) },
+            ? { group: 'zones', groupLabel: '', band: zone, bandLabel: `${name} · ${bandLabel}`, make }
+            : { group: zone, groupLabel: name, band: `${zone === 'farm' ? 'farm' : stage}|${state}`, bandLabel, make },
         );
       }
     }
   }
   // Power and water buildings: a few join the overview (one per stage band) or all show on their own.
   const alone = o.zone === 'utility';
-  if (alone || (o.zone === 'all' && o.tier === 'all')) {
-    const kinds: readonly (readonly [UtilityKind, ZoneTier | null])[] = alone ? UTILITY_KINDS.map((k) => [k, null] as const) : OVERVIEW_UTILITIES;
+  if (alone || (o.zone === 'all' && o.stage === 'all')) {
+    const kinds: readonly (readonly [UtilityKind, BuildingStage | null])[] = alone ? UTILITY_KINDS.map((k) => [k, null] as const) : OVERVIEW_UTILITIES;
     for (const [kind, tier] of kinds) {
       for (const state of states) {
         specs.push({
@@ -210,17 +238,27 @@ interface BuiltRow {
   keys: BuildingKey[];
   meshes: MeshData[];
   height: number;
-  /** Footprint along the row (X) and across it (Z). */
-  w: number;
+  /** Where each item starts along the row, from the row's start: each steps by its own largest side. */
+  offsets: number[];
+  /** Length of the row along the diagonal. */
+  length: number;
+  /** Largest side of any item. */
   size: number;
 }
 
 export function layoutGallery(o: GalleryOptions): GalleryLayout {
   const built: BuiltRow[] = rowSpecs(o).map((spec) => {
-    const keys = Array.from({ length: o.perRow }, (_, i) => spec.make(o.offset + i));
+    const keys = Array.from({ length: o.perRow }, (_, i) => spec.make(o.offset + i, i));
     const meshes = keys.map(generateBuilding);
     const height = Math.max(0, ...meshes.map((m) => meshBounds(m).max[1]));
-    return { spec, keys, meshes, height, w: keys[0]!.w, size: Math.max(keys[0]!.w, keys[0]!.h) };
+    // Items step along the screen-right diagonal by their largest side, so oblong lots never touch.
+    const offsets: number[] = [];
+    let at = 0;
+    for (const k of keys) {
+      offsets.push(at);
+      at += Math.max(k.w, k.h) + ITEM_GAP;
+    }
+    return { spec, keys, meshes, height, offsets, length: at - ITEM_GAP, size: Math.max(...keys.map((k) => Math.max(k.w, k.h))) };
   });
 
   // Groups side by side, in order of first appearance.
@@ -229,8 +267,7 @@ export function layoutGallery(o: GalleryOptions): GalleryLayout {
   const groupWidth = new Map<string, number>();
   let cursor = 0;
   for (const g of groups) {
-    const width = Math.max(...built.filter((r) => r.spec.group === g).map((r) => o.perRow * (r.size + ITEM_GAP) - ITEM_GAP));
-    // Rows step along the screen-right diagonal by the largest side, so oblong footprints never touch.
+    const width = Math.max(...built.filter((r) => r.spec.group === g).map((r) => r.length));
     groupStart.set(g, cursor);
     groupWidth.set(g, width);
     cursor += width + GROUP_GAP;
@@ -255,10 +292,8 @@ export function layoutGallery(o: GalleryOptions): GalleryLayout {
   const rows: GalleryRow[] = built.map((r) => {
     const dd = depth.get(r.spec.band)!;
     const start = groupStart.get(r.spec.group)!;
-    const pitch = r.size + ITEM_GAP;
-    const items = r.keys.map((key, c) => ({ key, mesh: r.meshes[c]!, x: start + c * pitch - dd, z: start + c * pitch + dd }));
-    const first = r.keys[0]!;
-    return { items, budget: triangleBudget(first), heightLimit: heightLimit(first), height: r.height };
+    const items = r.keys.map((key, c) => ({ key, mesh: r.meshes[c]!, x: start + r.offsets[c]! - dd, z: start + r.offsets[c]! + dd }));
+    return { items, budget: Math.max(...r.keys.map(triangleBudget)), heightLimit: Math.max(...r.keys.map(heightLimit)), height: r.height };
   });
 
   const single = groups.length === 1;
@@ -268,7 +303,7 @@ export function layoutGallery(o: GalleryOptions): GalleryLayout {
     const first = band.rows.reduce((a, b) => (groupStart.get(a.spec.group)! <= groupStart.get(b.spec.group)! ? a : b));
     const start = groupStart.get(first.spec.group)!;
     const text = single && first.spec.groupLabel ? `${first.spec.groupLabel} · ${first.spec.bandLabel}` : first.spec.bandLabel;
-    const budget = triangleBudget(first.keys[0]!);
+    const budget = Math.max(...first.keys.map(triangleBudget));
     captions.push({ kind: 'band', text, detail: `≤${budget}▲`, x: start - dd - 0.35, z: start + dd - 0.35 });
   }
   if (!single) {
@@ -305,7 +340,7 @@ export function layoutBounds(layout: GalleryLayout): { min: [number, number, num
   return { min, max };
 }
 
-/** Options from a query string such as `?zone=R&tier=2&state=abandoned&offset=12`. */
+/** Options from a query string such as `?zone=R&stage=5&state=abandoned&offset=12`. */
 export function parseOptions(search: string): GalleryOptions {
   const p = new URLSearchParams(search);
   const o: GalleryOptions = { ...DEFAULT_OPTIONS };
@@ -316,9 +351,9 @@ export function parseOptions(search: string): GalleryOptions {
   ) {
     o.zone = zone;
   }
-  const tier = p.get('tier');
-  if (tier === 'all' || tier === 'large') o.tier = tier;
-  else if (tier === '1' || tier === '2' || tier === '3') o.tier = Number(tier) as 1 | 2 | 3;
+  const stage = p.get('stage');
+  if (stage === 'all') o.stage = stage;
+  else if (stage !== null && /^[1-8]$/.test(stage)) o.stage = Number(stage) as BuildingStage;
   const state = p.get('state');
   if (state === 'all' || state === 'active' || state === 'construction' || state === 'abandoned' || state === 'neglected') o.state = state;
   const offset = Number(p.get('offset'));
@@ -329,6 +364,6 @@ export function parseOptions(search: string): GalleryOptions {
 }
 
 export function formatOptions(o: GalleryOptions): string {
-  const p = new URLSearchParams({ zone: o.zone, tier: String(o.tier), state: o.state, offset: String(o.offset), perRow: String(o.perRow) });
+  const p = new URLSearchParams({ zone: o.zone, stage: String(o.stage), state: o.state, offset: String(o.offset), perRow: String(o.perRow) });
   return `?${p.toString()}`;
 }

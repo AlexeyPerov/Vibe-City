@@ -7,8 +7,8 @@ import { BALANCE } from '../config/balance.ts';
 import { openLedger } from '../contracts.ts';
 import type { MonthReport, CityStats, ExpenseItem, GameState, PerZone } from '../state.ts';
 import { emptyStageCounts, perZone } from '../state.ts';
-import { isZoneKey, RoadType, ZONE_KEYS, type StageKey, type ZoneKey } from '../types.ts';
-import { stageKeyOf } from '../world/buildings.ts';
+import { isZoneKey, RoadType, ZONE_KEYS, type ZoneKey } from '../types.ts';
+import { capacityOf, stageIncomeFactor } from './stages.ts';
 import type { World } from '../world/world.ts';
 import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { ApplyContext } from '../rules/registry.ts';
@@ -25,10 +25,8 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/** Residents (R) or jobs (C, I) of a finished building of this zone and stage. */
-export function capacityOf(zone: ZoneKey, stage: StageKey): number {
-  return BALANCE.buildings.capacity[zone][stage];
-}
+/** Residents (R) or jobs (C, I) of a finished building: its stage and lot (`stages.ts`, P5-02, AP-47). */
+export { capacityOf };
 
 /**
  * P, Jc, Ji, W, employment and buildings by stage from the `active` R/C/I buildings (construction
@@ -37,12 +35,15 @@ export function capacityOf(zone: ZoneKey, stage: StageKey): number {
  */
 export function computeStats(state: GameState): CityStats {
   const count = perZone(() => 0);
-  const buildingsByLevel = perZone(emptyStageCounts);
+  const buildingsByStage = perZone(emptyStageCounts);
+  const taxUnits = perZone(() => 0);
   for (const b of state.buildings) {
     if (b.state !== 'active' || !isZoneKey(b.kind)) continue;
-    const stage = stageKeyOf(b);
-    count[b.kind] += capacityOf(b.kind, stage);
-    buildingsByLevel[b.kind][stage] += 1;
+    const units = capacityOf(b);
+    count[b.kind] += units;
+    taxUnits[b.kind] += units * stageIncomeFactor(b);
+    const k = b.stage - 1;
+    buildingsByStage[b.kind][k] = (buildingsByStage[b.kind][k] ?? 0) + 1;
   }
   const population = count.R;
   const jobs = count.C + count.I;
@@ -57,7 +58,8 @@ export function computeStats(state: GameState): CityStats {
     employed,
     unemployment: (workforce - employed) / Math.max(workforce, 1),
     jobFill: employed / Math.max(jobs, 1),
-    buildingsByLevel,
+    buildingsByStage,
+    taxUnits,
     powerSupply,
     powerDemand,
     waterSupply,

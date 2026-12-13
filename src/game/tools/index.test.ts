@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BALANCE } from '../../core/config/balance.ts';
 import { placeableSpec } from '../../core/config/civic.ts';
 import { blankGame, HIGHWAY_ROW, stampBuilding } from '../../core/rules/test-helpers.ts';
-import { DensityCode, RoadType, ZoneType, type TileRect } from '../../core/types.ts';
+import { capacityOf, maxStageOf } from '../../core/sim/stages.ts';
+import { DensityCode, RoadType, ZoneType, type BuildingStage, type TileRect } from '../../core/types.ts';
 import { createEmitter, type InputEvents, type TilePointerEvent } from '../input-events.ts';
 import { GameSession } from '../session.ts';
 import { openMonthNet, openMonthView } from '../ui-management.ts';
@@ -532,7 +533,9 @@ describe('ToolController', () => {
   it('the density brush paints the chosen density over a built lot; its preview names the change', () => {
     const t = setup();
     t.session.dispatch({ type: 'zone', zone: 'R', rect: { x: 2, y: 8, w: 3, h: 1 }, density: 'high' });
-    stampBuilding(t.session.state, { x: 3, y: 8, stage: 3 });
+    // Just above what low density allows (P5-02: R low 1–3).
+    const stage = (maxStageOf('R', 'low') + 1) as BuildingStage;
+    stampBuilding(t.session.state, { x: 3, y: 8, stage });
     t.tools.select('density');
     t.dragTo(2, 8, 4, 8);
     t.frame();
@@ -543,7 +546,7 @@ describe('ToolController', () => {
     t.emit('tileUp', pointer(4, 8));
     expect(before - t.session.state.economy.funds).toBe(p.result.cost);
     expect(t.session.state.world.density[at(3, 8)]).toBe(DensityCode.low);
-    expect(t.session.state.buildings.at(-1)).toMatchObject({ x: 3, y: 8, stage: 3 });
+    expect(t.session.state.buildings.at(-1)).toMatchObject({ x: 3, y: 8, stage });
   });
 
   it('dispose unbinds keys and clears the view', () => {
@@ -576,7 +579,7 @@ describe('ToolController memo of the moment (P2-D55)', () => {
     const t = town();
     const first = effectAt(t, 14, 9);
     // Police has no places (P3-05): the homes whose crime its field would cut.
-    expect(first).toMatchObject({ type: 'police', gain: { homes: 6, residents: 6 * BALANCE.buildings.capacity.R[1] } });
+    expect(first).toMatchObject({ type: 'police', gain: { homes: 6, residents: 6 * capacityOf({ kind: 'R', stage: 1, w: 1, h: 1 }) } });
     effectAt(t, 20, 9);
     expect(effectAt(t, 14, 9)).toBe(first); // the same object: kept
     t.session.dispatch({ type: 'buildRoad', path: [{ x: 0, y: 12 }] });

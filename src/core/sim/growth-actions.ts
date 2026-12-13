@@ -1,17 +1,18 @@
-// State transitions of zone buildings (GAME_DESIGN §6.3–6.4). Each one changes the building table,
+// State transitions of zone buildings (GAME_DESIGN §6.3–6.4; proto-5 §3, §4). Each one changes the building table,
 // marks the footprint on the `buildings` channel, lists the id in `WorldChange` and emits one growth
 // event; the caller has already decided (rules and chance). Only `drawVariant` touches the RNG.
 // Proto-2 carries the social indicators and the waste backlog over (P2-D19, P2-D20): an upgrade brings
-// neutral newcomers (`grownIndicators`), a downgrade or abandonment keeps the values, a merge takes the
-// residents-weighted mean and sums the backlogs, clearing leaves the backlog on the street. Nothing is
-// created: no mass, no indicator above what the parts had or neutral newcomers bring.
+// neutral newcomers (`grownIndicators`), a downgrade or abandonment keeps the values, a rebuild onto a larger lot
+// (P5-02, it replaced the 2×2 merge) takes the residents-weighted mean of what it replaces and sums the backlogs,
+// clearing leaves the backlog on the street. Nothing is created: no mass, no indicator above what the parts had or
+// neutral newcomers bring.
 
 import { BALANCE } from '../config/balance.ts';
 import type { BuildingRef, GrowthEvent } from '../events.ts';
 import { nextInt } from '../rng.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
-import type { BuildingLevel, TileIndex, ZoneKey } from '../types.ts';
+import type { BuildingStage, Developer, ZoneKey } from '../types.ts';
 import { addBuilding, footprintTiles, removeBuilding, type Building } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
 import { capacityOf } from './economy.ts';
@@ -19,6 +20,7 @@ import { emitNotification } from './notifications.ts';
 import { grownIndicators, mergedIndicators } from './social.ts';
 import { mergedWaste, releaseBacklog } from './waste.ts';
 import type { ZoneBuilding } from './growth-rules.ts';
+import type { GrowthLot, Lot } from './lots.ts';
 import { consumptionFactor, consumptionOf, reserveCapacity } from './utilities.ts';
 
 const B = BALANCE.buildings;
@@ -51,35 +53,43 @@ function reserveConsumption(state: GameState, b: Building): void {
   }
 }
 
-/**
- * A stage-1 construction site on the empty lot `i` (ready in `constructionDays`); a tree on the lot goes.
- * The first building of each zone is announced once (`first_building`).
- */
-export function spawnBuilding(state: GameState, ctx: ApplyContext, i: TileIndex, zone: ZoneKey): ZoneBuilding {
+/** Takes the trees off the tiles of `lot` (the building's own lot slab covers them). */
+function clearTrees(state: GameState, ctx: ApplyContext, lot: Pick<Building, 'x' | 'y' | 'w' | 'h'>): void {
   const { world } = state;
-  const x = i % world.width;
-  const y = Math.floor(i / world.width);
+  for (const i of footprintTiles(world, lot)) {
+    if (world.tree[i] === 0) continue;
+    world.tree[i] = 0;
+    markTileDirty(ctx.changes.dirty, world, 'decor', i);
+  }
+}
+
+/**
+ * A stage-1 construction site on `lot` (P5-02: a lot of the stage's sizes facing the road; ready in
+ * `constructionDays`) of `developer` — the bridge type of its zone, or a farm (IA) on I low density; trees on the lot
+ * go. The first building of each zone is announced once (`first_building`).
+ */
+export function spawnBuilding(state: GameState, ctx: ApplyContext, lot: Lot, zone: ZoneKey, developer: Developer): ZoneBuilding {
+  const { world } = state;
   const b = addBuilding(state, {
     kind: zone,
-    x,
-    y,
-    w: 1,
-    h: 1,
+    x: lot.x,
+    y: lot.y,
+    w: lot.w,
+    h: lot.h,
     stage: 1,
+    developer,
+    facing: lot.facing,
     variant: drawVariant(state),
     state: 'construction',
     readyAt: state.tick + B.constructionDays,
     bornAt: state.tick,
     troubleMonths: 0,
   }) as ZoneBuilding;
-  if (world.tree[i] !== 0) {
-    world.tree[i] = 0;
-    markTileDirty(ctx.changes.dirty, world, 'decor', i);
-  }
+  clearTrees(state, ctx, lot);
   markFootprint(state, ctx, b);
   ctx.changes.buildingsAdded.push(b.id);
   ctx.events.push({ kind: 'buildingSpawned', building: buildingRef(b) });
-  emitNotification(state, ctx, 'first_building', { zone }, { scope: zone, tile: i });
+  emitNotification(state, ctx, 'first_building', { zone }, { scope: zone, tile: lot.y * world.width + lot.x });
   return b;
 }
 
@@ -90,17 +100,17 @@ export function completeConstruction(state: GameState, ctx: ApplyContext, b: Zon
   touch(state, ctx, b, { kind: 'buildingCompleted', building: buildingRef(b) });
 }
 
-/** One stage up at once, with a new look; the extra consumption is reserved for the rest of the month. */
+/** One stage up at once on its own lot, with a new look; the extra consumption is reserved for the rest of the month. */
 export function upgradeBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
   const from = b.stage;
-  const next = (from + 1) as BuildingLevel;
+  const next = (from + 1) as BuildingStage;
   for (const r of ['power', 'water'] as const) {
     const factor = consumptionFactor(state, r);
     const extra = consumptionOf({ ...b, stage: next }, r, factor) - consumptionOf(b, r, factor);
     if (extra > 0) reserveCapacity(state, r, extra, b);
   }
   if (b.kind === 'R') {
-    Object.assign(b, grownIndicators(b, capacityOf('R', from), capacityOf('R', next)));
+    Object.assign(b, grownIndicators(b, capacityOf(b), capacityOf({ ...b, stage: next })));
   }
   b.stage = next;
   b.variant = drawVariant(state);
@@ -110,7 +120,7 @@ export function upgradeBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuil
 /** One stage down after `troubleMonthsLimit` months without the requirements; the look is kept. */
 export function downgradeBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
   const from = b.stage;
-  b.stage = (from - 1) as BuildingLevel;
+  b.stage = (from - 1) as BuildingStage;
   b.troubleMonths = 0;
   touch(state, ctx, b, { kind: 'buildingDowngraded', building: buildingRef(b), from });
 }
@@ -162,43 +172,53 @@ export function clearBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuildi
 }
 
 /**
- * Replaces four stage-3 buildings (the square with top-left `x`, `y`) with one 2×2 construction site
- * of `mergeConstructionDays`. The extra consumption of the finished 2×2 is reserved for this month.
- * The parts' waste backlogs move to the 2×2 (`mergedWaste`, P2-05): no mass created or lost; its
- * education and health are the residents-weighted mean of the parts (`mergedIndicators`).
+ * The building moves one stage up onto the larger `plan.lot` (P5-02, DECISIONS P5-D08): it and the buildings the lot
+ * absorbs (`plan.absorbed`: its zone, below the new stage — their demolition is free and immediate) give way to one
+ * construction site of the new stage (`zoneStages.rebuildDays`) of the same developer, facing the lot's road, as old as
+ * the building it replaces (`bornAt`). The extra consumption of the finished building is reserved for this month. Waste
+ * backlogs move over (`mergedWaste`: no mass created or lost); education and health are the residents-weighted mean
+ * (`mergedIndicators`).
  */
-export function mergeBuildings(
+export function rebuildBuilding(
   state: GameState,
   ctx: ApplyContext,
-  parts: readonly ZoneBuilding[],
-  x: number,
-  y: number,
+  b: ZoneBuilding,
+  plan: GrowthLot,
   extra: Readonly<Record<'power' | 'water', number>>,
 ): ZoneBuilding {
-  const kind = parts[0]?.kind;
-  if (!kind || parts.length !== 4) throw new Error('mergeBuildings: needs four buildings of one zone');
-  for (const r of ['power', 'water'] as const) if (extra[r] > 0) reserveCapacity(state, r, extra[r], { x, y });
+  const { lot } = plan;
+  const parts: ZoneBuilding[] = [b];
+  for (const id of plan.absorbed) {
+    const o = state.buildingIndex.get(id);
+    if (!o || o.kind !== b.kind) throw new Error(`rebuildBuilding: building ${id} is not a ${b.kind} to absorb`);
+    parts.push(o as ZoneBuilding);
+  }
+  for (const r of ['power', 'water'] as const) if (extra[r] > 0) reserveCapacity(state, r, extra[r], lot);
   for (const p of parts) {
     removeBuilding(state, p.id);
+    markFootprint(state, ctx, p);
     ctx.changes.buildingsRemoved.push(p.id);
   }
-  const b = addBuilding(state, {
-    kind,
-    x,
-    y,
-    w: 2,
-    h: 2,
-    stage: 3,
+  const rebuilt = addBuilding(state, {
+    kind: b.kind,
+    x: lot.x,
+    y: lot.y,
+    w: lot.w,
+    h: lot.h,
+    stage: (b.stage + 1) as BuildingStage,
+    developer: b.developer,
+    facing: lot.facing,
     variant: drawVariant(state),
     state: 'construction',
-    readyAt: state.tick + B.mergeConstructionDays,
-    bornAt: state.tick,
+    readyAt: state.tick + BALANCE.zoneStages.rebuildDays,
+    bornAt: b.bornAt,
     troubleMonths: 0,
     ...mergedWaste(parts),
     ...mergedIndicators(parts),
   }) as ZoneBuilding;
-  markFootprint(state, ctx, b);
-  ctx.changes.buildingsAdded.push(b.id);
-  ctx.events.push({ kind: 'buildingMerged', building: buildingRef(b), merged: parts.map((p) => p.id) });
-  return b;
+  clearTrees(state, ctx, lot);
+  markFootprint(state, ctx, rebuilt);
+  ctx.changes.buildingsAdded.push(rebuilt.id);
+  ctx.events.push({ kind: 'buildingRebuilt', building: buildingRef(rebuilt), from: b.stage, replaced: parts.map((p) => p.id) });
+  return rebuilt;
 }

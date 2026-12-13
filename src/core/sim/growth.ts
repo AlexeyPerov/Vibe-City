@@ -1,7 +1,8 @@
-// Growth of zone buildings (GAME_DESIGN §6, D-07, D-36). Every day the system finishes the
+// Growth of zone buildings (GAME_DESIGN §6, D-07, D-36; proto-5 §3, §4). Every day the system finishes the
 // construction that is due and evaluates one slice of the map's growth order (D-29), so every tile is
-// evaluated once a month: empty lots may get a building, buildings keep, gain or lose a stage, stage 3
-// may merge into a 2×2, buildings decline when their zone is not wanted, abandoned ones get cleared.
+// evaluated once a month: empty tiles may get a building on a lot around them (`lots.ts`), buildings keep, gain or
+// lose a stage — growing in place or onto a larger lot that absorbs lower neighbours (P5-02; the 2×2 merge is
+// gone) —, buildings decline when their zone is not wanted, abandoned ones get cleared.
 // Rules live in growth-rules.ts (shared with the T15 inspector), transitions in growth-actions.ts.
 // Random decisions are single `nextFloat(state.rng)` draws, made only once every rule allows the step.
 
@@ -9,7 +10,7 @@ import { BALANCE } from '../config/balance.ts';
 import { nextFloat } from '../rng.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
-import { zoneKeyOf, type TileIndex } from '../types.ts';
+import { zoneKeyOf, type BuildingStage, type TileIndex } from '../types.ts';
 import { growthOrder, growthSlice } from '../world/mapgen.ts';
 import { completeCivicConstruction } from './civic-sites.ts';
 import { refreshParkEffect } from './fields.ts';
@@ -18,24 +19,28 @@ import {
   clearBuilding,
   completeConstruction,
   downgradeBuilding,
+  rebuildBuilding,
   spawnBuilding,
   upgradeBuilding,
 } from './growth-actions.ts';
-import { tryMerge } from './growth-merge.ts';
 import {
   abandonChance,
-  canSpawn,
-  canUpgrade,
   checkRequirements,
   clearChance,
+  extraConsumption,
   isZoneBuilding,
+  planSpawn,
+  planUpgrade,
   spawnChance,
+  spawnDeveloper,
   troubleLimit,
   upgradeChance,
   waitingOnlyFor,
   type GrowthBlock,
   type ZoneBuilding,
 } from './growth-rules.ts';
+import type { Building } from '../world/buildings.ts';
+import { consumptionFactor } from './utilities.ts';
 import { emitNotification } from './notifications.ts';
 import { isParkBuilding, parkStatus } from './parks.ts';
 import type { SimSystem } from './tick.ts';
@@ -69,45 +74,55 @@ function countWaiting(state: GameState, blocks: readonly GrowthBlock[]): void {
   else if (resource === 'water') state.growth.waitingForWater += 1;
 }
 
-/** Empty lot: a stage-1 construction site with `spawnChance` once `canSpawn` has no objections. */
+/** Empty tile: a stage-1 construction site on the lot `planSpawn` found around it, with `spawnChance`. */
 function evaluateLot(state: GameState, ctx: ApplyContext, i: TileIndex): void {
   const zone = zoneKeyOf(state.world.zone[i] ?? 0);
   if (!zone) return;
-  const blocks = canSpawn(state, i);
-  if (blocks.length > 0) {
+  const { blocks, lot } = planSpawn(state, i);
+  if (blocks.length > 0 || !lot) {
     countWaiting(state, blocks);
     return;
   }
   if (nextFloat(state.rng) < spawnChance(state, zone, state.world.desirability[i] ?? 0)) {
-    spawnBuilding(state, ctx, i, zone);
+    spawnBuilding(state, ctx, lot, zone, spawnDeveloper(state, zone, i));
   }
+}
+
+/** One stage up (`planUpgrade` found the lot): in place, or a rebuild onto the larger lot. */
+function growBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding, plan: ReturnType<typeof planUpgrade>): void {
+  const lot = plan.lot;
+  if (!lot) return;
+  if (lot.inPlace) return upgradeBuilding(state, ctx, b);
+  const absorbed = lot.absorbed.map((id) => state.buildingIndex.get(id)).filter((o): o is Building => o !== undefined);
+  const to = { kind: b.kind, stage: plan.next as BuildingStage, developer: b.developer, w: lot.lot.w, h: lot.lot.h };
+  const parts = [b, ...absorbed];
+  const extra = {
+    power: extraConsumption(parts, to, 'power', consumptionFactor(state, 'power')),
+    water: extraConsumption(parts, to, 'water', consumptionFactor(state, 'water')),
+  };
+  rebuildBuilding(state, ctx, b, lot, extra);
 }
 
 /**
  * An active building, in the order of GAME_DESIGN §6.3: requirements of its stage (`troubleMonths`),
  * a drop once they count the limit of the cause now (`troubleLimit`: 2 months without a road, 6 without power
- * or water, proto-3 §7), an upgrade (1×1 stage 1–2) or a merge (stage 3), and decline when demand for its zone
+ * or water, proto-3 §7), an upgrade — in place or onto a larger lot (P5-02) — and decline when demand for its zone
  * is low. At most one change per building per month.
  */
 export function evaluateBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
-  const big = b.w > 1;
   const failing = checkRequirements(state, b);
   b.troubleMonths = failing.length === 0 ? 0 : b.troubleMonths + 1;
   if (failing.length > 0 && b.troubleMonths >= troubleLimit(failing)) {
-    // A 2×2 is not downgraded, and stage 1 has no stage below: both are abandoned (D-07).
-    if (!big && b.stage > 1) downgradeBuilding(state, ctx, b);
+    // Stage 1 (a farm too) has no stage below: it is abandoned (D-07); any other drops a stage on its lot.
+    if (b.stage > 1) downgradeBuilding(state, ctx, b);
     else abandonBuilding(state, ctx, b);
     return;
   }
-  if (!big && b.stage < 3) {
-    const blocks = canUpgrade(state, b);
-    if (blocks.length === 0) {
-      if (nextFloat(state.rng) < upgradeChance(state, b.kind)) return upgradeBuilding(state, ctx, b);
-    } else {
-      countWaiting(state, blocks);
-    }
-  } else if (!big && tryMerge(state, ctx, b)) {
-    return;
+  const plan = planUpgrade(state, b);
+  if (plan.blocks.length === 0) {
+    if (nextFloat(state.rng) < upgradeChance(state, b.kind)) return growBuilding(state, ctx, b, plan);
+  } else if (plan.blocks[0]?.code !== 'max_level') {
+    countWaiting(state, plan.blocks);
   }
   const p = abandonChance(state, b.kind);
   if (p > 0 && nextFloat(state.rng) < p) abandonBuilding(state, ctx, b);

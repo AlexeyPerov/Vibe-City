@@ -24,14 +24,14 @@
 // Carrying indicators over (records keep whole points; P2-06 calls these in growth):
 // - an upgrade (more residents on the same record): newcomers arrive neutral — `grownIndicators`;
 //   a downgrade or decay keeps the values of those who stay;
-// - a 2×2 merge: the new record takes the residents-weighted mean of its parts — `mergedIndicators`;
+// - a rebuild on a larger lot (P5-02): the new record takes the residents-weighted mean of its parts — `mergedIndicators`;
 // - abandonment: the record keeps its values but houses nobody and is never updated;
 // - demolition or clearing: the values go with the record; a new building starts neutral.
 
 import { BALANCE } from '../config/balance.ts';
 import type { GameState } from '../state.ts';
 import { isZoneKey } from '../types.ts';
-import { stageKeyOf, type Building } from '../world/buildings.ts';
+import type { Building } from '../world/buildings.ts';
 import { summedArea, areaSum } from '../world/summed-area.ts';
 import { coverageField, footprintStrength, type CoverageField } from './coverage-field.ts';
 import { capacityOf } from './economy.ts';
@@ -185,7 +185,7 @@ export function cityCrime(state: GameState, field: CoverageField = coverageField
       out.strength.set(b.id, s);
     }
     out.byId.set(b.id, suppressedCrime(raw, s));
-    const perTile = capacityOf('R', stageKeyOf(b)) / (b.w * b.h);
+    const perTile = capacityOf(b) / (b.w * b.h);
     weights ??= new Float64Array(width * height);
     crimes ??= new Float64Array(width * height);
     for (let y = b.y; y < b.y + b.h; y++) {
@@ -341,15 +341,18 @@ export function grownIndicators(current: Indicators, from: number, to: number): 
 }
 
 /**
- * Indicators of a 2×2 that replaces `parts` (a merge): the mean of the parts weighted by their
+ * Indicators of a building that replaces `parts` (a rebuild on a larger lot, P5-02): the mean of the parts weighted by their
  * residents; neutral when they house nobody. Whole points; nothing is created from nothing.
  */
-export function mergedIndicators(parts: readonly Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'education' | 'health'>[]): Indicators {
+export function mergedIndicators(
+  parts: readonly (Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'education' | 'health'> & Partial<Pick<Building, 'state' | 'developer'>>)[],
+): Indicators {
   let weight = 0;
   let education = 0;
   let health = 0;
   for (const p of parts) {
-    const w = p.kind === 'R' ? capacityOf('R', stageKeyOf(p)) : 0;
+    // An abandoned house (absorbed by a rebuild) houses nobody: it weighs nothing.
+    const w = p.kind === 'R' && (p.state ?? 'active') !== 'abandoned' ? capacityOf(p) : 0;
     weight += w;
     education += p.education * w;
     health += p.health * w;

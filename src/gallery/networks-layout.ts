@@ -118,7 +118,7 @@ export function layoutNetworks(seed: number): NetworksLayout {
   put({ ...placedKey('primary_school', seed, 'abandoned'), ruin: 'sinkhole' }, RUINS_Z, 'school', 'sinkhole');
   put({ ...placedKey('water_pump', seed, 'abandoned'), ruin: 'sinkhole' }, RUINS_Z, 'pump', 'sinkhole');
   put({ ...zoneKey('R', 2, seed, 'abandoned'), ruin: 'sinkhole' }, RUINS_Z, 'home', 'sinkhole');
-  put({ ...zoneKey('C', 'large', seed, 'abandoned'), ruin: 'sinkhole' }, RUINS_Z, 'shop 2×2', 'sinkhole');
+  put({ ...zoneKey('C', 4, seed, 'abandoned', [2, 2]), ruin: 'sinkhole' }, RUINS_Z, 'offices 2×2', 'sinkhole');
   x = 0;
   caption(TREATMENT_Z, 'Water treatment plant', `${placeableSpec('water_treatment').w}×${placeableSpec('water_treatment').h}`);
   put(placedKey('water_treatment', seed), TREATMENT_Z, 'treatment plant', 'as new');

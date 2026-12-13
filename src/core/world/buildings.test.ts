@@ -11,11 +11,11 @@ import {
   buildingFieldsIssue,
   rebuildBuildingIndex,
   removeBuilding,
-  stageKeyOf,
   type Building,
   type BuildingStore,
   type NewBuilding,
 } from './buildings.ts';
+import { capacityOf } from '../sim/stages.ts';
 import { MAX_STORED_MASS } from './waste-store.ts';
 import { createWorld, idx } from './world.ts';
 
@@ -92,13 +92,14 @@ describe('buildings', () => {
 });
 
 describe('stage keys and defaulted fields (P2-00, P3-00)', () => {
-  it('only R/C/I have a stage: a 2×2 R is big, a 2×2 school or a 4×4 power plant is no stage at all', () => {
-    expect(stageKeyOf({ kind: 'R', w: 2, h: 2, stage: 3 })).toBe('big');
-    expect(stageKeyOf({ kind: 'I', w: 1, h: 1, stage: 2 })).toBe(2);
+  it('only R/C/I have a stage: a 2×2 R holds its stage a tile × 4, a 2×2 school or a 4×4 power plant holds nobody', () => {
+    // P5-02: the `big` row of a merged 2×2 is gone — capacity is the stage's figure a tile × the lot (AP-47).
+    expect(capacityOf({ kind: 'R', w: 2, h: 2, stage: 3 })).toBe(BALANCE.zoneStages.perTile.R[2] * 4);
+    expect(capacityOf({ kind: 'I', w: 1, h: 1, stage: 2 })).toBe(BALANCE.zoneStages.perTile.I[1]);
     for (const kind of PLACEABLE_KINDS) {
       const { w, h } = placeableSpec(kind);
-      expect(() => stageKeyOf({ kind, w, h, stage: 1 }), kind).toThrow(/not an R\/C\/I building/);
-      expect(() => stageKeyOf({ kind, w: 2, h: 2, stage: 1 }), kind).toThrow(/not an R\/C\/I building/);
+      expect(capacityOf({ kind, w, h, stage: 1 }), kind).toBe(0);
+      expect(capacityOf({ kind, w: 2, h: 2, stage: 1 }), kind).toBe(0);
     }
   });
 

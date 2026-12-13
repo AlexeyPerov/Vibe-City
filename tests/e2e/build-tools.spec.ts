@@ -262,29 +262,22 @@ test('a landfill holding waste: bulldoze, dezone, road, zones, buildings and the
   expect(errors).toEqual([]);
 });
 
-test('density brush: a click takes a whole 2×2, part of one is explained and skipped, buildings stay', async ({ page }) => {
+test('density brush: a click takes a whole lot, part of one is explained and skipped, buildings stay', async ({ page }) => {
   const errors = collectConsoleErrors(page);
-  await gotoGame(page, { load: 'fixture:demo-64', speed: 0, autosave: 0 });
-  // A 2×2 home or shop on high density with a built 1×1 lot of the same density on its left.
-  const found = await page.evaluate(() => {
-    const c = window.__city!;
-    const n = c.getSnapshot().mapSize;
-    for (let y = 0; y < n; y++) {
-      for (let x = 1; x < n; x++) {
-        const b = c.getTile(x, y)!.buildingInfo;
-        if (!b || b.w !== 2 || b.x !== x || b.y !== y || !['R', 'C'].includes(b.kind) || b.state !== 'active') continue;
-        const left = c.getTile(x - 1, y)!;
-        const lb = left.buildingInfo;
-        // The drag below covers the left column of the 2×2 and the two tiles left of it: no other 2×2 there.
-        const below = c.getTile(x - 1, y + 1)!.buildingInfo;
-        if (below && below.w !== 1) continue;
-        if (left.density === 3 && lb?.w === 1 && lb.stage >= 2) return { big: b, left: { x: x - 1, y }, house: { id: lb.id, level: lb.stage } };
-      }
-    }
-    return null;
-  });
-  expect(found, 'a 2×2 with a built neighbour').not.toBeNull();
-  const { big, left, house } = found!;
+  await gotoGame(page, { seed: 7, speed: 0, autosave: 0 });
+  // P5-02: a 2×3 stage-5 home on high density with a 1×1 stage-4 home on its left (debug setup, away from the highway).
+  const big = { x: 11, y: 10, w: 2, h: 3 };
+  const left = { x: 10, y: 10 };
+  const setup = await page.evaluate(
+    ([b, l]) => {
+      const c = window.__city!;
+      const r1 = c.debugSpawn({ kind: 'R', x: b!.x, y: b!.y, w: 2, h: 3, stage: 5 });
+      const r2 = c.debugSpawn({ kind: 'R', x: l!.x, y: l!.y, stage: 4 });
+      return { ok: r1.ok && r2.ok, big: c.getTile(b!.x, b!.y)!.buildingInfo!, house: c.getTile(l!.x, l!.y)!.buildingInfo! };
+    },
+    [big, left],
+  );
+  expect(setup.ok).toBe(true);
   await page.evaluate(([x, y]) => window.__city!.setCamera({ zoom: 20, x: x!, y: y! }), [big.x, big.y]);
 
   await page.keyboard.press('5');
@@ -292,35 +285,35 @@ test('density brush: a click takes a whole 2×2, part of one is explained and sk
   await expect(page.getByTestId('zone-density')).toBeVisible(); // the brush shares the picker
   await selectZoneDensity(page, 'low');
 
-  // Drag over the left neighbour and one column of the 2×2.
+  // Drag over the left neighbour and one column of the lot.
   await startDrag(page, left, { x: big.x, y: big.y + 1 });
   await expect.poll(async () => (await preview(page))?.reasons).toContain('partial_footprint');
   const partial = (await preview(page))!;
-  expect(partial.outlines).toEqual([{ x: big.x, y: big.y, w: 2, h: 2 }]);
+  expect(partial.outlines).toEqual([big]);
   const tooltip = page.getByTestId('tool-tooltip');
-  await expect(tooltip).toContainText('A 2×2 building changes density only as a whole');
-  await expect(tooltip).toContainText('Lower density: buildings stay as they are; new growth only up to stage 1');
+  await expect(tooltip).toContainText('A building changes density only with its whole lot');
+  await expect(tooltip).toContainText('Lower density: buildings stay as they are; new growth only up to stage 3');
   await expect(tooltip).toContainText('above that: kept, but no longer grow');
   const before = await funds(page);
   await page.mouse.up();
   expect(before - (await funds(page))).toBe(partial.result.cost);
   expect((await tileInfo(page, left)).density).toBe(1);
   expect((await tileInfo(page, big)).density).toBe(3); // skipped
-  expect((await tileInfo(page, left)).buildingInfo).toMatchObject({ id: house.id, stage: house.level, state: 'active' }); // kept above its new limit
+  expect((await tileInfo(page, left)).buildingInfo).toMatchObject({ id: setup.house.id, stage: 4, state: 'active' }); // kept above its new limit
 
-  // A click on one tile of the 2×2 aims at its whole footprint.
-  const corner = { x: big.x + 1, y: big.y + 1 };
+  // A click on one tile of the lot aims at its whole footprint.
+  const corner = { x: big.x + 1, y: big.y + 2 };
   await hoverTile(page, corner);
-  await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(4);
+  await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(6);
   const whole = (await preview(page))!;
-  expect(whole.outline).toEqual({ x: big.x, y: big.y, w: 2, h: 2 });
+  expect(whole.outline).toEqual(big);
   const beforeClick = await funds(page);
   await clickTile(page, corner);
   expect(beforeClick - (await funds(page))).toBe(whole.result.cost);
-  expect(whole.result.cost).toBe(4 * 10); // low: $10 a tile
+  expect(whole.result.cost).toBe(6 * 10); // low: $10 a tile
   for (const t of [big, corner]) expect((await tileInfo(page, t)).density).toBe(1);
-  // The building is the same: id, stage and size kept above the new limit.
-  expect((await tileInfo(page, corner)).buildingInfo).toMatchObject({ id: big.id, stage: big.stage, w: 2, state: 'active' });
+  // The building is the same: id, stage and lot kept above the new limit.
+  expect((await tileInfo(page, corner)).buildingInfo).toMatchObject({ id: setup.big.id, stage: 5, w: 2, h: 3, state: 'active' });
   expect(errors).toEqual([]);
 });
 

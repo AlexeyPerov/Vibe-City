@@ -10,10 +10,14 @@ export interface Ctx {
   readonly rng: RngState;
   /** Per-face colour jitter, a separate stream so colours never shift geometry. */
   readonly paint: RngState;
-  /** Footprint in tiles along X (`w`) and Z (`h`): R/C/I are square, placed kinds follow the catalog (up to 4×4). */
+  /**
+   * Footprint in tiles along X (`w`) and Z (`h`): a growing building's lot in its own frame (`w` along the front, `h`
+   * deep, up to 8×8; P5-02), a placed kind's catalog size (up to 4×4).
+   */
   readonly w: number;
   readonly h: number;
-  readonly level: 1 | 2 | 3;
+  /** Growth stage: R and C 1–8, I 1–3, a farm and every placed kind 1 (P5-02). */
+  readonly stage: number;
   readonly scheme: Scheme;
   readonly abandoned: boolean;
   /** Height limit for this key; generators size floors to stay below it. */
@@ -82,7 +86,11 @@ export function floorsThatFit(base: number, top: number, floorH: number): number
   return Math.max(1, Math.floor((top - base) / floorH + 1e-9));
 }
 
-/** Building tiers within a zone: stages 1-3 on a 1x1 lot and the merged 2x2 building. */
+/**
+ * Tiers of the proto-2 zone archetypes: stages 1-3 of a 1x1 lot and the 2x2 tower or complex. Since P5-02 a 1×1 lot of
+ * stage 1–3 still draws its stage's tier and the 2×2 towers stand on the lots of stage-7 R and C buildings; every other
+ * lot is drawn by the lot generators (`zone-frames.ts`, `industry-frames.ts`, `farms.ts`).
+ */
 export type ZoneTier = 1 | 2 | 3 | 'large';
 
 export interface Archetype {

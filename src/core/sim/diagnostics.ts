@@ -24,12 +24,13 @@ import {
   type TileIndex,
   type TileRect,
 } from '../types.ts';
-import { stageKeyOf, type Building } from '../world/buildings.ts';
+import type { Building } from '../world/buildings.ts';
 import { landfillCellAt } from '../world/waste-store.ts';
 import { capacityOf } from './economy.ts';
 import { buildingUpkeepOf, effectiveCapacity, roundMoney } from './finance.ts';
 import { fundingOf } from './funding.ts';
-import { densityAllows, hasRoadAccess, MERGE_DENSITY } from './growth-rules.ts';
+import { hasRoadAccess } from './growth-rules.ts';
+import { maxStageOf } from './stages.ts';
 import { edgeDistance, edgeSourceBox } from './edge-field.ts';
 import { isParkBuilding, parkCap, parkEffectAt, parkEffectOf, parkFields, parkTermOf, parksNeglected } from './parks.ts';
 import { facilityGrade, withinRadius } from './service-allocation.ts';
@@ -86,7 +87,7 @@ export function fieldOf(ctx: DiagnosticsContext, service: CoverageService): Cove
 /** Residents of an active R building, jobs of an active C or I; 0 for anything else. */
 export function peopleOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>): number {
   if (b.state !== 'active') return 0;
-  return b.kind === 'R' || b.kind === 'C' || b.kind === 'I' ? capacityOf(b.kind, stageKeyOf(b)) : 0;
+  return b.kind === 'R' || b.kind === 'C' || b.kind === 'I' ? capacityOf(b) : 0;
 }
 
 /** Share of the service shortage penalties now (social-field.ts): the population ramp. */
@@ -188,10 +189,8 @@ export function buildingServices(state: GameState, ctx: DiagnosticsContext, b: B
 /** Density of a lot or footprint (its lowest tile) and what it allows (GAME_DESIGN §1). */
 export interface DensityLimit {
   density: Density;
-  /** Highest stage it allows, 0 for `none`. */
+  /** Highest stage it allows for the zone of the lot (P5-02: low 3, medium 6, high 8; I 1 / 2 / 3), 0 for `none`. */
   maxStage: number;
-  /** Four high lots in a square may merge into 2×2. */
-  merge: boolean;
   /** The building stands above it (a lowered density): it keeps its stage but does not grow. */
   above: boolean;
 }
@@ -203,9 +202,10 @@ export function densityLimit(state: GameState, rect: TileRect, b: Building | nul
     for (let x = rect.x; x < rect.x + rect.w; x++) lowest = Math.min(lowest, world.density[y * world.width + x] ?? 0);
   }
   const density = densityOf(lowest) ?? 'none';
-  const maxStage = density === 'none' ? 0 : BALANCE.density.maxStage[density];
-  const above = b !== null && b.state !== 'construction' && !densityAllows(density, stageKeyOf(b));
-  return { density, maxStage, merge: density === MERGE_DENSITY, above };
+  const zone = zoneKeyOf(world.zone[rect.y * world.width + rect.x] ?? 0);
+  const maxStage = zone ? maxStageOf(zone, density) : 0;
+  const above = b !== null && zone !== null && b.state !== 'construction' && b.stage > maxStage;
+  return { density, maxStage, above };
 }
 
 /** A building's street backlog and what it costs (GAME_DESIGN §5.1). */

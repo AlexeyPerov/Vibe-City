@@ -15,7 +15,8 @@ import { BALANCE } from '../config/balance.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
 import { RoadType, zoneTypeOf, type ZoneKey } from '../types.ts';
-import { stageKeyOf, type Building } from '../world/buildings.ts';
+import type { Building } from '../world/buildings.ts';
+import { capacityOf } from './stages.ts';
 import { markTileDirty, type DirtySet } from '../world/chunks.ts';
 import { areaSum, squareSum, summedArea, type SummedArea } from '../world/summed-area.ts';
 import type { World } from '../world/world.ts';
@@ -64,19 +65,19 @@ export function recomputePollution(state: GameState, dirty?: DirtySet, air: Floa
 }
 
 /**
- * A per-building quantity summed by footprint anchor, 1×1 and 2×2 buildings apart: a 2×2 anchored
- * at `(ax, ay)` reaches a window one tile further up and left than a 1×1 would. A part with
- * nothing in it is `null` and costs nothing to query.
+ * A per-building quantity summed by footprint anchor, one table per footprint size (P5-02: lots up to 8×8): a
+ * `w` × `h` building anchored at `(ax, ay)` reaches a window `w − 1` tiles further left and `h − 1` further up than
+ * a 1×1 would. Only sizes that occur have a table.
  */
-interface BuildingSums {
-  small: SummedArea | null;
-  big: SummedArea | null;
-}
+type BuildingSums = { w: number; h: number; table: SummedArea }[];
 
 /** Total over the buildings with any footprint tile within Chebyshev radius `r` of `(x, y)`. */
 function sumWithin(s: BuildingSums, x: number, y: number, r: number): number {
-  const small = s.small ? squareSum(s.small, x, y, r) : 0;
-  return s.big ? small + areaSum(s.big, x - r - 1, y - r - 1, x + r, y + r) : small;
+  let total = 0;
+  for (const { w, h, table } of s) {
+    total += w === 1 && h === 1 ? squareSum(table, x, y, r) : areaSum(table, x - r - w + 1, y - r - h + 1, x + r, y + r);
+  }
+  return total;
 }
 
 /** Everything desirability counts, prepared once per recompute. */
@@ -101,24 +102,22 @@ function fieldInputs(state: GameState, air: Float64Array = airField(state)): Fie
   const size = width * height;
   const highwayCells = new Uint8Array(size);
   for (let i = 0; i < size; i++) highwayCells[i] = road[i] === RoadType.Highway ? 1 : 0;
-  // Residents by footprint anchor: cells[0] for 1×1, cells[1] for 2×2.
-  const cells: (Float64Array | null)[] = [null, null];
+  // Residents by footprint anchor, one layer per footprint size (in the order sizes first appear: deterministic).
+  const cells = new Map<number, { w: number; h: number; layer: Float64Array }>();
   for (const b of state.buildings) {
     if (b.state !== 'active' || b.kind !== 'R') continue;
-    const part = b.w > 1 || b.h > 1 ? 1 : 0;
-    const layer = (cells[part] ??= new Float64Array(size));
+    const key = b.w * 16 + b.h;
+    let part = cells.get(key);
+    if (!part) cells.set(key, (part = { w: b.w, h: b.h, layer: new Float64Array(size) }));
     const i = b.y * width + b.x;
-    layer[i] = (layer[i] ?? 0) + BALANCE.buildings.capacity.R[stageKeyOf(b)];
+    part.layer[i] = (part.layer[i] ?? 0) + capacityOf(b);
   }
-  const table = (part: number): SummedArea | null => {
-    const c = cells[part];
-    return c ? summedArea(width, height, c) : null;
-  };
+  const residents: BuildingSums = [...cells.values()].map(({ w, h, layer }) => ({ w, h, table: summedArea(width, height, layer) }));
   return {
     world,
     air,
     highway: summedArea(width, height, highwayCells),
-    residents: { small: table(0), big: table(1) },
+    residents,
     parks: parkFields(state),
     nimby: landfillNimby(state),
     social: socialInputs(state),

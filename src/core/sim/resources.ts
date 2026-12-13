@@ -7,7 +7,8 @@ import { BALANCE } from '../config/balance.ts';
 import { burnsWaste, catalogSpec, placeableSpec, producesFor } from '../config/civic.ts';
 import type { GameState } from '../state.ts';
 import { isZoneKey, type TileIndex } from '../types.ts';
-import { stageKeyOf, type Building } from '../world/buildings.ts';
+import type { Building } from '../world/buildings.ts';
+import { stageUse, type StagedBuilding } from './stages.ts';
 import { monthIndexOf } from './clock.ts';
 import { fundingEffect, fundingOf, kindStrikeFactor, wholeUnits } from './funding.ts';
 import { ordinanceFactor } from './ordinances.ts';
@@ -75,13 +76,13 @@ export function consumptionFactor(state: GameState, resource: Resource): number 
 
 /**
  * What an `active` building draws of `resource` a month, in MWh or m³ (0: not a consumer), × `factor` — the
- * ordinances (`consumptionFactor`). R/C/I by zone and stage (`consumption`, AP-08: power from stage 1, water from
- * stage 2); civic buildings and utilities their catalog use (a pump draws power); construction and abandoned
+ * ordinances (`consumptionFactor`). R/C/I by capacity and stage (`stageUse`, AP-57: power from stage 1, water from
+ * the stage its type needs it); civic buildings and utilities their catalog use (a pump draws power); construction and abandoned
  * buildings draw nothing. Pass a modified copy (`{ ...b, level: 2 }`) to price an upgrade (T08).
  */
-export function consumptionOf(b: Pick<Building, 'kind' | 'stage' | 'w' | 'h' | 'state'>, resource: Resource, factor = 1): number {
+export function consumptionOf(b: StagedBuilding & Pick<Building, 'state'>, resource: Resource, factor = 1): number {
   if (b.state !== 'active') return 0;
-  if (isZoneKey(b.kind)) return BALANCE.consumption[resource][b.kind][stageKeyOf(b)] * factor;
+  if (isZoneKey(b.kind)) return stageUse(b, resource) * factor;
   const spec = placeableSpec(b.kind);
   return (resource === 'power' ? spec.powerUse : spec.waterUse) * factor;
 }

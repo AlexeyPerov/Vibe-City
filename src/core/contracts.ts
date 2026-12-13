@@ -465,7 +465,7 @@ export type CityProblemCode =
    * `detail.blackout` 1 while working plants supply less than the demand (a rolling blackout, P3-10, P3-14).
    */
   | 'power_shortage'
-  /** The same for water: stage-2 and up and 2×2 R/C/I without water, stage 1 waiting for it, stage 1 on low lots (P3-08). */
+  /** The same for water: R/C/I of a stage that needs water without it, ones waiting for it, ones on low lots (P3-08, P5-02). */
   | 'water_shortage'
   /**
    * Proto-4 (P4-07): R/C/I without the power or water of their stage for a cause in the networks

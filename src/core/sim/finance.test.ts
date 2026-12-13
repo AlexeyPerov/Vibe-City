@@ -5,7 +5,8 @@ import { annuityPayment, loanIssue, outstandingAfter, type LoanState } from '../
 import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
 import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 import { fundingMax, type GameState } from '../state.ts';
-import type { CivicKind } from '../types.ts';
+import type { BuildingStage, CivicKind, ZoneKey } from '../types.ts';
+import { bridgeDeveloperOf } from '../world/buildings.ts';
 import {
   buildingUpkeepOf,
   effectiveCapacity,
@@ -25,6 +26,7 @@ import {
   upkeepAtFunding,
   UPKEEP_SOURCES,
 } from './finance.ts';
+import { capacityOf, stageIncomeFactor, topStage } from './stages.ts';
 
 function civic(state: GameState, kind: CivicKind, x: number, y: number, buildState: 'active' | 'construction' = 'active'): void {
   const { w, h } = placeableSpec(kind);
@@ -239,24 +241,28 @@ describe('SC4 loans: annuity, limits and the schedule of all of them (GAME_DESIG
 });
 
 describe('tax income (GAME_DESIGN proto-3 §5, AP-01, AP-02)', () => {
-  const counts = (one: number, two: number, three: number, big: number) => ({ 1: one, 2: two, 3: three, big });
-  const empty = counts(0, 0, 0, 0);
+  /** An R/C/I of the zone's bridge developer at `stage` on one tile. */
+  const at = (kind: ZoneKey, stage: number) => ({ kind, stage: stage as BuildingStage, w: 1, h: 1, developer: bridgeDeveloperOf(kind) });
+  /** Tax units of buildings (P5-02: Σ capacity × the stage's income factor, what `computeStats` sums). */
+  const units = (bs: readonly ReturnType<typeof at>[]): number => bs.reduce((sum, b) => sum + capacityOf(b) * stageIncomeFactor(b), 0);
 
   it('rate × income per unit of the stage × residents, or jobs × the job fill; one rounding per zone', () => {
-    const stats = { buildingsByLevel: { R: counts(10, 2, 0, 0), C: counts(4, 0, 0, 0), I: empty }, jobFill: 0.5 };
-    const cap = BALANCE.buildings.capacity;
+    const homes = [...Array.from({ length: 10 }, () => at('R', 1)), at('R', 2), at('R', 2)];
+    const shops = Array.from({ length: 4 }, () => at('C', 1));
+    const stats = { taxUnits: { R: units(homes), C: units(shops), I: 0 }, jobFill: 0.5 };
     const income = taxIncome(stats, { R: 9, C: 9, I: 9 });
-    const R = (10 * cap.R[1] * incomePerUnitOf('R', 1) + 2 * cap.R[2] * incomePerUnitOf('R', 2)) * 0.09;
+    const R = homes.reduce((sum, b) => sum + capacityOf(b) * incomePerUnitOf(b), 0) * 0.09;
     expect(income.R).toBe(Math.round(R));
-    expect(income.C).toBe(Math.round(4 * cap.C[1] * incomePerUnitOf('C', 1) * 0.5 * 0.09));
+    expect(income.C).toBe(Math.round(4 * capacityOf(at('C', 1)) * incomePerUnitOf(at('C', 1)) * 0.5 * 0.09));
     expect(income.I).toBe(0);
     expect(taxIncome(stats, { R: 0, C: 0, I: 0 })).toEqual({ R: 0, C: 0, I: 0 });
   });
 
   it('larger buildings pay less per resident or job (AP-02)', () => {
     for (const zone of ['R', 'C', 'I'] as const) {
-      const per = ([1, 2, 3, 'big'] as const).map((stage) => incomePerUnitOf(zone, stage));
-      for (let k = 1; k < per.length; k++) expect(per[k]!, `${zone} stage ${k}`).toBeLessThan(per[k - 1]!);
+      const per = Array.from({ length: topStage(zone) }, (_, k) => incomePerUnitOf(at(zone, k + 1)));
+      expect(per[0]).toBe(BALANCE.taxes.incomePerUnit[zone]);
+      for (let k = 1; k < per.length; k++) expect(per[k]!, `${zone} stage ${k + 1}`).toBeLessThan(per[k - 1]!);
     }
   });
 });
