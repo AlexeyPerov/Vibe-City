@@ -7,7 +7,7 @@
 [![](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat&logo=typescript&logoColor=white 'TypeScript')](https://www.typescriptlang.org/)
 [![](https://img.shields.io/github/last-commit/AlexeyPerov/Vibe-City 'Last Commit')](https://github.com/AlexeyPerov/Vibe-City/commits/master)
 
-Every six months or so I get the urge to play SimCity 4 again. This time, instead of installing it, I
+This time, instead of playing SimCity 4, I
 decided to vibe-code my own take on it for the browser. The result is a 3D isometric city builder:
 mechanics and numbers follow SimCity 4, while all the content is original and generated procedurally.
 It runs as one static page, with no backend.
