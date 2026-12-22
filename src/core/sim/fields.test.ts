@@ -325,7 +325,7 @@ describe('fields system', () => {
     expect(again.has(idx(state.world, 11, 9))).toBe(false);
   });
 
-  it('R demand takes the average desirability of R tiles', () => {
+  it('desirability is no term of demand any more (P5-03: it sets occupancy, AP-55); R tiles still average it', () => {
     const plain = blankGame();
     const leafy = blankGame();
     for (const s of [plain, leafy]) for (let x = 10; x < 14; x++) zoneAt(s, 'R', x, 20);
@@ -335,8 +335,7 @@ describe('fields system', () => {
     closeMonth(leafy);
     const gain = avgDesirability(leafy, 'R') - avgDesirability(plain, 'R');
     expect(gain).toBeGreaterThan(0);
-    const weight = (1 - BALANCE.demand.smoothing) * BALANCE.demand.desirabilityFactor;
-    expect(leafy.economy.demand.R - plain.economy.demand.R).toBeCloseTo(weight * gain);
+    expect(leafy.economy.demand.R).toBe(plain.economy.demand.R);
     expect(leafy.economy.demand.C).toBe(plain.economy.demand.C);
     expect(leafy.economy.demand.I).toBe(plain.economy.demand.I);
   });

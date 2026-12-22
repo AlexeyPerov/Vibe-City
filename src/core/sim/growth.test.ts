@@ -15,7 +15,9 @@ import {
   lot,
   monthsUntil,
   notificationKeys,
+  openStages,
   pinDemand,
+  pinTypeDemand,
   place,
   roadColumn,
   runDays,
@@ -28,7 +30,8 @@ import { rebuildBuilding } from './growth-actions.ts';
 import { canSpawn, canUpgrade, checkRequirements, planUpgrade, type ZoneBuilding } from './growth-rules.ts';
 import { growthDaily, growthSystem } from './growth.ts';
 import { growthLot, isLotSize } from './lots.ts';
-import { capacityOf, lotSizes, maxStageOf, stageDesirability, stageMinAge, stageUse } from './stages.ts';
+import { capacityOf, lotSizes, maxStageOf, stageUse } from './stages.ts';
+import { buildingDesirability, occupancyShare, occupantsOf } from './developers.ts';
 import { consumptionOf, recomputeUtilities, spareCapacity } from './utilities.ts';
 
 const G = BALANCE.growth;
@@ -97,12 +100,13 @@ describe('spawning', () => {
     expect(b.state).toBe('active');
     expect(eventsOf(done.events, 'buildingCompleted').map((e) => e.building.id)).toContain(b.id);
     expect(done.changes.buildingsChanged).toContain(b.id);
+    // P5-03: each houses its capacity × its occupancy (AP-55).
     const active = zoneBuildings(state).filter((x) => x.state === 'active');
-    expect(computeStats(state).population).toBe(active.reduce((n, x) => n + capacityOf(x), 0));
+    expect(computeStats(state).population).toBe(active.reduce((n, x) => n + occupantsOf(x, occupancyShare(buildingDesirability(state, x))), 0));
     expect(computeStats(state).population).toBeGreaterThan(0);
   });
 
-  it('mildly negative demand: developers still build ahead of it, slowly; stronger demand builds faster (D-43)', () => {
+  it('only a type with positive demand builds (P5-03); weak demand builds slowly, strong demand faster (D-43)', () => {
     const built = (demand: number): number => {
       const state = blankGame();
       place(state, 'coal_plant', 24, 5);
@@ -114,12 +118,26 @@ describe('spawning', () => {
       runMonths(state, 6);
       return zoneBuildings(state).length;
     };
-    const speculative = built(-10);
-    expect(speculative).toBeGreaterThan(0);
-    expect(speculative).toBeLessThan(20); // ~4% a month: a trickle, not a boom
-    expect(built(G.spawnMinDemand)).toBe(0);
-    // ~4 % against ~20 % a month: over six months about 9 against 30 of the 40 lots (one draw sequence: 17 and 32).
-    expect(built(60)).toBeGreaterThan(speculative + 10);
+    expect(built(0)).toBe(0);
+    expect(built(-10)).toBe(0);
+    const weak = built(1);
+    expect(weak).toBeGreaterThan(0);
+    expect(weak).toBeLessThan(20);
+    expect(built(60)).toBeGreaterThan(weak + 10);
+  });
+
+  it('the type of a new building is drawn among the types that want to come, by demand (P5-03)', () => {
+    const state = blankGame();
+    place(state, 'coal_plant', 24, 5);
+    zoneRect(state, 'R', 2, 5, 20, 2);
+    wire(state);
+    pinDemand(state, { R: 0 });
+    pinTypeDemand(state, { R1: 900, R2: 100 });
+    runMonths(state, 12);
+    const types = zoneBuildings(state).map((b) => b.developer);
+    expect(types.length).toBeGreaterThan(5);
+    expect(types.every((t) => t === 'R1' || t === 'R2')).toBe(true);
+    expect(types.filter((t) => t === 'R1').length).toBeGreaterThan(types.filter((t) => t === 'R2').length);
   });
 
   it('announces the first building of each zone once', () => {
@@ -137,9 +155,9 @@ describe('spawning', () => {
 });
 
 describe('stages', () => {
-  it('no stage 4 without water (R2 is dry through stage 3, X38); with a pump it comes, but not before the minimum age', () => {
+  it('no stage 4 without water (R2 is dry through stage 3, X38); with a pump it comes', () => {
     const state = blankGame();
-    state.tick = stageMinAge('R', 4) * DAYS; // old enough: only water holds stage 4 back
+    openStages(state); // the thresholds open: only water holds stage 4 back
     place(state, 'coal_plant', 24, 5);
     // Stage-3 houses on 2×2 lots facing the highway: a 2×2 is a size of stage 4, so they grow in place (P5-02).
     zoneRect(state, 'R', 2, 5, 12, 2);
@@ -154,9 +172,6 @@ describe('stages', () => {
 
     place(state, 'water_pump', 22, HIGHWAY_ROW - 1);
     wire(state);
-    for (const h of houses) h.bornAt = state.tick;
-    runMonths(state, stageMinAge('R', 4));
-    expect(houses.every((h) => h.stage === 3)).toBe(true);
     const months = monthsUntil(state, () => houses.some((h) => h.stage === 4), 24);
     expect(months).toBeLessThanOrEqual(24);
     const upgraded = houses.find((h) => h.stage === 4)!;
@@ -173,7 +188,7 @@ describe('stages', () => {
 
   it('with power and water stage 3 comes on a larger lot, absorbing a lower neighbour (P5-02, P5-D08)', () => {
     const state = blankGame();
-    state.tick = 2 * 12 * DAYS; // the houses are old enough
+    openStages(state);
     place(state, 'coal_plant', 24, 5);
     place(state, 'water_pump', 12, 5);
     // 1×1 stage-2 houses along the highway on a block three deep: no 1×1 lot is a size of stage 3.
@@ -182,6 +197,7 @@ describe('stages', () => {
     wire(state);
     setDesirability(state, 70, 2, 5, 6, 3);
     pinDemand(state, { R: 100 });
+    pinTypeDemand(state, { R1: 0, R3: 0 }); // only their own type wants to grow (no richer type displaces them)
     const months = monthsUntil(state, () => zoneBuildings(state).some((b) => b.stage === 3 && b.state === 'active'), 24);
     expect(months).toBeLessThanOrEqual(24);
     const grown = zoneBuildings(state).filter((b) => b.stage === 3);
@@ -201,12 +217,14 @@ describe('stages', () => {
 
   it('upgrades in one month reserve capacity, so they never take more than the spare', () => {
     const state = blankGame();
-    state.tick = stageMinAge('R', 5) * DAYS;
+    openStages(state);
     place(state, 'coal_plant', 24, 5);
     place(state, 'water_pump', 22, HIGHWAY_ROW - 1);
     // Stage-4 houses on 2×3 lots facing the highway: a 2×3 is a size of stage 5, so each grows in place.
     zoneRect(state, 'R', 2, 5, 10, 3);
     const houses = Array.from({ length: 5 }, (_, k) => lot(state, 2 + 2 * k, 5, { stage: 4, w: 2, h: 3 }));
+    // Twenty more of their type elsewhere, so the stage shares (AP-48) leave room for every upgrade here.
+    for (let k = 0; k < 20; k++) lot(state, 2 + k, 20);
     wire(state);
     setDesirability(state, 90, 2, 5, 10, 3);
     pinDemand(state, { R: 100 });
@@ -227,7 +245,7 @@ describe('stages', () => {
 describe('rebuild on a larger lot (P5-02, DECISIONS P5-D08; replaces the 2×2 merge)', () => {
   it('a stage-3 house takes a 2×3 lot with its lower neighbours: one site of stage 4, waste summed, indicators by residents', () => {
     const state = blankGame();
-    state.tick = 3 * 12 * DAYS;
+    openStages(state);
     place(state, 'coal_plant', 24, 5);
     place(state, 'water_pump', 22, HIGHWAY_ROW - 1);
     zoneRect(state, 'R', 2, 5, 2, 3);
@@ -284,12 +302,12 @@ describe('rebuild on a larger lot (P5-02, DECISIONS P5-D08; replaces the 2×2 me
     expect(rebuilt.state).toBe('construction');
     runDays(state, 1); // the day of `readyAt`
     expect(rebuilt.state).toBe('active');
-    expect(computeStats(state).population).toBe(capacityOf(rebuilt));
+    expect(computeStats(state).population).toBe(occupantsOf(rebuilt, occupancyShare(90)));
   });
 
   it('only buildings of its zone below the new stage lying wholly inside the lot go; else no lot', () => {
     const state = blankGame();
-    state.tick = 3 * 12 * DAYS;
+    openStages(state);
     place(state, 'coal_plant', 24, 5);
     place(state, 'water_pump', 22, HIGHWAY_ROW - 1);
     zoneRect(state, 'R', 2, 5, 2, 3);
@@ -318,7 +336,8 @@ describe('density (P2-01, GAME_DESIGN proto-2 §1; P5-02 bands)', () => {
   /** A powered and watered street by the highway, everything an upgrade needs, desirability 90, demand 100. */
   function servedStreet(): GameState {
     const state = blankGame();
-    state.tick = 4 * 12 * DAYS; // houses born at tick 0 are old enough for every stage
+    state.tick = 4 * 12 * DAYS;
+    openStages(state); // every stage open: the density is what bounds them
     place(state, 'coal_plant', 26, 5);
     place(state, 'water_pump', 24, HIGHWAY_ROW - 1);
     setDesirability(state, 90, 0, 5, 22, 4);
@@ -477,7 +496,7 @@ describe('decline', () => {
     expect(towerOnRoad).toMatchObject({ state: 'active', stage: 2, w: 2, h: 2 });
   });
 
-  it('strongly negative demand abandons some buildings; when it recovers they are cleared and the lots rebuilt', () => {
+  it('strongly negative demand abandons some buildings; when it recovers their occupants come back first; a burnt one is cleared and rebuilt', () => {
     const state = blankGame();
     place(state, 'coal_plant', 24, 5);
     const houses = Array.from({ length: 40 }, (_, k) => lot(state, 2 + (k % 20), 5 + Math.floor(k / 20)));
@@ -488,25 +507,27 @@ describe('decline', () => {
     const abandoned = houses.filter((h) => h.state === 'abandoned');
     expect(abandoned.length).toBeGreaterThan(0);
     expect(abandoned.length).toBeLessThan(houses.length);
-    expect(computeStats(state).population).toBe((houses.length - abandoned.length) * capacityOf(houses[0]!));
+    expect(computeStats(state).population).toBe((houses.length - abandoned.length) * occupantsOf(houses[0]!, occupancyShare(buildingDesirability(state, houses[0]!))));
     const summaries = eventsOf(decline.events, 'notification').filter((e) => e.key === 'buildings_abandoned');
     expect(summaries.length).toBeGreaterThan(0);
     expect(summaries[0]?.params.count).toBeGreaterThanOrEqual(BALANCE.notifications.abandonedPerMonth);
     expect(state.growth.abandonedThisMonth).toBe(0);
 
+    // One of them burnt: a wreck nobody moves back into (P5-03: only a building abandoned in decline is reoccupied).
+    const wreck = abandoned[0]!;
+    wreck.abandonCause = 'fire';
     pinDemand(state, { R: 100 });
     const recovery = runMonths(state, 36);
+    // The abandoned homes are filled first (research 03, C01 p. 119): the same buildings, active again.
+    const back = eventsOf(recovery.events, 'buildingReoccupied').map((e) => e.building.id);
+    expect(back.length).toBeGreaterThan(0);
+    for (const id of back) expect(state.buildingIndex.get(id)).toMatchObject({ state: 'active', abandonCause: 'none' });
+    for (const id of back) expect(abandoned.some((a) => a.id === id)).toBe(true);
+    // The wreck is cleared and its lot built on again.
     const cleared = eventsOf(recovery.events, 'buildingCleared').map((e) => e.building.id);
-    expect(cleared.length).toBeGreaterThan(0);
-    for (const id of cleared) expect(state.buildingIndex.has(id)).toBe(false);
+    expect(cleared).toContain(wreck.id);
+    expect(state.buildingIndex.has(wreck.id)).toBe(false);
     expect(zoneBuildings(state).some((b) => b.id > lastOldId)).toBe(true);
-    // New buildings on the cleared lots: every tile of a new lot was a cleared house's (P5-02: a lot may join several
-    // cleared tiles; a house that grows onto a larger lot is a rebuild, not a new building).
-    const rebuilt = eventsOf(recovery.events, 'buildingSpawned').map((e) => e.building);
-    expect(rebuilt.length).toBeGreaterThan(0);
-    for (const b of rebuilt) {
-      for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) expect(abandoned.some((a) => a.x === x && a.y === y)).toBe(true);
-    }
   });
 });
 
@@ -544,7 +565,9 @@ function busyCity(): GameState {
   }
   recomputeUtilities(state);
   recomputeFields(state);
+  state.world.desirability.fill(70); // liked by their types: none empties (P5-03)
   state.tick = 3 * 12 * DAYS;
+  openStages(state);
   pinDemand(state, { R: 60, C: 50, I: 45 });
   return state;
 }

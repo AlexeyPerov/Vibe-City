@@ -7,7 +7,7 @@ import {
   getBuilding,
   getBuildingAt,
   neutralBuildingFields,
-  bridgeDeveloperOf,
+  defaultDeveloperOf,
   buildingFieldsIssue,
   rebuildBuildingIndex,
   removeBuilding,
@@ -117,6 +117,7 @@ describe('stage keys and defaulted fields (P2-00, P3-00)', () => {
       health: BALANCE.social.neutral.health,
       waste: 0,
       wasteRemainder: 0,
+      declined: 0,
       abandonCause: 'none',
       funding: BALANCE.buildingFunding.default,
       fleetFunding: BALANCE.buildingFunding.default,
@@ -126,12 +127,12 @@ describe('stage keys and defaulted fields (P2-00, P3-00)', () => {
     });
     for (const b of s.buildings) expect(buildingFieldsIssue(b)).toBeNull();
     // Proto-5 (P5-00): R/C/I take their zone's bridge type unless the spec names one (DECISIONS P5-D17); others none.
-    expect(plain.developer).toBe(bridgeDeveloperOf(plain.kind));
+    expect(plain.developer).toBe(defaultDeveloperOf(plain.kind));
     const more = store();
     expect(addBuilding(more, { ...spec(0, 0), kind: 'C' }).developer).toBe('Cs2');
     expect(addBuilding(more, { ...spec(1, 0), kind: 'I' }).developer).toBe('IM');
     expect(addBuilding(more, { ...spec(2, 0), developer: 'R3' }).developer).toBe('R3');
-    expect(bridgeDeveloperOf('park')).toBe('none');
+    expect(defaultDeveloperOf('park')).toBe('none');
   });
 
   it('buildingFieldsIssue rejects values out of bounds and causes that disagree with the state', () => {

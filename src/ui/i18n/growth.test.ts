@@ -6,7 +6,7 @@ import { growthTexts, overlayTexts } from './growth.ts';
 
 const ALL: BlockerCode[] = [
   'no_zone', 'on_road', 'occupied', 'no_road_access', 'road_not_connected', 'zone_demand_negative', 'low_demand',
-  'no_power', 'no_water', 'power_shortage', 'water_shortage', 'low_desirability', 'too_young', 'under_construction',
+  'no_power', 'no_water', 'power_shortage', 'water_shortage', 'low_desirability', 'stage_threshold', 'stage_share', 'too_empty', 'under_construction',
   'abandoned', 'max_level', 'no_lot', 'too_steep', 'density_limit',
 ];
 
@@ -15,8 +15,10 @@ describe('growth texts', () => {
     const r = (b: Blocker, zone: 'R' | 'C' | 'I' | null = 'R'): string => growthTexts.reason(b, zone);
     expect(r({ code: 'low_desirability', value: 32, required: 40, stage: 2 })).toBe('Desirability 32 / 40 needed for stage 2');
     expect(r({ code: 'low_desirability', value: 64.75, required: 65, stage: 8 })).toBe('Desirability 64 / 65 needed for stage 8');
-    expect(r({ code: 'too_young', value: 4, required: 6, daysLeft: 50, stage: 2 })).toBe('Too young for stage 2: ~2 months to go');
-    expect(r({ code: 'too_young', value: 5, required: 6, daysLeft: 12, stage: 2 })).toBe('Too young for stage 2: 12 days to go');
+    // P5-03: the stage of the type (GAME_DESIGN proto-5 §4, AP-48) and occupancy (AP-55).
+    expect(r({ code: 'stage_threshold', value: 640.6, required: 1114, stage: 4 })).toBe('Stage 4 opens at 1,114 of its kind in the city: now 640');
+    expect(r({ code: 'stage_share', value: 41.7, required: 27.2, stage: 2 })).toBe('Enough of stage 2 for now: 42% of its kind, the target is 27%');
+    expect(r({ code: 'too_empty', value: 12, required: 24, stage: 1, decline: true })).toContain('Under 30% full: desirability 12');
     expect(r({ code: 'zone_demand_negative', value: -12, required: 0 }, 'C')).toBe('No demand for shops (-12)');
     expect(r({ code: 'zone_demand_negative', value: -42, required: -40, noPower: true })).toBe(
       'No demand for homes (-42): nobody moves to a town without power, build a power plant',
@@ -53,11 +55,11 @@ describe('growth texts', () => {
     );
     expect(c({ code: 'demand', value: 45, required: 5, blocker: null })).toBe('Demand for homes +45 (needs +5)');
     expect(c({ code: 'desirability', value: 52.4, required: 40, blocker: null })).toBe('Desirability 52 (needs 40)');
-    expect(c({ code: 'age', value: 9, required: 6, blocker: null })).toBe('Old enough: 9 months (needs 6)');
+    expect(c({ code: 'stage', value: 1500.4, required: 1114, blocker: null }, 4)).toBe('Stage 4 open: 1,500 of its kind (needs 1,114)');
     // Unmet numbers and the rest of the codes.
     expect(c({ code: 'density', value: 2, required: 2, blocker: null })).toBe('Medium density allows stage 2');
-    expect(c({ code: 'age', value: 4, required: 6, blocker: { code: 'too_young', value: 4, required: 6, daysLeft: 50, stage: 2 } })).toBe(
-      'Too young: 4 of 6 months, ~2 months to go',
+    expect(c({ code: 'stage', value: 640, required: 1114, blocker: { code: 'stage_threshold', value: 640, required: 1114, stage: 4 } }, 4)).toBe(
+      'Not open yet: 640 of its kind in the city, stage 4 needs 1,114',
     );
     expect(c({ code: 'demand', value: 3, required: 5, blocker: { code: 'low_demand', value: 3, required: 5, stage: 2, noPower: true } })).toBe(
       'Demand for homes +3 (needs +5): nobody moves to a town without power, build a power plant',

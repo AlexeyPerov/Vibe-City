@@ -200,6 +200,14 @@ export function isDeveloperType(value: unknown): value is DeveloperType {
   return typeof value === 'string' && (DEVELOPER_TYPES as readonly string[]).includes(value);
 }
 
+/** A value for each of the twelve developer types (P5-03: demand, tax rates, population by type). */
+export type PerType<T> = Record<DeveloperType, T>;
+
+/** A record with `make()` for every developer type, in the canonical order. */
+export function perType<T>(make: (type: DeveloperType) => T): PerType<T> {
+  return Object.fromEntries(DEVELOPER_TYPES.map((t) => [t, make(t)])) as PerType<T>;
+}
+
 /** The developer of a building: its type for R/C/I (P5-00), `none` for every other kind. */
 export type Developer = DeveloperType | 'none';
 

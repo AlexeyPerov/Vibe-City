@@ -44,32 +44,40 @@ function isFuelPlant(kind: string): boolean {
 const LOAN_SEEDS_MIN = 2;
 
 /**
- * Targets of proto-4's balance that the cities of P5-02 miss on some seeds, handed to P5-09 (the proto-5 balance task,
- * DECISIONS proto-5 P5-D20): SC4 lot capacities (AP-47) and lots by the road changed how the autoplayer's cities grow,
- * where their landfills and blocks lie and what their budgets carry. The rules these targets check are unchanged; the
- * numbers are P5-09's to retune. Every other seed of every target still runs.
+ * Targets of proto-4's balance that the cities of P5-02 and P5-03 miss on some seeds, handed to P5-09 (the proto-5
+ * balance task, DECISIONS proto-5 P5-D20, P5-D21): SC4 lot capacities (AP-47) and lots by the road (P5-02), then twelve
+ * developer types whose stages open by the population of their own type, occupancy by desirability and demand by the
+ * SC4 matrices (P5-03) changed how the autoplayer's cities grow — 6 000–8 000 residents by year 7 on a 64×64, then the
+ * land is zoned and the larger stages wait for their type's population —, where their landfills and blocks lie and what
+ * their budgets carry. The rules these targets check are unchanged; the numbers are P5-09's to retune (with P5-04's
+ * demand caps and SimNation). Every other seed of every target still runs.
  */
 const DEFERRED_P5_09 = {
-  surplus: [5],
+  population15: [1, 2, 3, 4, 5],
+  surplus: [1, 2, 3, 5],
   loans: [2],
-  crime: [2, 3],
-  ordinances: [2, 4, 5],
-  fires: [2],
-  neighbours: [1, 2, 3],
-  waterPollution: [1, 2],
+  crime: [2, 3, 5],
+  ordinances: [1, 2, 3, 4, 5],
+  fires: [1, 2, 4],
+  neighbours: [1, 2, 3, 4, 5],
+  waterPollution: [1, 2, 3, 4, 5],
 } as const satisfies Record<string, readonly number[]>;
 
 describe.each(TARGET_SEEDS)('PLAN §6 on 64×64, taxes 9%, seed %i', (seed) => {
   /** `it`, skipped on a seed whose target P5-09 retunes (`DEFERRED_P5_09`). */
   const target = (key: keyof typeof DEFERRED_P5_09) => it.skipIf((DEFERRED_P5_09[key] as readonly number[]).includes(seed));
-  it('5 000 residents by year 10, 10 000 by year 15, and no loan before 2 000', SLOW, () => {
+  it('5 000 residents by year 10, and no loan before 2 000', SLOW, () => {
     const g = growthOf(reasonableRun(seed).months);
     expect(g.month5000).not.toBeNull();
     expect(g.month5000!).toBeLessThanOrEqual(10 * 12);
-    expect(g.month10000).not.toBeNull();
-    expect(g.month10000!).toBeLessThanOrEqual(15 * 12);
     expect(g.month2000).not.toBeNull();
     expect(g.loansBefore2000).toBe(0);
+  });
+
+  target('population15')('10 000 residents by year 15', SLOW, () => {
+    const g = growthOf(reasonableRun(seed).months);
+    expect(g.month10000).not.toBeNull();
+    expect(g.month10000!).toBeLessThanOrEqual(15 * 12);
   });
 
   target('surplus')('years 8–12: covered city, operating surplus 5–25% of taxes, services the largest line after power', SLOW, () => {

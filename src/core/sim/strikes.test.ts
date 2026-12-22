@@ -24,7 +24,7 @@ import {
   updateStrikes,
   type StrikeInput,
 } from './strikes.ts';
-import { stepTick } from './tick.ts';
+import { stepTick, SYSTEMS, type SimSystem } from './tick.ts';
 import { recomputeUtilities } from './utilities.ts';
 
 const S = BALANCE.strikes;
@@ -49,11 +49,11 @@ interface Closed {
 }
 
 /** Runs the real systems through the next month close; the strike events of that close. */
-function closeMonth(state: GameState, commands: Command[] = []): Closed {
+function closeMonth(state: GameState, commands: Command[] = [], systems: readonly SimSystem[] = SYSTEMS): Closed {
   const month = monthIndexOf(state.tick);
   const events: SimEvent[] = [];
-  events.push(...stepTick(state, commands).events);
-  while (!isMonthStart(state.tick)) events.push(...stepTick(state).events);
+  events.push(...stepTick(state, commands, systems).events);
+  while (!isMonthStart(state.tick)) events.push(...stepTick(state, [], systems).events);
   return { month, events: events.filter((e) => e.kind === 'strikeStarted' || e.kind === 'strikeEnded') };
 }
 
@@ -254,7 +254,9 @@ describe('schools and health strike over the places grade', () => {
     run(state, { type: 'setBuildingFunding', id: clinic.id, funding: 10 });
     expect(placesGradeOf(state, 'health')).toBeLessThan(1);
     let started = -1;
-    for (let m = 0; m < 60 && started < 0; m++) if (closeMonth(state).events.some((e) => e.kind === 'strikeStarted')) started = m;
+    // Without growth: the stamped homes stay (P5-03: with no jobs their type is not wanted, and some would be abandoned).
+    const still = SYSTEMS.filter((sys) => sys.name !== 'growth');
+    for (let m = 0; m < 60 && started < 0; m++) if (closeMonth(state, [], still).events.some((e) => e.kind === 'strikeStarted')) started = m;
     expect(started).toBeGreaterThanOrEqual(0);
     expect(state.economy.strikes.health).not.toBeNull();
     // Full staff funding: 500 places for them, the grade is 5 again and the strike ends at the next close.

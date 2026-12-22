@@ -17,6 +17,7 @@ import { ordinanceAvailability } from './ordinances.ts';
 import { allocateServices } from './services.ts';
 import { cityCrime, updateHealth } from './social.ts';
 import { stepTick } from './tick.ts';
+import { zoneTypes } from './taxes.ts';
 import { recomputeUtilities } from './utilities.ts';
 import { cityGenerationMilli } from './waste.ts';
 
@@ -78,9 +79,9 @@ const QUANTITIES = {
     t.house.health = before;
     return after;
   },
-  /** The demand targets of the economy step 8 (`computeDemand`). */
-  demandC: (t: Town) => explainDemand(t.state).zones.C.target,
-  demandI: (t: Town) => explainDemand(t.state).zones.I.target,
+  /** The demand targets of the economy step 8 (`computeDemand`): the sum of the zone's types, before the bar's clamp (P5-03). */
+  demandC: (t: Town) => explainDemand(t.state).zones.C.types.reduce((a, x) => a + x.target, 0),
+  demandI: (t: Town) => explainDemand(t.state).zones.I.types.reduce((a, x) => a + x.target, 0),
 } as const satisfies Record<string, (t: Town) => number>;
 
 type Quantity = keyof typeof QUANTITIES;
@@ -163,8 +164,10 @@ describe('every ordinance acts in its own system (K07, P3-11)', () => {
     expect(ruled.house.health).toBeGreaterThan(plain.house.health); // step 5: the health target × 1.21
     const tile = ROW * plain.state.world.width + 25;
     expect(ruled.state.world.pollution[tile]).toBeLessThan(plain.state.world.pollution[tile]!); // step 7: air × 0.81
-    expect(ruled.state.economy.demand.I).toBeLessThan(plain.state.economy.demand.I); // step 8: demand ordinances
-    expect(ruled.state.economy.demand.C).toBeLessThan(plain.state.economy.demand.C);
+    // Step 8: demand ordinances — on the types of the zone (P5-03: the bars may sit at their clamp).
+    const zoneSum = (t: Town, zone: 'C' | 'I') => zoneTypes(zone).reduce((a, type) => a + t.state.economy.typeDemand[type], 0);
+    expect(zoneSum(ruled, 'I')).toBeLessThan(zoneSum(plain, 'I'));
+    expect(zoneSum(ruled, 'C')).toBeLessThan(zoneSum(plain, 'C'));
     expect(ruled.state.economy.lastMonth!.gambling).toBe(100);
     expect(ruled.state.stats.powerDemand).toBeLessThan(plain.state.stats.powerDemand);
     expect(ruled.state.stats.waterDemand).toBeLessThan(plain.state.stats.waterDemand);

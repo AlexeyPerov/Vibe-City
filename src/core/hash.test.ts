@@ -37,7 +37,7 @@ describe('hashState', () => {
       (s) => (s.world.zone[100] = 1),
       (s) => (s.world.desirability[5] = 40),
       (s) => (s.economy.funds -= 0.5),
-      (s) => (s.economy.taxRates.I = 8),
+      (s) => (s.economy.taxRates.IM = 80),
       (s) => (s.meta.name = 'Other'),
       (s) => (s.flags['first_building_R'] = true),
       (s) => (s.cooldowns['funds_low'] = 3),
@@ -54,7 +54,7 @@ describe('hashState', () => {
       // Proto-3 storage (P3-00): loans, strikes, tax memory, ordinances, a building's own funding.
       (s) => s.economy.loans.push(newLoan(0, 10_000)),
       (s) => (s.economy.strikes.police = { untilTick: 90 }),
-      (s) => (s.economy.taxPeak.R = { rate: 12, untilTick: 90 }),
+      (s) => (s.economy.taxPeak.R1 = { rate: 120, untilTick: 90 }),
       (s) => s.economy.ordinances.push('curfew'),
       (s) =>
         void addBuilding(s, {

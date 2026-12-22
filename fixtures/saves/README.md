@@ -17,15 +17,15 @@ Each city has one hash: `hashState` of the loaded state (what `__city.hash()` an
 
 | File | What | Used by |
 |---|---|---|
-| `demo-64.json` | "Demo City": 64×64, seed 4, eleven years of the `demo` autoplayer (P5-02: lots by the road, stages 1–8): `high` downtown and `medium` suburbs grown to stages 1–7 (homes 45 / 58 / 52 / 29 / 21 / 6 / 1 by stage), ten plazas, four police stations and a kiosk, four fire stations, four primary schools and three clinics, a recycling center, eight wind turbines and five water towers on ~400 tiles of pipe, power and water departments at 95 % (no sparks, bursts or strikes), seven ordinances, 120 months of budget history, landfill blocks (Jan 1, 2011; ~11 950 residents, 432 buildings, 164 KB) | visual review, screenshots (T18), e2e |
-| `stress-64.json` | "Stress Town": 64×64, seed 4, twelve years of the `stress` autoplayer: every block zoned `high`, 348 buildings of stages up to 7, ~12 400 residents (P5-02), 15 service buildings, plazas and 49 landfill tiles; wind turbines and water towers — PLAN §7's "built-up 64×64" | performance (T19, P2-13) |
-| `stress-128.json` | "Stress City": 128×128, seed 3, twelve years of the `stress` autoplayer: every block zoned `high`, 518 buildings up to stage 8, ~15 600 residents (P5-02), 23 service buildings, plazas, a recycling center, a coal plant, 57 landfill tiles | performance (T19, P2-13) |
-| `e2e-start.json` | "Starter Town": 32×32, seed 2026, eight months of the `starter` autoplayer: street grid by the highway, R/C/I blocks zoned `high`, a wind turbine, a water tower on pipes and a landfill, 52 buildings (~490 residents), ~87 300 in funds, no loan | e2e (T17, the loan flow of `management.spec.ts`) |
-| `e2e-fire.json` | "Fire Town": 32×32, seed 2034, 14 months of the `starter` autoplayer: local fires on, no fire station, a fire hotspot (the Hazard map); on a month boundary (Mar 1, 2001; ~810 residents, 76 buildings). **The month after it loads a random fire burns out house 43, a 1×3 lot at (29, 23)** (since P5-02) — `tools/fixtures.test.ts` pins it | e2e (P2-14, the local fire of `systems.spec.ts`) |
-| `e2e-town-32.json` | "Fixture Falls": 32×32, seed 2026, a street grid west of the highway, R/C/I zones, a coal plant across the highway and a water pump, 400 days of growth (Feb 11, 2001; 45 buildings on lots, ~425 residents; P5-02) | `tests/e2e/saves.spec.ts` |
+| `demo-64.json` | "Demo City": 64×64, seed 4, eleven years of the `demo` autoplayer (P5-03: twelve developer types, stages opened by the population of each type): `high` downtown and `medium` suburbs grown to stages 1–6 (homes 85 / 48 / 51 / 31 / 11 / 6 by stage), 11 developer types, five plazas, a police headquarters and three kiosks, three fire stations, two primary schools and two clinics, a recycling center, eight wind turbines and two water towers on ~400 tiles of pipe, power and water departments at 95 % (no sparks, bursts or strikes), four ordinances, 120 months of budget history, landfill blocks (Jan 1, 2011; ~7 600 residents, 501 buildings, 170 KB) | visual review, screenshots (T18), e2e |
+| `stress-64.json` | "Stress Town": 64×64, seed 4, twelve years of the `stress` autoplayer: blocks zoned by the thresholds of their types (P5-03), 427 buildings of stages up to 5, ~7 100 residents, 10 service buildings, plazas and 41 landfill tiles; wind turbines and water towers — PLAN §7's "built-up 64×64" | performance (T19, P2-13) |
+| `stress-128.json` | "Stress City": 128×128, seed 3, twelve years of the `stress` autoplayer: 423 buildings up to stage 6, ~8 300 residents (P5-03: the larger stages wait for the population of their type), 9 service buildings, plazas, 43 landfill tiles | performance (T19, P2-13) |
+| `e2e-start.json` | "Starter Town": 32×32, seed 2026, eight months of the `starter` autoplayer: street grid by the highway, R/C/I blocks zoned `high`, a wind turbine, a water tower on pipes and a landfill, 59 buildings of 10 developer types (~400 residents), ~85 400 in funds, no loan | e2e (T17, the loan flow of `management.spec.ts`) |
+| `e2e-fire.json` | "Fire Town": 32×32, seed 2033, 13 months of the `starter` autoplayer: local fires on, no fire station, a fire hotspot of 61 tiles at (3, 24) (the Hazard map); on a month boundary (Feb 1, 2001; ~590 residents, 96 buildings). **The month after it loads a random fire burns out house 82, a 1×3 lot at (18, 26)** (since P5-03) — `tools/fixtures.test.ts` pins it | e2e (P2-14, the local fire of `systems.spec.ts`) |
+| `e2e-town-32.json` | "Fixture Falls": 32×32, seed 2026, a street grid west of the highway, R/C/I zones, a coal plant across the highway and a water pump, 400 days of growth (Feb 11, 2001; 47 buildings on lots, ~260 residents; P5-03) | `tests/e2e/saves.spec.ts` |
 | `e2e-aging.json` | "Aging Falls": `e2e-town-32`'s commands, then its coal plant set to the last hundredth of its life (`debugSetWear` 999 900: condition 0 %, 2 MWh of its 6 000, upkeep ×3, the town dark) and its pump to 900 000 (condition 10 %: 55 % of its output, upkeep ×1.5). **The plant explodes at the first close after the load** (Mar 1, 2001) — `tools/fixtures.test.ts` pins it (P4-08) | e2e (P4-09: aging, the ruin and its replacement) |
 | `e2e-networks.json` | "Pump Falls": `e2e-town-32`'s commands (named "Pump Falls"), then east of the highway a road (21, 8)–(25, 8), four coal plants at (22, 4), (27, 4), (22, 9), (27, 9) and a water pump at (26, 8) between them with a pipe to (26, 10), on a 50 000 loan; on a month boundary (Mar 1, 2001). **The pump stands in water polluted over 512 (≈ 539) and pumps nothing; a water treatment plant at (5, 17) brings it back** — `tools/fixtures.test.ts` pins the first (P4-09) | e2e (P4-09: a pump over dirty water and the treatment plant) |
-| `e2e-terrain.json` | "River Bend": 32×32, seed 2026, the **River** preset (P5-01): the highway runs north–south at x = 20 and bridges the river (rows 19–23); a street grid on the north bank's slopes with R zones (medium) up to 3 m steep, a player bridge at x = 8 from (8, 18) to (8, 24), C zones (low) on the south bank, three wind turbines, a power line over the river at x = 6, a pump with a pipe under the street and the bridge, a beach at (1, 24) facing the river; 400 days of growth (Feb 11, 2001; 38 buildings on lots, ~400 residents, 44 KB; P5-02) | e2e (P5-01: picking on slopes, the bridge, screenshots of terrain) |
+| `e2e-terrain.json` | "River Bend": 32×32, seed 2026, the **River** preset (P5-01): the highway runs north–south at x = 20 and bridges the river (rows 19–23); a street grid on the north bank's slopes with R zones (medium) up to 3 m steep, a player bridge at x = 8 from (8, 18) to (8, 24), C zones (low) on the south bank, three wind turbines, a power line over the river at x = 6, a pump with a pipe under the street and the bridge, a beach at (1, 24) facing the river; 400 days of growth (Feb 11, 2001; 41 buildings on lots, ~290 residents, 48 KB; P5-03) | e2e (P5-01: picking on slopes, the bridge, screenshots of terrain) |
 
 ## Recreating the autoplayer cities
 
@@ -38,13 +38,14 @@ npm run sim -- --strategy demo --seed 4 --years 11 --name "Demo City" --save fix
 npm run sim -- --strategy stress --seed 4 --size 64 --years 12 --name "Stress Town" --quiet --save fixtures/saves/stress-64.json
 npm run sim -- --strategy stress --seed 3 --size 128 --years 12 --name "Stress City" --quiet --save fixtures/saves/stress-128.json
 npm run sim -- --strategy starter --seed 2026 --size 32 --years 0 --months 8 --name "Starter Town" --save fixtures/saves/e2e-start.json
-npm run sim -- --strategy starter --seed 2034 --size 32 --years 0 --months 14 --name "Fire Town" --save fixtures/saves/e2e-fire.json
+npm run sim -- --strategy starter --seed 2033 --size 32 --years 0 --months 13 --name "Fire Town" --save fixtures/saves/e2e-fire.json
 ```
 
-State hashes (P5-02: lots by the road, stages 1–8, SC4 capacities — every city regrown by its recipe, `e2e-fire` from a
-new search): `demo-64` `289ae81759fc61ab`, `stress-64` `e32173b76524fcb6`, `stress-128` `eaff29d7fdf95029`, `e2e-start`
-`56868027cb1c8b3a`, `e2e-fire` `c8a281eb24afa0e1`, `e2e-town-32` `dd1661a0af4a1fc9`, `e2e-aging` `1844b34e16145f79`,
-`e2e-networks` `bf8c01d1eb04cea3`, `e2e-terrain` `50727195d4ce2eb9`. Hashes of earlier files are in the git history of this file.
+State hashes (P5-03: twelve developer types, demand by type, stages opened by the population of each type, occupancy —
+every city regrown by its recipe, the command-built towns through `GameSession` in Node, `e2e-fire` from a new search):
+`demo-64` `d1d89658e28e06c1`, `stress-64` `4cc564960c30de57`, `stress-128` `d26d3c687811603a`, `e2e-start`
+`9e4bb552bb49d56f`, `e2e-fire` `eaad3f91eef84e21`, `e2e-town-32` `cfec4fc7fc778739`, `e2e-aging` `76e00a5d0dce3ac2`,
+`e2e-networks` `b35a2248deb87110`, `e2e-terrain` `6f4d42e97c284759`. Hashes of earlier files are in the git history of this file.
 
 History of the recipes. P2-12 gave the planner the proto-2 player; `demo-64` is grown by the `demo` strategy so
 that the demo shows every system; `stress` never lets services hold zoning back. **P3-00** replaced the
@@ -116,6 +117,16 @@ preset and water level, each building's developer type, stage — was `level` �
 proto-4's, every new R/C/I building takes its zone's bridge type R2, Cs2 or IM) re-saved every city by the same recipes,
 the command-built towns through `GameSession` in Node: the same cities (checked field by field against the v4 files:
 nothing differs but the new fields), new hashes only because the new fields are hashed; `demo-64` 221 KB.
+**P5-03** (twelve developer types chosen by demand, demand by the SC4 job and resident matrices, stages opened by the
+population of each type with their target shares, occupancy by desirability, a building's `declined` wealth levels, the
+tax rates of the twelve types in tenths of a percent, population by type in the history) regrew every city by the same
+recipes, the command-built towns through `GameSession` in Node. The cities are smaller: the large stages wait for the
+population of their type, so `demo-64` has ~7 600 residents (stages up to 6), `stress-64` ~7 100 and `stress-128`
+~8 300 (the land of the 64×64 is zoned by year 7; P5-09 retunes the players). A new city starts with the demand of an
+empty city. The old `e2e-fire` town burnt nothing on its first close: a search of `starter` towns (seeds 2026–2070,
+8–30 months, no fire station, a hotspot, exactly one damaging fire next month and it a house not on the map's edge)
+gave seed 2031 at 30 months, 2033 at 13, 2037 at 24 and 2038 at 14 — seed 2033 at 13 months, house 82 at (18, 26),
+kept.
 
 ## Recreating `e2e-town-32.json`
 

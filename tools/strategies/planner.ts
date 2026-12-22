@@ -33,7 +33,9 @@
 // decision is the one proto-4's planner made (the save fixtures depend on it).
 
 import { BALANCE } from '../../src/core/config/balance.ts';
-import { maxStageOf } from '../../src/core/sim/stages.ts';
+import { densityFor, maxStageOf } from '../../src/core/sim/stages.ts';
+import { isFarmType, openStage } from '../../src/core/sim/developers.ts';
+import { zoneTypes } from '../../src/core/sim/taxes.ts';
 import { spawnLot } from '../../src/core/sim/lots.ts';
 import { burnsWaste, defaultKindOf, kindsOf, placeableSpec, producesFor, serviceOfKind, utilityKindsOf } from '../../src/core/config/civic.ts';
 import type { ServiceAllocation } from '../../src/core/contracts.ts';
@@ -564,15 +566,23 @@ export class PlannerStrategy implements Strategy {
     return ZONE_KEYS.filter((z) => demand[z] > o.expandDemand && free[z] < Math.max(o.minFreeLots, o.freeShare * this.#zonedLots[z]));
   }
 
-  /** The zone of the next block, or null: some zone is wanted and short of lots; the ratio decides which. */
+  /**
+   * The zone of the next block, or null: some zone is wanted and short of lots. P5-03: the demand of its developer types
+   * decides — the wanted zone whose types want the most (the sum of their positive demand) —, the target shares only
+   * between zones that want alike (within `shareTolerance` of the bar's range) and to keep a zone from running more than
+   * `shareTolerance` above its share while another zone, wanted too, lags.
+   */
   #zoneToExpand(ctx: StrategyContext): ZoneKey | null {
     const o = this.options;
     const wanted = this.#wanted(ctx);
     if (wanted.length === 0) return null;
+    const { typeDemand } = ctx.state.economy;
+    const pull = (z: ZoneKey): number => zoneTypes(z).reduce((a, t) => a + Math.max(0, typeDemand[t]), 0) / BALANCE.typeDemand.scale;
     const lag = (z: ZoneKey): number => this.#share(z) - o.shares[z];
-    const best = [...wanted].sort((a, b) => lag(a) - lag(b))[0]!;
+    const ranked = [...wanted].sort((a, b) => (Math.abs(pull(b) - pull(a)) > o.shareTolerance ? pull(b) - pull(a) : lag(a) - lag(b)));
+    const best = ranked[0]!;
     if (this.#share(best, 36) - o.shares[best] <= o.shareTolerance) return best;
-    return [...ZONE_KEYS].sort((a, b) => lag(a) - lag(b))[0]!;
+    return [...wanted].sort((a, b) => lag(a) - lag(b))[0]!;
   }
 
   #pickBlock(use: BlockUse, ctx: StrategyContext, fits?: (block: Block) => boolean): Block | null {
@@ -642,9 +652,15 @@ export class PlannerStrategy implements Strategy {
     return ok;
   }
 
-  /** Density of new R/C/I blocks now: `earlyDensity` until the city has water. */
-  #densityNow(ctx: StrategyContext): ZoneDensity {
-    return ctx.state.stats.waterSupply > 0 ? this.options.density : this.options.earlyDensity;
+  /**
+   * Density of new blocks of `use` now: `earlyDensity` until the city has water; then by the stage thresholds (P5-03) —
+   * the density of the next stage any of the zone's types is about to open (its open stage + 1), at least `earlyDensity`
+   * and at most `density`: high density costs 2.5× medium and holds nothing more until the population opens stage 7.
+   */
+  #densityNow(ctx: StrategyContext, use: ZoneKey): ZoneDensity {
+    const o = this.options;
+    if (ctx.state.stats.waterSupply === 0) return o.earlyDensity;
+    return thresholdDensity(ctx.state, use, o.earlyDensity, o.density);
   }
 
   /** Streets and zoning of a block for `use` (`block`, or the best free one), all or nothing on funds. */
@@ -652,7 +668,7 @@ export class PlannerStrategy implements Strategy {
     if (!block) return null;
     const commands: Command[] = this.#streets(ctx, block);
     if (zone && isZoneKey(use)) {
-      commands.push({ type: 'zone', rect: block.rect, zone: use, density: this.#isSuburb(block, use) ? this.options.suburbs!.density : this.#densityNow(ctx) });
+      commands.push({ type: 'zone', rect: block.rect, zone: use, density: this.#isSuburb(block, use) ? this.options.suburbs!.density : this.#densityNow(ctx, use) });
     }
     if (!this.#afford(ctx, commands)) return null;
     for (const cmd of commands) {
@@ -674,21 +690,22 @@ export class PlannerStrategy implements Strategy {
   }
 
   /**
-   * One block raised to `density` (proto-2 §1) once the city has water: of the zones with demand above
-   * the upgrade bound, the block whose most lots hold buildings the density stops (at their stage
-   * limit), at least `UPZONE_CAPPED` of its lots.
+   * One block raised (proto-2 §1) once the city has water: of the zones with demand above the upgrade bound, the block
+   * whose most lots hold buildings the density stops (at their stage limit), at least `UPZONE_CAPPED` of its lots —
+   * raised to the density of the next stage its zone's types open (P5-03, `thresholdDensity`), at most `density`.
    */
   #upzone(ctx: StrategyContext): void {
     const o = this.options;
     if (!o.upzone || o.earlyDensity === o.density || ctx.state.stats.waterSupply === 0) return;
     const { state } = ctx;
     const { world } = state;
-    const target = DensityCode[o.density];
-    let best: { rect: TileRect; capped: number } | null = null;
+    let best: { rect: TileRect; capped: number; density: ZoneDensity } | null = null;
     for (const [id, use] of this.#uses) {
       if (use !== 'R' && use !== 'C' && use !== 'I') continue;
       if (state.economy.demand[use] <= BALANCE.growth.upgradeMinDemand) continue;
       if (this.#isSuburb(this.layout.blocks[id]!, use)) continue;
+      const density = thresholdDensity(state, use, o.earlyDensity, o.density);
+      const target = DensityCode[density];
       const rect = this.layout.blocks[id]!.rect;
       let zoned = 0;
       let capped = 0;
@@ -705,10 +722,10 @@ export class PlannerStrategy implements Strategy {
         if (b && b.state === 'active' && b.stage >= limit) capped += 1;
       }
       if (!below || zoned === 0 || capped / zoned < UPZONE_CAPPED) continue;
-      if (!best || capped / zoned > best.capped) best = { rect, capped: capped / zoned };
+      if (!best || capped / zoned > best.capped) best = { rect, capped: capped / zoned, density };
     }
     if (!best) return;
-    const cmd: Command = { type: 'setZoneDensity', rect: best.rect, density: o.density };
+    const cmd: Command = { type: 'setZoneDensity', rect: best.rect, density: best.density };
     const r = ctx.preview(cmd);
     if (r.ok && this.#canPay(ctx, r.cost)) ctx.dispatch(cmd);
   }
@@ -1706,4 +1723,21 @@ function homeMeans(state: GameState): { crime: number; health: number } {
     h += n * b.health;
   }
   return residents === 0 ? { crime: 0, health: 100 } : { crime: c / residents, health: h / residents };
+}
+
+/**
+ * The density blocks of `zone` need now (P5-03): the lowest that allows the next stage any of the zone's developer
+ * types is about to open (the highest stage its own population opened + 1, GAME_DESIGN proto-5 §4), between `floor`
+ * and `ceiling`.
+ */
+export function thresholdDensity(state: GameState, zone: ZoneKey, floor: ZoneDensity, ceiling: ZoneDensity): ZoneDensity {
+  const order: readonly ZoneDensity[] = ['low', 'medium', 'high'];
+  let stage = 1;
+  for (const t of zoneTypes(zone)) {
+    if (isFarmType(t)) continue;
+    stage = Math.max(stage, openStage(t, state.stats.typePopulation[t]) + 1);
+  }
+  const need = densityFor(zone, Math.min(stage, BALANCE.stages.max[zone]));
+  const at = Math.min(order.indexOf(ceiling), Math.max(order.indexOf(floor), order.indexOf(need)));
+  return order[at]!;
 }

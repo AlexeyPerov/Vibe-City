@@ -11,7 +11,7 @@ import { mapTexts } from './diagnostics.ts';
 import { formatAmount, formatCount, formatSigned } from '../format.ts';
 
 const RADIUS = BALANCE.roads.accessRadius;
-const T = BALANCE.zoneStages.desirability;
+const OCC = BALANCE.occupancy;
 const BANDS = BALANCE.stages.bands;
 
 const zoneNouns: Record<ZoneKey, string> = { R: 'homes', C: 'shops', I: 'industry' };
@@ -25,11 +25,8 @@ function capital(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-const DAYS = BALANCE.time.daysPerMonth;
 const months = (n: number): string => `${formatCount(n)} ${n === 1 ? 'month' : 'months'}`;
 const days = (n: number): string => `${formatCount(n)} ${n === 1 ? 'day' : 'days'}`;
-/** A wait in days: days under a month and a half, else about so many months. */
-const wait = (n: number): string => (n < 1.5 * DAYS ? days(n) : `~${months(Math.round(n / DAYS))}`);
 
 type Texts = { [K in BlockerCode]: (b: Blocker, noun: string) => string };
 
@@ -117,9 +114,12 @@ const reasons: Texts = {
         : `${capital(goal(b.stage))} needs water: the pumps are at capacity`,
   // Floor, so 39.75 does not read as "40 / 40".
   low_desirability: (b) => `Desirability ${formatCount(Math.floor(v(b)))} / ${formatCount(req(b))} needed for ${goal(b.stage)}`,
-  too_young: (b) => `Too young for ${goal(b.stage)}: ${wait(b.daysLeft ?? (req(b) - v(b)) * DAYS)} to go`,
+  stage_threshold: (b) => `${capital(goal(b.stage))} opens at ${formatCount(req(b))} of its kind in the city: now ${formatCount(Math.floor(v(b)))}`,
+  stage_share: (b) => `Enough of ${goal(b.stage)} for now: ${formatCount(Math.round(v(b)))}% of its kind, the target is ${formatCount(Math.round(req(b)))}%`,
+  too_empty: (b) =>
+    `Under ${Math.round(OCC.minShare * 100)}% full: desirability ${formatCount(Math.floor(v(b)))} of the ${formatCount(req(b))} its occupants need — poorer ones move in or it is abandoned`,
   under_construction: (b) => `Under construction: ready in ${days(v(b))}`,
-  abandoned: (b, noun) => `Abandoned: torn down once demand for ${noun} is above ${formatSigned(req(b))} (now ${formatSigned(v(b))})`,
+  abandoned: (b, noun) => `Abandoned: occupants come back when ${noun} of its kind are wanted (demand now ${formatSigned(v(b))}); else it is torn down`,
   max_level: () => 'Fully grown: the largest building there is',
   no_lot: (b) =>
     b.stage === undefined
@@ -147,7 +147,7 @@ const met: { [K in GrowthCheckCode]: (c: GrowthCheck, step: GrowthStep, noun: st
   demand: (c, step, noun) => `Demand for ${noun} ${formatSigned(c.value ?? 0)} (${need(c, step)})`,
   // Floor, so 39.75 does not read as enough for 40.
   desirability: (c) => `Desirability ${formatCount(Math.floor(c.value ?? 0))} (needs ${formatCount(c.required ?? 0)})`,
-  age: (c) => `Old enough: ${months(c.value ?? 0)} (needs ${formatCount(c.required ?? 0)})`,
+  stage: (c, step) => `${capital(stepGoal(step))} open: ${formatCount(Math.floor(c.value ?? 0))} of its kind (needs ${formatCount(c.required ?? 0)})`,
 };
 
 /** What a demand condition needs: more than the bound for a first building, at least it for a step up. */
@@ -186,8 +186,10 @@ function unmet(c: GrowthCheck, step: GrowthStep, noun: string): string {
       return `No demand for ${noun}: ${formatSigned(v(b))} (${need(c, step)})${noPower(b)}`;
     case 'low_desirability':
       return `Desirability ${formatCount(Math.floor(v(b)))} (needs ${formatCount(req(b))})`;
-    case 'too_young':
-      return `Too young: ${formatCount(v(b))} of ${months(req(b))}, ${wait(b.daysLeft ?? (req(b) - v(b)) * DAYS)} to go`;
+    case 'stage_threshold':
+      return `Not open yet: ${formatCount(Math.floor(v(b)))} of its kind in the city, ${goal(b.stage)} needs ${formatCount(req(b))}`;
+    case 'stage_share':
+      return `Enough of ${goal(b.stage)}: ${formatCount(Math.round(v(b)))}% of its kind (target ${formatCount(Math.round(req(b)))}%)`;
     default:
       // Road (with the refinement) and density read as their reasons do.
       return reasons[b.code](b, noun);
@@ -221,7 +223,7 @@ const overlayHints: Record<OverlayKind, string> = {
   water: `Homes and shops need water from stage 4, industry from stage 2, farms never. Pipes water ${BALANCE.networks.pipe.reach} tiles around them; pumps need power`,
   underground: `The pipes under the city and the tiles they water (${BALANCE.networks.pipe.reach} around them). Short of water, the farthest go dry first`,
   pollution: 'Power plants, industry and waste plants pollute the air; parks and trees clean it; homes nearby lose desirability',
-  desirability: `Stage 2 / 4 / 8 needs ${T.R[1]} / ${T.R[3]} / ${T.R[7]} (industry stage 2 / 3: ${T.I[1]} / ${T.I[2]})`,
+  desirability: `Buildings need ${OCC.threshold} to appear and grow; they are full from ${OCC.full}, under ${OCC.threshold} they empty`,
   density: `Low allows stages 1–${BANDS.R.low[1]} (industry: farms), medium up to ${BANDS.R.medium[1]}, high up to ${BANDS.R.high[1]}; the tint is the zone colour, stronger when denser`,
   ...mapTexts.hints,
 };

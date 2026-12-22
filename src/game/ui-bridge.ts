@@ -502,7 +502,7 @@ export class UiBridge {
     const sel = selectedTile ? `${selectedTile.x},${selectedTile.y}` : '-';
     const t = state.economy.taxRates;
     const e = state.economy;
-    return `${sel}|${w.budget},${w.services},${w.issues}|${this.#tool}|${overlayView}|${fundingKey(state)}|${t.R},${t.C},${t.I}|${e.loans.map((l) => l.outstanding).join(',')}|${e.ordinances.join(',')}`;
+    return `${sel}|${w.budget},${w.services},${w.issues}|${this.#tool}|${overlayView}|${fundingKey(state)}|${Object.values(t).join(',')}|${e.loans.map((l) => l.outstanding).join(',')}|${e.ordinances.join(',')}`;
   }
 
   /** A cheap fingerprint of what the HUD shows and can change without a world change or an event. */
@@ -511,7 +511,7 @@ export class UiBridge {
     const { economy, meta, tick } = state;
     const t = economy.taxRates;
     const sel = selectedTile ? `${selectedTile.x},${selectedTile.y}` : '-';
-    const money = `${economy.funds}|${t.R},${t.C},${t.I}|${fundingKey(state)}|${economy.loans.map((l) => l.outstanding).join(',')}|${economy.ordinances.join(',')}`;
+    const money = `${economy.funds}|${Object.values(t).join(',')}|${fundingKey(state)}|${economy.loans.map((l) => l.outstanding).join(',')}|${economy.ordinances.join(',')}`;
     return `${tick}|${speed}|${money}|${meta.name}|${sel}|${pendingCommands.length}`;
   }
 

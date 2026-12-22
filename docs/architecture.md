@@ -53,6 +53,15 @@ rules, and also bans `Math.random`, the wall clock and browser APIs in `core` an
   zone with a road along the front, the largest size the stage allows. They grow through stages 1–8 (industry 1–3)
   up to what the density allows, in place or onto a larger lot that absorbs lower neighbours. `src/core/sim/stages.ts`
   is the one place for what a stage holds, draws and emits, so no reader keeps a table of its own.
+- **Developers and demand by type.** Every R/C/I building has one of twelve SimCity 4 developer types
+  (`Building.developer`). `src/core/sim/developers.ts` holds the rules about them: which types a zone and density
+  allow, the stage thresholds by the population of each type and the target shares of stages, who displaces whom,
+  the poorer type that takes a building over, and occupancy from desirability. `computeStats` counts residents and
+  jobs by type (capacity × occupancy); `computeDemand` gives each type's demand from the SC4 matrices of jobs and
+  residents, on ±1 000, taxed at its own rate (`economy.taxRates`, tenths of a percent); the HUD's R/C/I bars are
+  the sums of the types. Growth draws the type of a new building, and of a building that grows into a richer type,
+  among the candidates by their demand. The census of buildings by type and stage that the shares read is counted
+  from the building table each day, so nothing extra is saved.
 - **Determinism.** Randomness comes from seeded RNG streams kept in the state (`src/core/rng.ts`). The same
   seed and the same commands always give the same city. Tests check this with state hashes
   (`src/core/hash.ts`, `src/core/determinism.test.ts`).

@@ -12,7 +12,7 @@ import type { BuildingRef, GrowthEvent } from '../events.ts';
 import { nextInt } from '../rng.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
-import type { BuildingStage, Developer, ZoneKey } from '../types.ts';
+import type { BuildingStage, Developer, DeveloperType, ZoneKey } from '../types.ts';
 import { addBuilding, footprintTiles, removeBuilding, type Building } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
 import { capacityOf } from './economy.ts';
@@ -26,7 +26,7 @@ import { consumptionFactor, consumptionOf, reserveCapacity } from './utilities.t
 const B = BALANCE.buildings;
 
 export function buildingRef(b: ZoneBuilding): BuildingRef {
-  return { id: b.id, kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h, stage: b.stage };
+  return { id: b.id, kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h, stage: b.stage, developer: b.developer as DeveloperType };
 }
 
 /** Appearance of a new or rebuilt building: a bounded range keeps the mesh cache small (D-36). */
@@ -65,8 +65,8 @@ function clearTrees(state: GameState, ctx: ApplyContext, lot: Pick<Building, 'x'
 
 /**
  * A stage-1 construction site on `lot` (P5-02: a lot of the stage's sizes facing the road; ready in
- * `constructionDays`) of `developer` — the bridge type of its zone, or a farm (IA) on I low density; trees on the lot
- * go. The first building of each zone is announced once (`first_building`).
+ * `constructionDays`) of `developer` — the type growth drew by demand (P5-03: a farm, IA, on I low density); trees on
+ * the lot go. The first building of each zone is announced once (`first_building`).
  */
 export function spawnBuilding(state: GameState, ctx: ApplyContext, lot: Lot, zone: ZoneKey, developer: Developer): ZoneBuilding {
   const { world } = state;
@@ -100,21 +100,51 @@ export function completeConstruction(state: GameState, ctx: ApplyContext, b: Zon
   touch(state, ctx, b, { kind: 'buildingCompleted', building: buildingRef(b) });
 }
 
-/** One stage up at once on its own lot, with a new look; the extra consumption is reserved for the rest of the month. */
-export function upgradeBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
+/**
+ * One stage up at once on its own lot, with a new look; the extra consumption is reserved for the rest of the month.
+ * `developer` (default: its own) may be a richer type that displaces its own (P5-03): the building is then that type's,
+ * as built — none of the wealth it dropped is kept.
+ */
+export function upgradeBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding, developer: Developer = b.developer): void {
   const from = b.stage;
   const next = (from + 1) as BuildingStage;
+  const declined = developer === b.developer ? b.declined : 0;
+  const after = { ...b, stage: next, developer, declined };
   for (const r of ['power', 'water'] as const) {
     const factor = consumptionFactor(state, r);
-    const extra = consumptionOf({ ...b, stage: next }, r, factor) - consumptionOf(b, r, factor);
+    const extra = consumptionOf(after, r, factor) - consumptionOf(b, r, factor);
     if (extra > 0) reserveCapacity(state, r, extra, b);
   }
   if (b.kind === 'R') {
-    Object.assign(b, grownIndicators(b, capacityOf(b), capacityOf({ ...b, stage: next })));
+    Object.assign(b, grownIndicators(b, capacityOf(b), capacityOf(after)));
   }
   b.stage = next;
+  b.developer = developer;
+  b.declined = declined;
   b.variant = drawVariant(state);
   touch(state, ctx, b, { kind: 'buildingUpgraded', building: buildingRef(b), from });
+}
+
+/**
+ * Poorer occupants take the building over (P5-03, GAME_DESIGN proto-5 §2, BALANCE §9 P): its type one wealth level
+ * down, one more level dropped (a home holds 40 % more, the building is worth 25 % less); stage, lot and look stay.
+ */
+export function declineBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding, poorer: DeveloperType): void {
+  const from = b.developer as DeveloperType;
+  b.developer = poorer;
+  b.declined += 1;
+  b.troubleMonths = 0;
+  touch(state, ctx, b, { kind: 'buildingDeclined', building: buildingRef(b), from });
+}
+
+/** An abandoned building finds occupants of its type again (P5-03, research 03: abandoned buildings are filled first). */
+export function reoccupyBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
+  b.state = 'active';
+  b.abandonCause = 'none';
+  b.troubleMonths = 0;
+  b.bornAt = state.tick;
+  reserveConsumption(state, b);
+  touch(state, ctx, b, { kind: 'buildingReoccupied', building: buildingRef(b) });
 }
 
 /** One stage down after `troubleMonthsLimit` months without the requirements; the look is kept. */
@@ -173,9 +203,10 @@ export function clearBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuildi
 
 /**
  * The building moves one stage up onto the larger `plan.lot` (P5-02, DECISIONS P5-D08): it and the buildings the lot
- * absorbs (`plan.absorbed`: its zone, below the new stage — their demolition is free and immediate) give way to one
- * construction site of the new stage (`zoneStages.rebuildDays`) of the same developer, facing the lot's road, as old as
- * the building it replaces (`bornAt`). The extra consumption of the finished building is reserved for this month. Waste
+ * absorbs (`plan.absorbed`: its zone, below the new stage, of its type or a poorer one it displaces — their demolition is
+ * free and immediate) give way to one construction site of the new stage (`zoneStages.rebuildDays`) of `developer`
+ * (default: its own; a richer type that displaces it, P5-03), facing the lot's road, as old as the building it replaces
+ * (`bornAt`). The extra consumption of the finished building is reserved for this month. Waste
  * backlogs move over (`mergedWaste`: no mass created or lost); education and health are the residents-weighted mean
  * (`mergedIndicators`).
  */
@@ -185,6 +216,7 @@ export function rebuildBuilding(
   b: ZoneBuilding,
   plan: GrowthLot,
   extra: Readonly<Record<'power' | 'water', number>>,
+  developer: Developer = b.developer,
 ): ZoneBuilding {
   const { lot } = plan;
   const parts: ZoneBuilding[] = [b];
@@ -206,7 +238,8 @@ export function rebuildBuilding(
     w: lot.w,
     h: lot.h,
     stage: (b.stage + 1) as BuildingStage,
-    developer: b.developer,
+    developer,
+    declined: developer === b.developer ? b.declined : 0,
     facing: lot.facing,
     variant: drawVariant(state),
     state: 'construction',

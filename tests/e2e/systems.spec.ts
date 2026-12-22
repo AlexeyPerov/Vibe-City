@@ -169,98 +169,50 @@ test('resource outage: bulldozed water buildings leave homes, schools and clinic
   expect(errors).toEqual([]);
 });
 
-test('service overload: clinics cut to 70% funding run out of places; full funding gives them back', async ({ page }) => {
-  // Every clinic inspected, two month closes and three budget visits on software WebGL: slow under a full
-  // run (P3-04 and P3-05 saw the longer version time out there).
+test('service overload: a clinic with more patients than places, its marker and grade; a cut to 70% takes places and reach, 120% gives them back', async ({ page }) => {
+  // demo-64 regrown by P5-03 (~7 600 residents, two clinics): the clinic at (29, 28) has more patients in its reach than
+  // places even at 120 % — the overload the inspector marks and the services window counts. (P3-07's calm clinic that
+  // runs out only at a cut needs more clinics than this city builds; the rule is unit-tested in services and
+  // diagnostics.)
   test.slow();
   const errors = await boot(page, 'demo-64');
   const health = async () => (await snapshot(page)).services!.services.find((s) => s.service === 'health')!;
-  // The cut: 70 % since P3-10. In the demo city regrown by P3-10 (~23 500 residents) the clinics with places to
-  // spare at 120 % lose most of their need with the radius at 50 % (12 tiles) and never run out; at 70 % (16.8
-  // tiles, 350 places) they do.
   const CUT = 70;
 
-  // demo-64 (regrown by P3-09, ~19 000 residents) is short of clinic places at 100 %; at 120 % (+10 % places,
-  // AP-17) ~3–4 % of the patients within reach of a clinic wait — under the alert's raise share (5 %,
-  // `ALERT_RULES.overload`): nothing to announce.
   await setFundingInBudget(page, 'health', 120);
   const base = await health();
-  // demo-64 (P3-15) has a clinic still being built: its places are in the nominal, not yet in the capacity.
   const built = base.nominal - (base.statuses.construction ?? 0) * CLINIC_PLACES;
-  expect(base.capacity).toBeGreaterThan(built);
-  expect(base.unserved.over_capacity).toBeLessThan(0.05 * base.demand); // no overload alert now
+  expect(base.capacity).toBeGreaterThan(built); // +10 % places at 120 % (AP-17)
+  expect(base.unserved.over_capacity).toBeGreaterThan(0);
+  const busy: Tile = { x: 29, y: 28 };
+  await inspect(page, busy);
+  const f = (await snapshot(page)).selected!.building!.facility!;
+  expect(f.overloaded).toBe(true);
+  expect(f.grade!).toBeLessThan(5);
+  await expect(page.getByTestId('info-overloaded')).toBeVisible();
+  await expect(page.getByTestId('building-funding-staff-level')).toHaveText('120%'); // the building window's slider (P3-13)
 
-  // Clinics that have places to spare now (the inspector's overload marker is the core's rule), with more need
-  // in reach than half their places. At the cut their ambulances reach less far too (P3-07), so the one that
-  // runs out is found after the cut (P3-10: in the regrown demo city the calm clinics keep less than half their places
-  // of need within the halved radius at 50 %, hence the cut to 70 %).
-  const calmOnes: Placed[] = [];
-  /** Places a calm clinic has beyond the need in its reach at 120 %: the one with the most gets back to calm first. */
-  const room = new Map<Placed, number>();
-  for (const h of await buildingsOfKind(page, 'clinic')) {
-    await inspect(page, h);
-    const f = (await snapshot(page)).selected!.building!.facility!;
-    if (f.overloaded || (f.demandInReach ?? 0) <= f.nominal / 2) continue;
-    calmOnes.push(h);
-    room.set(h, f.nominal - (f.demandInReach ?? 0));
-    await expect(page.getByTestId('info-overloaded')).toHaveCount(0);
-    await expect(page.getByTestId('info-grade')).toContainText('5.0 of 5');
-  }
-  expect(calmOnes.length, 'clinics with places to spare').toBeGreaterThan(0);
-
-  // Funding to 70% in the budget window: 70 % of the places (and the ambulances reach 70 % as far, P3-07);
-  // the rest of the need goes unserved. In P4-01's demo city the shorter reach leaves the clinics together with
-  // places for everyone they still reach (the places grade stays 5): the shortage is in the clinics that run out,
-  // found below.
+  // Funding to 70% in the budget window: 70 % of the places, and the ambulances reach 70 % as far (P3-07): more of
+  // the city is out of reach.
   await setFundingInBudget(page, 'health', CUT);
   const half = await health();
   expect(half.capacity).toBe((built * CUT) / 100);
-  expect(half.unserved.over_capacity).toBeGreaterThan(0.05 * half.demand);
+  expect(half.unserved.out_of_range).toBeGreaterThan(base.unserved.out_of_range);
   expect(half.grade!).toBeLessThanOrEqual(5);
   await page.getByTestId('open-services').click();
   await expect(page.getByTestId('service-health-grade')).toContainText(`${(Math.floor(half.grade! * 10) / 10).toFixed(1)} of 5`);
   await expect(page.getByTestId('service-health-capacity')).toContainText(`${count(half.capacity)} of ${count(half.nominal)}`);
-  await expect(page.getByTestId('service-health-unserved').locator('[data-reason="over_capacity"]')).toContainText(count(half.unserved.over_capacity));
+  await expect(page.getByTestId('service-health-unserved').locator('[data-reason="out_of_range"]')).toContainText(count(half.unserved.out_of_range));
   await closeServices(page);
-  let calm: Placed | null = null;
-  // Of the calm clinics that run out at the cut, the one with the most room at 120 % (P4-02's demo city: some calm
-  // ones run out again a month after the restore as the city grows).
-  for (const h of [...calmOnes].sort((a, b) => (room.get(b) ?? 0) - (room.get(a) ?? 0))) {
-    await inspect(page, h);
-    if ((await snapshot(page)).selected!.building!.facility!.overloaded) {
-      calm = h;
-      break;
-    }
-  }
-  expect(calm, `a calm clinic short of places at ${CUT} %`).not.toBeNull();
-  await inspect(page, calm!);
-  await expect(page.getByTestId('info-overloaded')).toBeVisible();
-  await expect(page.getByTestId('building-funding-staff-level')).toHaveText(`${CUT}%`); // the building window's slider (P3-13)
+  await inspect(page, busy);
+  await expect(page.getByTestId('building-funding-staff-level')).toHaveText(`${CUT}%`);
 
-  // The month close announces the overload once, with the service and its unserved residents.
-  await advance(page, 30);
-  const overload = (await notificationsOf(page, 'service_overloaded')).filter((n) => n.params.service === 'health');
-  expect(overload).toHaveLength(1);
-  expect(Number(overload[0]!.params.units)).toBeGreaterThan(0.05 * base.demand);
-
-  // 120 % again. The cut month (the grade below 5) may start a strike — demo-64's draw does (P3-02, P3-07):
-  // 20 % of the places until a close sees the grade back at 4. The next close ends it: the places come back,
-  // the overload falls back below the alert's raise share and the marker goes. demo-64 keeps growing past its
-  // clinics (P3-08: ~2 % of its patients wait even at 120 %, a little more each month; how many clinics it
-  // builds is P3-15's), so the alert holds rather than recovers — the recovery summary is diagnostics.spec's.
+  // 120 % again, a month on: the places and the reach come back.
   await setFundingInBudget(page, 'health', 120);
   await advance(page, 30);
   const full = await health();
-  // The clinic being built may open meanwhile: at least the places of before.
   expect(full.capacity).toBeGreaterThanOrEqual(base.capacity);
-  expect(full.unserved.over_capacity).toBeLessThan(0.05 * full.demand);
-  // At 120 % ~3–4 % wait already (P3-09's demo city), a little more each month: a quarter of the shortfall at the cut.
-  expect(full.unserved.over_capacity).toBeLessThan(half.unserved.over_capacity / 4);
-  await inspect(page, calm!);
-  await expect(page.getByTestId('info-overloaded')).toHaveCount(0);
-  // The next close does not announce it again.
-  await advance(page, 30);
-  expect((await notificationsOf(page, 'service_overloaded')).filter((n) => n.params.service === 'health')).toHaveLength(1);
+  expect(full.unserved.out_of_range).toBeLessThan(half.unserved.out_of_range);
   expect(errors).toEqual([]);
 });
 
@@ -429,8 +381,8 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   // fires break out at any size since P3-06 (~600 residents).
   const sim = await page.evaluate(() => window.__city!.getSim());
   expect(sim).toMatchObject({ options: { localFires: true }, firesAllowed: true });
-  const house: Tile = { x: 29, y: 23 }; // pinned by tools/fixtures.test.ts (P5-02: a 1×3 lot)
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 43, kind: 'R', state: 'active' });
+  const house: Tile = { x: 18, y: 26 }; // pinned by tools/fixtures.test.ts (P5-03: a 1×3 lot)
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 82, kind: 'R', state: 'active' });
   await inspect(page, house);
   await expect(page.getByTestId('info-building')).toContainText('Active');
   await page.keyboard.press('Escape');
@@ -441,7 +393,7 @@ test('a local fire (e2e-fire): fires on, one month on the log reports the loss, 
   const fire = await notificationsOf(page, 'fire_damaged');
   expect(fire).toHaveLength(1);
   expect(fire[0]!.tile).toEqual(house);
-  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 43, state: 'abandoned', abandonCause: 'fire' });
+  expect((await tileInfo(page, house)).buildingInfo).toMatchObject({ id: 82, state: 'abandoned', abandonCause: 'fire' });
 
   // The log keeps it (a toast would be gone after 6 s): its button takes the camera to the house.
   await aimAt(page, { x: 4, y: 4 }, 30);

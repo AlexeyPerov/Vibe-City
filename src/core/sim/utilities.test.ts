@@ -531,8 +531,8 @@ describe('monthly system', () => {
     closeMonth(fresh);
     closeMonth(stale);
     expect(stale.economy.demand).toEqual(fresh.economy.demand);
-    const penalty = computeDemand(fresh, computeStats(fresh)).shortage;
-    expect(penalty.R).toBe(BALANCE.demand.shortagePenalty);
+    const penalty = computeDemand(fresh, computeStats(fresh)).types.R1.shortage;
+    expect(penalty).toBe(BALANCE.demand.shortagePenalty * BALANCE.typeDemand.zoneBarDivisor);
   });
 
   it('notifies nothing while supply covers demand', () => {

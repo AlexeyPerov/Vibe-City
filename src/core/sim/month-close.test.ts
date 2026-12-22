@@ -47,6 +47,10 @@ function town(): GameState {
 }
 
 function closeMonth(state: GameState, commands: Command[] = [], systems: readonly SimSystem[] = SYSTEMS): SimEvent[] {
+  return closeMonthWith(state, commands, systems);
+}
+
+function closeMonthWith(state: GameState, commands: Command[], systems: readonly SimSystem[]): SimEvent[] {
   const events: SimEvent[] = [];
   do events.push(...stepTick(state, state.tick % DAYS === 0 ? commands : [], systems).events);
   while (state.tick % DAYS !== 0);
@@ -71,7 +75,9 @@ describe('the order of the close (ARCHITECTURE §4)', () => {
     expect(at('waste').services).not.toBeNull();
     expect(at('social').waste).not.toBeNull();
     expect(at('incidents').services).not.toBeNull();
-    expect(at('economy').snapshot).toBe(13 * capacityOf('R', 2));
+    // The snapshot is the city before the close's fires: here (none burnt) the residents at its end (P5-03: occupants).
+    expect(at('economy').snapshot).toBe(state.stats.population);
+    expect(state.stats.population).toBeGreaterThan(0);
   });
 
   it('nothing monthly happens on the 29th day; the 30th closes once: waste, education, budget in that order', () => {
@@ -94,6 +100,9 @@ describe('the order of the close (ARCHITECTURE §4)', () => {
     const state = town();
     const houses = state.buildings.filter((b) => b.kind === 'R');
     for (const h of houses) h.waste = 40;
+    // The stamped homes stay as they are (P5-03: with no jobs their type is not wanted, and growth would abandon some).
+    const still = SYSTEMS.filter((sys) => sys.name !== 'growth');
+    const closeMonth = (st: GameState, commands: Command[] = []): SimEvent[] => closeMonthWith(st, commands, still);
     for (let m = 0; m < 3; m++) closeMonth(state);
     const sick = houses[0]!.health;
     expect(sick).toBeLessThan(N.health);
@@ -160,11 +169,12 @@ describe('the order of the proto-3 close (ARCHITECTURE proto-3 §5, P3-11)', () 
     run(state, { type: 'setFunding', department: 'fire', level: 50 }); // a 10 % chance a month (AP-04)
     run(state, { type: 'setBuildingFunding', id: clinic.id, funding: 20 }); // ~70 homes (~1 000 patients) on 100 places
     const closes: { fireStrength: number; clinicPlaces: number; struck: string[] }[] = [];
+    // Without growth: the stamped homes stay (P5-03: with no jobs their type is not wanted, and some would be abandoned).
     const systems = spied({
       after: (name, st, month) => {
         if (name === 'incidents') closes.push({ fireStrength: coverageField(st, 'fire').sources[0]!.strength, clinicPlaces: month.services!.health.facilities[0]!.effective, struck: month.strikes.filter((c) => c.change === 'started').map((c) => c.service) });
       },
-    });
+    }).filter((sys) => sys.name !== 'growth');
     const started = (service: string): number => closes.findIndex((c) => c.struck.includes(service));
     for (let m = 0; m < 120 && (started('fire') < 1 || started('health') < 1); m++) closeMonth(state, [], systems);
     const fire = started('fire');
@@ -336,7 +346,7 @@ describe('growth carries indicators and waste (P2-D19, P2-D20)', () => {
 });
 
 describe('a small town grows without the four facilities (GAME_DESIGN §3.3)', () => {
-  it('zoned blocks with power and water fill and reach stage 2 in two years; no civic building, no penalty', () => {
+  it('zoned blocks with power and water fill in two years; no civic building, no penalty', () => {
     const state = blankGame();
     const { width } = state.world;
     for (let y = ROW; y <= ROW + 2; y++) {
@@ -347,7 +357,10 @@ describe('a small town grows without the four facilities (GAME_DESIGN §3.3)', (
     wire(state); // P4-01, P4-02: power lines and pipes, not the roads
     for (let m = 0; m < 24; m++) closeMonth(state);
     expect(state.buildings.some((b) => isCivicKind(b.kind))).toBe(false);
-    expect(state.stats.population).toBeGreaterThan(200);
-    expect(state.stats.buildingsByStage.R[1]).toBeGreaterThan(0); // stage 2 (index 0 = stage 1)
+    // P5-03: types drawn by demand; stage 2 waits for 300 of a type (GAME_DESIGN proto-5 §4), so a town this small
+    // stays at stage 1 with its homes of several kinds.
+    expect(state.stats.population).toBeGreaterThan(50);
+    expect(state.stats.buildingsByStage.R[0]).toBeGreaterThan(5);
+    expect(new Set(state.buildings.filter((b) => b.kind === 'R').map((b) => b.developer)).size).toBeGreaterThan(1);
   });
 });

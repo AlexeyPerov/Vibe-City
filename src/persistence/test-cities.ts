@@ -9,7 +9,7 @@ import { recomputeFields } from '../core/sim/fields.ts';
 import { recomputeUtilities } from '../core/sim/utilities.ts';
 import { stepTick } from '../core/sim/tick.ts';
 import { createNewGame, type GameState, type MonthReport } from '../core/state.ts';
-import { RoadType, ZoneType, type BuildingStage, type BuildingState } from '../core/types.ts';
+import { perType, RoadType, ZoneType, type BuildingStage, type BuildingState } from '../core/types.ts';
 import { addBuilding } from '../core/world/buildings.ts';
 import { setZone } from '../core/world/density.ts';
 
@@ -28,7 +28,8 @@ export const TOWN_SCRIPT: readonly [tick: number, cmd: Command][] = [
   [0, road(10, 20, 50, 20)],
   [1, { type: 'zone', rect: { x: 11, y: 10, w: 4, h: 9 }, zone: 'R' }],
   [1, { type: 'zone', rect: { x: 11, y: 21, w: 12, h: 2 }, zone: 'C' }],
-  [1, { type: 'placeBuilding', kind: 'coal_plant', x: 5, y: 12 }],
+  // A gas plant (SC4 air 60 / 12), not coal beside the homes: under its smoke they would stay nearly empty (P5-03, AP-55).
+  [1, { type: 'placeBuilding', kind: 'gas_plant', x: 5, y: 12 }],
   [1, { type: 'placeBuilding', kind: 'water_pump', x: 9, y: 16 }],
   [15, { type: 'setTaxRate', zone: 'R', rate: 9 }],
   [40, { type: 'zone', rect: { x: 6, y: 30, w: 4, h: 6 }, zone: 'I' }],
@@ -122,6 +123,7 @@ export function denseCity(target = 3000): GameState {
       expenses,
       population: 31_000 + m * 120,
       demand: { R: 12.5 - m / 10, C: -3.25, I: 8 },
+      populationByType: perType((t) => (t === 'R1' ? 20_000 + m * 80 : t === 'R2' ? 11_000 + m * 40 : t === 'IA' ? 0 : 1_200 + m)),
       populationForTaxes: 31_000 + m * 120,
       populationEnd: 31_000 + m * 120,
       gambling: 0,

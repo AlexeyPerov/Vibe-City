@@ -50,15 +50,15 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * 2034, 14 months).
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: '289ae81759fc61ab' },
-  'stress-64': { hash: 'e32173b76524fcb6' },
-  'stress-128': { hash: 'eaff29d7fdf95029' },
-  'e2e-start': { hash: '56868027cb1c8b3a' },
-  'e2e-fire': { hash: 'c8a281eb24afa0e1' },
-  'e2e-town-32': { hash: 'dd1661a0af4a1fc9' },
-  'e2e-aging': { hash: '1844b34e16145f79' },
-  'e2e-networks': { hash: 'bf8c01d1eb04cea3' },
-  'e2e-terrain': { hash: '50727195d4ce2eb9' },
+  'demo-64': { hash: 'd1d89658e28e06c1' },
+  'stress-64': { hash: '4cc564960c30de57' },
+  'stress-128': { hash: 'd26d3c687811603a' },
+  'e2e-start': { hash: '9e4bb552bb49d56f' },
+  'e2e-fire': { hash: 'eaad3f91eef84e21' },
+  'e2e-town-32': { hash: 'cfec4fc7fc778739' },
+  'e2e-aging': { hash: '76e00a5d0dce3ac2' },
+  'e2e-networks': { hash: 'b35a2248deb87110' },
+  'e2e-terrain': { hash: '6f4d42e97c284759' },
 };
 
 /** The README recipes that take a second or two (stress-128 takes ~5 s and is left to the CLI). */
@@ -66,7 +66,7 @@ const RECIPES: { fixture: string; strategy: StrategyName; seed: number; size: 32
   { fixture: 'demo-64', strategy: 'demo', seed: 4, size: 64, months: 11 * 12, name: 'Demo City' },
   { fixture: 'stress-64', strategy: 'stress', seed: 4, size: 64, months: 12 * 12, name: 'Stress Town' },
   { fixture: 'e2e-start', strategy: 'starter', seed: 2026, size: 32, months: 8, name: 'Starter Town' },
-  { fixture: 'e2e-fire', strategy: 'starter', seed: 2034, size: 32, months: 14, name: 'Fire Town' },
+  { fixture: 'e2e-fire', strategy: 'starter', seed: 2033, size: 32, months: 13, name: 'Fire Town' },
 ];
 
 const read = (path: string) => readFileSync(new URL(`../fixtures/saves/${path}`, import.meta.url), 'utf8');
@@ -103,14 +103,15 @@ describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
     expect([...densities].sort()).toEqual([DensityCode.medium, DensityCode.high]);
     // P5-02: SC4 lot capacities (AP-47) make a city of ~12 000 in eleven years that runs on wind and towers: no coal
     // plant, treatment plant or waste-to-energy plant yet (P5-09 retunes the demo player).
-    for (const kind of ['plaza', 'police_station', 'police_post', 'fire_station', 'primary_school', 'clinic', 'recycling_center', 'wind_turbine', 'water_tower']) {
+    // P5-03: stages open by the population of each type — a city of ~8 400 with a police headquarters, no station.
+    for (const kind of ['plaza', 'police_headquarters', 'police_post', 'fire_station', 'primary_school', 'clinic', 'recycling_center', 'wind_turbine', 'water_tower']) {
       expect(kinds.has(kind), kind).toBe(true);
     }
     expect(state.economy.history.length).toBe(BALANCE.finance.historyMonths);
     expect(state.waste.landfill.reduce((a, c) => a + c.stored, 0)).toBeGreaterThan(5000);
     // Proto-3 (P3-15): ordinances in force, buildings funded below 100 % to need. Since P4-01 the demo
     // player no longer borrows in its eleven years (no loan outstanding; the budget e2e take their own).
-    expect(state.economy.ordinances.length).toBeGreaterThanOrEqual(5);
+    expect(state.economy.ordinances.length).toBeGreaterThanOrEqual(4);
     // Proto-4 (P4-08): power lines, pipes, power and water at 95 % without an incident, every plant and water building far
     // from its end. P5-02: its schools, clinics and turbines are at 100 % in year 11 (none funded to need below it), and
     // without a coal plant its line only joins a turbine or two (P5-09 retunes the demo player).
@@ -126,7 +127,7 @@ describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
     expect(state.buildings.filter((b) => b.wear > 0).every((b) => b.wear < BALANCE.wear.scale / 5)).toBe(true);
   });
 
-  it('e2e-fire: fires on, no fire station, a fire hotspot, and the month after it loads a local fire burns out house 43 at (29, 23) (P2-14, P3-06, P4-08, P5-02)', () => {
+  it('e2e-fire: fires on, no fire station, a fire hotspot, and the month after it loads a local fire burns out house 82 at (18, 26) (P2-14, P3-06, P4-08, P5-03)', () => {
     // The fire e2e (tests/e2e/systems.spec.ts) steps one month and looks for this fire in the log and the
     // inspector: a regrown fixture that burns another building, or none, fails here first.
     const state = load('e2e-fire');
@@ -135,8 +136,8 @@ describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
     // Fires break out at any size since P3-06 (no population ramp); the town has no fire station.
     expect(state.buildings.some((b) => kindsOf('fire').includes(b.kind as never))).toBe(false);
     expect(fireHazard(state).hotspots.length).toBeGreaterThan(0);
-    const house = state.buildingIndex.get(43)!;
-    expect(house).toMatchObject({ kind: 'R', x: 29, y: 23, w: 1, h: 3, state: 'active' });
+    const house = state.buildingIndex.get(82)!;
+    expect(house).toMatchObject({ kind: 'R', x: 18, y: 26, w: 1, h: 3, state: 'active' });
     const session = new GameSession(state, { speed: 0 });
     const fires: LocalFireReport[] = [];
     session.onEvents((events) => {
@@ -144,8 +145,8 @@ describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
     });
     session.step(30);
     // Beyond every station's radius: strength 0, nothing to put it out.
-    expect(fires).toEqual([expect.objectContaining({ buildingId: 43, tile: 23 * 32 + 29, outcome: 'damaged', strength: 0, extinguishChance: 0 })]);
-    expect(session.state.buildingIndex.get(43)).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
+    expect(fires).toEqual([expect.objectContaining({ buildingId: 82, tile: 26 * 32 + 18, outcome: 'damaged', strength: 0, extinguishChance: 0 })]);
+    expect(session.state.buildingIndex.get(82)).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
   });
 
   it('e2e-aging: the coal plant at the last hundredth of its life and the pump at 10 %; the plant explodes at the first close (P4-08)', () => {
@@ -182,7 +183,8 @@ describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
     // places each) and spends on the dearer schools and clinics sooner: a smaller city; since P4-01 (power lines)
     // 49 service buildings, since P4-03 (wear) 43, since P4-04 (water pollution) more again.
     // P5-02: SC4 lot capacities (AP-47) — smaller stress cities: stress-64 has no recycling center or waste plant yet.
-    for (const [name, services, landfillCells, recycling] of [['stress-64', 15, 20, 0], ['stress-128', 20, 50, 1]] as const) {
+    // P5-03: stages open by the population of each type — 7 000–8 300 residents each, no recycling center (P5-09 retunes).
+    for (const [name, services, landfillCells, recycling] of [['stress-64', 9, 20, 0], ['stress-128', 9, 40, 0]] as const) {
       const state = load(name);
       const count = (kinds: readonly string[]): number => state.buildings.filter((b) => kinds.includes(b.kind)).length;
       const services4 = [...kindsOf('police'), ...kindsOf('fire'), ...kindsOf('education'), ...kindsOf('health')];
@@ -197,7 +199,7 @@ describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
     const state = load('e2e-town-32');
     expect(state.meta.name).toBe('Fixture Falls');
     expect([state.world.width, state.tick]).toEqual([32, 400]);
-    expect(state.stats.population).toBeGreaterThan(300);
+    expect(state.stats.population).toBeGreaterThan(200);
   });
 });
 

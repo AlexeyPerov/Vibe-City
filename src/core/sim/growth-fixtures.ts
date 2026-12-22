@@ -5,7 +5,9 @@
 import { createWorldChange, mergeChanges, type SimEvent, type WorldChange } from '../events.ts';
 import { blankGame, run, stampBuilding, wire } from '../rules/test-helpers.ts';
 import type { GameState, PerZone } from '../state.ts';
-import { zoneTypeOf, type UtilityKind, type ZoneDensity, type ZoneKey } from '../types.ts';
+import { BALANCE } from '../config/balance.ts';
+import { DEVELOPER_TYPES, zoneTypeOf, type PerType, type UtilityKind, type ZoneDensity, type ZoneKey } from '../types.ts';
+import { zoneTypes } from './taxes.ts';
 import type { Building, NewBuilding } from '../world/buildings.ts';
 import { setZone } from '../world/density.ts';
 import { idx } from '../world/world.ts';
@@ -20,8 +22,29 @@ export const GROWTH_SYSTEMS: readonly SimSystem[] = [growthSystem, utilitiesSyst
 
 export { blankGame, wire };
 
+/**
+ * Pins demand: the bar of each zone given and, since P5-03, every developer type of that zone at the bar × 10 (the
+ * scale of a type, ±1 000) — growth reads the types.
+ */
 export function pinDemand(state: GameState, demand: Partial<PerZone<number>>): void {
   Object.assign(state.economy.demand, demand);
+  for (const [zone, value] of Object.entries(demand) as [ZoneKey, number][]) {
+    for (const t of zoneTypes(zone)) state.economy.typeDemand[t] = value * BALANCE.typeDemand.zoneBarDivisor;
+  }
+}
+
+/** Pins the demand of single developer types (±1 000). */
+export function pinTypeDemand(state: GameState, demand: Partial<PerType<number>>): void {
+  Object.assign(state.economy.typeDemand, demand);
+}
+
+/**
+ * Every stage threshold open (P5-03): each type's population at the last row of the share table (125 267), as a big
+ * region would have — for tests of growth that are not about the thresholds. The shares then still ask that a stage
+ * be below its target among the type's buildings (a lone building always is).
+ */
+export function openStages(state: GameState, population = 125267): void {
+  for (const t of DEVELOPER_TYPES) state.stats.typePopulation[t] = population;
 }
 
 /** Zones the rectangle directly (no command, no cost), by default at `high` density: no stage limit (P2-01). */

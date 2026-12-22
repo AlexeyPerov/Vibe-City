@@ -48,7 +48,7 @@ describe('balance-proto5 tables (BALANCE §10–§13)', () => {
       for (const density of ZONE_DENSITIES) {
         for (const type of P.developers.allowed[zone][density]) expect(P.developers.types[type].zone, `${zone} ${density} ${type}`).toBe(zone);
       }
-      expect(P.developers.types[P.developers.bridge[zone]].zone).toBe(zone);
+      expect(P.developers.types[P.developers.defaults[zone]].zone).toBe(zone);
     }
     // Farms only on I low density, and only there (BALANCE §10 P).
     expect(P.developers.allowed.I.low).toEqual(['IA']);

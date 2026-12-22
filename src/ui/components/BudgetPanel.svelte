@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { BALANCE } from '../../core/config/balance.ts';
   import { dateOf } from '../../core/sim/clock.ts';
-  import { taxDemandFactor } from '../../core/sim/taxes.ts';
+  import { taxDemandFactor, tenthsOf } from '../../core/sim/taxes.ts';
   import { ZONE_KEYS, type ZoneKey } from '../../core/types.ts';
   import { formatMonthYear } from '../format.ts';
   import { en } from '../i18n/en.ts';
@@ -110,7 +110,7 @@
         <h3 id="budget-taxes">{t.taxes}</h3>
         {#each ZONE_KEYS as zone (zone)}
           {@const rate = shownRate(zone)}
-          {@const effect = taxDemandFactor(rate)}
+          {@const effect = taxDemandFactor(tenthsOf(rate))}
           {@const why = snap.demandWhy.zones[zone]}
           <div class="tax" style:--zone={`var(--zone-${zone.toLowerCase()})`}>
             <label for={`tax-${zone}`}><span class="dot"></span>{en.zones[zone]}</label>

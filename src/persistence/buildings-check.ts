@@ -33,6 +33,7 @@ const BUILDING_FIELDS = {
   wear: true,
   developer: true,
   facing: true,
+  declined: true,
 } as const satisfies Record<keyof Building, true>;
 
 const FIELDS = Object.keys(BUILDING_FIELDS);
@@ -64,7 +65,7 @@ function checkRecord(b: Record<string, unknown>, world: World, path: string): vo
   if (!isWhole(b.x, 0, world.width - b.w) || !isWhole(b.y, 0, world.height - b.h)) {
     throw corrupted(`${path}: footprint outside the map`);
   }
-  for (const field of ['variant', 'readyAt', 'bornAt', 'troubleMonths'] as const) {
+  for (const field of ['variant', 'readyAt', 'bornAt', 'troubleMonths', 'declined'] as const) {
     if (!isWhole(b[field], 0)) throw corrupted(`${path}.${field}: expected a whole number ≥ 0`);
   }
   const issue = buildingIssue(b as unknown as Building);

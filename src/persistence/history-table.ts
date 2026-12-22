@@ -8,6 +8,7 @@
 import { EXPENSE_LINES } from '../core/config/civic.ts';
 import type { MonthCashflow } from '../core/contracts.ts';
 import type { MonthReport } from '../core/state.ts';
+import { DEVELOPER_TYPES } from '../core/types.ts';
 import { corrupted } from './errors.ts';
 import { copyJson, isPlainObject, type JsonObject } from './json.ts';
 import { decodeTable, encodeTable, type RecordTable } from './table.ts';
@@ -37,6 +38,7 @@ const REPORT_SCHEMA = {
   expenses: EXPENSE_LINES,
   population: null,
   demand: ZONES,
+  populationByType: DEVELOPER_TYPES,
   populationForTaxes: null,
   populationEnd: null,
   gambling: null,

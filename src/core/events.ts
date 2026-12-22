@@ -5,7 +5,7 @@ import type { LocalFireReport, WasteMassReport } from './contracts.ts';
 import type { Command, Issue } from './rules/commands.ts';
 import type { NotificationKey } from './sim/notifications.ts';
 import type { MonthReport } from './state.ts';
-import type { BuildingStage, ServiceKind, StrikeDepartment, TileIndex, TileRect, ZoneKey } from './types.ts';
+import type { BuildingStage, DeveloperType, ServiceKind, StrikeDepartment, TileIndex, TileRect, ZoneKey } from './types.ts';
 import { createDirtySet, isDirtyEmpty, mergeDirty, type DirtySet } from './world/chunks.ts';
 
 /**
@@ -38,6 +38,8 @@ export interface BuildingRef {
   h: number;
   /** Stage after the change (proto-5 P5-00: was `level`). */
   stage: BuildingStage;
+  /** Developer type after the change (P5-03). */
+  developer: DeveloperType;
 }
 
 /** Growth of zone buildings (sim/growth.ts): one event per building state transition. */
@@ -52,6 +54,10 @@ export type GrowthEvent =
   /** P5-02: a building grew onto a larger lot — `replaced` are it and the lower buildings the lot absorbed. */
   | { kind: 'buildingRebuilt'; building: BuildingRef; from: BuildingStage; replaced: number[] }
   | { kind: 'buildingAbandoned'; building: BuildingRef }
+  /** P5-03: poorer occupants took the building over (its type one wealth level down, `from` the type it had). */
+  | { kind: 'buildingDeclined'; building: BuildingRef; from: DeveloperType }
+  /** P5-03: an abandoned building found occupants of its type again. */
+  | { kind: 'buildingReoccupied'; building: BuildingRef }
   /** An abandoned building was torn down by the city itself; the lot is free again. */
   | { kind: 'buildingCleared'; building: BuildingRef };
 

@@ -11,7 +11,8 @@ import { powerDiagnosis, waterDiagnosis, type NetworkDiagnosis } from './network
 import { BALANCE } from '../config/balance.ts';
 import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { GameState } from '../state.ts';
-import { DensityCode, RoadType, zoneKeyOf, type BuildingStage, type TileRect } from '../types.ts';
+import { DensityCode, densityOf, RoadType, zoneKeyOf, type BuildingStage, type TileRect } from '../types.ts';
+import { allowedTypes } from './developers.ts';
 import { getBuildingAt } from '../world/buildings.ts';
 import { footprintRise } from '../world/terrain.ts';
 import { idx, inBounds, type World } from '../world/world.ts';
@@ -23,8 +24,11 @@ import {
   checkCapacity,
   checkRequirements,
   densityBlock,
+  emptyBlock,
   isZoneBuilding,
   lowestDensity,
+  planSpawn,
+  planUpgrade,
   RESOURCES,
   spawnChance,
   spawnDemand,
@@ -53,15 +57,13 @@ export type BlockerCode = GrowthBlockCode | 'road_not_connected';
 export interface Blocker {
   code: BlockerCode;
   /**
-   * The checked quantity: demand, desirability, age in whole months, spare capacity; days left for
-   * `under_construction`, demand for `abandoned`, the lot's lowest `DensityCode` for `density_limit`, its rise in metres
-   * for `too_steep`.
+   * The checked quantity: demand (±1 000, of a developer type), desirability, the population of the type
+   * (`stage_threshold`), a share in percent (`stage_share`), spare capacity; days left for `under_construction`, the
+   * type's demand for `abandoned`, the lot's lowest `DensityCode` for `density_limit`, its rise in metres for `too_steep`.
    */
   value?: number;
-  /** What the rule needs (`too_young`: the minimum age in months, `density_limit`: the `DensityCode`, `too_steep`: the stage the slope allows). */
+  /** What the rule needs (`stage_threshold`: the population, `stage_share`: the target share, `density_limit`: the `DensityCode`, `too_steep`: the stage the slope allows). */
   required?: number;
-  /** `too_young`: days until the building is old enough. */
-  daysLeft?: number;
   /** The stage the reason holds back: the next stage; the current one with `decline`. */
   stage?: number;
   /**
@@ -70,7 +72,7 @@ export interface Blocker {
    */
   decline?: true;
   /**
-   * Housing demand (`zone_demand_negative`, `low_demand` of R) is held down because the town has no
+   * Housing demand (`zone_demand_negative`, `low_demand` of R types) is held down because the town has no
    * working power plant: nobody moves in beyond a few hundred residents (`noPowerCap`, D-43).
    */
   noPower?: true;
@@ -88,10 +90,10 @@ export type GrowthStep = 'lot' | number;
  * The conditions of a growth step in the order the checklist lists them — the order to fix them: a road to the
  * highway, power and water (through power lines, buildings and zones, and pipes, since proto-4; a denser zone is no
  * use without them), the density, the slope of the lot (P5-02, AP-43), a lot of the stage's size around it (free
- * tiles of the zone at the front of a road, P5-02), then the city around — demand, desirability — and last age,
- * which only takes time.
+ * tiles of the zone at the front of a road, P5-02), then the city around — demand, desirability — and last the stage
+ * of the type (P5-03: the population of its own type opens it, its share keeps it), which only takes the city's growth.
  */
-export const GROWTH_CHECKS = ['road', 'power', 'water', 'density', 'slope', 'lot', 'demand', 'desirability', 'age'] as const;
+export const GROWTH_CHECKS = ['road', 'power', 'water', 'density', 'slope', 'lot', 'demand', 'desirability', 'stage'] as const;
 export type GrowthCheckCode = (typeof GROWTH_CHECKS)[number];
 
 export interface GrowthCheck {
@@ -100,8 +102,8 @@ export interface GrowthCheck {
   blocker: Blocker | null;
   /**
    * The checked quantity and the rule's bound, met or not: demand (a lot needs more than `required`, a
-   * building at least `required`), desirability, age in whole months, the lowest and the needed `DensityCode`, the
-   * lot's rise and the stage it allows. Absent for road, power, water and lot.
+   * building at least `required`), desirability, the population of the type and the stage's threshold, the lowest and
+   * the needed `DensityCode`, the lot's rise and the stage it allows. Absent for road, power, water and lot.
    */
   value?: number;
   required?: number;
@@ -139,7 +141,9 @@ const CHECK_OF: Record<BlockerCode, GrowthCheckCode | null> = {
   power_shortage: 'power',
   water_shortage: 'water',
   low_desirability: 'desirability',
-  too_young: 'age',
+  stage_threshold: 'stage',
+  stage_share: 'stage',
+  too_empty: null,
   under_construction: null,
   abandoned: null,
   max_level: null,
@@ -199,8 +203,6 @@ interface StepInput {
   zone: string;
   /** The footprint the blocks are about (for `road_not_connected`). */
   rect: TileRect;
-  /** The building whose age is checked (for the days left of `too_young`). */
-  bornAt?: number;
   /** The stage tag of the reasons (none for a lot, as before). */
   stage?: number;
   /** The conditions the step has, met or not; a condition a block names is listed even when missing here. */
@@ -216,10 +218,6 @@ function checklist(state: GameState, input: StepInput): GrowthCheck[] {
     let blocker = refine(state, block, input.rect);
     const code = CHECK_OF[blocker.code];
     if (code === null || reasons.has(code)) continue;
-    // The rule counts whole months of age; the inspector says how long is really left.
-    if (blocker.code === 'too_young' && blocker.required !== undefined && input.bornAt !== undefined) {
-      blocker.daysLeft = Math.max(1, blocker.required * DAYS - (state.tick - input.bornAt));
-    }
     if (input.stage !== undefined) blocker.stage = input.stage;
     blocker = markNoPower(state, input.zone, blocker);
     reasons.set(code, blocker);
@@ -241,8 +239,8 @@ function resourceChecks(b: Parameters<typeof stageRequires>[0]): GrowthCheckCode
 }
 
 /**
- * The next stage of a building: road, the resources of the stage, density, slope, a lot of the stage (in place or
- * larger, P5-02), demand, desirability, age.
+ * The next stage of a building for its own type: road, the resources of the stage, density, slope, a lot of the stage
+ * (in place or larger, P5-02), demand, desirability, the stage's threshold and share (P5-03).
  */
 function upgradeChecks(state: GameState, b: ZoneBuilding, next: number): GrowthCheck[] {
   const density = densityBlock(state.world, b.kind, b, next);
@@ -260,16 +258,15 @@ function upgradeChecks(state: GameState, b: ZoneBuilding, next: number): GrowthC
   return checklist(state, {
     zone: b.kind,
     rect: b,
-    bornAt: b.bornAt,
     stage: next,
-    codes: ['road', ...resourceChecks({ ...b, stage: next as BuildingStage }), 'density', 'slope', 'lot', 'demand', 'desirability', 'age'],
+    codes: ['road', ...resourceChecks({ ...b, stage: next as BuildingStage }), 'density', 'slope', 'lot', 'demand', 'desirability', 'stage'],
     blocks: [...(density ? [density] : []), ...(steep ? [steep] : []), ...(noLot ? [noLot] : []), ...blocks],
     bounds: {
       density: { value: lowestDensity(state.world, b), required: DensityCode[densityFor(b.kind, next)] },
       slope: { value: rise, required: BALANCE.terrain.slope.lotStageFrom },
       demand: m.demand,
       desirability: m.desirability,
-      age: m.age,
+      stage: m.stage,
     },
   });
 }
@@ -279,10 +276,11 @@ function buildingReport(state: GameState, b: ZoneBuilding): GrowthReport {
   if (b.state === 'construction') {
     return { status: [{ code: 'under_construction', value: Math.max(0, b.readyAt - state.tick) }], next: null, checks: [], troubleLimit: null };
   }
-  const demand = state.economy.demand[b.kind];
+  const demand = b.developer === 'none' ? 0 : state.economy.typeDemand[b.developer];
   if (b.state === 'abandoned') {
-    // Cleared by the city once its zone is wanted again; without road access or power it would only decay again.
-    const status: Blocker[] = [{ code: 'abandoned', value: demand, required: G.abandonedSelfClear.demandAbove }];
+    // Occupants of its type come back when they want to and like it (P5-03), else the city clears it once its zone is
+    // wanted; without road access or power it would only decay again.
+    const status: Blocker[] = [{ code: 'abandoned', value: demand, required: 0 }];
     for (const block of checkRequirements(state, b, 1)) status.push({ ...refine(state, block, b), stage: 1 });
     return { status, next: null, checks: [], troubleLimit: null };
   }
@@ -290,7 +288,9 @@ function buildingReport(state: GameState, b: ZoneBuilding): GrowthReport {
   const failing = checkRequirements(state, b);
   const limit = failing.length > 0 ? troubleLimit(failing) : null;
   const status: Blocker[] = failing.map((block) => ({ ...refine(state, block, b), stage, decline: true }));
-  if (abandonChance(state, b.kind) > 0) status.push(mark({ code: 'zone_demand_negative', value: demand, required: G.abandon.demandBelow, stage, decline: true }));
+  const empty = emptyBlock(state, b);
+  if (empty) status.push({ ...empty, stage, decline: true });
+  if (abandonChance(state, b) > 0) status.push(mark({ code: 'zone_demand_negative', value: demand, required: G.abandon.demandBelow * BALANCE.typeDemand.zoneBarDivisor, stage, decline: true }));
   if (isFarm(b) || stage >= topStage(b.kind)) return { status: [...status, { code: 'max_level', stage }], next: null, checks: [], troubleLimit: limit };
   const next = stage + 1;
   return { status, next, checks: upgradeChecks(state, b, next), troubleLimit: limit };
@@ -322,13 +322,15 @@ export function growthReport(state: GameState, x: number, y: number): GrowthRepo
     return { status: blocks.filter((block) => CHECK_OF[block.code] === null).map((block) => ({ code: block.code })), next: null, checks: [], troubleLimit: null };
   }
   const rect = { x, y, w: 1, h: 1 };
-  const developer = isFarmLot(state, zone, i) ? 'IA' : BALANCE.developers.bridge[zone];
+  const allowed = allowedTypes(zone, densityOf(world.density[i] ?? 0) ?? 'none');
+  const developer = allowed[0] ?? (isFarmLot(state, zone, i) ? 'IA' : BALANCE.developers.defaults[zone]);
+  const wanted = allowed.filter((t) => state.economy.typeDemand[t] > 0);
   const checks = checklist(state, {
     zone,
     rect,
     codes: ['road', ...resourceChecks({ kind: zone, stage: 1, developer }), 'lot', 'demand', 'desirability'],
     blocks,
-    bounds: { demand: spawnDemand(state, zone), desirability: spawnDesirability(state, i) },
+    bounds: { demand: spawnDemand(state, zone, i), desirability: spawnDesirability(state, i, wanted) },
   });
   return { status: [], next: 'lot', checks, troubleLimit: null };
 }
@@ -359,10 +361,10 @@ export function growthChance(
   const i = idx(world, x, y);
   if (!b) {
     const zone = zoneKeyOf(world.zone[i] ?? 0);
-    return zone ? spawnChance(state, zone, world.desirability[i] ?? 0) : null;
+    return zone ? spawnChance(state, planSpawn(state, i).candidates, world.desirability[i] ?? 0) : null;
   }
   if (!isZoneBuilding(b) || b.state !== 'active') return null;
-  return b.stage < stageCeiling(state, b) ? upgradeChance(state, b.kind) : null;
+  return b.stage < stageCeiling(state, b) ? upgradeChance(state, planUpgrade(state, b).candidates) : null;
 }
 
 /**

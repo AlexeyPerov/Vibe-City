@@ -4,7 +4,7 @@ import { DensityCode, RoadType, ZoneType, type BuildingStage } from '../types.ts
 import { setZone } from '../world/density.ts';
 import { idx, PowerCode } from '../world/world.ts';
 import { HIGHWAY_ROW } from '../rules/test-helpers.ts';
-import { blankGame, lot, pinDemand, place, setDesirability, wire, zoneRect } from './growth-fixtures.ts';
+import { blankGame, lot, openStages, pinDemand, pinTypeDemand, place, setDesirability, wire, zoneRect } from './growth-fixtures.ts';
 import {
   abandonChance,
   canSpawn,
@@ -12,13 +12,14 @@ import {
   checkRequirements,
   clearChance,
   densityBlock,
+  planSpawn,
   planUpgrade,
   spawnChance,
   stageRequires,
   troubleLimit,
   upgradeChance,
 } from './growth-rules.ts';
-import { densityAllows, densityFor, stageDesirability, stageMinAge, stageUse, topStage } from './stages.ts';
+import { densityAllows, densityFor, stageUse, topStage } from './stages.ts';
 import { recomputeUtilities, spareCapacity } from './utilities.ts';
 
 const G = BALANCE.growth;
@@ -45,15 +46,19 @@ describe('canSpawn', () => {
     zoneRect(state, 'R', 3, 20); // far from any road: no network, so no power either
     expect(canSpawn(state, idx(world, 3, 20))).toEqual([{ code: 'no_road_access' }, { code: 'no_power' }, { code: 'no_lot' }]);
 
+    // P5-03: a type is chosen only with positive demand (research 03 C01 p. 117): the highest of the zone's types shown.
     zoneRect(state, 'C', 4, 5, 1, 2);
-    expect(canSpawn(state, idx(world, 4, 6))).toEqual([{ code: 'zone_demand_negative', value: low, required: low }]);
-    pinDemand(state, { C: low + 1 }); // mildly negative demand: developers still build ahead of it
+    expect(canSpawn(state, idx(world, 4, 6))).toEqual([{ code: 'zone_demand_negative', value: low * 10, required: 0 }]);
+    pinTypeDemand(state, { Co3: 1 }); // high-wealth offices want to come, but need water from stage 1 (X38)
+    expect(canSpawn(state, idx(world, 4, 6))).toEqual([{ code: 'no_water' }]);
+    pinTypeDemand(state, { Co2: 5 }); // medium-wealth offices are dry through stage 3
     expect(canSpawn(state, idx(world, 4, 6))).toEqual([]);
+    expect(planSpawn(state, idx(world, 4, 6)).candidates).toEqual([{ type: 'Co2', weight: 5 }]);
     zoneRect(state, 'I', 5, 20);
     expect(canSpawn(state, idx(world, 5, 20))).toEqual([
       { code: 'no_road_access' },
       { code: 'no_power' },
-      { code: 'zone_demand_negative', value: low - 20, required: low },
+      { code: 'zone_demand_negative', value: (low - 20) * 10, required: 0 },
       { code: 'no_lot' },
     ]);
 
@@ -158,7 +163,7 @@ describe('canUpgrade', () => {
     expect(canUpgrade(state, lot(state, 6, 6, { kind: 'I', developer: 'IA', density: 'low', w: 4, h: 4 }))).toEqual([{ code: 'max_level' }]);
   });
 
-  it('lists demand, age, desirability, the next stage requirements and spare capacity', () => {
+  it('lists the demand of its type, the stage gate of its type (P5-03), desirability, the next stage requirements and spare capacity', () => {
     const state = blankGame();
     state.tick = 4 * DAYS + 10;
     // A stage-3 house on a 2×2 lot facing the highway (row 4): stage 4 takes a 2×2, so it grows in place (P5-02).
@@ -168,16 +173,16 @@ describe('canUpgrade', () => {
     const weak = G.upgradeMinDemand - 1;
     pinDemand(state, { R: weak });
     expect(canUpgrade(state, house)).toEqual([
-      { code: 'low_demand', value: weak, required: G.upgradeMinDemand },
-      { code: 'too_young', value: 4, required: stageMinAge('R', 4) },
-      { code: 'low_desirability', value: 35, required: stageDesirability('R', 4) },
+      { code: 'low_demand', value: weak * 10, required: G.upgradeMinDemand * 10 },
+      { code: 'stage_threshold', value: 0, required: 1114 }, // R§§ stage 4 opens at 1 114 R§§ residents
+      { code: 'low_desirability', value: 35, required: Z.minDesirability },
       { code: 'no_power' },
       { code: 'no_water' },
     ]);
 
     pinDemand(state, { R: 60 });
-    state.tick = stageMinAge('R', 4) * DAYS;
-    setDesirability(state, stageDesirability('R', 4), 3, 5);
+    openStages(state);
+    setDesirability(state, Z.minDesirability, 3, 5);
     place(state, 'coal_plant', 24, 5);
     wire(state);
     expect(canUpgrade(state, house)).toEqual([{ code: 'no_water' }]);
@@ -196,7 +201,7 @@ describe('canUpgrade', () => {
 
   it('no lot of the next stage around it is the last reason (P5-02): a 1×1 house off the road front cannot grow to a 2×2', () => {
     const state = blankGame();
-    state.tick = stageMinAge('R', 4) * DAYS;
+    openStages(state);
     place(state, 'coal_plant', 24, 5);
     place(state, 'water_pump', 22, 5);
     // Row 6 is two tiles from the highway: the road is within reach, but no lot of stage 4 (2×3, 2×2) touches it.
@@ -212,7 +217,7 @@ describe('canUpgrade', () => {
     expect(planUpgrade(state, house).lot).toMatchObject({ inPlace: false, absorbed: [], lot: { x: 3, y: 5, w: 2, h: 2, facing: 0 } });
   });
 
-  it('stage 3 → 4 waits for water (stage 4 needs it, stage 3 does not) and for the older age', () => {
+  it('stage 3 → 4 waits for water (stage 4 needs it, stage 3 does not) and for the population of its type (P5-03)', () => {
     const state = blankGame();
     place(state, 'coal_plant', 24, 5);
     zoneRect(state, 'R', 3, 5, 2, 2);
@@ -220,12 +225,11 @@ describe('canUpgrade', () => {
     wire(state);
     setDesirability(state, 80, 3, 5);
     pinDemand(state, { R: 60 });
-    state.tick = stageMinAge('R', 4) * DAYS - 1;
-    expect(canUpgrade(state, house)).toEqual([
-      { code: 'too_young', value: stageMinAge('R', 4) - 1, required: stageMinAge('R', 4) },
-      { code: 'no_water' },
-    ]);
+    state.stats.typePopulation.R2 = 1113;
+    expect(canUpgrade(state, house)).toEqual([{ code: 'stage_threshold', value: 1113, required: 1114 }, { code: 'no_water' }]);
     expect(checkRequirements(state, house)).toEqual([]);
+    state.stats.typePopulation.R2 = 1114;
+    expect(canUpgrade(state, house)).toEqual([{ code: 'no_water' }]);
   });
 });
 
@@ -253,7 +257,7 @@ describe('density limit (P2-01, GAME_DESIGN proto-2 §1; P5-02 bands)', () => {
 
   it('canUpgrade: a density below the next stage is the one reason, whatever else holds', () => {
     const state = blankGame();
-    state.tick = 4 * 12 * DAYS; // old enough for any stage
+    openStages(state);
     place(state, 'coal_plant', 24, 5);
     place(state, 'water_pump', 22, 5);
     // 1×1 houses: a 1×1 lot is a size of stage 2, so stage 1 grows in place wherever the density allows it.
@@ -285,7 +289,7 @@ describe('density limit (P2-01, GAME_DESIGN proto-2 §1; P5-02 bands)', () => {
 
   it('a steep lot holds the larger stages back (AP-43): over 4 m up to stage 5 (R/C), 2 (I)', () => {
     const state = blankGame();
-    state.tick = 4 * 12 * DAYS;
+    openStages(state);
     const from = BALANCE.terrain.slope.lotStageFrom;
     zoneRect(state, 'R', 3, 5, 3, 3);
     const house = lot(state, 3, 5, { stage: BALANCE.terrain.slope.lotStageMax.R as BuildingStage, w: 3, h: 3 });
@@ -298,23 +302,22 @@ describe('density limit (P2-01, GAME_DESIGN proto-2 §1; P5-02 bands)', () => {
 });
 
 describe('chances', () => {
-  it('follow GAME_DESIGN §6.3', () => {
+  it('follow GAME_DESIGN §6.3 on the demand of the types (P5-03)', () => {
     const state = blankGame();
-    pinDemand(state, { R: 60, C: -65, I: 20 });
     const bias = G.spawnDesirabilityBias + 0.5;
-    expect(spawnChance(state, 'R', 50)).toBeCloseTo((G.spawnBase * 0.6 + G.speculativeChance) * bias);
-    // At or below zero demand only speculative building is left (canSpawn stops it at spawnMinDemand).
-    pinDemand(state, { R: -10 });
-    expect(spawnChance(state, 'R', 50)).toBeCloseTo(G.speculativeChance * bias);
-    expect(spawnChance(state, 'R', 0)).toBeLessThan(spawnChance(state, 'R', 50));
-    pinDemand(state, { R: 60 });
-    expect(upgradeChance(state, 'R')).toBeCloseTo(G.upgradeBase * 0.6);
-    expect(abandonChance(state, 'R')).toBe(0);
-    expect(abandonChance(state, 'C')).toBeCloseTo((G.abandon.base * (G.abandon.demandBelow + 65)) / G.abandon.span);
+    const R = [{ type: 'R1' as const, weight: 600 }, { type: 'R2' as const, weight: 200 }];
+    // The strongest candidate pulls; speculative building rides on it (D-43).
+    expect(spawnChance(state, R, 50)).toBeCloseTo((G.spawnBase * 0.6 + G.speculativeChance) * bias);
+    expect(spawnChance(state, [], 50)).toBeCloseTo(G.speculativeChance * bias);
+    expect(spawnChance(state, R, 0)).toBeLessThan(spawnChance(state, R, 50));
+    expect(upgradeChance(state, R)).toBeCloseTo(G.upgradeBase * 0.6);
+    pinDemand(state, { R: 60, C: -65, I: 20 });
+    expect(abandonChance(state, { kind: 'R', developer: 'R1' })).toBe(0);
+    expect(abandonChance(state, { kind: 'C', developer: 'Cs1' })).toBeCloseTo((G.abandon.base * (G.abandon.demandBelow + 65)) / G.abandon.span);
     pinDemand(state, { C: G.abandon.demandBelow });
-    expect(abandonChance(state, 'C')).toBe(0);
+    expect(abandonChance(state, { kind: 'C', developer: 'Cs2' })).toBe(0);
     pinDemand(state, { C: -100 });
-    expect(abandonChance(state, 'C')).toBeCloseTo(G.abandon.base); // span reaches the floor of demand
+    expect(abandonChance(state, { kind: 'C', developer: 'Co3' })).toBeCloseTo(G.abandon.base);
     expect(clearChance(state, 'R')).toBe(G.abandonedSelfClear.chance);
     expect(clearChance(state, 'C')).toBe(0);
     pinDemand(state, { I: G.abandonedSelfClear.demandAbove });

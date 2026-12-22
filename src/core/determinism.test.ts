@@ -153,12 +153,13 @@ describe('determinism', () => {
     const b = simulate(43, 10 * YEAR);
     expect(hashState(b)).not.toBe(hashState(a));
     expect(b.world.building).not.toEqual(a.world.building);
-    // The run exercises growth for real: buildings appeared, reached stage 3, some were abandoned and cleared.
+    // The run exercises growth for real: buildings of several types appeared, some were abandoned and cleared.
     for (const state of [a, b]) {
       const zoned = state.buildings.filter((x) => x.kind === 'R' || x.kind === 'C' || x.kind === 'I');
       // P5-02: buildings take lots of up to three tiles (AP-46), so fewer of them fill the same blocks.
       expect(zoned.length).toBeGreaterThan(12);
-      expect(zoned.some((x) => x.stage >= 3)).toBe(true);
+      // P5-03: types drawn by demand (this small town stays below the 300 of its kind that open stage 2).
+      expect(new Set(zoned.map((x) => x.developer)).size).toBeGreaterThan(2);
       expect(state.nextBuildingId - 1).toBeGreaterThan(zoned.length + 3); // cleared (and rebuilt) ids are gone
       expect(state.stats.population).toBeGreaterThan(0);
     }

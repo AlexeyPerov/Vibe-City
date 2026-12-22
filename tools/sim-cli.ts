@@ -14,7 +14,7 @@ import { getDevelopmentBlockers } from '../src/core/sim/blockers.ts';
 import type { PerZone, StageCounts } from '../src/core/state.ts';
 import { isSimMapSize, SIM_MAP_SIZES } from '../src/core/state.ts';
 import { EXPENSE_LINES } from '../src/core/config/civic.ts';
-import { DEPARTMENTS, isMapPreset, MAP_PRESETS, SERVICE_KINDS, ZONE_KEYS, zoneKeyOf } from '../src/core/types.ts';
+import { DEPARTMENTS, DEVELOPER_TYPES, isMapPreset, MAP_PRESETS, SERVICE_KINDS, ZONE_KEYS, zoneKeyOf } from '../src/core/types.ts';
 import { getBuildingAt } from '../src/core/world/buildings.ts';
 import { saveFileText, serialize } from '../src/persistence/format.ts';
 import { Autoplayer, type MonthRecord } from './autoplayer.ts';
@@ -110,6 +110,12 @@ const COLUMNS: [title: string, width: number, cell: (r: MonthRecord) => string |
 ];
 
 const pct = (x: number): string => `${Math.round(x * 100)}`;
+
+/** Population of the twelve developer types by year, with their demand (P5-03, GAME_DESIGN proto-5 §2, §5). */
+const TYPE_COLUMNS: [title: string, width: number, cell: (r: MonthRecord) => string | number][] = [
+  ['year', 5, (r) => (r.month % 12 === 0 ? r.month / 12 : (r.month / 12).toFixed(1))],
+  ...DEVELOPER_TYPES.map((t): [string, number, (r: MonthRecord) => string] => [t, 12, (r) => `${r.typePopulation[t]} (${Math.round(r.typeDemand[t])})`]),
+];
 
 /** The budget, loans, ordinances and strikes, services, social indicators and risks, waste by year (P2-12, P3-15). */
 const SYSTEM_COLUMNS: [title: string, width: number, cell: (r: MonthRecord) => string | number][] = [
@@ -341,6 +347,9 @@ function main(): void {
     console.log(`\nBudget, services and waste (the closing month of each year):`);
     console.log(tableRow(SYSTEM_COLUMNS.map(([title]) => title), SYSTEM_COLUMNS));
     for (const r of yearEnds) console.log(tableRow(SYSTEM_COLUMNS.map(([, , cell]) => cell(r)), SYSTEM_COLUMNS));
+    console.log(`\nPopulation by developer type — residents of homes, occupied jobs of the rest (demand ±1 000 in brackets; P5-03):`);
+    console.log(tableRow(TYPE_COLUMNS.map(([title]) => title), TYPE_COLUMNS));
+    for (const r of yearEnds) console.log(tableRow(TYPE_COLUMNS.map(([, , cell]) => cell(r)), TYPE_COLUMNS));
   }
 
   if (values.csv) writeFileSync(values.csv, `${CSV_HEADER}\n${player.months.map(csvRow).join('\n')}\n`);

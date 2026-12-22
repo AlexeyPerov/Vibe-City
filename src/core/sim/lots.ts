@@ -11,6 +11,7 @@ import { densityOf, RoadType, zoneTypeOf, type Facing, type TileIndex, type Tile
 import type { Building } from '../world/buildings.ts';
 import { footprintRise, isWaterTile } from '../world/terrain.ts';
 import type { World } from '../world/world.ts';
+import { displaces } from './developers.ts';
 import { densityAllows, lotSizes, slopeStageCap } from './stages.ts';
 
 /** A lot: its rectangle and the side that faces the road (0 north, 1 east, 2 south, 3 west). */
@@ -151,10 +152,22 @@ export interface GrowthLot {
 }
 
 /**
+ * Whether a building of `b`'s type growing to `stage` may take `other`'s lot (P5-D08, research 03 C01 p. 118): a finished
+ * building of its zone below `stage` that is abandoned, of its own type, or of a poorer type its type displaces
+ * (`developers.displaces`: R§§ takes R§, Co§§§ takes Co§§, Cs§§ and Cs§, IHT takes IM and ID, …). Construction sites
+ * are never taken.
+ */
+export function mayAbsorb(b: Pick<Building, 'kind' | 'developer'>, other: Building, stage: number): boolean {
+  if (other.kind !== b.kind || other.state === 'construction' || other.stage >= stage) return false;
+  if (other.state === 'abandoned' || other.developer === b.developer) return true;
+  return b.developer !== 'none' && other.developer !== 'none' && displaces(b.developer, other.developer);
+}
+
+/**
  * Where `b` grows to `stage`: the largest lot of the stage's sizes around it (`findLot`, largest first) made of its own
- * lot, empty lots of its zone and buildings of its zone below `stage` lying wholly inside it (P5-D08: a rebuild absorbs
- * lower neighbours) — in place when that lot is its own; failing that, in place when its lot is one of the stage's
- * sizes and still fits it (density, slope). `null`: no lot.
+ * lot, empty lots of its zone and buildings it may absorb lying wholly inside it (`mayAbsorb`, P5-D08: a rebuild takes
+ * lower neighbours of its type or of the types it displaces) — in place when that lot is its own; failing that, in place
+ * when its lot is one of the stage's sizes and still fits it (density, slope). `null`: no lot.
  */
 export function growthLot(state: GameState, b: Building & { kind: ZoneKey }, stage: number): GrowthLot | null {
   const { world } = state;
@@ -163,7 +176,7 @@ export function growthLot(state: GameState, b: Building & { kind: ZoneKey }, sta
     const id = world.building[i] ?? 0;
     if (id === 0 || id === b.id) return true;
     const other = state.buildingIndex.get(id);
-    return other !== undefined && other.kind === b.kind && other.stage < stage;
+    return other !== undefined && mayAbsorb(b, other, stage);
   };
   // A larger lot takes only buildings lying wholly inside it.
   const whole = (rect: TileRect): boolean => {

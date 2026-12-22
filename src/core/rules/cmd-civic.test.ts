@@ -314,6 +314,9 @@ describe('parks are neutral to the R/C/I economy (P2-02)', () => {
     run(state, place('park', 16, HIGHWAY_ROW + 2)); // and a site
     for (const s of [state, plain]) recomputeUtilities(s);
     expect(state.buildings.filter((b) => isParkBuilding(b))).toHaveLength(3);
+    // Parks reach the economy only through desirability — occupancy since P5-03 (AP-55): at the same desirability the
+    // parks themselves house, employ and draw nothing.
+    state.world.desirability.set(plain.world.desirability);
 
     const stats = computeStats(state);
     const plainStats = computeStats(plain);

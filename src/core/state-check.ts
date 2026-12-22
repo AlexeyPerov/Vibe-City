@@ -9,9 +9,10 @@ import { ledgerIssue, loanIssue, monthReportIssue } from './contracts.ts';
 import { labelGrids } from './sim/power-grid.ts';
 import { waterField } from './sim/water-grid.ts';
 import { isTaxRate } from './sim/taxes.ts';
+import { maxDeclined } from './sim/developers.ts';
 import type { GameState } from './state.ts';
 import { fundingMax, isFundingLevel } from './state.ts';
-import { DEPARTMENTS, isDeveloperType, isMapPreset, isOrdinanceId, isZoneKey, RUIN_CAUSES, STRIKE_DEPARTMENTS, ZONE_KEYS, ZoneType, MAX_FOOTPRINT_SIDE } from './types.ts';
+import { DEPARTMENTS, DEVELOPER_TYPES, isDeveloperType, isMapPreset, isOrdinanceId, isZoneKey, RUIN_CAUSES, STRIKE_DEPARTMENTS, ZONE_KEYS, ZoneType, MAX_FOOTPRINT_SIDE } from './types.ts';
 import { buildingFieldsIssue, type Building } from './world/buildings.ts';
 import { zoneLayersIssue } from './world/density.ts';
 import { wasteStoreIssue } from './world/waste-store.ts';
@@ -52,8 +53,10 @@ function keysIssue(record: Record<string, unknown>, keys: readonly string[]): st
  * Footprint and stage by class (ARCHITECTURE §1): R/C/I stand on a lot up to 8×8 at a stage of their zone (P5-02: R, C
  * 1–8, I 1–3, a farm 1); utilities
  * and civic buildings have the catalog footprint and stage 1. The developer (proto-5, P5-00): a type of the building's
- * own zone for R/C/I — which types a density allows is checked from P5-03, when growth chooses them (DECISIONS
- * P5-D17) — and `none` for every other kind. Then the defaulted fields: their bounds,
+ * own zone for R/C/I and `none` for every other kind; the wealth levels it dropped (P5-03) no more than the types richer
+ * than it (`maxDeclined`). Which types a density allows is growth's rule (P5-03: `allowedTypes`), not the record's — the
+ * density brush may change a lot under a standing building, which keeps its type as it keeps its stage (DECISIONS
+ * P5-D21). Then the defaulted fields: their bounds,
  * and what the kind allows — its own funding only with `buildingFunding`, a fleet only with a
  * `fleetShare`, an output only on a station that makes it from waste (the waste-to-energy plant).
  */
@@ -64,6 +67,8 @@ export function buildingIssue(b: Building): string | null {
     if (b.stage > BALANCE.stages.max[b.kind]) return `a ${b.kind} building is stage 1..${BALANCE.stages.max[b.kind]}`;
     if (!isDeveloperType(b.developer) || BALANCE.developers.types[b.developer].zone !== b.kind) return `developer: a ${b.kind} building has a developer type of its zone`;
     if (b.developer === 'IA' && b.stage !== 1) return 'a farm has stage 1';
+    const most = maxDeclined(b.developer);
+    if (b.declined > most) return `declined: a ${b.developer} building has dropped at most ${most} wealth levels`;
   } else {
     const s = placeableSpec(b.kind);
     // A beach may be turned to face water west or east (P5-01, AP-58).
@@ -71,6 +76,7 @@ export function buildingIssue(b: Building): string | null {
     if ((b.w !== s.w || b.h !== s.h) && !turned) return `a ${b.kind} is ${s.w}×${s.h}`;
     if (b.stage !== 1) return `a ${b.kind} has stage 1`;
     if (b.developer !== 'none') return `developer: a ${b.kind} has none`;
+    if (b.declined !== 0) return `declined: a ${b.kind} has no wealth (0)`;
   }
   const fields = buildingFieldsIssue(b);
   if (fields) return fields;
@@ -151,19 +157,30 @@ export function economyV3Issue(state: GameState): string | null {
       return `state.economy.strikes.${service}: expected null or { untilTick }`;
     }
   }
-  const { taxRates } = state.economy;
-  for (const zone of ZONE_KEYS) {
-    if (!isTaxRate(taxRates[zone])) return `state.economy.taxRates.${zone}: expected a whole percent ${BALANCE.taxes.min}..${BALANCE.taxes.max}`;
+  const { taxRates, typeDemand } = state.economy;
+  const { maxTenths } = BALANCE.wealthTaxes;
+  if (!isPlainRecord(taxRates)) return 'state.economy.taxRates: expected an object';
+  const rateKeys = keysIssue(taxRates, DEVELOPER_TYPES);
+  if (rateKeys) return `state.economy.taxRates.${rateKeys}`;
+  for (const type of DEVELOPER_TYPES) {
+    if (!isTaxRate(taxRates[type])) return `state.economy.taxRates.${type}: expected whole tenths of a percent 0..${maxTenths}`;
   }
   if (!isPlainRecord(taxPeak)) return 'state.economy.taxPeak: expected an object';
-  const zoneKeys = keysIssue(taxPeak, ZONE_KEYS);
-  if (zoneKeys) return `state.economy.taxPeak.${zoneKeys}`;
-  const { min, max } = BALANCE.taxes;
-  for (const zone of ZONE_KEYS) {
-    const peak = taxPeak[zone];
-    if (!isPlainRecord(peak) || keysIssue(peak, ['rate', 'untilTick']) !== null) return `state.economy.taxPeak.${zone}: expected { rate, untilTick }`;
-    if (!isTaxRate(peak.rate)) return `state.economy.taxPeak.${zone}.rate: expected ${min}..${max}`;
-    if (!isUint32(peak.untilTick)) return `state.economy.taxPeak.${zone}.untilTick: expected a whole tick`;
+  const typeKeys = keysIssue(taxPeak, DEVELOPER_TYPES);
+  if (typeKeys) return `state.economy.taxPeak.${typeKeys}`;
+  for (const type of DEVELOPER_TYPES) {
+    const peak = taxPeak[type];
+    if (!isPlainRecord(peak) || keysIssue(peak, ['rate', 'untilTick']) !== null) return `state.economy.taxPeak.${type}: expected { rate, untilTick }`;
+    if (!isTaxRate(peak.rate)) return `state.economy.taxPeak.${type}.rate: expected 0..${maxTenths} tenths`;
+    if (!isUint32(peak.untilTick)) return `state.economy.taxPeak.${type}.untilTick: expected a whole tick`;
+  }
+  if (!isPlainRecord(typeDemand)) return 'state.economy.typeDemand: expected an object';
+  const demandKeys = keysIssue(typeDemand, DEVELOPER_TYPES);
+  if (demandKeys) return `state.economy.typeDemand.${demandKeys}`;
+  const scale = BALANCE.typeDemand.scale;
+  for (const type of DEVELOPER_TYPES) {
+    const d = typeDemand[type];
+    if (typeof d !== 'number' || !Number.isFinite(d) || Math.abs(d) > scale) return `state.economy.typeDemand.${type}: expected −${scale}..${scale}`;
   }
   if (!Array.isArray(ordinances)) return 'state.economy.ordinances: expected a list';
   for (let k = 0; k < ordinances.length; k++) {

@@ -101,14 +101,14 @@ test.describe('at 1280×800', () => {
     const station = await page.evaluate(() => {
       const c = window.__city!;
       const n = c.getSnapshot().mapSize;
-      for (let i = 0; i < n * n; i++) if (c.getTile(i % n, Math.floor(i / n))!.buildingInfo?.kind === 'police_station') return { x: i % n, y: Math.floor(i / n) };
+      for (let i = 0; i < n * n; i++) if (c.getTile(i % n, Math.floor(i / n))!.buildingInfo?.kind === 'police_headquarters') return { x: i % n, y: Math.floor(i / n) };
       return null;
     });
     await page.evaluate(([x, y]) => window.__city!.setCamera({ x: x! + 0.5, y: y! + 0.5 }), [station!.x, station!.y]);
     await clickTile(page, station!);
     const info = page.getByTestId('info-panel');
     await expect(info).toBeVisible();
-    await expect(info).toContainText('Police station');
+    await expect(info).toContainText('Police headquarters'); // P5-03's demo city: a headquarters, no station
     const infoBox = (await info.boundingBox())!;
     const shorter = (await panel.boundingBox())!;
     expect(infoBox.x).toBeCloseTo(box.x, 0);

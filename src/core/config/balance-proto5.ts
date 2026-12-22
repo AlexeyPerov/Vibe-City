@@ -15,7 +15,7 @@
 // P5-06 (income); `catalogRanges`, `byType`, `zoneStages`, `stageFigures` — P5-02 (lots, capacity, figures by stage).
 // Until then a section is data only.
 
-import type { DeveloperType, ZoneDensity, ZoneKey } from '../types.ts';
+import type { DeveloperType, PlaceableKind, ZoneDensity, ZoneKey } from '../types.ts';
 
 /** A point `[x, y]` of a piecewise-linear SC4 curve (linear between the points, flat past the ends). */
 export type CurvePoint = readonly [number, number];
@@ -118,8 +118,12 @@ export const PROTO5_BALANCE = {
    * none; ID, IM to 1; R§§§, Cs§§§, Co§§§, IHT not at all) and its threshold table. Which types a zone and density
    * allow: R any density all three; C low only Cs, medium and high Cs and Co (AP-59: the reference does not say);
    * I low only farms (BALANCE §10 P), medium and high ID, IM, IHT. Who displaces whom — only a richer type (research 03
-   * «Порядок застройки», C01 p. 118). `bridge` — the type every new R/C/I building gets until P5-03 chooses
-   * (DECISIONS P5-D17): the middle columns, as proto-3's desirability.
+   * «Порядок застройки», C01 p. 118). `poorer` — the type one wealth level down a building is taken over by when its
+   * own type no longer wants it (BALANCE §9 P, C01 p. 59, 146: homes and shops one level, offices to offices, industry
+   * IHT → IM → ID; Co§§, Cs§, R§, farms and ID have none); `declineCapacity` — a home taken over by poorer residents
+   * holds 40 % more a level (C01 p. 61: 12 → 17 — AP-47). `defaults` — the type of a record or a planned building that
+   * names none (debug spawns, the previews of placement effects): the middle columns, as proto-3's desirability; growth
+   * chooses its own (P5-03).
    */
   developers: {
     types: DEVELOPERS,
@@ -142,7 +146,9 @@ export const PROTO5_BALANCE = {
       IM: ['ID'],
       IHT: ['IM', 'ID'],
     } as const satisfies Record<DeveloperType, readonly DeveloperType[]>,
-    bridge: { R: 'R2', C: 'Cs2', I: 'IM' } as const satisfies Record<ZoneKey, DeveloperType>,
+    poorer: { R2: 'R1', R3: 'R2', Cs2: 'Cs1', Cs3: 'Cs2', Co3: 'Co2', IM: 'ID', IHT: 'IM' } as const satisfies Partial<Record<DeveloperType, DeveloperType>>,
+    declineCapacity: 1.4,
+    defaults: { R: 'R2', C: 'Cs2', I: 'IM' } as const satisfies Record<ZoneKey, DeveloperType>,
   },
 
   // ------------------------------------------------------------------ stages (GAME_DESIGN proto-5 §4)
@@ -196,10 +202,6 @@ export const PROTO5_BALANCE = {
    *   stage so the catalog's ranges come out on the lot sizes: R 6–12 a house, 12–48 a villa-sized lot, 40–315 at medium
    *   density (catalog 20–335), 990–4 000 at stages 7–8 (catalog 1 232–6 978 at stage 8); C about half of R (offices of
    *   stage 8 3 200 on a 4×4, catalog 1 203–5 339); I 12–120 a building (catalog 6–158); a farm one job a tile.
-   * - `minAge` (months since the building appeared) and `desirability` a stage needs, `R`/`C` 2…8, `I` 2…3 — AP-48 bridge
-   *   (DECISIONS P5-D17: until P5-03 opens stages by own-type population, a stage opens by the lot's density as in
-   *   proto-4): proto-4's stage 2 / 3 values (6 / 12 months; R and C 40 / 55, I 30 / 45), then a little more for each
-   *   stage, as proto-4's merge needed 60 / 62.
    * - `slope` — AP-43: a lot rising more than `terrain.slope.lot` (6 m) is not built; one rising more than
    *   `lotStageFrom` (4 m) reaches stage `lotStageMax` at most (R/C 5, I 2) — «the steeper, the rarer the large stages»
    *   (BALANCE §10 P).
@@ -236,8 +238,6 @@ export const PROTO5_BALANCE = {
       farm: [[8, 8], [6, 6], [5, 5], [4, 4]],
     },
     perTile: { R: [6, 7, 8, 10, 20, 35, 110, 250], C: [3, 4, 5, 6, 12, 22, 70, 200], I: [3, 4, 5], farm: 1 },
-    minAge: { R: [0, 6, 12, 12, 18, 24, 30, 36], C: [0, 6, 12, 12, 18, 24, 30, 36], I: [0, 6, 12] },
-    desirability: { R: [0, 40, 55, 55, 57, 60, 62, 65], C: [0, 40, 55, 55, 57, 60, 62, 66], I: [0, 30, 45] },
     rebuildDays: 60,
   },
 
@@ -285,13 +285,29 @@ export const PROTO5_BALANCE = {
    * farm demand reads it apart). EQ band of a home from its education 0–100 — AP-39: below 25, 50, 75, else 4 (EQ is
    * proto-6). Civic jobs make R demand too (C01 p. 79, P): Large Medical Center 35 / 53 / 11, Clinic 1 / 6 / 1,
    * Elementary 12 / 4 / 0, High School 90 / 10 / 0, Coal plant 30 / 16 / 2 (R§ / R§§ / R§§§ workers); other kinds by
-   * their nearest named analogue — AP-50.
+   * their nearest named analogue — AP-50 (`civicAnalogue`: police and fire posts and stations like the clinic and the
+   * schools, the headquarters like the high school, plants like the coal plant, the small water buildings like the
+   * clinic; parks employ nobody).
+   * The formula (AP-49; the guide publishes none): demand of a type = `scale` · (wanted − have) / max(have, floor),
+   * where wanted = `overbuild` · (what the jobs or residents need) + `base`, have = its residents or occupied jobs.
+   * `overbuild` — C03 `Tract Developer Overbuild` Default 1.5 (E?: «developers tend to overbuild», C01 p. 68): the gain
+   * that keeps a balanced city growing (2 residents a job and 0.5 jobs a resident alone close the loop at 1, so a city
+   * would stand still; proto-3's 0.38 / 0.52 gave 1.37). `base` — what a city of nobody still wants (proto-3's
+   * `baseMigration` 30 residents and `serviceBase` 12 shop jobs, split over the poorer types; farms 20 jobs, so a town
+   * whose residents are not EQ 1 still sees a few farms); `floor` — proto-3's `rawFloor` (R 40, C and I 20). The term
+   * of each type then follows proto-3 on the scale of 1 000: `rawWeight`, the tax share at its own rate, the demand
+   * ordinances of its zone, the shortage −100, R's no-power cap ×10, smoothing 0.5. The HUD bar of a zone is the sum of
+   * its types / `zoneBarDivisor`, clamped to ±100 (GAME_DESIGN proto-5 §5).
    */
   typeDemand: {
     scale: 1000,
     residentsPerJob: 2,
     jobsPerResident: 0.5,
     eqBands: [25, 50, 75],
+    overbuild: 1.5,
+    base: { R1: 20, R2: 10, R3: 0, Cs1: 8, Cs2: 4, Cs3: 0, Co2: 0, Co3: 0, IA: 20, ID: 0, IM: 0, IHT: 0 } as const satisfies Record<DeveloperType, number>,
+    floor: { R: 40, C: 20, I: 20 } as const satisfies Record<ZoneKey, number>,
+    zoneBarDivisor: 10,
     workforce: {
       Cs1: [100, 0, 0],
       Cs2: [68, 27, 5],
@@ -322,6 +338,26 @@ export const PROTO5_BALANCE = {
       secondary_school: [90, 10, 0],
       coal_plant: [30, 16, 2],
     },
+    civicAnalogue: {
+      police_post: 'clinic',
+      police_station: 'primary_school',
+      police_headquarters: 'secondary_school',
+      fire_station: 'primary_school',
+      fire_headquarters: 'secondary_school',
+      primary_school: 'primary_school',
+      secondary_school: 'secondary_school',
+      clinic: 'clinic',
+      medical_center: 'medical_center',
+      recycling_center: 'primary_school',
+      waste_to_energy: 'coal_plant',
+      wind_turbine: 'clinic',
+      gas_plant: 'coal_plant',
+      coal_plant: 'coal_plant',
+      oil_plant: 'coal_plant',
+      water_tower: 'clinic',
+      water_pump: 'clinic',
+      water_treatment: 'primary_school',
+    } as const satisfies Partial<Record<PlaceableKind, 'medical_center' | 'clinic' | 'primary_school' | 'secondary_school' | 'coal_plant'>>,
   },
 
   /**

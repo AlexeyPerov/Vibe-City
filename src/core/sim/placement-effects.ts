@@ -221,7 +221,7 @@ export interface IndustryHarm extends DesirabilityHarm {
 export function industryHarm(state: GameState, lots: readonly TileIndex[], density: ZoneDensity = 'low'): IndustryHarm {
   const stage = maxStageOf('I', density) as BuildingStage;
   const farm = density === 'low';
-  const source = zoneAirOf({ kind: 'I', stage, w: 1, h: 1, state: 'active', developer: farm ? 'IA' : BALANCE.developers.bridge.I });
+  const source = zoneAirOf({ kind: 'I', stage, w: 1, h: 1, state: 'active', developer: farm ? 'IA' : BALANCE.developers.defaults.I });
   const { width, zone } = state.world;
   const fresh = lots.filter((i) => zone[i] !== ZoneType.I);
   if (!source || fresh.length === 0) return { ...emptyHarm(), stage };

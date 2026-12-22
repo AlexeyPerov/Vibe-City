@@ -8,7 +8,7 @@ import { BALANCE } from '../config/balance.ts';
 import { catalogSpec, EXPENSE_LINES, type ExpenseLine } from '../config/civic.ts';
 import { annuityPayment, emptyExpenses, ledgerClosing, loanInterest, loanPrincipalDue, type CashLedger, type LoanState, type MonthCashflow } from '../contracts.ts';
 import type { CityStats, EconomyState, GameState, PerZone } from '../state.ts';
-import { RoadType, ZONE_KEYS, ZoneType, type BuildingKind, type ZoneKey } from '../types.ts';
+import { DEVELOPER_TYPES, RoadType, ZONE_KEYS, ZoneType, type BuildingKind, type PerType, type ZoneKey } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { PipeCode, PowerLineCode } from '../world/world.ts';
 import { fundingOf } from './funding.ts';
@@ -16,6 +16,7 @@ import { ordinanceUpkeep } from './ordinances.ts';
 import { wearUpkeepFactor } from './wear.ts';
 import { collectionFeeUpkeep } from './waste.ts';
 import { stageIncomeFactor } from './stages.ts';
+import { percentOf } from './taxes.ts';
 
 // ---------------------------------------------------------------- funding
 
@@ -250,17 +251,19 @@ export function incomePerUnitOf(b: Pick<Building, 'kind' | 'stage' | 'developer'
 
 /**
  * Tax income of a month at the rates set now (not the remembered peak: income follows the current rate,
- * GAME_DESIGN proto-3 §5), whole dollars per zone: rate × income per unit of the stage × residents (R) or
- * jobs × the job fill (C, I), summed over the finished buildings weighted by their stage (`taxUnits`) and rounded
- * once per zone.
+ * GAME_DESIGN proto-3 §5), whole dollars per zone: for each developer type its rate (tenths of a percent, P5-03) ×
+ * income per unit of the stage × its occupied residents or jobs (`taxUnits`: occupancy, AP-55, and the −25 % a level of a
+ * building that declined), summed over the types of the zone and rounded once per zone. Proto-2's job fill is gone:
+ * occupancy fills the jobs (P5-03). Income by type and building value — P5-06.
  */
-export function taxIncome(stats: Pick<CityStats, 'taxUnits' | 'jobFill'>, taxRates: PerZone<number>): PerZone<number> {
+export function taxIncome(stats: Pick<CityStats, 'taxUnits'>, taxRates: PerType<number>): PerZone<number> {
   const out: PerZone<number> = { R: 0, C: 0, I: 0 };
-  for (const zone of ZONE_KEYS) {
-    const units = stats.taxUnits[zone] * BALANCE.taxes.incomePerUnit[zone];
-    const fill = zone === 'R' ? 1 : stats.jobFill;
-    out[zone] = roundMoney((units * fill * taxRates[zone]) / 100);
+  const sums: PerZone<number> = { R: 0, C: 0, I: 0 };
+  for (const t of DEVELOPER_TYPES) {
+    const zone = BALANCE.developers.types[t].zone;
+    sums[zone] += (stats.taxUnits[t] * BALANCE.taxes.incomePerUnit[zone] * percentOf(taxRates[t])) / 100;
   }
+  for (const zone of ZONE_KEYS) out[zone] = roundMoney(sums[zone]);
   return out;
 }
 

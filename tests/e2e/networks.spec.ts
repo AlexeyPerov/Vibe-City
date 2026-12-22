@@ -238,15 +238,17 @@ test('a pump over dirty water (e2e-networks): it stops, City issues asks for a t
   expect(errors).toEqual([]);
 });
 
-test('water at 40 % (demo-64): a pipe bursts at the first close and its sinkhole wrecks houses; at 95 % the next close repairs it', async ({ page }) => {
+test('water at 40 % (demo-64): pipes burst and a sinkhole wrecks houses; at 95 % the next close repairs them', async ({ page }) => {
   test.slow(); // demo-64, the budget and two month closes on software WebGL
   const errors = await boot(page, 'demo-64');
   await setFundingInBudget(page, 'water', 40);
-  // The month closes draw the bursts from the city's seed (DECISIONS P4-D18): in the demo city regrown by P5-02 the
-  // first one comes at the first close.
-  await advance(page, 30);
-  const [burst] = await notificationsOf(page, 'pipe_burst');
-  expect(burst).toMatchObject({ params: { tiles: 1, funding: 40 } });
+  // The month closes draw the bursts from the city's seed (DECISIONS P4-D18): in the demo city regrown by P5-03 a pipe
+  // bursts at the first close (under no house) and two at the second, whose sinkhole wrecks houses.
+  await advance(page, 60);
+  const bursts = await notificationsOf(page, 'pipe_burst');
+  const burst = bursts.find((n) => Number(n.params.wrecked) > 0);
+  expect(burst).toMatchObject({ params: { funding: 40 } });
+  expect(Number(burst!.params.tiles)).toBeGreaterThan(0);
   expect(Number(burst!.params.wrecked)).toBeGreaterThan(0);
   const tile: Tile = burst!.tile!;
   expect((await tileInfo(page, tile)).pipe).toBe(2);

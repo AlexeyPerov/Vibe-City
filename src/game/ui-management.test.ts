@@ -249,7 +249,7 @@ describe('budget window: loans (GAME_DESIGN proto-3 §4)', () => {
     const { session, bridge } = setup(town(-3_000));
     expect(bridge.setTaxRate('C', 12).ok).toBe(true);
     expect(bridge.setFunding('waste', 25).ok).toBe(true);
-    expect(session.state.economy.taxRates.C).toBe(12);
+    expect(session.state.economy.taxRates.Cs2).toBe(120);
     expect(session.state.economy.funding.waste).toBe(25);
     const b = watched(bridge).budget!;
     expect(b.loan.available).toBe(true);

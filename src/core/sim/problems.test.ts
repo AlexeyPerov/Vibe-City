@@ -15,7 +15,7 @@ import { forecast } from './forecast.ts';
 import { civic, troubleTown, type TroubleTown } from './diagnostics-fixtures.ts';
 import { capacityOf, maxStageOf } from './stages.ts';
 import { hasRoadAccess, stageRequires } from './growth-rules.ts';
-import { lot, pinDemand, roadColumn, setDesirability, zoneRect } from './growth-fixtures.ts';
+import { lot, openStages, pinDemand, roadColumn, setDesirability, zoneRect } from './growth-fixtures.ts';
 import { causeKey, cityProblems, isServiceNote } from './problems.ts';
 import { allocateServices, serviceDemandOf } from './services.ts';
 import { producerSupply } from './resources.ts';
@@ -380,6 +380,7 @@ describe('cityProblems (P2-11)', () => {
     for (let y = 6; y <= 9; y++) lot(calm, 9, y, { stage: 3 });
     setDesirability(calm, 60, 9, 6, 1, 4);
     pinDemand(calm, { R: 50 });
+    openStages(calm); // stage 4 open by population (P5-03): only water holds it
     calm.tick = 13 * 30;
     wire(calm);
     expect(find(problems(calm), 'water_shortage')).toMatchObject({ severity: 'info', count: 4, detail: { without: 0, waiting: 4 } });

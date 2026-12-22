@@ -24,6 +24,9 @@ It's open source, so do whatever you like with it: play it, fork it, change it, 
   densities.
 - Buildings take lots by the road and grow through eight stages, from houses to towers; industry through
   three, farms on low-density industrial land.
+- Twelve kinds of developers in three wealth levels — homes, shops, offices, farms and three industries — with
+  demand of each kind from jobs and residents, stages opened by the city's population of each kind, richer kinds
+  pushing poorer ones out, and occupancy that follows desirability.
 - Demand and desirability with SimCity 4 factors: air pollution, crime, education, health, parks and
   street waste.
 - Wind, gas, coal and oil power plants with power lines: power runs through lines, buildings and zones in
@@ -97,8 +100,9 @@ roadmap):
 - Power lines and pipes do not wear tile by tile: sparks and bursts follow the funding only.
 - No buying or selling power and water with neighbours; the treatment plant cleans at once, not over months.
 - A plant is replaced by hand (bulldoze and build): there is no replace button.
-- One kind of resident, shop and factory per zone: no wealth levels, no land value, no age groups.
-- Tax income per head is our own approximation: SimCity 4 does not publish its scale.
+- Wealth levels have no desirability, land value or demand caps of their own yet; no age groups.
+- Tax income per head is our own approximation: SimCity 4 does not publish its scale. One tax slider per zone
+  sets all its kinds of building.
 - No traffic or commutes; highway noise and nearby customers are only half modelled.
 - No mayor rating, rewards or business deals; no neighbours or disasters.
 

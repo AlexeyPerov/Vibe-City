@@ -69,12 +69,18 @@ Wherever nothing serves a building, and over fire hotspots, the map and its lege
 **Inspect** (`Q`, or a right click to go back to it) and click a tile. For a home, shop or factory, the panel answers *"Why isn't it
 growing?"* with a checklist of everything the next step needs:
 - a road to the highway;
-- power, and water from the stage that needs it (homes and shops 4, industry 2, farms never);
+- power, and water from the stage its kind needs it (low- and medium-wealth homes, shops and offices 4, dirty
+  industry and manufacturing 2, the high-wealth kinds and high tech from the start, farms never);
 - a density that allows the stage;
 - a lot not too steep for it;
 - room for a lot: for a new building free tiles of its zone with a road along one side, for a growing one a
   larger lot around it (free tiles and lower buildings of its zone);
-- demand, desirability and age.
+- the demand of its kind and desirability;
+- the stage itself: opened by the city's population of its kind, and below its share of that kind's buildings.
+
+Above the checklist the panel names what threatens the building now: a stage it can no longer keep, demand so low
+that buildings are abandoned, or a lot so unattractive that it is under 30 % full (it is then abandoned once three
+months old).
 
 Each condition is ticked or crossed, with its numbers. The list runs in the order to fix things. When
 nothing is crossed, it shows the monthly chance to grow.

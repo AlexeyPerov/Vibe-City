@@ -108,9 +108,9 @@ test('a rolling blackout (e2e-start): the wind turbine cut to 30% in its window;
 
 test('a fire hotspot (e2e-fire): the Hazard view of the fire map, the factory in it says its chance and that no station reaches it', async ({ page }) => {
   const errors = await boot(page, 'e2e-fire');
-  // The fixture's factories make one hotspot of 96 tiles centred on (3, 21) (`fireHazard`, P3-06; the
-  // fixture and its hash are pinned by tools/fixtures.test.ts; P5-02).
-  const centre: Tile = { x: 3, y: 21 };
+  // The fixture's factories make one hotspot of 61 tiles centred on (3, 24) (`fireHazard`, P3-06; the
+  // fixture and its hash are pinned by tools/fixtures.test.ts; P5-03).
+  const centre: Tile = { x: 3, y: 24 };
   await pickMap(page, 'fire');
   const legend = page.getByTestId('overlay-legend');
   await expect(legend).toHaveAttribute('data-mode', 'fire');
@@ -122,7 +122,7 @@ test('a fire hotspot (e2e-fire): the Hazard view of the fire map, the factory in
   const factories = (await buildingsOfKind(page, 'I')).sort((a, b) => dist(a, centre) - dist(b, centre));
   const factory: Placed = factories[0]!;
   await inspect(page, factory);
-  await expect(page.getByTestId('info-hotspot')).toContainText('In a fire hotspot: 96 tiles');
+  await expect(page.getByTestId('info-hotspot')).toContainText('In a fire hotspot: 61 tiles');
   await expect(page.getByTestId('info-hotspot-cover')).toContainText('No fire station reaches it');
   await closeInspector(page);
   expect(errors).toEqual([]);
@@ -159,7 +159,7 @@ test('a police strike (demo-64): police at 0% strike at a month close, work at 2
   await expect(page.getByTestId('funding-strike-police')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('budget-panel')).toHaveCount(0);
-  const [station] = await buildingsOfKind(page, 'police_station');
+  const [station] = await buildingsOfKind(page, 'police_headquarters'); // P5-03's demo city: a headquarters, no station
   await inspect(page, station!);
   await expect(page.getByTestId('building-strike')).toContainText('on strike');
   await closeInspector(page);
@@ -179,13 +179,15 @@ test('a police strike (demo-64): police at 0% strike at a month close, work at 2
 
 test('ordinances change their own quantity (demo-64): Power Conservation cuts the demand by 10%, Legalized Gambling raises crime by its factor', async ({ page }) => {
   const errors = await boot(page, 'demo-64');
-  // A house whose crime breakdown has the ordinances' factor: curfew and neighbourhood watch (×0.95 each; P4-01's demo city
-  // has no youth sports).
+  // A house whose crime breakdown has the ordinances' factor: the demo city's crime ordinances in force (P5-03's city enacts
+  // a different set than P4-01's: the factor is below 1, not a fixed one).
   const [house] = (await buildingsOfKind(page, 'R')).filter((_, i) => i % 7 === 3);
   await inspect(page, house!);
   await openCrimeBreakdown(page);
   const term = page.getByTestId('crime-breakdown-term').and(page.locator('[data-term="ordinance"]'));
-  await expect(term).toContainText('×0.9');
+  await expect(term).toContainText('×0.');
+  const factorOf = async (): Promise<number> => Number(/×([\d.]+)/.exec((await term.textContent()) ?? '')?.[1] ?? NaN);
+  const factorBefore = await factorOf();
   const crimeBefore = Number(await page.getByTestId('crime-breakdown-total').textContent());
   await closeInspector(page);
 
@@ -202,10 +204,11 @@ test('ordinances change their own quantity (demo-64): Power Conservation cuts th
   // Power ×0.90 (SC4 Power Conservation Act, research 02 E): the networks see it at once.
   const after = await snapshot(page);
   expect(after.power.demand).toBeCloseTo(before.power.demand * 0.9, 0);
-  // Crime ×1.20 (Legalized Gambling) on top of the two ×0.95: the house's crime factor and its crime rise.
+  // Crime ×1.20 (Legalized Gambling) on top of the crime ordinances in force: the house's crime factor rises by it.
   await inspect(page, house!);
   await openCrimeBreakdown(page);
-  await expect(term).toContainText('×1.08');
+  await expect(term).toContainText('×1.');
+  expect(await factorOf()).toBeCloseTo(factorBefore * 1.2, 1);
   expect(Number(await page.getByTestId('crime-breakdown-total').textContent())).toBeGreaterThan(crimeBefore);
   await closeInspector(page);
   expect(errors).toEqual([]);

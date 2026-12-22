@@ -67,6 +67,7 @@ test.describe('at 1280×800', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
   test('a young town of homes without jobs: R demand split into its terms, the hint asks for jobs, the fix picks the zone', async ({ page }) => {
+    test.slow(); // a town built by mouse and up to 18 month closes on software WebGL: ~55 s under a full run, past the minute since P5-03
     const errors = collectConsoleErrors(page);
     await gotoGame(page, { seed: 7, speed: 0, autosave: 0 });
     await settleChunks(page);
@@ -112,7 +113,7 @@ test.describe('at 1280×800', () => {
     expect(R.target).toBeLessThan(0);
     expect(R.terms.find((t) => t.key === 'balance')!.value).toBeLessThan(0);
     await expect(panel(page).getByTestId('demand-term').first()).toContainText(
-      `0 jobs + 30 newcomers vs ${before.workforce.toLocaleString('en-US')} workers`,
+      `0 jobs and the city's staff want ${Math.round(before.demandWhy.zones.R.wanted).toLocaleString('en-US')} residents of their wealth; there are ${Math.round(before.demandWhy.zones.R.have).toLocaleString('en-US')}`,
     );
     // A working power plant: no cap of a town without power is listed (P3-08: without one nothing would grow).
     await expect(panel(page).locator('li[data-term="no_power"]')).toHaveCount(0);

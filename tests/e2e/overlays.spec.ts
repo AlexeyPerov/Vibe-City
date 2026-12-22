@@ -234,6 +234,7 @@ test('a low-density house without water: the checklist names water and density; 
   // has no demand to grow them so far, so three stage-3 homes are set up by the debug API; the density, the
   // pipe, the plant, the line and the pump are the player's, by mouse. City issues putting water before density
   // is `problems.test.ts`'s (the `denser` count).
+  test.slow(); // a town built by mouse on software WebGL: ~58 s under a full run, past the minute since P5-03
   const errors = await boot(page, '?seed=7&speed=0&autosave=0');
   const at = await highwayFrame(page);
   await selectTool(page, 'road');
@@ -272,7 +273,7 @@ test('a low-density house without water: the checklist names water and density; 
   await expect(page.getByTestId('growth-ok')).toHaveCount(0);
   // Every condition of stage 4 is listed, met or not; water and density are both unmet, water first.
   const lines = await list.locator('li').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check')}:${e.getAttribute('data-code') ?? 'ok'}`));
-  expect(lines.map((l) => l.split(':')[0])).toEqual(['road', 'power', 'water', 'density', 'slope', 'lot', 'demand', 'desirability', 'age']);
+  expect(lines.map((l) => l.split(':')[0])).toEqual(['road', 'power', 'water', 'density', 'slope', 'lot', 'demand', 'desirability', 'stage']);
   expect(lines.slice(0, 4)).toEqual(['road:ok', 'power:ok', 'water:no_water', 'density:density_limit']);
   const checks = (await snapshot(page)).selected!.growth!.checks;
   expect(lines).toEqual(checks.map((c) => `${c.code}:${c.blocker?.code ?? 'ok'}`));

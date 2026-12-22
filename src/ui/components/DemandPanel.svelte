@@ -11,6 +11,7 @@
   // Why a zone's demand is what it is (UX review, Medium 5): the terms of the core's formula for the
   // target the next month close would compute (`explainDemand`, in every snapshot), where the smoothing
   // takes demand from its value now, and what to do about the main driver. Next to the demand bars.
+  // P5-03: the bar is the sum of the zone's developer types, listed below the terms (the full window — P5-08).
 
   interface Props {
     zone: ZoneKey;
@@ -94,6 +95,17 @@
         <div class="row"><span>{t.target}</span><span class="num" data-testid="demand-target">{formatSigned(z.target)}</span></div>
       </li>
     </ul>
+    <details class="kinds" data-testid="demand-kinds">
+      <summary data-tip={t.typesHint}>{t.types}</summary>
+      <ul class="types" data-testid="demand-types">
+        {#each z.types as kind (kind.type)}
+          <li data-testid="demand-type" data-type={kind.type} data-now={Math.round(kind.now)} data-tip={t.typeDetail(kind.have, kind.wanted)}>
+            <span class="label">{t.typeShort[kind.type]} · {t.typeNames[kind.type]}</span>
+            <span class={['num', 'value', kind.now > 0 ? 'up' : kind.now < 0 ? 'down' : '']}>{formatSigned(Math.round(kind.now))}</span>
+          </li>
+        {/each}
+      </ul>
+    </details>
     <div class="hint" data-testid="demand-hint" data-term={z.driver?.term ?? ''} data-fix={fix ?? ''}>
       <p>{t.hint(why, zone)}</p>
       {#if fix !== null}
@@ -227,6 +239,41 @@
     border-top: 1px solid var(--hud-divider);
     font-size: 12px;
     font-weight: 650;
+  }
+
+  .kinds {
+    margin-top: 6px;
+  }
+
+  .kinds summary {
+    cursor: pointer;
+    color: var(--hud-muted);
+    font-size: 11px;
+    font-weight: 650;
+    text-transform: uppercase;
+  }
+
+  .types {
+    display: grid;
+    gap: 1px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .types li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    column-gap: 8px;
+    font-size: 12px;
+  }
+
+  .types .up {
+    color: var(--hud-good);
+  }
+
+  .types .down {
+    color: var(--hud-bad);
   }
 
   .hint {

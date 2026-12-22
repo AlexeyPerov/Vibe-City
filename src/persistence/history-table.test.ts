@@ -23,7 +23,7 @@ describe('budget history as a column table (P2-07)', () => {
   it('rows of a real city come back equal: cash flows and float demand (no legacy rows since v3)', () => {
     const town = grownTown(3 * 360 + 15);
     const rows = town.economy.history;
-    expect(rows.some((r) => !Number.isInteger(r.demand.R))).toBe(true);
+    expect(rows.some((r) => !Number.isInteger(r.demand.R) || !Number.isInteger(r.demand.C) || !Number.isInteger(r.demand.I))).toBe(true);
     const table = encodeHistory(rows, PATH);
     expect(table.count).toBe(rows.length);
     expect(Object.keys(table.columns)).toEqual(HISTORY_COLUMNS);
@@ -31,7 +31,8 @@ describe('budget history as a column table (P2-07)', () => {
     const back = decodeHistory(JSON.parse(JSON.stringify(table)), PATH);
     expect(back).toEqual(rows);
     // Typed columns, not JSON: whole numbers in the smallest array, demand as Float64.
-    expect(table.columns['demand.R']).toMatchObject({ type: 'Float64Array' });
+    const float = (['R', 'C', 'I'] as const).find((z) => rows.some((r) => !Number.isInteger(r.demand[z])))!;
+    expect(table.columns[`demand.${float}`]).toMatchObject({ type: 'Float64Array' });
     expect(table.columns['expenses.police']).toMatchObject({ type: 'Uint8Array' });
   });
 

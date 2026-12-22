@@ -4,16 +4,16 @@
 
 import { BALANCE } from '../config/balance.ts';
 import type { Density, ZoneDensity, ZoneKey } from '../types.ts';
-import { bridgeDeveloperOf, type Building } from '../world/buildings.ts';
+import { defaultDeveloperOf, type Building } from '../world/buildings.ts';
 
 const ZS = BALANCE.zoneStages;
 const SF = BALANCE.stageFigures;
 
 /**
  * What the stage rules read of a building; without a `developer` (a planned building priced before it exists) the
- * zone's bridge type (`bridgeDeveloperOf`).
+ * zone's default type (`defaultDeveloperOf`), without `declined` none.
  */
-export type StagedBuilding = Pick<Building, 'kind' | 'stage' | 'w' | 'h'> & Partial<Pick<Building, 'developer'>>;
+export type StagedBuilding = Pick<Building, 'kind' | 'stage' | 'w' | 'h'> & Partial<Pick<Building, 'developer' | 'declined'>>;
 
 /** A farm: an I building of the agriculture type (IA) — no stages, on I low density (GAME_DESIGN proto-5 §3). */
 export function isFarm(b: Pick<Building, 'kind'> & Partial<Pick<Building, 'developer'>>): boolean {
@@ -30,7 +30,7 @@ export function stageBand(zone: ZoneKey, density: Density): readonly [number, nu
   return density === 'none' ? null : BALANCE.stages.bands[zone][density];
 }
 
-/** The highest stage a lot of `density` allows (0 for none): the bound of growth (bridge P5-D17: stages open by density). */
+/** The highest stage a lot of `density` allows (0 for none): the upper bound of growth (the thresholds of its type open the stages, P5-03). */
 export function maxStageOf(zone: ZoneKey, density: Density): number {
   return stageBand(zone, density)?.[1] ?? 0;
 }
@@ -54,9 +54,14 @@ export function perTileOf(b: Omit<StagedBuilding, 'w' | 'h'>): number {
   return row[Math.min(row.length, Math.max(1, b.stage)) - 1] ?? 0;
 }
 
-/** Residents (R) or jobs (C, I) a finished, occupied building holds: its stage's figure a tile × its lot (AP-47). */
+/**
+ * Residents (R) or jobs (C, I) a finished building holds when full: its stage's figure a tile × its lot (AP-47); a home
+ * taken over by poorer residents holds 40 % more a level (`developers.declineCapacity`, C01 p. 61, P5-03), rounded.
+ */
 export function capacityOf(b: StagedBuilding): number {
-  return perTileOf(b) * b.w * b.h;
+  const base = perTileOf(b) * b.w * b.h;
+  const declined = b.declined ?? 0;
+  return b.kind === 'R' && declined > 0 ? Math.round(base * BALANCE.developers.declineCapacity ** declined) : base;
 }
 
 /** Lot sizes `[width along the road, depth]` a building of `stage` takes, in the order growth tries them (AP-46). */
@@ -66,22 +71,12 @@ export function lotSizes(zone: ZoneKey, stage: number, farm = false): readonly (
   return rows[Math.min(rows.length, Math.max(1, stage)) - 1] ?? [];
 }
 
-/** Months a building of `zone` needs since it appeared to reach `stage`. */
-export function stageMinAge(zone: ZoneKey, stage: number): number {
-  return ZS.minAge[zone][stage - 1] ?? Infinity;
-}
-
-/** Desirability a lot of `zone` needs for `stage` (bridge until P5-03). */
-export function stageDesirability(zone: ZoneKey, stage: number): number {
-  return ZS.desirability[zone][stage - 1] ?? Infinity;
-}
-
 /**
  * Whether a building of this developer and stage needs water (X38, BALANCE §10 P): above its type's `dryStage`; a farm
  * (dryStage `null`) never, a type with dryStage 0 from stage 1.
  */
 export function stageNeedsWater(b: Omit<StagedBuilding, 'w' | 'h'>): boolean {
-  const developer = b.developer ?? bridgeDeveloperOf(b.kind);
+  const developer = b.developer ?? defaultDeveloperOf(b.kind);
   if (developer === 'none') return false;
   const dry = BALANCE.developers.types[developer].dryStage;
   return dry !== null && b.stage > dry;
@@ -133,7 +128,7 @@ export function stageIncomeFactor(b: Omit<StagedBuilding, 'w' | 'h'>): number {
 
 /** Flammability of an R/C/I building by its developer type (research 05, `byType.flammability`). */
 export function stageFlammability(b: Pick<Building, 'kind'> & Partial<Pick<Building, 'developer'>>): number {
-  const developer = b.developer ?? bridgeDeveloperOf(b.kind);
+  const developer = b.developer ?? defaultDeveloperOf(b.kind);
   return developer === 'none' ? 0 : BALANCE.byType.flammability[developer];
 }
 

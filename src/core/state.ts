@@ -5,8 +5,22 @@ import type { ExpenseLine } from './config/civic.ts';
 import { openLedger, type CashLedger, type LoanState, type MonthReportProto2 } from './contracts.ts';
 import { fork, seedRng, type RngState } from './rng.ts';
 import { recomputeRoadNetwork } from './rules/roads.ts';
+import { computeDemand } from './sim/economy.ts';
 import { recomputeFields } from './sim/fields.ts';
-import { DEPARTMENTS, isMapPreset, MAP_PRESETS, STRIKE_DEPARTMENTS, type Department, type MapPreset, type MapSize, type OrdinanceId, type StrikeDepartment, type ZoneKey } from './types.ts';
+import {
+  DEPARTMENTS,
+  isMapPreset,
+  MAP_PRESETS,
+  perType,
+  STRIKE_DEPARTMENTS,
+  type Department,
+  type MapPreset,
+  type MapSize,
+  type OrdinanceId,
+  type PerType,
+  type StrikeDepartment,
+  type ZoneKey,
+} from './types.ts';
 import type { Building } from './world/buildings.ts';
 import { generateMap, MAPGEN_SALT } from './world/mapgen.ts';
 import { emptyWasteStore, type WasteStore } from './world/waste-store.ts';
@@ -33,8 +47,10 @@ export interface MonthReport extends MonthReportProto2 {
   expenses: Record<ExpenseItem, number>;
   /** Population after the close (`populationEnd`); kept for the first-prototype readers. */
   population: number;
-  /** Demand after this month's update. */
+  /** Demand after this month's update: the HUD bars of R, C and I (the sums of their types, ±100). */
   demand: PerZone<number>;
+  /** Proto-5 (P5-03): residents (R types) and occupied jobs (C, I types) of each developer type after the close. */
+  populationByType: PerType<number>;
 }
 
 /**
@@ -84,26 +100,36 @@ export function noStrikes(): StrikeLevels {
 }
 
 /**
- * The tax memory of a zone (GAME_DESIGN proto-3 §5): demand reads the highest rate of the last 90 days,
- * `rate`, until `untilTick`; after it the current rate. Owner: P3-03.
+ * The tax memory of a developer type (GAME_DESIGN proto-3 §5, proto-5 §5): demand reads the highest rate of the last
+ * 90 days, `rate` (tenths of a percent, P5-D13), until `untilTick`; after it the current rate. Owner: P3-03, by type P5-03.
  */
 export interface TaxPeak {
   rate: number;
   untilTick: number;
 }
 
-export function defaultTaxPeaks(rate: number = BALANCE.taxes.default): PerZone<TaxPeak> {
-  return perZone(() => ({ rate, untilTick: 0 }));
+/** Every type at `rate` tenths of a percent (default 90 = 9 %). */
+export function defaultTaxRates(rate: number = BALANCE.wealthTaxes.defaultTenths): PerType<number> {
+  return perType(() => rate);
+}
+
+export function defaultTaxPeaks(rate: number = BALANCE.wealthTaxes.defaultTenths): PerType<TaxPeak> {
+  return perType(() => ({ rate, untilTick: 0 }));
 }
 
 export interface EconomyState {
   funds: number;
   /** Proto-2 department funding (P2-00 storage, P2-03 command and expenses). */
   funding: FundingLevels;
-  /** Rates set by the player, whole percent (income uses these; demand the higher `taxPeak` while it holds). */
-  taxRates: PerZone<number>;
-  /** −100..100. */
+  /**
+   * Rates set by the player for each developer type, whole tenths of a percent 0–200 (P5-03, P5-D13: 90 = 9 %); income
+   * uses these, demand the higher `taxPeak` while it holds.
+   */
+  taxRates: PerType<number>;
+  /** The HUD bars, −100..100: the smoothed demand of the types of each zone summed (`typeDemand`, P5-03). */
   demand: PerZone<number>;
+  /** Smoothed demand of each developer type, −1 000..1 000 (P5-03, GAME_DESIGN proto-5 §5). */
+  typeDemand: PerType<number>;
   /** The last closed month; `null` until the first month ends. Same record as the last `history` entry. */
   lastMonth: MonthReport | null;
   /** Up to `BALANCE.finance.historyMonths` reports, oldest first; the open month is in `ledger`. */
@@ -119,8 +145,8 @@ export interface EconomyState {
   ledger: CashLedger;
   /** Strikes by department (P3-02). */
   strikes: StrikeLevels;
-  /** Tax memory by zone (P3-03, sim/taxes.ts): what demand reads for 90 days after a change. */
-  taxPeak: PerZone<TaxPeak>;
+  /** Tax memory by developer type (P3-03, by type P5-03; sim/taxes.ts): what demand reads for 90 days after a change. */
+  taxPeak: PerType<TaxPeak>;
   /** Enacted ordinances, sorted and without repeats (`ORDINANCE_IDS` order). Owner: P3-04. */
   ordinances: OrdinanceId[];
 }
@@ -153,21 +179,39 @@ export interface CityStats {
   /** Jc, Ji: jobs of active C and I buildings. */
   jobsC: number;
   jobsI: number;
-  /** W = round(workforceShare · P). */
+  /** W = round(workforce share · P): half the residents (AP-40, P5-03; proto-3 had 0.38). */
   workforce: number;
   /** min(W, Jc + Ji). */
   employed: number;
   /** (W − employed) / max(W, 1), 0..1. */
   unemployment: number;
-  /** employed / max(Jc + Ji, 1), 0..1. */
+  /**
+   * employed / max(Jc + Ji, 1), 0..1: the share of the occupied jobs that find a worker — only the worker-shortage
+   * notification reads it since P5-03 (income and the jobs themselves follow occupancy, AP-55).
+   */
   jobFill: number;
   /** Active R/C/I buildings by stage (index 0 = stage 1), for the UI. */
   buildingsByStage: PerZone<StageCounts>;
   /**
-   * Residents (R) and jobs (C, I) of the active R/C/I buildings, each weighted by the income factor of its stage
-   * (`stageIncomeFactor`, AP-02): what the taxes of a zone count (P5-02).
+   * Residents (R types) and jobs (C, I types) of the active buildings of each developer type, each weighted by the
+   * income factor of its stage (`stageIncomeFactor`, AP-02) and by what a building that declined is worth (−25 % a
+   * level, BALANCE §9 P): what the tax of a type counts (P5-02, by type P5-03).
    */
-  taxUnits: PerZone<number>;
+  taxUnits: PerType<number>;
+  /**
+   * Proto-5 (P5-03): residents (R types) and occupied jobs (C, I types) of each developer type — capacity × occupancy of
+   * its active buildings (AP-55). The population a type's stage thresholds read (GAME_DESIGN proto-5 §4).
+   */
+  typePopulation: PerType<number>;
+  /**
+   * Residents of each R type by EQ band 1–4 (education of the home, AP-39): `[R1 EQ1…4, R2 EQ1…4, R3 EQ1…4]`, what the
+   * business demand matrix reads (P5-03).
+   */
+  residentsByBand: number[];
+  /** Active buildings of each developer type by stage (index 0 = stage 1): the shares of stages (P5-03, AP-48). */
+  typeStages: PerType<StageCounts>;
+  /** Residents the workers of working civic buildings and utilities need, by wealth R1 / R2 / R3 (AP-50, P5-03). */
+  civicResidents: [number, number, number];
   /** Power: sums over the power grids (P4-01). */
   powerSupply: number;
   powerDemand: number;
@@ -282,7 +326,11 @@ export function emptyStats(): CityStats {
     unemployment: 0,
     jobFill: 0,
     buildingsByStage: perZone(emptyStageCounts),
-    taxUnits: perZone(() => 0),
+    taxUnits: perType(() => 0),
+    typePopulation: perType(() => 0),
+    residentsByBand: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    typeStages: perType(emptyStageCounts),
+    civicResidents: [0, 0, 0],
     powerSupply: 0,
     powerDemand: 0,
     waterSupply: 0,
@@ -309,7 +357,8 @@ export function isSimMapSize(value: number): value is SimMapSize {
 
 /**
  * A new game: grass, trees and the highway generated from the seed (GAME_DESIGN §2), derived road
- * layers and the fields ready (desirability is not all zeros before the first month ends, D-35).
+ * layers and the fields ready (desirability is not all zeros before the first month ends, D-35), and the demand of an
+ * empty city (P5-03).
  * The map generator runs on its own forked RNG, so the simulation RNG starts at `seedRng(seed)`
  * whatever the map looks like (D-30).
  */
@@ -319,7 +368,6 @@ export function createNewGame(options: NewGameOptions): GameState {
     throw new RangeError(`Map size must be one of ${SIM_MAP_SIZES.join(', ')}, got ${size}`);
   }
   const seed = options.seed >>> 0;
-  const tax = BALANCE.taxes.default;
   const world = createWorld(size, size);
   const preset = options.preset ?? 'flat';
   if (!isMapPreset(preset)) throw new RangeError(`Map preset must be one of ${MAP_PRESETS.join(', ')}, got ${String(preset)}`);
@@ -338,15 +386,16 @@ export function createNewGame(options: NewGameOptions): GameState {
     economy: {
       funds: BALANCE.economy.startingFunds,
       funding: defaultFunding(),
-      taxRates: perZone(() => tax),
+      taxRates: defaultTaxRates(),
       demand: perZone(() => 0),
+      typeDemand: perType(() => 0),
       lastMonth: null,
       history: [],
       deficitStreak: 0,
       loans: [],
       ledger: openLedger(BALANCE.economy.startingFunds),
       strikes: noStrikes(),
-      taxPeak: defaultTaxPeaks(tax),
+      taxPeak: defaultTaxPeaks(),
       ordinances: [],
     },
     growth: emptyGrowthState(),
@@ -358,5 +407,10 @@ export function createNewGame(options: NewGameOptions): GameState {
     waste: emptyWasteStore(),
   };
   recomputeFields(state);
+  // P5-03: a new city starts with the demand of an empty city (the targets its bases give, GAME_DESIGN proto-5 §5), so
+  // builders come from the first day — not only after the first month close.
+  const empty = computeDemand(state, state.stats);
+  state.economy.typeDemand = perType((t) => empty.types[t].target);
+  state.economy.demand = { ...empty.target };
   return state;
 }

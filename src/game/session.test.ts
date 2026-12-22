@@ -19,11 +19,11 @@ describe('GameSession', () => {
     const s = session(1);
     const result = s.dispatch({ type: 'setTaxRate', zone: 'R', rate: 9 });
     expect(result.ok).toBe(true);
-    expect(s.state.economy.taxRates.R).toBe(9);
+    expect(s.state.economy.taxRates.R1).toBe(90);
     expect(s.pendingCommands).toHaveLength(1);
 
     s.step(1);
-    expect(s.state.economy.taxRates.R).toBe(9);
+    expect(s.state.economy.taxRates.R1).toBe(90);
     expect(s.pendingCommands).toHaveLength(0);
     expect(s.commandLog).toEqual([{ tick: 0, cmd: { type: 'setTaxRate', zone: 'R', rate: 9 } }]);
   });
@@ -32,7 +32,7 @@ describe('GameSession', () => {
     const s = session(0);
     s.step(5);
     expect(s.dispatch({ type: 'setTaxRate', zone: 'I', rate: 3 }).ok).toBe(true);
-    expect(s.state.economy.taxRates.I).toBe(3);
+    expect(s.state.economy.taxRates.IM).toBe(30);
     expect(s.pendingCommands).toHaveLength(0);
     expect(s.commandLog).toEqual([{ tick: 5, cmd: { type: 'setTaxRate', zone: 'I', rate: 3 } }]);
   });
@@ -48,7 +48,7 @@ describe('GameSession', () => {
   it('preview validates without applying or queueing', () => {
     const s = session(0);
     expect(s.preview({ type: 'setTaxRate', zone: 'C', rate: 15 }).ok).toBe(true);
-    expect(s.state.economy.taxRates.C).toBe(9);
+    expect(s.state.economy.taxRates.Cs1).toBe(90);
     expect(s.pendingCommands).toHaveLength(0);
   });
 

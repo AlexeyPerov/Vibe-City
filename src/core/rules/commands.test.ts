@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createWorldChange } from '../events.ts';
-import { createNewGame } from '../state.ts';
+import { createNewGame, defaultTaxRates } from '../state.ts';
 import { applyCommand } from './apply.ts';
 import { isCommandType, PLANNED_COMMANDS, type Command } from './commands.ts';
 import type { ApplyContext } from './registry.ts';
@@ -14,11 +14,11 @@ describe('command validation and application', () => {
   it('setTaxRate takes a whole percent 0..20; out of range or a fraction is refused (P3-03)', () => {
     const state = createNewGame({ seed: 1 });
     expect(applyCommand(state, { type: 'setTaxRate', zone: 'R', rate: 12 }, ctx()).ok).toBe(true);
-    expect(state.economy.taxRates.R).toBe(12);
+    expect(state.economy.taxRates.R1).toBe(120);
     for (const rate of [35, -4, 12.6]) expect(applyCommand(state, { type: 'setTaxRate', zone: 'C', rate }, ctx()).ok, String(rate)).toBe(false);
     applyCommand(state, { type: 'setTaxRate', zone: 'C', rate: 20 }, ctx());
     applyCommand(state, { type: 'setTaxRate', zone: 'I', rate: 0 }, ctx());
-    expect(state.economy.taxRates).toEqual({ R: 12, C: 20, I: 0 });
+    expect([state.economy.taxRates.R2, state.economy.taxRates.Co3, state.economy.taxRates.IHT]).toEqual([120, 200, 0]);
   });
 
   it('setTaxRate rejects a bad zone or a non-finite rate without changing state', () => {
@@ -30,7 +30,7 @@ describe('command validation and application', () => {
       expect(result.ok).toBe(false);
       expect(result.issues[0]?.code).toBe('invalid_value');
     }
-    expect(state.economy.taxRates).toEqual({ R: 9, C: 9, I: 9 });
+    expect(state.economy.taxRates).toEqual(defaultTaxRates());
   });
 
   it('setCityName trims and limits the name', () => {
@@ -80,6 +80,6 @@ describe('command validation and application', () => {
   it('validation never mutates the state', () => {
     const state = createNewGame({ seed: 1 });
     validateCommand(state, { type: 'setTaxRate', zone: 'R', rate: 15 });
-    expect(state.economy.taxRates.R).toBe(9);
+    expect(state.economy.taxRates.R1).toBe(90);
   });
 });

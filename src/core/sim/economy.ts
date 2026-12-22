@@ -1,53 +1,92 @@
-// Economy (GAME_DESIGN §9, proto-2 §4, proto-3 §5, §6): city stats, R/C/I demand with the tax term and the
-// demand ordinances as shares of the balance term (sim/taxes.ts, AP-03, AP-09) and the month close of the budget. Runs once a month, after utilities
-// and fields (they write power/water stats and desirability). Every number comes from BALANCE; the money formulas are in finance.ts; the functions
-// are pure except `economyMonthly`.
+// Economy (GAME_DESIGN §9, proto-2 §4, proto-3 §5, §6, proto-5 §5): city stats by developer type, the demand of the
+// twelve types (P5-03: the SC4 matrices of jobs and residents, on the scale of ±1 000, AP-49) with the tax term of each
+// type's own rate and the demand ordinances as shares of the balance term (sim/taxes.ts, AP-03, AP-09), the HUD bars of
+// R/C/I as the sums of their types, and the month close of the budget. Runs once a month, after utilities and fields
+// (they write power/water stats and desirability). Every number comes from BALANCE; the money formulas are in
+// finance.ts; the functions are pure except `economyMonthly`.
 
 import { BALANCE } from '../config/balance.ts';
 import { openLedger } from '../contracts.ts';
 import type { MonthReport, CityStats, ExpenseItem, GameState, PerZone } from '../state.ts';
 import { emptyStageCounts, perZone } from '../state.ts';
-import { isZoneKey, RoadType, ZONE_KEYS, type ZoneKey } from '../types.ts';
+import { isPlaceableKind, isZoneKey, perType, RoadType, ZONE_KEYS, type DeveloperType, type PerType, type ZoneKey } from '../types.ts';
 import { capacityOf, stageIncomeFactor } from './stages.ts';
 import type { World } from '../world/world.ts';
 import { HIGHWAY_NET } from '../rules/roads.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import { monthIndexOf } from './clock.ts';
-import { avgDesirability } from './fields.ts';
+import { buildingDesirability, occupancyShare, occupantsOf, zoneOfType } from './developers.ts';
 import { cashflowOf, loanAfterPayment, loansAfterPayment, loansPaymentDue, operatingExpenses, sumExpenses, taxIncome, type CloseFacts } from './finance.ts';
 import { ordinanceFactor, ordinanceIncome, type OrdinanceEffect } from './ordinances.ts';
-import { demandTaxRates, taxDemandFactor, taxMemoryUntil } from './taxes.ts';
+import { demandTaxRates, percentOf, taxDemandFactor, taxMemoryUntil, zoneTypes } from './taxes.ts';
 import type { MonthClose, SimSystem } from './tick.ts';
 
 const { demand: D } = BALANCE;
+const TD = BALANCE.typeDemand;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/** Residents (R) or jobs (C, I) of a finished building: its stage and lot (`stages.ts`, P5-02, AP-47). */
+/** Residents (R) or jobs (C, I) of a finished, full building: its stage and lot (`stages.ts`, P5-02, AP-47). */
 export { capacityOf };
 
+/** The wealth index 0–2 of an R type (R1, R2, R3). */
+const WEALTH: Partial<Record<DeveloperType, number>> = { R1: 0, R2: 1, R3: 2 };
+
+/** EQ band 0–3 of a home by its education 0–100 (AP-39: below 25, 50, 75, else the fourth). */
+export function eqBand(education: number): number {
+  let band = 0;
+  for (const bound of TD.eqBands) if (education >= bound) band += 1;
+  return band;
+}
+
+/** Residents the workers of a working civic building or utility need, by wealth (AP-50): 2 a worker. */
+export function civicResidentsOf(kind: string): readonly [number, number, number] {
+  if (!isPlaceableKind(kind)) return [0, 0, 0];
+  const analogue = (TD.civicAnalogue as Partial<Record<string, keyof typeof TD.civicJobs>>)[kind];
+  if (!analogue) return [0, 0, 0];
+  const w = TD.civicJobs[analogue];
+  return [w[0] * TD.residentsPerJob, w[1] * TD.residentsPerJob, w[2] * TD.residentsPerJob];
+}
+
 /**
- * P, Jc, Ji, W, employment and buildings by stage from the `active` R/C/I buildings (construction
- * and abandoned ones house and employ nobody; utilities and civic buildings have no residents or
- * jobs). Power and water figures are kept from `state.stats`: the utilities system owns them.
+ * P, Jc, Ji, W, employment and buildings by stage from the `active` R/C/I buildings, by developer type too (P5-03):
+ * each houses or employs its capacity × its occupancy (`occupancyShare` of the desirability of its lot for its type,
+ * AP-55); construction sites and abandoned buildings house and employ nobody. Working civic buildings and utilities add
+ * the residents their workers need (AP-50). Power and water figures are kept from `state.stats`: the utilities system
+ * owns them.
  */
 export function computeStats(state: GameState): CityStats {
   const count = perZone(() => 0);
   const buildingsByStage = perZone(emptyStageCounts);
-  const taxUnits = perZone(() => 0);
+  const taxUnits = perType(() => 0);
+  const typePopulation = perType(() => 0);
+  const typeStages = perType(emptyStageCounts);
+  const residentsByBand = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const civicResidents: [number, number, number] = [0, 0, 0];
+  const decline = BALANCE.wealthTaxes.wealthDecline;
   for (const b of state.buildings) {
-    if (b.state !== 'active' || !isZoneKey(b.kind)) continue;
-    const units = capacityOf(b);
-    count[b.kind] += units;
-    taxUnits[b.kind] += units * stageIncomeFactor(b);
+    if (b.state !== 'active') continue;
+    if (!isZoneKey(b.kind) || b.developer === 'none') {
+      const need = civicResidentsOf(b.kind);
+      for (let w = 0; w < 3; w++) civicResidents[w]! += need[w]!;
+      continue;
+    }
+    const t = b.developer;
+    const n = occupantsOf(b, occupancyShare(buildingDesirability(state, b)));
+    count[b.kind] += n;
+    typePopulation[t] += n;
+    taxUnits[t] += n * stageIncomeFactor(b) * decline ** b.declined;
     const k = b.stage - 1;
     buildingsByStage[b.kind][k] = (buildingsByStage[b.kind][k] ?? 0) + 1;
+    typeStages[t][k] = (typeStages[t][k] ?? 0) + 1;
+    const wealth = WEALTH[t];
+    if (wealth !== undefined) residentsByBand[wealth * 4 + eqBand(b.education)]! += n;
   }
   const population = count.R;
   const jobs = count.C + count.I;
-  const workforce = Math.round(D.workforceShare * population);
+  const workforce = Math.round(population / TD.residentsPerJob);
   const employed = Math.min(workforce, jobs);
   const { powerSupply, powerDemand, waterSupply, waterDemand, powerGrids, waterGrids } = state.stats;
   return {
@@ -60,6 +99,10 @@ export function computeStats(state: GameState): CityStats {
     jobFill: employed / Math.max(jobs, 1),
     buildingsByStage,
     taxUnits,
+    typePopulation,
+    residentsByBand,
+    typeStages,
+    civicResidents,
     powerSupply,
     powerDemand,
     waterSupply,
@@ -72,7 +115,7 @@ export function computeStats(state: GameState): CityStats {
 export interface RoadSummary {
   /** Ordinary road tiles (each costs upkeep; the highway is free). */
   roadTiles: number;
-  /** At least one ordinary road is connected to the highway: the city reaches the external market. */
+  /** At least one ordinary road is connected to the highway. */
   connected: boolean;
 }
 
@@ -88,55 +131,75 @@ export function summarizeRoads(world: World): RoadSummary {
 }
 
 /**
- * Cap of the housing demand target while the city has no working power plant (D-43): +100 up to
- * `noPowerCap.from` residents, falling linearly to −100 at `noPowerCap.to`. Without electricity a town
- * levels off at ~1 000–1 100 residents however much it zones (GAME_DESIGN §9.2, §10).
+ * Cap of the housing demand target while the city has no working power plant (D-43), on the bar scale: +100 up to
+ * `noPowerCap.from` residents, falling linearly to −100 at `noPowerCap.to`. Without electricity a town levels off at
+ * ~1 000–1 100 residents however much it zones (GAME_DESIGN §9.2, §10). Each R type reads it × 10 (P5-03).
  */
 export function noPowerCap(population: number): number {
   const { from, to } = D.noPowerCap;
   return D.max - (D.max - D.min) * clamp((population - from) / (to - from), 0, 1);
 }
 
-/** Every term of the demand formula (GAME_DESIGN §9.2), kept apart so the UI and tests can explain it. */
-export interface DemandBreakdown {
-  /**
-   * What the raw demand of a zone asks for: R the jobs Jc + Ji + baseMigration, C servicePerCapita · P +
-   * serviceBase shop jobs, I industryPerCapita · P + the external market (a road joined to the highway).
-   */
-  wanted: PerZone<number>;
-  /** What the zone has against it: R the workforce W, C the jobs Jc, I the jobs Ji. */
-  have: PerZone<number>;
-  /** The city reaches the external market: an ordinary road is joined to the highway. */
-  connected: boolean;
-  /** 100 · (wanted − have) / max(have, floor), clamped to −100..100. */
-  raw: PerZone<number>;
-  /** rawWeight · raw: the share of the raw demand in the target. */
-  balance: PerZone<number>;
-  /**
-   * `taxDemandFactor(rate) · |balance|` at the rate demand reads (the remembered peak while it holds,
-   * GAME_DESIGN proto-3 §5): 0 at the neutral rate, up to +35 % of the balance at 0 %, down to −350 % at 20 %.
-   */
-  tax: PerZone<number>;
-  /**
-   * `(demandOrdinanceFactor − 1) · |balance|` (GAME_DESIGN proto-3 §6, AP-09, P3-11): the demand ordinances in
-   * force take their share of the balance at every close — C Paper Reduction (×0.9967), I Clean Air (×0.9967),
-   * Power and Water Conservation (×0.995 each); 0 for R and without them.
-   */
-  ordinances: PerZone<number>;
-  /** R only: desirabilityFactor · (avg desirability of R tiles − base). */
-  desirability: PerZone<number>;
-  /** `shortagePenalty` for every zone while power or water demand exceeds supply. */
-  shortage: PerZone<number>;
-  /** balance + tax + ordinances + desirability + shortage, before any limit. */
-  sum: PerZone<number>;
-  /** The sum clamped to −100..100. */
-  clamped: PerZone<number>;
-  /** Upper bound of the target: `demand.max`, for R `noPowerCap(P)` while the city has no power supply. */
-  cap: PerZone<number>;
+/** Points of a type's demand (±1 000) per point of a zone bar (±100). */
+const PER_BAR = TD.zoneBarDivisor;
+
+/**
+ * What the jobs and residents of the city need of developer type `t`, before `overbuild` and `base` (GAME_DESIGN
+ * proto-5 §5): R types — 2 residents a job of each C and I type in its workforce shares (BALANCE §11 P, AP-40) plus
+ * what civic workers need (AP-50); C and I types — 0.5 jobs a resident in the matrix share of the resident's wealth and
+ * EQ band (C01 p. 66, AP-39); farms by the matrix's IA column, outside the 100 % (AP-49).
+ */
+export function typeNeed(stats: Pick<CityStats, 'typePopulation' | 'residentsByBand' | 'civicResidents'>, t: DeveloperType): number {
+  const wealth = WEALTH[t];
+  if (wealth !== undefined) {
+    let need = stats.civicResidents[wealth] ?? 0;
+    for (const [job, shares] of Object.entries(TD.workforce) as [DeveloperType, readonly number[]][]) {
+      need += (stats.typePopulation[job] * TD.residentsPerJob * (shares[wealth] ?? 0)) / 100;
+    }
+    return need;
+  }
+  const row = (TD.business as Partial<Record<DeveloperType, readonly number[]>>)[t];
+  if (!row) return 0;
+  let need = 0;
+  for (let k = 0; k < row.length; k++) need += ((stats.residentsByBand[k] ?? 0) * TD.jobsPerResident * (row[k] ?? 0)) / 100;
+  return need;
+}
+
+/** Every term of the demand of one developer type (GAME_DESIGN proto-5 §5, AP-49), on the scale of ±1 000. */
+export interface TypeDemandTerms {
+  /** overbuild · what the city needs of the type (`typeNeed`) + its base. */
+  wanted: number;
+  /** Its residents or occupied jobs now (`stats.typePopulation`). */
+  have: number;
+  /** scale · (wanted − have) / max(have, floor), clamped to ±scale. */
+  raw: number;
+  /** rawWeight · raw. */
+  balance: number;
+  /** `taxDemandFactor(rate) · |balance|` at the rate demand reads for the type (its peak while it holds). */
+  tax: number;
+  /** `(demandOrdinanceFactor − 1) · |balance|`: the demand ordinances of its zone (C Paper Reduction, I Clean Air and the conservations). */
+  ordinances: number;
+  /** `shortagePenalty` × 10 while power or water demand exceeds supply. */
+  shortage: number;
+  /** balance + tax + ordinances + shortage. */
+  sum: number;
+  /** The sum clamped to ±scale. */
+  clamped: number;
+  /** Upper bound of the target: scale, for R types `noPowerCap(P)` × 10 while the city has no power supply. */
+  cap: number;
   /** min(cap, clamped). */
-  target: PerZone<number>;
+  target: number;
   /** Smoothed: smoothing · current demand + (1 − smoothing) · target. */
+  demand: number;
+}
+
+/** Demand of the twelve types and the bars of R, C and I. */
+export interface DemandBreakdown {
+  types: PerType<TypeDemandTerms>;
+  /** The bars after the close: the smoothed demand of the zone's types summed / `zoneBarDivisor`, clamped to ±100. */
   demand: PerZone<number>;
+  /** The bars of the targets alike. */
+  target: PerZone<number>;
 }
 
 /** The ordinance effect on each zone's demand (GAME_DESIGN proto-3 §6): our one C and one I (DECISIONS P3-D16). */
@@ -152,77 +215,59 @@ export function demandOrdinanceFactor(state: GameState, zone: ZoneKey): number {
   return effect === null ? 1 : ordinanceFactor(state, effect);
 }
 
+/** The bar of a zone (±100) from the values of its types (±1 000). */
+export function zoneBar(values: PerType<number>, zone: ZoneKey): number {
+  let sum = 0;
+  for (const t of zoneTypes(zone)) sum += values[t];
+  return clamp(sum / PER_BAR, D.min, D.max);
+}
+
 /**
- * Demand from the stats, the tax rates demand reads and the road network. `rates` defaults to what demand
- * reads now (`demandTaxRates` at the state's tick: the monthly step runs on the month's last day); an
- * explanation of the next close passes the rates of that close's day. `avgDesirabilityR` is the average
- * desirability of R-zoned tiles (`avgDesirability(state, 'R')`, which the monthly step passes); the
- * default, the neutral `desirability.base`, keeps the modifier at 0.
+ * Demand of every developer type from the stats and the tax rates demand reads (GAME_DESIGN proto-5 §5, AP-49):
+ * `scale · (overbuild · need + base − have) / max(have, floor)`, clamped, its balance share, the tax at its own rate,
+ * the ordinances of its zone and the shortage, the no-power cap of homes, smoothed with the type's demand now. `rates`
+ * defaults to what demand reads now (`demandTaxRates` at the state's tick: the monthly step runs on the month's last
+ * day); an explanation of the next close passes the rates of that close's day.
  */
-export function computeDemand(
-  state: GameState,
-  stats: CityStats,
-  avgDesirabilityR: number = BALANCE.desirability.base,
-  rates: PerZone<number> = demandTaxRates(state.economy, state.tick),
-): DemandBreakdown {
-  const P = stats.population;
-  const Jc = stats.jobsC;
-  const Ji = stats.jobsI;
-  const W = stats.workforce;
-  const connected = summarizeRoads(state.world).connected;
-  const external = connected ? D.externalMarket : 0;
-
-  const wanted: PerZone<number> = {
-    R: Jc + Ji + D.baseMigration,
-    C: D.servicePerCapita * P + D.serviceBase,
-    I: D.industryPerCapita * P + external,
+export function computeDemand(state: GameState, stats: CityStats, rates: PerType<number> = demandTaxRates(state.economy, state.tick)): DemandBreakdown {
+  const scale = TD.scale;
+  const shortage = stats.powerDemand > stats.powerSupply || stats.waterDemand > stats.waterSupply ? D.shortagePenalty * PER_BAR : 0;
+  const ordinance: PerZone<number> = { R: 1, C: demandOrdinanceFactor(state, 'C'), I: demandOrdinanceFactor(state, 'I') };
+  const homeCap = stats.powerSupply === 0 ? noPowerCap(stats.population) * PER_BAR : scale;
+  const types = perType((t): TypeDemandTerms => {
+    const zone = zoneOfType(t);
+    const wanted = TD.overbuild * typeNeed(stats, t) + TD.base[t];
+    const have = stats.typePopulation[t];
+    const raw = clamp((scale * (wanted - have)) / Math.max(have, TD.floor[zone]), -scale, scale);
+    const balance = D.rawWeight * raw;
+    const tax = taxDemandFactor(rates[t]) * Math.abs(balance) + 0; // + 0: no −0 without a balance
+    const ordinances = (ordinance[zone] - 1) * Math.abs(balance) + 0;
+    const sum = balance + tax + ordinances + shortage;
+    const clamped = clamp(sum, -scale, scale);
+    const cap = zone === 'R' ? homeCap : scale;
+    const target = Math.min(cap, clamped);
+    const demand = D.smoothing * state.economy.typeDemand[t] + (1 - D.smoothing) * target;
+    return { wanted, have, raw, balance, tax, ordinances, shortage, sum, clamped, cap, target, demand };
+  });
+  const smoothed = perType((t) => types[t].demand);
+  const targets = perType((t) => types[t].target);
+  return {
+    types,
+    demand: { R: zoneBar(smoothed, 'R'), C: zoneBar(smoothed, 'C'), I: zoneBar(smoothed, 'I') },
+    target: { R: zoneBar(targets, 'R'), C: zoneBar(targets, 'C'), I: zoneBar(targets, 'I') },
   };
-  const have: PerZone<number> = { R: W, C: Jc, I: Ji };
-  const shortage =
-    stats.powerDemand > stats.powerSupply || stats.waterDemand > stats.waterSupply ? D.shortagePenalty : 0;
-
-  const out: DemandBreakdown = {
-    wanted,
-    have,
-    connected,
-    raw: perZone(() => 0),
-    balance: perZone(() => 0),
-    tax: perZone(() => 0),
-    ordinances: perZone(() => 0),
-    desirability: perZone(() => 0),
-    shortage: perZone(() => shortage),
-    sum: perZone(() => 0),
-    clamped: perZone(() => 0),
-    cap: perZone(() => D.max),
-    target: perZone(() => 0),
-    demand: perZone(() => 0),
-  };
-  out.desirability.R = D.desirabilityFactor * (avgDesirabilityR - BALANCE.desirability.base);
-  if (stats.powerSupply === 0) out.cap.R = noPowerCap(P);
-  for (const z of ZONE_KEYS) {
-    const raw = (100 * (wanted[z] - have[z])) / Math.max(have[z], D.rawFloor[z]);
-    out.raw[z] = clamp(raw, D.min, D.max);
-    out.balance[z] = D.rawWeight * out.raw[z];
-    out.tax[z] = taxDemandFactor(rates[z]) * Math.abs(out.balance[z]) + 0; // + 0: no −0 without a balance
-    out.ordinances[z] = (demandOrdinanceFactor(state, z) - 1) * Math.abs(out.balance[z]) + 0;
-    out.sum[z] = out.balance[z] + out.tax[z] + out.ordinances[z] + out.desirability[z] + out.shortage[z];
-    out.clamped[z] = clamp(out.sum[z], D.min, D.max);
-    out.target[z] = Math.min(out.cap[z], out.clamped[z]);
-    out.demand[z] = D.smoothing * state.economy.demand[z] + (1 - D.smoothing) * out.target[z];
-  }
-  return out;
 }
 
 // ---------------------------------------------------------------- why demand is what it is
 
 /**
- * A signed part of a zone's demand target, in the order the formula adds them (`computeDemand`):
- * `balance` — rawWeight · raw (R jobs against workers, C shop jobs against residents, I industry against
- * residents and the highway trade); `tax`; `ordinances` (C, I: the demand ordinances in force); `desirability` (R); `shortage` (power or water); `limit` —
- * what the clamp to −100..100 takes off; `no_power` — what the R cap of a city without a working power
- * plant takes off.
+ * A signed part of a zone's bar target, in the order the formula adds them (`computeDemand`), each the sum of its
+ * zone's types / 10: `balance` — rawWeight · raw (homes: the workers the jobs need against residents; shops, offices and
+ * industry: the jobs the residents need against jobs); `tax`; `ordinances` (C, I: the demand ordinances in force);
+ * `shortage` (power or water); `no_power` — what the R cap of a city without a working power plant takes off; `limit` —
+ * what the clamps of the types and of the bar take off.
  */
-export type DemandTermKey = 'balance' | 'tax' | 'ordinances' | 'desirability' | 'shortage' | 'limit' | 'no_power';
+export type DemandTermKey = 'balance' | 'tax' | 'ordinances' | 'shortage' | 'limit' | 'no_power';
 
 export interface DemandTerm {
   key: DemandTermKey;
@@ -242,28 +287,44 @@ export interface DemandDriver {
   fix: DemandFix | null;
 }
 
+/** One developer type in the demand panel (P5-03: the twelve listed; the full window — P5-08). */
+export interface TypeDemandWhy {
+  type: DeveloperType;
+  /** Demand now, ±1 000. */
+  now: number;
+  /** The target if the month ended today. */
+  target: number;
+  /** After the next close. */
+  next: number;
+  wanted: number;
+  have: number;
+  /** The rate set for the type, percent. */
+  taxRate: number;
+  /** The rate its demand reads at the next close, percent. */
+  demandRate: number;
+}
+
 export interface ZoneDemandWhy {
   /** Demand now (the HUD's bars): set at the last month close. */
   now: number;
   /** The target if the month ended today: the sum of `terms` (to float rounding). */
   target: number;
-  /** Demand after the next month close if the city stayed as it is: smoothing · now + (1 − smoothing) · target. */
+  /** Demand after the next month close if the city stayed as it is. */
   next: number;
   /**
-   * balance and tax always, desirability for R, the rest only where they apply: ordinances while a demand
-   * ordinance is in force (C, I), shortage while power or
-   * water is short, limit when the sum is past ±100, no_power for R while the city has no power supply
-   * (0 until the cap reaches the sum: it warns before it binds).
+   * balance and tax always, the rest only where they apply: ordinances while a demand ordinance is in force (C, I),
+   * shortage while power or water is short, no_power for R while the city has no power supply (0 until the cap reaches
+   * the sum: it warns before it binds), limit when the clamps take something off.
    */
   terms: DemandTerm[];
-  /** The two sides of `balance` (`DemandBreakdown.wanted` / `have`). */
+  /** The two sides of `balance`, summed over the zone's types (`TypeDemandTerms.wanted` / `have`). */
   wanted: number;
   have: number;
-  /** Raw demand is past ±100: `balance` is at its largest. */
+  /** Raw demand of every type of the zone that wants anything is at its limit: `balance` is at its largest. */
   balanceAtLimit: boolean;
-  /** The rate the player set, percent (income uses it). */
+  /** The rate the zone's slider set, percent (income uses it). */
   taxRate: number;
-  /** The rate the next close's demand reads: the set one, or a higher one remembered for 90 days. */
+  /** The rate the next close's demand reads: the set one, or a higher one remembered for 90 days, percent. */
   demandRate: number;
   /** While a higher remembered rate holds demand back: the tick it stops, else `null`. */
   memoryUntil: number | null;
@@ -273,6 +334,8 @@ export interface ZoneDemandWhy {
   ordinanceFactor: number;
   /** `null`: nothing moves the target by `DRIVER_MIN` points or more. */
   driver: DemandDriver | null;
+  /** The zone's developer types, canonical order. */
+  types: TypeDemandWhy[];
 }
 
 /** Why R, C and I demand are what they are (GAME_DESIGN §9.2): the HUD's demand panel. */
@@ -282,10 +345,6 @@ export interface DemandWhy {
   jobsC: number;
   jobsI: number;
   workforce: number;
-  /** A road joins the highway: industry sells outside (`externalMarket`). */
-  connected: boolean;
-  /** Average desirability of R-zoned tiles (`desirability.base` without any). */
-  desirabilityR: number;
   powerShort: boolean;
   waterShort: boolean;
   /** The R cap while the city has no working power plant (`noPowerCap`), else `null`. */
@@ -296,7 +355,7 @@ export interface DemandWhy {
 export const DRIVER_MIN = 2;
 
 /** The term worth acting on: a binding no-power cap first, else the largest of the causes (the clamp is none). */
-function driverOf(zone: ZoneKey, terms: readonly DemandTerm[], b: DemandBreakdown, stats: CityStats, taxRate: number): DemandDriver | null {
+function driverOf(zone: ZoneKey, terms: readonly DemandTerm[], targets: PerZone<number>, stats: CityStats, taxRate: number): DemandDriver | null {
   const noPower = terms.find((t) => t.key === 'no_power');
   if (noPower && noPower.value <= -DRIVER_MIN) return { term: 'no_power', sign: -1, fix: 'power' };
   let best: DemandTerm | null = null;
@@ -311,57 +370,70 @@ function driverOf(zone: ZoneKey, terms: readonly DemandTerm[], b: DemandBreakdow
   switch (best.key) {
     case 'balance':
       if (sign > 0) return { term: 'balance', sign, fix: more };
-      // Homes want jobs (the zone that wants them more); shops and factories want residents, factories
-      // without a road to the highway its trade first.
-      if (zone === 'R') return { term: 'balance', sign, fix: b.target.C >= b.target.I ? 'zone_C' : 'zone_I' };
-      return { term: 'balance', sign, fix: zone === 'I' && !b.connected ? 'road' : 'zone_R' };
+      // Homes want jobs (the zone that wants them more); shops, offices and factories want residents.
+      if (zone === 'R') return { term: 'balance', sign, fix: targets.C >= targets.I ? 'zone_C' : 'zone_I' };
+      return { term: 'balance', sign, fix: 'zone_R' };
     case 'tax':
       // A rate at or below the neutral one costs nothing once the memory of a higher one runs out.
       return { term: 'tax', sign, fix: sign > 0 ? more : taxRate > BALANCE.taxes.neutral ? 'taxes' : null };
-    case 'desirability':
-      return { term: 'desirability', sign, fix: sign > 0 ? more : 'desirability' };
     default:
       return { term: 'shortage', sign: -1, fix: stats.powerDemand > stats.powerSupply ? 'power' : 'water' };
   }
 }
 
 /**
- * Why each zone's demand is what it is: the target the next month close would compute if the month
- * ended today — the city as it stands (`computeStats`), the tax rates demand reads on the close's day
- * (`demandTaxRates`: a remembered peak may run out before it), the desirability of R tiles and the power and water figures as the state has
- * them — split into its terms, and where the smoothing takes the demand from its value now. The same
- * `computeDemand` the monthly step runs: `next` is what `economyMonthly` would set on this state.
+ * Why each zone's demand is what it is: the targets the next month close would compute if the month ended today — the
+ * city as it stands (`computeStats`), the tax rates demand reads on the close's day (`demandTaxRates`: a remembered peak
+ * may run out before it) and the power and water figures as the state has them — summed over the zone's types into the
+ * terms of its bar, and where the smoothing takes the bar from its value now. The same `computeDemand` the monthly step
+ * runs: `next` is what `economyMonthly` would set on this state.
  */
 export function explainDemand(state: GameState, stats: CityStats = computeStats(state)): DemandWhy {
   const closeTick = (monthIndexOf(state.tick) + 1) * BALANCE.time.daysPerMonth - 1;
   const rates = demandTaxRates(state.economy, closeTick);
-  const desirabilityR = avgDesirability(state, 'R');
-  const b = computeDemand(state, stats, desirabilityR, rates);
+  const b = computeDemand(state, stats, rates);
   const zone = (z: ZoneKey): ZoneDemandWhy => {
+    const types = zoneTypes(z);
+    const sum = (key: keyof TypeDemandTerms): number => types.reduce((a, t) => a + b.types[t][key], 0);
     const terms: DemandTerm[] = [
-      { key: 'balance', value: b.balance[z] },
-      { key: 'tax', value: b.tax[z] },
+      { key: 'balance', value: sum('balance') / PER_BAR },
+      { key: 'tax', value: sum('tax') / PER_BAR },
     ];
-    if (b.ordinances[z] !== 0) terms.push({ key: 'ordinances', value: b.ordinances[z] });
-    if (z === 'R') terms.push({ key: 'desirability', value: b.desirability[z] });
-    if (b.shortage[z] !== 0) terms.push({ key: 'shortage', value: b.shortage[z] });
-    if (b.clamped[z] !== b.sum[z]) terms.push({ key: 'limit', value: b.clamped[z] - b.sum[z] });
-    if (z === 'R' && stats.powerSupply === 0) terms.push({ key: 'no_power', value: b.target[z] - b.clamped[z] });
-    const taxRate = state.economy.taxRates[z];
+    const ordinances = sum('ordinances') / PER_BAR;
+    if (ordinances !== 0) terms.push({ key: 'ordinances', value: ordinances });
+    const shortage = sum('shortage') / PER_BAR;
+    if (shortage !== 0) terms.push({ key: 'shortage', value: shortage });
+    if (z === 'R' && stats.powerSupply === 0) terms.push({ key: 'no_power', value: (sum('target') - sum('clamped')) / PER_BAR });
+    const listed = terms.reduce((a, t) => a + t.value, 0);
+    const limit = b.target[z] - listed;
+    if (Math.abs(limit) > 1e-9) terms.push({ key: 'limit', value: limit });
+    const first = types[0]!;
+    const taxRate = percentOf(state.economy.taxRates[first]);
+    const wanting = types.filter((t) => b.types[t].wanted > 0 || b.types[t].have > 0);
     return {
       now: state.economy.demand[z],
       target: b.target[z],
       next: b.demand[z],
       terms,
-      wanted: b.wanted[z],
-      have: b.have[z],
-      balanceAtLimit: b.raw[z] >= D.max || b.raw[z] <= D.min,
+      wanted: sum('wanted'),
+      have: sum('have'),
+      balanceAtLimit: wanting.length > 0 && wanting.every((t) => Math.abs(b.types[t].raw) >= TD.scale),
       taxRate,
-      demandRate: rates[z],
-      memoryUntil: taxMemoryUntil(state.economy, z, closeTick),
-      taxFactor: taxDemandFactor(rates[z]),
+      demandRate: percentOf(rates[first]),
+      memoryUntil: taxMemoryUntil(state.economy, first, closeTick),
+      taxFactor: taxDemandFactor(rates[first]),
       ordinanceFactor: demandOrdinanceFactor(state, z),
-      driver: driverOf(z, terms, b, stats, taxRate),
+      driver: driverOf(z, terms, b.target, stats, taxRate),
+      types: types.map((t) => ({
+        type: t,
+        now: state.economy.typeDemand[t],
+        target: b.types[t].target,
+        next: b.types[t].demand,
+        wanted: b.types[t].wanted,
+        have: b.types[t].have,
+        taxRate: percentOf(state.economy.taxRates[t]),
+        demandRate: percentOf(rates[t]),
+      })),
     };
   };
   return {
@@ -370,8 +442,6 @@ export function explainDemand(state: GameState, stats: CityStats = computeStats(
     jobsC: stats.jobsC,
     jobsI: stats.jobsI,
     workforce: stats.workforce,
-    connected: b.connected,
-    desirabilityR,
     powerShort: stats.powerDemand > stats.powerSupply,
     waterShort: stats.waterDemand > stats.waterSupply,
     noPowerCap: stats.powerSupply === 0 ? noPowerCap(stats.population) : null,
@@ -425,6 +495,7 @@ function copyReport(report: MonthReport): MonthReport {
     income: { ...report.income },
     expenses: { ...report.expenses },
     demand: { ...report.demand },
+    populationByType: { ...report.populationByType },
     cashflow: { ...report.cashflow },
   };
 }
@@ -457,6 +528,7 @@ function closeBudget(state: GameState, stats: CityStats, taxStats: CityStats, ct
     gambling,
     population: stats.population,
     demand: { ...economy.demand },
+    populationByType: { ...stats.typePopulation },
     // A local fire at the end of the month (P2-06) lowers the end figure, not the taxed one.
     populationForTaxes: taxStats.population,
     populationEnd: stats.population,
@@ -473,7 +545,7 @@ function closeBudget(state: GameState, stats: CityStats, taxStats: CityStats, ct
 
 /**
  * The monthly step (ARCHITECTURE proto-2 §4, step 8), on the last day of a month:
- * stats after the close → demand (smoothed, taxes at the rates demand reads today) → the budget close (taxes of the
+ * stats after the close → demand of the twelve types and the bars (smoothed, taxes at the rates demand reads today) → the budget close (taxes of the
  * month's snapshot, upkeep of the current objects and funding, loan, ledger, history). Without a
  * `month` (a direct call) the month taxes the city as it is now.
  */
@@ -482,7 +554,9 @@ export function economyMonthly(state: GameState, ctx: ApplyContext, month?: Mont
   // The fields step counted them after the fires (nothing changes the buildings between the two steps).
   const stats = month?.stats ?? computeStats(state);
   state.stats = stats;
-  economy.demand = computeDemand(state, stats, avgDesirability(state, 'R')).demand;
+  const demand = computeDemand(state, stats);
+  economy.typeDemand = perType((t) => demand.types[t].demand);
+  economy.demand = demand.demand;
   // The loans this payment pays off, as they stand before it, for the notification of step 9 (P3-11).
   if (month) month.repaidLoans = economy.loans.filter((l) => loanAfterPayment(l) === null);
   // The collection fee of what the waste step of this close collected (P3-09); a direct call estimates it.

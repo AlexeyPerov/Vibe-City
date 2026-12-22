@@ -8,12 +8,12 @@ import type { LoanState } from '../contracts.ts';
 import type { NotificationSeverity } from '../events.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
-import { isRciZone, ZONE_KEYS, type TileIndex } from '../types.ts';
+import { isRciZone, ZONE_KEYS, type TileIndex, type ZoneKey } from '../types.ts';
 import type { World } from '../world/world.ts';
 import { monthIndexOf } from './clock.ts';
 import type { Hotspot } from './fires.ts';
 import type { StrikeChange } from './strikes.ts';
-import { demandTaxRates } from './taxes.ts';
+import { demandTaxRates, percentOf, zoneTypes } from './taxes.ts';
 import type { MonthClose, SimSystem } from './tick.ts';
 
 export interface NotificationDef {
@@ -225,10 +225,12 @@ export function notificationsMonthly(state: GameState, ctx: ApplyContext, month?
   }
 
   // The rates demand reads (a raise at once, a cut after the 90-day memory, GAME_DESIGN proto-3 §5).
+  // A zone counts when any of its types reads a rate above the bound (P5-03: rates by type, in tenths).
   const rates = demandTaxRates(economy, state.tick);
-  const taxed = ZONE_KEYS.filter((z) => rates[z] > N.highTaxRate);
+  const zoneRate = (z: ZoneKey): number => Math.max(...zoneTypes(z).map((t) => percentOf(rates[t])));
+  const taxed = ZONE_KEYS.filter((z) => zoneRate(z) > N.highTaxRate);
   if (taxed.length > 0) {
-    const rate = Math.max(...taxed.map((z) => rates[z]));
+    const rate = Math.max(...taxed.map(zoneRate));
     emitNotification(state, ctx, 'high_taxes', { zones: taxed.join(', '), rate: Math.round(rate) });
   }
 

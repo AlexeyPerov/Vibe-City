@@ -36,8 +36,13 @@ it, content our own). Player and contributor docs: [`README.md`](README.md) and 
   **P5-02 is done** (2026-12-13): lots and stages — buildings take lots by the road (`src/core/sim/lots.ts`) and grow
   through stages 1–8 (I 1–3) up to what the density allows, moving onto larger lots instead of the 2×2 merge; farms on
   I low density; capacity, use and pollution by stage and lot in `src/core/sim/stages.ts` (SC4 capacities, AP-47); 13
-  proto-4 balance targets on some seeds are handed to P5-09 (`DEFERRED_P5_09`, DECISIONS P5-D20). Start the next task
-  (P5-03, developers and demand by type) only when the user asks.
+  proto-4 balance targets on some seeds are handed to P5-09 (`DEFERRED_P5_09`, DECISIONS P5-D20).
+  **P5-03 is done** (2026-12-22): developers and demand by type — `src/core/sim/developers.ts` (allowed types, stage
+  thresholds by own-type population and target shares, displacement, wealth decline, occupancy = desirability / 80),
+  growth draws a type by demand and may grow a building into a richer type, demand of the twelve types from the SC4
+  matrices on ±1 000 (the R/C/I bars are their sums), twelve tax rates in tenths behind the three zone sliders (bridge
+  until P5-06), population by type in the history and the CLI; 13 more balance targets by seed handed to P5-09
+  (DECISIONS P5-D21). Start the next task (P5-04 caps and SimNation, P5-05, P5-06) only when the user asks.
 - Start a new stage or implement a stage task only when the user explicitly asks for it.
 - Without `specs/`, the code, its tests and `docs/` are the source of truth.
 

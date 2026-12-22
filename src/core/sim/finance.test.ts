@@ -5,8 +5,8 @@ import { annuityPayment, loanIssue, outstandingAfter, type LoanState } from '../
 import { blankGame, HIGHWAY_ROW, stampBuilding, stampPlaceable } from '../rules/test-helpers.ts';
 import { applyDepartmentFunding } from '../rules/cmd-finance.ts';
 import { fundingMax, type GameState } from '../state.ts';
-import type { BuildingStage, CivicKind, ZoneKey } from '../types.ts';
-import { bridgeDeveloperOf } from '../world/buildings.ts';
+import { perType, type BuildingStage, type CivicKind, type ZoneKey } from '../types.ts';
+import { defaultDeveloperOf } from '../world/buildings.ts';
 import {
   buildingUpkeepOf,
   effectiveCapacity,
@@ -242,20 +242,22 @@ describe('SC4 loans: annuity, limits and the schedule of all of them (GAME_DESIG
 
 describe('tax income (GAME_DESIGN proto-3 §5, AP-01, AP-02)', () => {
   /** An R/C/I of the zone's bridge developer at `stage` on one tile. */
-  const at = (kind: ZoneKey, stage: number) => ({ kind, stage: stage as BuildingStage, w: 1, h: 1, developer: bridgeDeveloperOf(kind) });
+  const at = (kind: ZoneKey, stage: number) => ({ kind, stage: stage as BuildingStage, w: 1, h: 1, developer: defaultDeveloperOf(kind) });
   /** Tax units of buildings (P5-02: Σ capacity × the stage's income factor, what `computeStats` sums). */
   const units = (bs: readonly ReturnType<typeof at>[]): number => bs.reduce((sum, b) => sum + capacityOf(b) * stageIncomeFactor(b), 0);
 
-  it('rate × income per unit of the stage × residents, or jobs × the job fill; one rounding per zone', () => {
+  it('rate of each type (tenths) × income per unit of the stage × its occupied units; one rounding per zone (P5-03)', () => {
     const homes = [...Array.from({ length: 10 }, () => at('R', 1)), at('R', 2), at('R', 2)];
     const shops = Array.from({ length: 4 }, () => at('C', 1));
-    const stats = { taxUnits: { R: units(homes), C: units(shops), I: 0 }, jobFill: 0.5 };
-    const income = taxIncome(stats, { R: 9, C: 9, I: 9 });
+    const taxUnits = perType((t) => (t === 'R2' ? units(homes) : t === 'Cs1' ? units(shops) / 2 : t === 'Cs2' ? units(shops) / 2 : 0));
+    const rates = perType((t) => (t === 'Cs2' ? 120 : 90));
+    const income = taxIncome({ taxUnits }, rates);
     const R = homes.reduce((sum, b) => sum + capacityOf(b) * incomePerUnitOf(b), 0) * 0.09;
     expect(income.R).toBe(Math.round(R));
-    expect(income.C).toBe(Math.round(4 * capacityOf(at('C', 1)) * incomePerUnitOf(at('C', 1)) * 0.5 * 0.09));
+    const shop = 4 * capacityOf(at('C', 1)) * incomePerUnitOf(at('C', 1));
+    expect(income.C).toBe(Math.round((shop / 2) * 0.09 + (shop / 2) * 0.12));
     expect(income.I).toBe(0);
-    expect(taxIncome(stats, { R: 0, C: 0, I: 0 })).toEqual({ R: 0, C: 0, I: 0 });
+    expect(taxIncome({ taxUnits }, perType(() => 0))).toEqual({ R: 0, C: 0, I: 0 });
   });
 
   it('larger buildings pay less per resident or job (AP-02)', () => {

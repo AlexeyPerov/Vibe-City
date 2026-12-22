@@ -22,6 +22,7 @@ function zone(over: Partial<ZoneDemandWhy> = {}): ZoneDemandWhy {
     taxFactor: 0,
     ordinanceFactor: 1,
     driver: null,
+    types: [],
     ...over,
   };
 }
@@ -34,8 +35,6 @@ function city(zones: Partial<Record<ZoneKey, Partial<ZoneDemandWhy>>> = {}, over
     jobsC: 1396,
     jobsI: 2224,
     workforce: 2980,
-    connected: true,
-    desirabilityR: 59.7,
     powerShort: false,
     waterShort: false,
     noPowerCap: null,
@@ -48,20 +47,19 @@ const driven = (driver: DemandDriver, z: Partial<ZoneDemandWhy> = {}): Partial<Z
 describe('demand texts', () => {
   it('name each term of the formula with the figures it comes from', () => {
     const why = city({ C: { wanted: 1580.6, have: 1396 }, I: { wanted: 2559.76, have: 2224 } });
-    expect(t.termLabel('balance', why, 'R')).toBe('Jobs vs workers');
-    expect(t.termDetail('balance', why, 'R')).toBe('3,620 jobs + 30 newcomers vs 2,980 workers');
-    expect(t.termLabel('balance', why, 'C')).toBe('Shoppers vs shops');
-    expect(t.termDetail('balance', why, 'C')).toBe('7,843 residents want 1,581 shop jobs; there are 1,396');
-    expect(t.termLabel('balance', why, 'I')).toBe('Buyers vs industry');
-    expect(t.termDetail('balance', why, 'I')).toBe('7,843 residents and highway trade want 2,560 factory jobs; there are 2,224');
-    const cut = city({ I: { wanted: 12.8, have: 104 } }, { population: 40, connected: false });
-    expect(t.termDetail('balance', cut, 'I')).toBe('40 residents want 13 factory jobs; there are 104. No road to the highway: no outside trade');
+    expect(t.termLabel('balance', why, 'R')).toBe('Jobs vs residents');
+    expect(t.termDetail('balance', why, 'R')).toBe("3,620 jobs and the city's staff want 3,650 residents of their wealth; there are 2,980");
+    expect(t.termLabel('balance', why, 'C')).toBe('Residents vs shops and offices');
+    expect(t.termDetail('balance', why, 'C')).toBe('7,843 residents want 1,581 shop and office jobs; there are 1,396');
+    expect(t.termLabel('balance', why, 'I')).toBe('Residents vs industry');
+    expect(t.termDetail('balance', why, 'I')).toBe('7,843 residents want 2,560 jobs in industry and farms; there are 2,224');
     const limit = city({ C: { balanceAtLimit: true, wanted: 52, have: 0 } }, { population: 200 });
-    expect(t.termDetail('balance', limit, 'C')).toBe('200 residents want 52 shop jobs; there are 0 (its limit)');
-
-    expect(t.termLabel('desirability', why, 'R')).toBe('Desirability');
-    expect(t.termDetail('desirability', why, 'R')).toBe('Homes average 60 (50 is neutral)');
-    expect(t.termDetail('limit', why, 'R')).toBe('Demand stays between -100 and +100');
+    expect(t.termDetail('balance', limit, 'C')).toBe('200 residents want 52 shop and office jobs; there are 0 (its limit)');
+    expect(t.termDetail('limit', why, 'R')).toBe('Each kind stays between -1,000 and +1,000, the bar between -100 and +100');
+    // P5-03: the kinds of each zone are listed by name.
+    expect(t.typeNames.Co3).toBe('Offices (high wealth)');
+    expect(t.typeShort.R3).toBe('R$$$');
+    expect(t.typeDetail(412.4, 980)).toBe('412 of 980 wanted');
   });
 
   it('the tax term: neutral, low, high, and a higher rate demand still remembers', () => {
@@ -97,9 +95,8 @@ describe('demand texts', () => {
     expect(t.hint(city({ R: driven(balance(1, 'zone_R')) }), 'R')).toBe('Jobs wait for workers: zone more homes.');
     expect(t.hint(city({ R: driven(balance(-1, 'zone_C')) }), 'R')).toBe('Homes want jobs: zone commercial or industrial.');
     expect(t.hint(city({ C: driven(balance(1, 'zone_C')) }), 'C')).toBe('Residents want shops: zone commercial.');
-    expect(t.hint(city({ C: driven(balance(-1, 'zone_R')) }), 'C')).toBe('Shops want more customers: zone more homes.');
+    expect(t.hint(city({ C: driven(balance(-1, 'zone_R')) }), 'C')).toBe('Shops and offices want more residents: zone more homes.');
     expect(t.hint(city({ I: driven(balance(1, 'zone_I')) }), 'I')).toBe('Industry has buyers: zone industrial.');
-    expect(t.hint(city({ I: driven(balance(-1, 'road')) }), 'I')).toBe('Industry has no outside buyers: connect a road to the highway.');
     expect(t.hint(city({ I: driven(balance(-1, 'zone_R')) }), 'I')).toBe('Industry wants more residents to work and buy: zone more homes.');
 
     const tax = (sign: 1 | -1, fix: DemandDriver['fix']): DemandDriver => ({ term: 'tax', sign, fix });
@@ -109,10 +106,6 @@ describe('demand texts', () => {
     );
     expect(t.hint(city({ C: driven(tax(1, 'zone_C'), { taxRate: 3 }) }), 'C')).toBe('Low taxes draw shops: zone commercial.');
 
-    expect(t.hint(city({ R: driven({ term: 'desirability', sign: -1, fix: 'desirability' }) }), 'R')).toBe(
-      'Homes here are unattractive: parks, services and less pollution help.',
-    );
-    expect(t.hint(city({ R: driven({ term: 'desirability', sign: 1, fix: 'zone_R' }) }), 'R')).toBe('People like living here: zone more homes.');
     expect(t.hint(city({ R: driven({ term: 'no_power', sign: -1, fix: 'power' }) }), 'R')).toBe(
       'Without power nothing is built and homes stop near 900 residents: build a power plant.',
     );

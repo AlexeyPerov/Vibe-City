@@ -1,25 +1,29 @@
-// Growth of zone buildings (GAME_DESIGN §6, D-07, D-36; proto-5 §3, §4). Every day the system finishes the
+// Growth of zone buildings (GAME_DESIGN §6, D-07, D-36; proto-5 §2–§4). Every day the system finishes the
 // construction that is due and evaluates one slice of the map's growth order (D-29), so every tile is
-// evaluated once a month: empty tiles may get a building on a lot around them (`lots.ts`), buildings keep, gain or
-// lose a stage — growing in place or onto a larger lot that absorbs lower neighbours (P5-02; the 2×2 merge is
-// gone) —, buildings decline when their zone is not wanted, abandoned ones get cleared.
+// evaluated once a month: empty tiles may get a building of a developer type drawn by demand on a lot around them
+// (`lots.ts`, `developers.ts`), buildings keep, gain or lose a stage — growing in place or onto a larger lot that
+// absorbs lower or poorer neighbours, possibly as a richer type that displaces theirs (P5-03) —, pass to a poorer type
+// or empty when their type no longer likes the lot, decline when their type is not wanted; abandoned ones find
+// occupants again or get cleared.
 // Rules live in growth-rules.ts (shared with the T15 inspector), transitions in growth-actions.ts.
-// Random decisions are single `nextFloat(state.rng)` draws, made only once every rule allows the step.
+// Random decisions are `nextFloat(state.rng)` draws, made only once every rule allows the step.
 
-import { BALANCE } from '../config/balance.ts';
 import { nextFloat } from '../rng.ts';
 import type { ApplyContext } from '../rules/registry.ts';
 import type { GameState } from '../state.ts';
-import { zoneKeyOf, type BuildingStage, type TileIndex } from '../types.ts';
+import { zoneKeyOf, type BuildingStage, type DeveloperType, type TileIndex } from '../types.ts';
 import { growthOrder, growthSlice } from '../world/mapgen.ts';
 import { completeCivicConstruction } from './civic-sites.ts';
+import { censusOf, moveInCensus, pickType, type TypeCensus } from './developers.ts';
 import { refreshParkEffect } from './fields.ts';
 import {
   abandonBuilding,
   clearBuilding,
   completeConstruction,
+  declineBuilding,
   downgradeBuilding,
   rebuildBuilding,
+  reoccupyBuilding,
   spawnBuilding,
   upgradeBuilding,
 } from './growth-actions.ts';
@@ -27,16 +31,20 @@ import {
   abandonChance,
   checkRequirements,
   clearChance,
+  declineType,
+  emptyBlock,
   extraConsumption,
   isZoneBuilding,
   planSpawn,
   planUpgrade,
+  reoccupyBlocks,
   spawnChance,
-  spawnDeveloper,
+  staysNew,
   troubleLimit,
   upgradeChance,
   waitingOnlyFor,
   type GrowthBlock,
+  type UpgradePlan,
   type ZoneBuilding,
 } from './growth-rules.ts';
 import type { Building } from '../world/buildings.ts';
@@ -44,6 +52,7 @@ import { consumptionFactor } from './utilities.ts';
 import { emitNotification } from './notifications.ts';
 import { isParkBuilding, parkStatus } from './parks.ts';
 import type { SimSystem } from './tick.ts';
+import { BALANCE } from '../config/balance.ts';
 
 const N = BALANCE.notifications;
 
@@ -74,80 +83,139 @@ function countWaiting(state: GameState, blocks: readonly GrowthBlock[]): void {
   else if (resource === 'water') state.growth.waitingForWater += 1;
 }
 
-/** Empty tile: a stage-1 construction site on the lot `planSpawn` found around it, with `spawnChance`. */
-function evaluateLot(state: GameState, ctx: ApplyContext, i: TileIndex): void {
+/**
+ * Empty tile: a stage-1 construction site on the lot `planSpawn` found around it, with `spawnChance`, of a type drawn
+ * among its candidates by demand (P5-03, research 03 C01 p. 117: the larger the demand, the larger the chance).
+ */
+function evaluateLot(state: GameState, ctx: ApplyContext, i: TileIndex, census: TypeCensus): void {
   const zone = zoneKeyOf(state.world.zone[i] ?? 0);
   if (!zone) return;
-  const { blocks, lot } = planSpawn(state, i);
+  const { blocks, lot, candidates } = planSpawn(state, i);
   if (blocks.length > 0 || !lot) {
     countWaiting(state, blocks);
     return;
   }
-  if (nextFloat(state.rng) < spawnChance(state, zone, state.world.desirability[i] ?? 0)) {
-    spawnBuilding(state, ctx, lot, zone, spawnDeveloper(state, zone, i));
-  }
+  if (nextFloat(state.rng) >= spawnChance(state, candidates, state.world.desirability[i] ?? 0)) return;
+  const type = pickType(candidates, nextFloat(state.rng));
+  if (type === null) return;
+  spawnBuilding(state, ctx, lot, zone, type);
+  moveInCensus(census, null, { type, stage: 1 });
 }
 
-/** One stage up (`planUpgrade` found the lot): in place, or a rebuild onto the larger lot. */
-function growBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding, plan: ReturnType<typeof planUpgrade>): void {
+/** One stage up (`planUpgrade` found the lot and the types): in place, or a rebuild onto the larger lot, as `type`. */
+function growBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding, plan: UpgradePlan, type: DeveloperType, census: TypeCensus): void {
   const lot = plan.lot;
   if (!lot) return;
-  if (lot.inPlace) return upgradeBuilding(state, ctx, b);
+  const from = { type: b.developer as DeveloperType, stage: b.stage };
+  const to = { type, stage: plan.next };
+  if (lot.inPlace) {
+    upgradeBuilding(state, ctx, b, type);
+    moveInCensus(census, from, to);
+    return;
+  }
   const absorbed = lot.absorbed.map((id) => state.buildingIndex.get(id)).filter((o): o is Building => o !== undefined);
-  const to = { kind: b.kind, stage: plan.next as BuildingStage, developer: b.developer, w: lot.lot.w, h: lot.lot.h };
+  const next = { kind: b.kind, stage: plan.next as BuildingStage, developer: type, w: lot.lot.w, h: lot.lot.h };
   const parts = [b, ...absorbed];
   const extra = {
-    power: extraConsumption(parts, to, 'power', consumptionFactor(state, 'power')),
-    water: extraConsumption(parts, to, 'water', consumptionFactor(state, 'water')),
+    power: extraConsumption(parts, next, 'power', consumptionFactor(state, 'power')),
+    water: extraConsumption(parts, next, 'water', consumptionFactor(state, 'water')),
   };
-  rebuildBuilding(state, ctx, b, lot, extra);
+  for (const o of absorbed) if (o.state !== 'abandoned' && o.developer !== 'none') moveInCensus(census, { type: o.developer, stage: o.stage }, null);
+  rebuildBuilding(state, ctx, b, lot, extra, type);
+  moveInCensus(census, from, to);
 }
 
 /**
- * An active building, in the order of GAME_DESIGN §6.3: requirements of its stage (`troubleMonths`),
- * a drop once they count the limit of the cause now (`troubleLimit`: 2 months without a road, 6 without power
- * or water, proto-3 §7), an upgrade — in place or onto a larger lot (P5-02) — and decline when demand for its zone
- * is low. At most one change per building per month.
+ * An active building, in the order of GAME_DESIGN §6.3 and proto-5 §2: requirements of its stage (`troubleMonths`), a
+ * drop once they count the limit of the cause now (`troubleLimit`: 2 months without a road, 6 without power or water,
+ * proto-3 §7); a building no longer new whose type likes its lot less than 50 passes to a poorer type that likes it,
+ * and one under 30 % full is abandoned (P5-03, AP-55); an upgrade — in place or onto a larger lot (P5-02), possibly as a richer
+ * type (P5-03) — and decline when demand for its type is low. At most one change per building per month.
  */
-export function evaluateBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding): void {
+export function evaluateBuilding(state: GameState, ctx: ApplyContext, b: ZoneBuilding, census: TypeCensus = censusOf(state)): void {
   const failing = checkRequirements(state, b);
   b.troubleMonths = failing.length === 0 ? 0 : b.troubleMonths + 1;
+  const own = b.developer as DeveloperType;
   if (failing.length > 0 && b.troubleMonths >= troubleLimit(failing)) {
     // Stage 1 (a farm too) has no stage below: it is abandoned (D-07); any other drops a stage on its lot.
-    if (b.stage > 1) downgradeBuilding(state, ctx, b);
-    else abandonBuilding(state, ctx, b);
+    if (b.stage > 1) {
+      moveInCensus(census, { type: own, stage: b.stage }, { type: own, stage: b.stage - 1 });
+      downgradeBuilding(state, ctx, b);
+    } else {
+      moveInCensus(census, { type: own, stage: b.stage }, null);
+      abandonBuilding(state, ctx, b);
+    }
     return;
   }
-  const plan = planUpgrade(state, b);
+  if (!staysNew(state, b)) {
+    const poorer = declineType(state, b);
+    if (poorer) {
+      moveInCensus(census, { type: own, stage: b.stage }, { type: poorer, stage: b.stage });
+      declineBuilding(state, ctx, b, poorer);
+      return;
+    }
+    if (emptyBlock(state, b)) {
+      moveInCensus(census, { type: own, stage: b.stage }, null);
+      abandonBuilding(state, ctx, b);
+      return;
+    }
+  }
+  const plan = planUpgrade(state, b, census);
   if (plan.blocks.length === 0) {
-    if (nextFloat(state.rng) < upgradeChance(state, b.kind)) return growBuilding(state, ctx, b, plan);
+    if (nextFloat(state.rng) < upgradeChance(state, plan.candidates)) {
+      const type = pickType(plan.candidates, nextFloat(state.rng));
+      if (type !== null) return growBuilding(state, ctx, b, plan, type, census);
+    }
   } else if (plan.blocks[0]?.code !== 'max_level') {
     countWaiting(state, plan.blocks);
   }
-  const p = abandonChance(state, b.kind);
-  if (p > 0 && nextFloat(state.rng) < p) abandonBuilding(state, ctx, b);
-}
-
-/** One tile of the daily slice. A building is evaluated at its top-left tile only; utilities never grow. */
-export function evaluateTile(state: GameState, ctx: ApplyContext, i: TileIndex): void {
-  const { world } = state;
-  const id = world.building[i] ?? 0;
-  if (id === 0) return evaluateLot(state, ctx, i);
-  const b = state.buildingIndex.get(id);
-  if (!b || !isZoneBuilding(b) || b.y * world.width + b.x !== i) return;
-  if (b.state === 'active') return evaluateBuilding(state, ctx, b);
-  if (b.state === 'abandoned') {
-    const p = clearChance(state, b.kind);
-    if (p > 0 && nextFloat(state.rng) < p) clearBuilding(state, ctx, b);
+  const p = abandonChance(state, b);
+  if (p > 0 && nextFloat(state.rng) < p) {
+    moveInCensus(census, { type: own, stage: b.stage }, null);
+    abandonBuilding(state, ctx, b);
   }
 }
 
-/** The daily step (ARCHITECTURE §5, 2): due construction, then the tiles of day `tick % daysPerMonth`. */
+/**
+ * An abandoned building: occupants of its type come back first (research 03, C01 p. 119) — while it may hold them
+ * again (`reoccupyBlocks`) it waits for them, with the chance of a new building, and is not cleared —, else the city
+ * may clear it once its zone is wanted (`clearChance`).
+ */
+function evaluateAbandoned(state: GameState, ctx: ApplyContext, b: ZoneBuilding, census: TypeCensus): void {
+  if (b.developer !== 'none' && reoccupyBlocks(state, b).length === 0) {
+    const candidates = [{ type: b.developer, weight: state.economy.typeDemand[b.developer] }];
+    if (nextFloat(state.rng) < spawnChance(state, candidates, state.world.desirability[b.y * state.world.width + b.x] ?? 0)) {
+      reoccupyBuilding(state, ctx, b);
+      moveInCensus(census, null, { type: b.developer, stage: b.stage });
+    }
+    return;
+  }
+  const p = clearChance(state, b.kind);
+  if (p > 0 && nextFloat(state.rng) < p) clearBuilding(state, ctx, b);
+}
+
+/** One tile of the daily slice. A building is evaluated at its top-left tile only; utilities never grow. */
+export function evaluateTile(state: GameState, ctx: ApplyContext, i: TileIndex, census: TypeCensus = censusOf(state)): void {
+  const { world } = state;
+  const id = world.building[i] ?? 0;
+  if (id === 0) return evaluateLot(state, ctx, i, census);
+  const b = state.buildingIndex.get(id);
+  if (!b || !isZoneBuilding(b) || b.y * world.width + b.x !== i) return;
+  if (b.state === 'active') return evaluateBuilding(state, ctx, b, census);
+  if (b.state === 'abandoned') evaluateAbandoned(state, ctx, b, census);
+}
+
+/**
+ * The daily step (ARCHITECTURE §5, 2): due construction, then the tiles of day `tick % daysPerMonth`. The census of
+ * types by stage (the shares a stage keeps, AP-48) is counted once from the building table and kept up to date by the
+ * day's own changes — nothing to save, the same on a loaded game.
+ */
 export function growthDaily(state: GameState, ctx: ApplyContext): void {
   completeConstructions(state, ctx);
   const { world } = state;
+  const census = censusOf(state);
   const slice = growthSlice(growthOrder(state.meta.seed, world.width, world.height), state.tick);
-  for (let k = 0; k < slice.length; k++) evaluateTile(state, ctx, slice[k] ?? 0);
+  for (let k = 0; k < slice.length; k++) evaluateTile(state, ctx, slice[k] ?? 0, census);
 }
 
 /**

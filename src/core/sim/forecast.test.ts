@@ -9,7 +9,7 @@ import { financeIssue } from '../state-check.ts';
 import type { GameState } from '../state.ts';
 import { isMonthStart } from './clock.ts';
 import { economySystem } from './economy.ts';
-import { fieldsSystem } from './fields.ts';
+import { fieldsSystem, recomputeFields } from './fields.ts';
 import { loanAfterPayment, loansSchedule } from './finance.ts';
 import { forecast, FORECAST_ASSUMPTIONS } from './forecast.ts';
 import { notificationsSystem } from './notifications.ts';
@@ -34,6 +34,8 @@ function town(): GameState {
   run(state, { type: 'buildRoad', path: [5, 6, 7, 8].map((y) => ({ x: 22, y })) });
   run(state, { type: 'setFunding', department: 'education', level: 55 });
   run(state, { type: 'setTaxRate', zone: 'C', rate: 9 });
+  // Desirability of the stamped town now, not at the first close: occupancy reads it (P5-03, AP-55).
+  recomputeFields(state);
   return state;
 }
 
@@ -140,6 +142,9 @@ describe('12-month forecast of a proto-3 city (P3-11)', () => {
       ),
     ];
     for (const cmd of commands) expect(run(state, cmd).result, JSON.stringify(cmd)).toMatchObject({ ok: true });
+    // No taxes here: the ordinances move desirability and so occupancy (P5-03, AP-55) — a change of the city the forecast
+    // does not know (`no_growth`); the first test covers taxes.
+    for (const zone of ['R', 'C', 'I'] as const) run(state, { type: 'setTaxRate', zone, rate: 0 });
     // The 5 000 loan pays off inside the window.
     const short = state.economy.loans[1]!;
     state.economy.loans[1] = { ...short, monthsPaid: short.termMonths - 5, outstanding: 4 * short.payment };

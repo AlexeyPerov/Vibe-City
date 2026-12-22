@@ -4,7 +4,7 @@ import type { SimEvent } from '../events.ts';
 import type { LoanState } from '../contracts.ts';
 import { blankGame, HIGHWAY_ROW, newContext, run, stampBuilding, stampPlaceable, stampPlant } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
-import { ZoneType } from '../types.ts';
+import { perType, ZoneType } from '../types.ts';
 import { forEachInRect, idx } from '../world/world.ts';
 import { isMonthStart, monthIndexOf } from './clock.ts';
 import { fireHazard } from './fires.ts';
@@ -114,8 +114,8 @@ describe('monthly economy checks', () => {
 
   it(`high_taxes when a rate demand reads is above ${N.highTaxRate}% (a cut still remembered counts)`, () => {
     const state = blankGame();
-    state.economy.taxRates = { R: 13, C: N.highTaxRate, I: 9 };
-    state.economy.taxPeak.I = { rate: 13, untilTick: state.tick + 90 };
+    state.economy.taxRates = perType((t) => (t.startsWith('R') ? 130 : t.startsWith('C') ? N.highTaxRate * 10 : 90));
+    state.economy.taxPeak.IM = { rate: 130, untilTick: state.tick + 90 };
     const ctx = newContext();
     notificationsMonthly(state, ctx);
     expect(notices(ctx.events)).toMatchObject([{ key: 'high_taxes', params: { zones: 'R, I', rate: 13 } }]);

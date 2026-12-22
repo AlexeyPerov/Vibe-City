@@ -3,7 +3,7 @@ import { BALANCE } from '../core/config/balance.ts';
 import { stampBuilding } from '../core/rules/test-helpers.ts';
 import { troubleTown } from '../core/sim/diagnostics-fixtures.ts';
 import { explainDemand } from '../core/sim/economy.ts';
-import { capacityOf } from '../core/sim/stages.ts';
+import { buildingDesirability, occupancyShare, occupantsOf } from '../core/sim/developers.ts';
 import { createNewGame } from '../core/state.ts';
 import type { Speed } from './loop.ts';
 import type { SaveFile } from '../persistence/format.ts';
@@ -77,9 +77,12 @@ describe('UiBridge snapshot', () => {
     const shop = stampBuilding(session.state, { x: 12, y: 10, kind: 'C', stage: 1 });
     stampBuilding(session.state, { x: 14, y: 10, kind: 'R', state: 'construction' });
     bridge.refresh();
-    expect(bridge.snapshot.population).toBe(capacityOf(home));
-    expect(bridge.snapshot.jobs).toBe(capacityOf(shop));
-    expect(bridge.snapshot.workforce).toBe(Math.round(BALANCE.demand.workforceShare * capacityOf(home)));
+    // P5-03: capacity × occupancy (the desirability of the lot for its type, AP-55); half the residents work (AP-40).
+    const live = (b: typeof home): number => occupantsOf(b, occupancyShare(buildingDesirability(session.state, b)));
+    expect(bridge.snapshot.population).toBe(live(home));
+    expect(live(home)).toBeGreaterThan(0);
+    expect(bridge.snapshot.jobs).toBe(live(shop));
+    expect(bridge.snapshot.workforce).toBe(Math.round(live(home) / 2));
     expect(bridge.snapshot.stats.population).toBe(0); // the monthly record lags until the month closes
   });
 
@@ -115,7 +118,7 @@ describe('UiBridge snapshot', () => {
     bridge.refresh();
     bridge.snapshot.taxRates.R = 99;
     bridge.snapshot.history[0]!.funds = -1;
-    expect(session.state.economy.taxRates.R).toBe(9);
+    expect(session.state.economy.taxRates.R1).toBe(90);
     expect(session.state.economy.history[0]!.funds).not.toBe(-1);
   });
 });

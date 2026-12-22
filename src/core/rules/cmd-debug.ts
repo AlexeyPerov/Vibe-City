@@ -27,7 +27,7 @@ import {
   type Facing,
   type TileIndex,
 } from '../types.ts';
-import { addBuilding, bridgeDeveloperOf, footprintTiles } from '../world/buildings.ts';
+import { addBuilding, defaultDeveloperOf, footprintTiles } from '../world/buildings.ts';
 import { markTileDirty } from '../world/chunks.ts';
 import { setZone } from '../world/density.ts';
 import { inBounds } from '../world/world.ts';
@@ -74,7 +74,7 @@ export function debugSpawnSpec(cmd: CommandOf<'debugSpawnBuilding'>): DebugSpawn
   const stage = cmd.stage ?? 1;
   const top = zone ? BALANCE.stages.max[kind] : 1;
   if (!Number.isInteger(stage) || stage < 1 || stage > top) return zone ? `stage must be 1..${top}` : 'utilities and civic buildings have stage 1';
-  const developer = cmd.developer ?? bridgeDeveloperOf(kind);
+  const developer = cmd.developer ?? defaultDeveloperOf(kind);
   if (zone ? !isDeveloperType(developer) || BALANCE.developers.types[developer].zone !== kind : developer !== 'none') {
     return zone ? `developer must be a type of zone ${kind}` : `a ${kind} has no developer`;
   }

@@ -7,7 +7,7 @@ describe('stepTick', () => {
     const state = createNewGame({ seed: 1 });
     const result = stepTick(state, [{ type: 'setTaxRate', zone: 'C', rate: 11 }]);
     expect(state.tick).toBe(1);
-    expect(state.economy.taxRates.C).toBe(11);
+    expect(state.economy.taxRates.Cs1).toBe(110);
     expect(result.commands).toHaveLength(1);
     expect(result.commands[0]?.result.ok).toBe(true);
   });

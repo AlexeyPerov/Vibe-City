@@ -243,6 +243,9 @@ describe('the wear step of the month close (P4-03, AP-30)', () => {
     recomputeUtilities(state);
     run(state, { type: 'debugSetWear', id: wind.id, wear: 940_000 });
     run(state, { type: 'debugSetWear', id: coal.id, wear: 999_500 });
+    // No taxes: the coal plant's smoke and its explosion move desirability and so occupancy (P5-03, AP-55), a change of
+    // the city the forecast does not know (`no_growth`); here it is about upkeep.
+    for (const zone of ['R', 'C', 'I'] as const) run(state, { type: 'setTaxRate', zone, rate: 0 });
     for (let d = 0; d < 9; d++) stepTick(state, [], FROZEN);
     const f = forecast(state);
     const upkeep = f.months.map((m) => m.operatingExpenses - m.interest);

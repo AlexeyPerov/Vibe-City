@@ -21,7 +21,7 @@ import { isParkBuilding } from '../src/core/sim/parks.ts';
 import { allocateServices, facilityStatus, serviceCoverage, type CityServices } from '../src/core/sim/services.ts';
 import { cityRisks } from '../src/core/sim/social.ts';
 import { createNewGame, type FundingLevels, type GameState, type PerZone, type SimMapSize, type StageCounts } from '../src/core/state.ts';
-import { isServiceKind, isZoneKey, SERVICE_KINDS, STRIKE_DEPARTMENTS, type MapPreset, type ServiceKind } from '../src/core/types.ts';
+import { isServiceKind, isZoneKey, SERVICE_KINDS, STRIKE_DEPARTMENTS, type MapPreset, type PerType, type ServiceKind } from '../src/core/types.ts';
 import { stageNeedsWater } from '../src/core/sim/stages.ts';
 import { GameSession } from '../src/game/session.ts';
 
@@ -61,6 +61,9 @@ export interface MonthRecord {
   jobsC: number;
   jobsI: number;
   demand: PerZone<number>;
+  /** Proto-5 (P5-03): residents (R types) and occupied jobs (C, I types) of each developer type, and their demand ±1 000. */
+  typePopulation: PerType<number>;
+  typeDemand: PerType<number>;
   funds: number;
   income: number;
   expenses: number;
@@ -296,6 +299,8 @@ export function monthRecord(state: GameState, month: number, events: MonthEvents
     jobsC: stats.jobsC,
     jobsI: stats.jobsI,
     demand: { ...state.economy.demand },
+    typePopulation: { ...stats.typePopulation },
+    typeDemand: { ...state.economy.typeDemand },
     funds: state.economy.funds,
     income: report ? totalIncome(report) : 0,
     expenses: report ? totalExpenses(report) : 0,

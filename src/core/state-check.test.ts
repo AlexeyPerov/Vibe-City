@@ -11,9 +11,9 @@ import { evaluateTile } from './sim/growth.ts';
 import { roadColumn, zoneRect } from './sim/growth-fixtures.ts';
 import { consumptionOf, recomputeUtilities } from './sim/utilities.ts';
 import { buildingIssue, fundingIssue, stateIssue } from './state-check.ts';
-import { createNewGame, defaultFunding, defaultTaxPeaks, INCIDENT_SALT, isFundingLevel, noStrikes } from './state.ts';
+import { createNewGame, defaultFunding, defaultTaxPeaks, defaultTaxRates, INCIDENT_SALT, isFundingLevel, noStrikes } from './state.ts';
 import { DEPARTMENTS, MAX_FOOTPRINT_SIDE, ORDINANCE_IDS, ZoneType } from './types.ts';
-import { bridgeDeveloperOf, neutralBuildingFields, type Building } from './world/buildings.ts';
+import { defaultDeveloperOf, neutralBuildingFields, type Building } from './world/buildings.ts';
 import { idx } from './world/world.ts';
 
 describe('a 2×2 civic building is not a zone building (P2-00)', () => {
@@ -98,8 +98,8 @@ describe('neutral defaults of a new city (P2-00, P3-00)', () => {
     expect(state.economy.strikes).toEqual({ police: null, fire: null, education: null, health: null, power: null, water: null, waste: null });
     expect(state.economy.strikes).toEqual(noStrikes());
     expect(state.economy.taxPeak).toEqual(defaultTaxPeaks());
-    expect(state.economy.taxPeak.R).toEqual({ rate: 9, untilTick: 0 });
-    expect(state.economy.taxRates).toEqual({ R: 9, C: 9, I: 9 });
+    expect(state.economy.taxPeak.R1).toEqual({ rate: 90, untilTick: 0 });
+    expect(state.economy.taxRates).toEqual(defaultTaxRates());
     expect(state.economy.ordinances).toEqual([]);
     expect(stateIssue(state)).toBeNull();
   });
@@ -127,7 +127,7 @@ describe('state checks (P2-00, P3-00)', () => {
 
   it('buildings: catalog footprints for placed kinds, R/C/I lots up to 8×8 at a stage of their zone, a farm at 1', () => {
     const base = { id: 1, x: 0, y: 0, variant: 0, state: 'active', readyAt: 0, bornAt: 0, troubleMonths: 0, ...neutralBuildingFields('active') } as const;
-    const issue = (b: Partial<Building>) => buildingIssue({ ...base, kind: 'R', w: 1, h: 1, stage: 1, developer: bridgeDeveloperOf(b.kind ?? 'R'), ...b } as Building);
+    const issue = (b: Partial<Building>) => buildingIssue({ ...base, kind: 'R', w: 1, h: 1, stage: 1, developer: defaultDeveloperOf(b.kind ?? 'R'), ...b } as Building);
     expect(issue({})).toBeNull();
     expect(issue({ kind: 'primary_school', w: 2, h: 2 })).toBeNull();
     expect(issue({ kind: 'park' })).toBeNull();
@@ -162,7 +162,7 @@ describe('state checks (P2-00, P3-00)', () => {
     const base = { id: 1, x: 0, y: 0, variant: 0, state: 'active', readyAt: 0, bornAt: 0, troubleMonths: 0, stage: 1, ...neutralBuildingFields('active') } as const;
     const at = (kind: Building['kind'], b: Partial<Building> = {}) => {
       const spec = kind === 'R' || kind === 'C' || kind === 'I' ? { w: 1, h: 1 } : placeableSpec(kind);
-      return buildingIssue({ ...base, kind, w: spec.w, h: spec.h, developer: bridgeDeveloperOf(kind), ...b } as Building);
+      return buildingIssue({ ...base, kind, w: spec.w, h: spec.h, developer: defaultDeveloperOf(kind), ...b } as Building);
     };
     for (const funding of [0, 5, 95, 100, 115, 120]) expect(at('police_station', { funding })).toBeNull();
     expect(at('police_station', { funding: 125 })).toMatch(/funding: expected 0\.\.120 in steps of 5/);
@@ -197,17 +197,17 @@ describe('state checks (P2-00, P3-00)', () => {
       [(s) => (s.economy.loans = Array.from({ length: 11 }, () => ({ ...loan }))), /at most 10 loans/],
       [(s) => (s.economy.loans = Array.from({ length: 10 }, () => ({ ...loan, principal: 205_000, outstanding: 205_000, payment: 2_541 }))), /at most 2000000 owed/],
       [(s) => (s.economy.loans = [{ ...loan, payment: 166 }]), /loans\[0\]\.payment/],
-      [(s) => (s.economy.taxRates.R = 7.5), /taxRates\.R/],
-      [(s) => (s.economy.taxRates.I = 21), /taxRates\.I/],
+      [(s) => (s.economy.taxRates.R1 = 7.5), /taxRates\.R1/],
+      [(s) => (s.economy.taxRates.IM = 201), /taxRates\.IM/],
       [(s) => (s.economy.loans = [{ ...loan, outstanding: 9_000 }]), /loans\[0\]\.outstanding/],
       [(s) => (s.economy.loans = [{ ...loan, extra: 1 } as never]), /loans\[0\]\.extra: unexpected key/],
       [(s) => (s.economy.loans = [{ ...loan, takenTick: 90 }, { ...loan, takenTick: 30 }]), /in the order they were taken/],
       [(s) => (s.economy.strikes = { ...s.economy.strikes, parks: null } as never), /strikes\.parks: unexpected key/],
       [(s) => (s.economy.strikes.fire = { untilTick: -1 }), /strikes\.fire/],
       [(s) => (s.economy.strikes.fire = { untilTick: 30, since: 0 } as never), /strikes\.fire/],
-      [(s) => (s.economy.taxPeak.C = { rate: 21, untilTick: 0 }), /taxPeak\.C\.rate/],
-      [(s) => (s.economy.taxPeak.C = { rate: 9.5, untilTick: 0 }), /taxPeak\.C\.rate/],
-      [(s) => (s.economy.taxPeak.I = { rate: 9, untilTick: -3 }), /taxPeak\.I\.untilTick/],
+      [(s) => (s.economy.taxPeak.Cs1 = { rate: 201, untilTick: 0 }), /taxPeak\.Cs1\.rate/],
+      [(s) => (s.economy.taxPeak.Cs1 = { rate: 9.5, untilTick: 0 }), /taxPeak\.Cs1\.rate/],
+      [(s) => (s.economy.taxPeak.IA = { rate: 90, untilTick: -3 }), /taxPeak\.IA\.untilTick/],
       [(s) => (s.economy.ordinances = ['curfew', 'clean_air']), /sorted, each once/],
       [(s) => (s.economy.ordinances = ['curfew', 'curfew']), /sorted, each once/],
       [(s) => (s.economy.ordinances = ['nuclear_free'] as never), /unknown ordinance/],
@@ -222,7 +222,7 @@ describe('state checks (P2-00, P3-00)', () => {
     busy.economy.funds += 10_000;
     busy.economy.ledger.loanDraws = 10_000;
     busy.economy.strikes.police = { untilTick: 30 * 18 };
-    busy.economy.taxPeak = { R: { rate: 12, untilTick: 90 }, C: { rate: 0, untilTick: 0 }, I: { rate: 20, untilTick: 4000 } };
+    busy.economy.taxPeak = { ...defaultTaxPeaks(), R1: { rate: 120, untilTick: 90 }, Cs2: { rate: 0, untilTick: 0 }, IHT: { rate: 200, untilTick: 4000 } };
     busy.economy.ordinances = [...ORDINANCE_IDS];
     expect(stateIssue(busy)).toBeNull();
   });

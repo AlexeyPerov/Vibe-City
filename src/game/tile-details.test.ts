@@ -126,8 +126,9 @@ describe('describeTile', () => {
     lot(state, 5, HIGHWAY_ROW + 2);
     recomputeFields(state);
     const house = describeTile(state, 5, HIGHWAY_ROW + 2)?.growth;
-    expect(house?.status).toEqual([]);
-    expect(house?.checks.filter((c) => c.blocker).map((c) => c.blocker!.code)).toEqual(['low_desirability']);
+    // P5-03: so unattractive it is under 30 % full — it empties once no longer new (AP-55); stage 2 waits for 300 of its kind.
+    expect(house?.status.map((b) => b.code)).toEqual(['too_empty']);
+    expect(house?.checks.filter((c) => c.blocker).map((c) => c.blocker!.code)).toEqual(['low_desirability', 'stage_threshold']);
     expect(house?.drags[0]?.term).toBe('air');
     expect(house?.chance).toBeNull();
     setDesirability(state, 90, 5, HIGHWAY_ROW + 2);

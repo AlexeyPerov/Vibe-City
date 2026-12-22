@@ -10,7 +10,8 @@ import { dateOf, formatDate, type GameDate } from '../core/sim/clock.ts';
 import { computeStats, explainDemand, monthNet, type DemandWhy } from '../core/sim/economy.ts';
 import type { NotificationKey } from '../core/sim/notifications.ts';
 import type { CityStats, FundingLevels, MonthReport, PerZone } from '../core/state.ts';
-import type { TileCoord } from '../core/types.ts';
+import type { PerType, TileCoord } from '../core/types.ts';
+import { percentOf, zoneTaxRate } from '../core/sim/taxes.ts';
 import type { OverlayMode } from '../render/overlay-modes.ts';
 import type { AlertKey } from './city-alerts.ts';
 import { firstStepsProgress, type FirstStepsProgress } from './first-steps.ts';
@@ -89,10 +90,13 @@ export interface UiSnapshot {
    */
   demandWhy: DemandWhy;
   /**
-   * Rates set by the player (income follows them). What demand reads — the set rate or a higher one
+   * The rate each zone's slider shows, whole percent (income follows them): the slider sets every developer type of its
+   * zone (the bridge of P5-D17 until P5-06's twelve rates). What demand reads — the set rate or a higher one
    * remembered for 90 days (P3-03) — is `demandWhy.zones[z].demandRate` and `memoryUntil`.
    */
   taxRates: PerZone<number>;
+  /** Smoothed demand of the twelve developer types, ±1 000 (P5-03). */
+  typeDemand: PerType<number>;
   /** Budget of the last closed month, `null` before the first one. */
   lastMonth: MonthReport | null;
   /** Up to `finance.historyMonths` (120) closed months, oldest first. */
@@ -239,7 +243,8 @@ export function buildUiSnapshot(
     stats: copyJson(stats),
     demand: { ...economy.demand },
     demandWhy: explainDemand(state, live),
-    taxRates: { ...economy.taxRates },
+    taxRates: { R: percentOf(zoneTaxRate(economy.taxRates, 'R')), C: percentOf(zoneTaxRate(economy.taxRates, 'C')), I: percentOf(zoneTaxRate(economy.taxRates, 'I')) },
+    typeDemand: { ...economy.typeDemand },
     lastMonth: economy.lastMonth ? copyJson(economy.lastMonth) : null,
     history: copyJson(economy.history),
     funding: { ...economy.funding },

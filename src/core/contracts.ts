@@ -7,7 +7,7 @@
 
 import { EXPENSE_LINES, type ExpenseLine } from './config/civic.ts';
 import type { MonthReport, PerZone } from './state.ts';
-import type { Department, PlaceableKind, ServiceKind, TileIndex } from './types.ts';
+import { DEVELOPER_TYPES, type Department, type PlaceableKind, type ServiceKind, type TileIndex } from './types.ts';
 
 // ---------------------------------------------------------------- finance (P2-03)
 
@@ -190,6 +190,11 @@ export function monthReportIssue(r: MonthReport): string | null {
   if (!Number.isSafeInteger(r.funds)) return 'funds: expected a whole number';
   if (!isWhole(r.gambling)) return 'gambling: expected a whole number ≥ 0';
   if (!isWhole(r.populationForTaxes) || !isWhole(r.populationEnd)) return 'population: expected whole numbers ≥ 0';
+  const byType = r.populationByType as Record<string, unknown> | undefined;
+  if (typeof byType !== 'object' || byType === null || Object.keys(byType).length !== DEVELOPER_TYPES.length) {
+    return `populationByType: expected the types ${DEVELOPER_TYPES.join(', ')}`;
+  }
+  for (const t of DEVELOPER_TYPES) if (!isWhole(byType[t])) return `populationByType.${t}: expected a whole number ≥ 0`;
   const taxes = r.income.R + r.income.C + r.income.I;
   const operating = sumValues(r.expenses);
   const net = taxes + r.gambling - operating;

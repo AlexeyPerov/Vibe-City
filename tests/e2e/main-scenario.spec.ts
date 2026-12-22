@@ -37,7 +37,7 @@ import {
 //
 // PLAN §3 → steps below: 1 the game opens → 1; 2 a new city → 2; 3 a 3D isometric map → 3 (and the
 // screenshots); 4 camera pan and zoom → 4; 5 roads and R/C/I zones → 5; 6 game time → 6; 7 buildings
-// appear by themselves, 8 they develop with the conditions (power → stage 2+), 9 population and economy
+// appear by themselves, 8 they develop with the conditions (power → builders of several kinds, P5-03), 9 population and economy
 // change → 7–9; 10 income, expenses and taxes shape the budget, 11 a tax change with visible effects →
 // 10–11 (upkeep lines in 7–9); 12 road access decides growth → 12; 13 removing what was built → 13;
 // 14 save and restore after a reload → 14; 16 no errors → the console check at the end.
@@ -70,7 +70,7 @@ async function tooltipCost(page: Page): Promise<number> {
 }
 
 test('main scenario: new city, camera, roads and zones, time, growth, taxes, road access, bulldozing, save and reload', async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(240_000); // P5-03: ~2.5 min under a full parallel run on software WebGL (it was ~1.6)
   const errors = collectConsoleErrors(page);
 
   await test.step('1. the game opens: a full-screen canvas, the HUD shows the date and the money', async () => {
@@ -242,9 +242,10 @@ test('main scenario: new city, camera, roads and zones, time, growth, taxes, roa
       const total = Object.values(levels[zone]).reduce((a, b) => a + b, 0);
       expect(total, `${zone} buildings`).toBeGreaterThan(0);
     }
-    // Every stage needs power (P5-02: homes and shops water from stage 4, industry from 2): the plant made them possible.
-    const developed = (['R', 'C', 'I'] as const).reduce((n, z) => n + levels[z].slice(1).reduce((a, n) => a + n, 0), 0);
-    expect(developed).toBeGreaterThan(0);
+    // Every stage needs power: the plant made them possible. P5-03: builders of several kinds came, drawn by the demand
+    // of each kind (a town of two years has fewer than the 300 of a kind that open stage 2).
+    const kinds = Object.values(grown.stats.typePopulation).filter((n) => n > 0).length;
+    expect(kinds).toBeGreaterThan(2);
     expect(grown.power.demand).toBeGreaterThan(0);
     expect(grown.population).toBeGreaterThan(0);
     await expect(page.getByTestId('hud-population')).toHaveText(grown.population.toLocaleString('en-US'));

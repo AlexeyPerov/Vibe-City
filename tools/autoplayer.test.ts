@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { perType } from '../src/core/types.ts';
+import { zoneOfType } from '../src/core/sim/developers.ts';
 import { BALANCE } from '../src/core/config/balance.ts';
 import { kindsOf, producesFor } from '../src/core/config/civic.ts';
 import { HIGHWAY_NET } from '../src/core/rules/roads.ts';
@@ -102,7 +104,8 @@ describe('autoplayer', () => {
     expect(STRATEGY_NAMES).toContain('stress');
     const player = new Autoplayer({ seed: 1, strategy: createStrategy('reasonable', { taxes: { R: 9, C: 3, I: 12 } }) });
     player.runMonths(1);
-    expect(player.state.economy.taxRates).toEqual({ R: 9, C: 3, I: 12 });
+    // P5-03: the zone's rate (whole percent) sets each of its types, kept in tenths (the bridge until P5-06).
+    expect(player.state.economy.taxRates).toEqual(perType((t) => ({ R: 90, C: 30, I: 120 })[zoneOfType(t)]));
     expect(player.session.commandLog.some(({ cmd }) => cmd.type === 'setTaxRate')).toBe(true);
   });
 
@@ -298,7 +301,7 @@ describe('sim-cli', () => {
       expect(state.meta.name).toBe('CLI Town');
       expect(state.world.width).toBe(32);
       expect(state.tick).toBe(14 * BALANCE.time.daysPerMonth);
-      expect(state.economy.taxRates).toEqual({ R: 8, C: 7, I: 6 });
+      expect(state.economy.taxRates).toEqual(perType((t) => ({ R: 80, C: 70, I: 60 })[zoneOfType(t)]));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

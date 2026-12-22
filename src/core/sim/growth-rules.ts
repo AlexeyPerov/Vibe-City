@@ -1,28 +1,48 @@
-// Growth rules (GAME_DESIGN §6.2–6.3; proto-3 §7, P3-08): what an empty lot needs to get a building, what a
-// building needs to keep its stage and to grow, and the chances of the random steps. Checks return the reasons
+// Growth rules (GAME_DESIGN §6.2–6.3; proto-3 §7, P3-08; proto-5 §2–§4): what an empty lot needs to get a building,
+// what a building needs to keep its stage and to grow, and the chances of the random steps. Checks return the reasons
 // that block growth — an empty list means nothing does — so the simulation and the "why isn't it
 // growing?" inspector (T15) share one set of rules. Everything here only reads the state.
 // Proto-3 (SC4, BALANCE §10): power from stage 1 — an empty lot gets no building without it; a lot needs desirability
 // ≥ 50; a building that lost what its stage needs lasts 6 months without power or water, 2 without a road
-// (`troubleLimit`). Proto-5 (P5-02): stages 1–8 (I 1–3) up to what the lot's density allows (the bridge of P5-D17),
-// water from the stage its developer type needs it (`stageNeedsWater`, X38), a building grows onto a larger lot
-// (`lots.ts`) — there is no 2×2 merge any more —, and a steep lot holds lower stages (AP-43).
+// (`troubleLimit`). Proto-5 (P5-02): stages 1–8 (I 1–3) up to what the lot's density allows, water from the stage its
+// developer type needs it (`stageNeedsWater`, X38), a building grows onto a larger lot (`lots.ts`) — there is no 2×2
+// merge any more —, and a steep lot holds lower stages (AP-43). P5-03 (`developers.ts`): a new building's type is
+// drawn by demand among the types its zone and density allow that want to come and like the lot (desirability ≥ 50);
+// a stage opens by the population of its own type and keeps the target shares; a building may grow into a richer type
+// that displaces its own; one its type no longer likes passes to a poorer type or empties.
 
 import { BALANCE } from '../config/balance.ts';
 import type { GameState } from '../state.ts';
-import { DensityCode, densityOf, isZoneKey, RoadType, zoneKeyOf, type BuildingStage, type Developer, type TileIndex, type TileRect, type ZoneKey } from '../types.ts';
-import { bridgeDeveloperOf, type Building } from '../world/buildings.ts';
+import { DensityCode, densityOf, isZoneKey, RoadType, zoneKeyOf, type BuildingStage, type DeveloperType, type TileIndex, type TileRect, type ZoneKey } from '../types.ts';
+import type { Building } from '../world/buildings.ts';
 import { footprintRise } from '../world/terrain.ts';
 import type { World } from '../world/world.ts';
+import {
+  allowedTypes,
+  buildingDesirability,
+  censusOf,
+  displacersOf,
+  isNew,
+  poorerType,
+  stageGate,
+  stageThreshold,
+  tooEmpty,
+  typeDesirability,
+  type TypeCandidate,
+  type TypeCensus,
+} from './developers.ts';
 import { growthLot, isFarmLot, spawnLot, type GrowthLot, type Lot } from './lots.ts';
-import { densityAllows, densityFor, isFarm, maxStageOf, slopeStageCap, stageDesirability, stageMinAge, stageNeedsWater, topStage } from './stages.ts';
+import { densityAllows, densityFor, isFarm, maxStageOf, slopeStageCap, stageNeedsWater, topStage } from './stages.ts';
 import { joinedGrid, sourceGrids } from './power-grid.ts';
 import { waterNetworkOf, waterNetworkWorks } from './water-grid.ts';
 import { consumptionFactor, consumptionOf, spareCapacity, type Resource } from './utilities.ts';
 
 const G = BALANCE.growth;
 const ZG = BALANCE.zoneGrowth;
-const DAYS = BALANCE.time.daysPerMonth;
+const TD = BALANCE.typeDemand;
+const OCC = BALANCE.occupancy;
+/** Points of a type's demand (±1 000) per point of proto-3's demand bounds (±100). */
+const PER_BAR = TD.zoneBarDivisor;
 export const RESOURCES: readonly Resource[] = ['power', 'water'];
 
 /**
@@ -36,9 +56,12 @@ export type GrowthBlockCode =
   | 'occupied'
   /** No road connected to the highway within the access radius of any footprint tile. */
   | 'no_road_access'
-  /** Spawning needs demand above `spawnMinDemand` (value: demand, required: the bound). */
+  /**
+   * P5-03: no developer type the lot's zone and density allow wants to come (value: the highest demand among them, ±1 000;
+   * required: 0, which a type's demand must exceed).
+   */
   | 'zone_demand_negative'
-  /** Upgrades need demand of at least `required`. */
+  /** Upgrades need the demand of the building's type (or a richer one that may displace it) of at least `required` (±1 000). */
   | 'low_demand'
   /** No working producer in the network (or the building is not in it). */
   | 'no_power'
@@ -47,8 +70,18 @@ export type GrowthBlockCode =
   | 'power_shortage'
   | 'water_shortage'
   | 'low_desirability'
-  /** Value: age in whole months, required: the minimum age of the next stage. */
-  | 'too_young'
+  /**
+   * P5-03 (GAME_DESIGN proto-5 §4): the population of the building's own type (value) has not reached the threshold of the
+   * next stage (required).
+   */
+  | 'stage_threshold'
+  /** P5-03 (AP-48): the next stage already has its target share of the type's buildings (value, required: percent). */
+  | 'stage_share'
+  /**
+   * P5-03 (AP-55): the building's type likes its lot so little that it is under 30 % full (value: desirability, required:
+   * the 50 it needs) — after 90 days it passes to a poorer type or is abandoned.
+   */
+  | 'too_empty'
   | 'under_construction'
   | 'abandoned'
   | 'max_level'
@@ -69,7 +102,7 @@ export type GrowthBlockCode =
 
 export interface GrowthBlock {
   code: GrowthBlockCode;
-  /** Current value of the checked quantity: demand, desirability, age in months, spare capacity. */
+  /** Current value of the checked quantity: demand, desirability, population of the type, a share, spare capacity. */
   value?: number;
   /** What the rule needs. */
   required?: number;
@@ -163,79 +196,94 @@ function missingResource(state: GameState, b: Building, resource: Resource): Gro
  * access, then power and water by the layers — a consumer's tiles show whether it is served, other
  * tiles whether the network reaches them with capacity to spare (D-34). A lot shows one value.
  */
-export function checkRequirements(state: GameState, b: Building, stage: number = b.stage): GrowthBlock[] {
+export function checkRequirements(state: GameState, b: Building, stage: number = b.stage, developer: Building['developer'] = b.developer): GrowthBlock[] {
   const { world } = state;
   const out: GrowthBlock[] = [];
   if (!hasRoadAccess(state, b)) out.push({ code: 'no_road_access' });
   const i = b.y * world.width + b.x;
   for (const r of RESOURCES) {
-    if (stageRequires({ ...b, stage: stage as BuildingStage }, r) && world[r][i] !== 1) out.push({ code: missingResource(state, b, r) });
+    if (stageRequires({ ...b, developer, stage: stage as BuildingStage }, r) && world[r][i] !== 1) out.push({ code: missingResource(state, b, r) });
   }
   return out;
 }
 
-/** The demand of `zone` and the bound a new building needs it above (`spawnMinDemand`, strictly). */
-export function spawnDemand(state: GameState, zone: ZoneKey): GrowthBound {
-  return { value: state.economy.demand[zone], required: G.spawnMinDemand };
+/** The demand of a developer type now (±1 000). */
+export function typeDemandOf(state: GameState, type: DeveloperType): number {
+  return state.economy.typeDemand[type];
 }
 
-/** The desirability of lot `i` and the least a new building needs there (`zoneGrowth.minDesirability`). */
-export function spawnDesirability(state: GameState, i: TileIndex): GrowthBound {
-  return { value: state.world.desirability[i] ?? 0, required: ZG.minDesirability };
+/**
+ * The demand of the types a new building on tile `i` may be and the bound one of them must exceed (P5-03: a type is
+ * chosen only with positive demand, research 03 «Порядок застройки»): value — the highest demand among the types the
+ * tile's zone and density allow.
+ */
+export function spawnDemand(state: GameState, zone: ZoneKey, i?: TileIndex): GrowthBound {
+  const types = i === undefined ? [] : allowedTypes(zone, densityOf(state.world.density[i] ?? 0) ?? 'none');
+  const value = types.length === 0 ? 0 : Math.max(...types.map((t) => typeDemandOf(state, t)));
+  return { value, required: 0 };
 }
 
-/** The developer a new building of `zone` on tile `i` gets: a farm on I low density (IA), else the bridge type (P5-D17). */
-export function spawnDeveloper(state: GameState, zone: ZoneKey, i: TileIndex): Developer {
-  return isFarmLot(state, zone, i) ? 'IA' : bridgeDeveloperOf(zone);
+/** The desirability of lot `i` for the type that likes it most among `types` (bridge: its zone's) and the least a new building needs there. */
+export function spawnDesirability(state: GameState, i: TileIndex, types: readonly DeveloperType[] = []): GrowthBound {
+  const value = types.length === 0 ? (state.world.desirability[i] ?? 0) : Math.max(...types.map((t) => typeDesirability(state, i, t)));
+  return { value, required: ZG.minDesirability };
 }
 
-/** A stage-1 building of `zone` as it would stand on `lot`: what the lot's checks price. */
-function firstBuilding(zone: ZoneKey, developer: Developer, lot: TileRect): Pick<Building, 'kind' | 'stage' | 'x' | 'y' | 'w' | 'h' | 'developer'> {
+/** A stage-1 building of `type` as it would stand on `lot`: what the lot's checks price. */
+function firstBuilding(zone: ZoneKey, developer: DeveloperType, lot: TileRect): Pick<Building, 'kind' | 'stage' | 'x' | 'y' | 'w' | 'h' | 'developer'> {
   return { kind: zone, stage: 1, developer, x: lot.x, y: lot.y, w: lot.w, h: lot.h };
 }
 
 /**
- * Reasons an empty lot gets no building (GAME_DESIGN proto-3 §7): road access, the resources of stage 1 — power
- * on the lot (its layer: the lot's grid has a working plant and power to spare, P4-01) and spare capacity for a stage-1 building —
- * demand above `spawnMinDemand`, desirability of at least `zoneGrowth.minDesirability` (BALANCE §10, §13 P);
- * desirability above it only raises the chance. Once those hold, a lot of the stage's sizes around the tile
- * (`spawnLot`, P5-02: `no_lot` without one); its spare capacity is priced for that lot.
+ * Reasons an empty lot gets no building (GAME_DESIGN proto-3 §7, proto-5 §2): road access, power for stage 1 (its layer:
+ * the lot's grid has a working plant and power to spare, P4-01), a developer type the zone and density allow with
+ * positive demand (P5-03), desirability of at least `zoneGrowth.minDesirability` for one of them (BALANCE §10, §13 P;
+ * above it desirability only raises the chance), water for the types that need it from stage 1 (R§§§, Cs§§§, Co§§§,
+ * IHT: X38), a lot of the stage's sizes around the tile (`spawnLot`, P5-02) and spare capacity for its first building.
  */
 export function canSpawn(state: GameState, i: TileIndex): GrowthBlock[] {
   return planSpawn(state, i).blocks;
 }
 
-/** The reasons of `canSpawn` and, when there are none, the lot the new building takes. */
-export function planSpawn(state: GameState, i: TileIndex): { blocks: GrowthBlock[]; lot: Lot | null } {
-  const blocks = spawnChecks(state, i);
-  return blocks.lot ? { blocks: blocks.out, lot: blocks.lot } : { blocks: blocks.out, lot: null };
+/** What `planSpawn` found: the reasons and, when there are none, the lot and the types a draw chooses from (by demand). */
+export interface SpawnPlan {
+  blocks: GrowthBlock[];
+  lot: Lot | null;
+  candidates: TypeCandidate[];
 }
 
-function spawnChecks(state: GameState, i: TileIndex): { out: GrowthBlock[]; lot: Lot | null } {
-  const plain = (out: GrowthBlock[]): { out: GrowthBlock[]; lot: Lot | null } => ({ out, lot: null });
+/** The reasons of `canSpawn` and, when there are none, the lot the new building takes and its candidate types. */
+export function planSpawn(state: GameState, i: TileIndex): SpawnPlan {
+  const none = (blocks: GrowthBlock[]): SpawnPlan => ({ blocks, lot: null, candidates: [] });
   const { world } = state;
   const zone = zoneKeyOf(world.zone[i] ?? 0);
-  if (!zone) return plain([{ code: 'no_zone' }]);
-  if (world.road[i] !== RoadType.None) return plain([{ code: 'on_road' }]);
-  if (world.building[i] !== 0) return plain([{ code: 'occupied' }]);
+  if (!zone) return none([{ code: 'no_zone' }]);
+  if (world.road[i] !== RoadType.None) return none([{ code: 'on_road' }]);
+  if (world.building[i] !== 0) return none([{ code: 'occupied' }]);
   const out: GrowthBlock[] = [];
-  const access = world.access[i] === 1;
-  if (!access) out.push({ code: 'no_road_access' });
+  if (world.access[i] !== 1) out.push({ code: 'no_road_access' });
   const x = i % world.width;
   const tile = { x, y: (i - x) / world.width, w: 1, h: 1 };
-  const developer = spawnDeveloper(state, zone, i);
-  for (const r of RESOURCES) {
-    if (!stageRequires({ kind: zone, stage: 1, developer }, r) || world[r][i] === 1) continue;
-    out.push({ code: hasSource(state, tile, r) ? shortageCode(r) : r === 'power' ? 'no_power' : 'no_water' });
+  if (world.power[i] !== 1) out.push({ code: hasSource(state, tile, 'power') ? 'power_shortage' : 'no_power' });
+  const allowed = allowedTypes(zone, densityOf(world.density[i] ?? 0) ?? 'none');
+  const wanted = allowed.filter((t) => typeDemandOf(state, t) > 0);
+  if (wanted.length === 0) out.push({ code: 'zone_demand_negative', ...spawnDemand(state, zone, i) });
+  const liked = wanted.filter((t) => typeDesirability(state, i, t) >= ZG.minDesirability);
+  if (wanted.length > 0 && liked.length === 0) {
+    const low = boundBlock('low_desirability', spawnDesirability(state, i, wanted));
+    if (low) out.push(low);
   }
-  const demand = spawnDemand(state, zone);
-  if (!(demand.value > demand.required)) out.push({ code: 'zone_demand_negative', ...demand });
-  const desirability = boundBlock('low_desirability', spawnDesirability(state, i));
-  if (desirability) out.push(desirability);
+  // Types that need water from stage 1 come only where it is.
+  const watered = liked.filter((t) => !stageRequires({ kind: zone, stage: 1, developer: t }, 'water') || world.water[i] === 1);
+  if (liked.length > 0 && watered.length === 0) out.push({ code: hasSource(state, tile, 'water') ? 'water_shortage' : 'no_water' });
   const lot = spawnLot(state, zone, i);
   if (!lot) out.push({ code: 'no_lot' });
-  checkCapacity(state, [], firstBuilding(zone, developer, lot ?? tile), out);
-  return { out, lot: out.length === 0 ? lot : null };
+  const priced = watered.length > 0 ? watered : allowed;
+  const first = priced[0];
+  if (first !== undefined) checkCapacity(state, [], firstBuilding(zone, first, lot ?? tile), out);
+  if (out.length > 0 || !lot) return none(out);
+  const fits = watered.filter((t) => checkCapacity(state, [], firstBuilding(zone, t, lot), []).length === 0);
+  return { blocks: [], lot, candidates: fits.map((t) => ({ type: t, weight: typeDemandOf(state, t) })) };
 }
 
 /** The state that stops a building from being evaluated at all, if any. */
@@ -277,37 +325,41 @@ export function checkCapacity(
   return out;
 }
 
-/** The measured conditions of a building's next stage: demand, age in whole months, desirability. */
+/** The measured conditions of a building's next stage for a type: its demand, its population and the stage's threshold, the lot's desirability. */
 export interface UpgradeBounds {
   demand: GrowthBound;
-  age: GrowthBound;
+  stage: GrowthBound;
   desirability: GrowthBound;
 }
 
-/** Demand of its zone, its age (whole months) and the desirability of its lot, each with the bound of stage `next`. */
-export function upgradeBounds(state: GameState, b: ZoneBuilding, next: number): UpgradeBounds {
+/**
+ * Demand of `type` (default: the building's own), the population of that type with the threshold of stage `next`
+ * (GAME_DESIGN proto-5 §4), and the desirability of the lot for it (bridge: its zone's) with the 50 it needs.
+ */
+export function upgradeBounds(state: GameState, b: ZoneBuilding, next: number, type: DeveloperType = b.developer as DeveloperType): UpgradeBounds {
   return {
-    demand: { value: state.economy.demand[b.kind], required: G.upgradeMinDemand },
-    age: { value: Math.floor((state.tick - b.bornAt) / DAYS), required: stageMinAge(b.kind, next) },
-    desirability: { value: state.world.desirability[b.y * state.world.width + b.x] ?? 0, required: stageDesirability(b.kind, next) },
+    demand: { value: typeDemandOf(state, type), required: G.upgradeMinDemand * PER_BAR },
+    stage: { value: state.stats.typePopulation[type], required: stageThreshold(type, next) },
+    desirability: { value: buildingDesirability(state, b, type), required: ZG.minDesirability },
   };
 }
 
 /**
- * Every condition of stage `next` of a building but its density and lot (GAME_DESIGN §6.3, item 3): demand, age,
- * desirability and the requirements of the next stage. `canUpgrade` runs it once the density allows the stage; the
- * inspector's checklist also when it does not.
+ * Every condition of stage `next` of a building for `type` (default: its own) but its density and lot (GAME_DESIGN
+ * §6.3, item 3; proto-5 §4): the type's demand, the threshold and share of the stage for the type (`stageGate`), the
+ * lot's desirability for it and the requirements of the next stage. `planUpgrade` runs it for its own type and the
+ * richer types that may displace it; the inspector's checklist for its own type.
  */
-export function upgradeBlocks(state: GameState, b: ZoneBuilding, next: number): GrowthBlock[] {
-  const m = upgradeBounds(state, b, next);
+export function upgradeBlocks(state: GameState, b: ZoneBuilding, next: number, type: DeveloperType = b.developer as DeveloperType, census: TypeCensus = censusOf(state)): GrowthBlock[] {
+  const m = upgradeBounds(state, b, next, type);
   const out: GrowthBlock[] = [];
   const demand = boundBlock('low_demand', m.demand);
   if (demand) out.push(demand);
-  // Age in ticks: the bound is in whole months.
-  if (state.tick - b.bornAt < m.age.required * DAYS) out.push({ code: 'too_young', ...m.age });
+  const gate = stageGate(type, next, state.stats.typePopulation[type], census);
+  if (gate) out.push(gate);
   const desirability = boundBlock('low_desirability', m.desirability);
   if (desirability) out.push(desirability);
-  out.push(...checkRequirements(state, b, next));
+  out.push(...checkRequirements(state, b, next, type));
   return out;
 }
 
@@ -318,35 +370,56 @@ export function stageCeiling(state: GameState, b: ZoneBuilding): number {
   return Math.min(topStage(b.kind), maxStageOf(b.kind, density), slopeStageCap(b.kind, footprintRise(state.world, b)));
 }
 
-/** What `canUpgrade` found: the reasons, and when there are none the next stage and the lot it takes. */
+/** What `canUpgrade` found: the reasons, and when there are none the next stage, the lot it takes and the types to draw from. */
 export interface UpgradePlan {
   blocks: GrowthBlock[];
   next: number;
   lot: GrowthLot | null;
+  /** The building's own type and the richer ones that may displace it (P5-03), each passing `upgradeBlocks`, weighted by demand. */
+  candidates: TypeCandidate[];
 }
 
 /**
- * Reasons a building does not go up a stage (GAME_DESIGN §6.3, item 3): the density of its lot (alone, proto-2 §1)
- * and its slope (AP-43), then `upgradeBlocks`, then a lot of the next stage's sizes (`growthLot`, P5-02: in place or
- * larger, absorbing lower neighbours) and spare capacity for what the larger building draws. The chance
- * (`upgradeChance`) is not a reason.
+ * The types that may own the building at its next stage (research 03, C01 p. 117–119: a rebuild only for a higher
+ * stage or a richer type): its own and the richer types that displace it (`developers.displaces`), those its lot's
+ * density allows, in the canonical order.
  */
-export function planUpgrade(state: GameState, b: Building): UpgradePlan {
+export function upgradeTypes(state: GameState, b: ZoneBuilding): DeveloperType[] {
+  const own = b.developer as DeveloperType;
+  const density = densityOf(lowestDensity(state.world, b)) ?? 'none';
+  const allowed = allowedTypes(b.kind, density);
+  return [own, ...displacersOf(own)].filter((t) => t === own || allowed.includes(t));
+}
+
+/**
+ * Reasons a building does not go up a stage (GAME_DESIGN §6.3, item 3; proto-5 §2, §4): the density of its lot (alone,
+ * proto-2 §1) and its slope (AP-43); then the conditions of the next stage for its own type (`upgradeBlocks`) — unless a
+ * richer type that may displace it passes them all —; then a lot of the next stage's sizes (`growthLot`, P5-02: in
+ * place or larger, absorbing lower or poorer neighbours) and spare capacity for what the larger building draws. The
+ * chance (`upgradeChance`) is not a reason.
+ */
+export function planUpgrade(state: GameState, b: Building, census: TypeCensus = censusOf(state)): UpgradePlan {
+  const stop = (blocks: GrowthBlock[], next: number): UpgradePlan => ({ blocks, next, lot: null, candidates: [] });
   const blocked = stateBlock(b);
-  if (blocked) return { blocks: [blocked], next: b.stage, lot: null };
-  if (!isZoneBuilding(b) || isFarm(b) || b.stage >= topStage(b.kind)) return { blocks: [{ code: 'max_level' }], next: b.stage, lot: null };
+  if (blocked) return stop([blocked], b.stage);
+  if (!isZoneBuilding(b) || isFarm(b) || b.stage >= topStage(b.kind) || b.developer === 'none') return stop([{ code: 'max_level' }], b.stage);
   const next = b.stage + 1;
   const limit = densityBlock(state.world, b.kind, b, next);
-  if (limit) return { blocks: [limit], next, lot: null };
+  if (limit) return stop([limit], next);
   const rise = footprintRise(state.world, b);
-  if (slopeStageCap(b.kind, rise) < next) return { blocks: [{ code: 'too_steep', value: rise, required: slopeStageCap(b.kind, rise) }], next, lot: null };
-  const out = upgradeBlocks(state, b, next);
-  if (out.length > 0) return { blocks: out, next, lot: null };
+  if (slopeStageCap(b.kind, rise) < next) return stop([{ code: 'too_steep', value: rise, required: slopeStageCap(b.kind, rise) }], next);
+  const own = upgradeBlocks(state, b, next, b.developer, census);
+  const passing = upgradeTypes(state, b).filter((t) => (t === b.developer ? own.length === 0 : upgradeBlocks(state, b, next, t, census).length === 0));
+  if (passing.length === 0) return stop(own, next);
   const lot = growthLot(state, b, next);
-  if (!lot) return { blocks: [{ code: 'no_lot' }], next, lot: null };
+  if (!lot) return stop([{ code: 'no_lot' }], next);
   const absorbed = lot.absorbed.map((id) => state.buildingIndex.get(id)).filter((o): o is Building => o !== undefined);
-  checkCapacity(state, [b, ...absorbed], { ...b, ...lot.lot, stage: next as BuildingStage }, out);
-  return { blocks: out, next, lot: out.length === 0 ? lot : null };
+  const priced = passing.filter((t) => checkCapacity(state, [b, ...absorbed], { ...b, ...lot.lot, stage: next as BuildingStage, developer: t }, []).length === 0);
+  if (priced.length === 0) {
+    const out = checkCapacity(state, [b, ...absorbed], { ...b, ...lot.lot, stage: next as BuildingStage, developer: passing[0]! }, []);
+    return stop(out, next);
+  }
+  return { blocks: [], next, lot, candidates: priced.map((t) => ({ type: t, weight: typeDemandOf(state, t) })) };
 }
 
 /** The reasons of `planUpgrade` alone. */
@@ -371,29 +444,81 @@ function clamp01(p: number): number {
   return Math.min(1, Math.max(0, p));
 }
 
+/** The strongest demand among `candidates` (±1 000), 0 without any. */
+function topDemand(candidates: readonly TypeCandidate[]): number {
+  return candidates.reduce((a, c) => Math.max(a, c.weight), 0);
+}
+
 /**
- * Monthly chance that an empty lot that passes `canSpawn` gets a building: the pull of positive demand
- * plus speculative building ahead of demand (D-43), both scaled by the lot's desirability.
+ * Monthly chance that an empty lot that passes `canSpawn` gets a building: the pull of the positive demand of its
+ * candidate types (their strongest, on proto-3's scale) plus speculative building ahead of demand (D-43), both scaled
+ * by the lot's desirability.
  */
-export function spawnChance(state: GameState, zone: ZoneKey, desirability: number): number {
-  const pull = G.spawnBase * (Math.max(0, state.economy.demand[zone]) / 100);
+export function spawnChance(state: GameState, candidates: readonly TypeCandidate[], desirability: number): number {
+  const pull = G.spawnBase * (Math.max(0, topDemand(candidates)) / TD.scale);
   return clamp01((pull + G.speculativeChance) * (G.spawnDesirabilityBias + desirability / 100));
 }
 
-/** Monthly chance of an upgrade once `canUpgrade` is empty. */
-export function upgradeChance(state: GameState, zone: ZoneKey): number {
-  return clamp01(G.upgradeBase * (state.economy.demand[zone] / 100));
+/** Monthly chance of an upgrade once `canUpgrade` is empty: by the strongest demand among its candidate types. */
+export function upgradeChance(_state: GameState, candidates: readonly TypeCandidate[]): number {
+  return clamp01(G.upgradeBase * (topDemand(candidates) / TD.scale));
 }
 
-/** Monthly chance that an active building is abandoned for lack of demand (0 above `abandon.demandBelow`). */
-export function abandonChance(state: GameState, zone: ZoneKey): number {
+/** Monthly chance that an active building is abandoned for lack of demand for its type (0 above `abandon.demandBelow` × 10). */
+export function abandonChance(state: GameState, b: Pick<Building, 'developer' | 'kind'>): number {
+  if (b.developer === 'none') return 0;
   const { demandBelow, base, span } = G.abandon;
-  const demand = state.economy.demand[zone];
+  const demand = typeDemandOf(state, b.developer) / PER_BAR;
   return demand < demandBelow ? clamp01((base * (demandBelow - demand)) / span) : 0;
 }
 
-/** Monthly chance that an abandoned building is torn down so the lot can grow again. */
+/** Monthly chance that an abandoned building is torn down so the lot can grow again (by its zone's bar). */
 export function clearChance(state: GameState, zone: ZoneKey): number {
   const { demandAbove, chance } = G.abandonedSelfClear;
   return state.economy.demand[zone] > demandAbove ? chance : 0;
+}
+
+/**
+ * Whether a building empties (P5-03, AP-55): under 30 % full — its type likes the lot so little (desirability below 24
+ * for its type) — and no longer new (90 days): it is abandoned.
+ */
+export function emptyBlock(state: GameState, b: ZoneBuilding): GrowthBlock | null {
+  const d = buildingDesirability(state, b);
+  return tooEmpty(d) ? { code: 'too_empty', value: d, required: Math.ceil(OCC.minShare * OCC.full) } : null;
+}
+
+/**
+ * The type that takes a building over when its own type likes the lot less than it needs (GAME_DESIGN proto-5 §2,
+ * BALANCE §9 P, C01 p. 59): desirability below 50 for its type, and one wealth level down (`developers.poorer`) its lot's
+ * density allows a type that likes it (≥ 50); `null` — its type still likes it, or no poorer one does. Until P5-05 every
+ * type of a zone reads the zone's desirability (the bridge of P5-D17), so none does.
+ */
+export function declineType(state: GameState, b: ZoneBuilding): DeveloperType | null {
+  if (b.developer === 'none' || buildingDesirability(state, b) >= ZG.minDesirability) return null;
+  const poorer = poorerType(b.developer);
+  if (poorer === null) return null;
+  const density = densityOf(lowestDensity(state.world, b)) ?? 'none';
+  if (!allowedTypes(b.kind, density).includes(poorer)) return null;
+  return buildingDesirability(state, b, poorer) >= ZG.minDesirability ? poorer : null;
+}
+
+/** Whether a building is new enough not to empty (90 days, AP-55). */
+export function staysNew(state: GameState, b: Building): boolean {
+  return isNew(state, b);
+}
+
+/**
+ * Reasons an abandoned building does not find occupants of its type again (research 03, C01 p. 119: the developer fills
+ * abandoned buildings first): it emptied in decline (a fire or a sinkhole leaves a wreck), its type has positive demand,
+ * likes the lot (desirability ≥ 50) and the requirements of its stage hold (road, power, water).
+ */
+export function reoccupyBlocks(state: GameState, b: ZoneBuilding): GrowthBlock[] {
+  if (b.state !== 'abandoned' || b.abandonCause !== 'decline' || b.developer === 'none') return [{ code: 'abandoned' }];
+  const out: GrowthBlock[] = [];
+  const demand = typeDemandOf(state, b.developer);
+  if (!(demand > 0)) out.push({ code: 'zone_demand_negative', value: demand, required: 0 });
+  const empty = emptyBlock(state, b);
+  if (empty) out.push({ code: 'low_desirability', value: empty.value, required: empty.required });
+  out.push(...checkRequirements(state, b));
+  return out;
 }

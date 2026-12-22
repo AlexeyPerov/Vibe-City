@@ -102,12 +102,16 @@ test('budget: the tax slider sets the rate, the next month earns at it, Esc clos
 
   await page.evaluate(() => window.__city!.step(30));
   const after = await snapshot(page);
-  // P5-02: six stage-2 houses of 7 residents (a 1×1 lot, AP-47) pay $4.75 a resident at 100 % (AP-01 × the stage's 0.95).
-  expect(after.lastMonth!.population).toBe(42);
-  expect(after.lastMonth!.income.R).toBe(Math.round((42 * 4.75 * 15) / 100));
+  // P5-02: six stage-2 houses of 7 residents (a 1×1 lot, AP-47) pay $4.75 a resident at 100 % (AP-01 × the stage's 0.95);
+  // P5-03: as full as their lots are desirable (AP-55) — the residents who are there pay.
+  const residents = after.lastMonth!.population;
+  expect(residents).toBeGreaterThan(0);
+  expect(residents).toBeLessThanOrEqual(42);
+  const taxes = Math.round((residents * 4.75 * 15) / 100);
+  expect(after.lastMonth!.income.R).toBe(taxes);
   expect(after.demandWhy.zones.R.demandRate).toBe(15);
   await page.getByTestId('open-budget').click();
-  await expect(page.getByTestId('budget-report')).toContainText('$30');
+  await expect(page.getByTestId('budget-report')).toContainText(`$${taxes}`);
   await page.getByTestId('budget-tab-history').click(); // the charts moved to the History tab (P2-10)
   await expect(page.getByTestId('spark-population')).toBeVisible();
   await page.screenshot({ path: 'test-results/shots/hud-budget.png' });

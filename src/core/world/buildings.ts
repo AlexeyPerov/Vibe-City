@@ -68,20 +68,26 @@ export interface Building {
   wear: number;
   // Proto-5 fields (P5-00 storage, ARCHITECTURE proto-5 §2).
   /**
-   * Developer type of an R/C/I building (GAME_DESIGN proto-5 §2), `none` for every other kind. Until P5-03 chooses by
-   * demand and desirability, every R/C/I building gets its zone's bridge type (`bridgeDeveloperOf`, DECISIONS P5-D17).
+   * Developer type of an R/C/I building (GAME_DESIGN proto-5 §2), `none` for every other kind: chosen by demand and
+   * desirability when it is built (P5-03, `developers.ts`), richer when a rebuild displaces it, poorer when it declines.
    */
   developer: Developer;
   /** Side of the lot that faces the road (proto-5 lots, P5-02: 0 north, 1 east, 2 south, 3 west); a beach's water side; 0 for the rest. */
   facing: Facing;
+  /**
+   * Wealth levels an R/C/I building has dropped since it was built (P5-03, GAME_DESIGN proto-5 §2): poorer occupants took
+   * it over — a home holds 40 % more a level, the building is worth 25 % less a level; 0 for the rest.
+   */
+  declined: number;
 }
 
 /**
- * The developer a building of `kind` gets until P5-03 chooses one (DECISIONS P5-D17): R2, Cs2 or IM — the middle
- * columns, as proto-3's desirability — for R/C/I, `none` for every other kind.
+ * The developer of a record or a planned building of `kind` that names none (debug spawns, previews priced before a
+ * type is chosen): R2, Cs2 or IM — the middle columns, as proto-3's desirability — for R/C/I, `none` for every other
+ * kind. Growth chooses its own (P5-03, `developers.ts`).
  */
-export function bridgeDeveloperOf(kind: BuildingKind): Developer {
-  return isZoneKey(kind) ? BALANCE.developers.bridge[kind] : 'none';
+export function defaultDeveloperOf(kind: BuildingKind): Developer {
+  return isZoneKey(kind) ? BALANCE.developers.defaults[kind] : 'none';
 }
 
 /** Fields a new record may leave out: `neutralBuildingFields` fills them in. */
@@ -96,12 +102,13 @@ export const DEFAULTED_BUILDING_FIELDS = [
   'output',
   'wear',
   'facing',
+  'declined',
 ] as const;
 export type DefaultedBuildingField = (typeof DEFAULTED_BUILDING_FIELDS)[number];
 
 /**
  * A record to add: the defaulted fields take neutral values (`neutralBuildingFields`) and a missing `developer` the
- * bridge type of its kind (`bridgeDeveloperOf`).
+ * bridge type of its kind (`defaultDeveloperOf`).
  */
 export type NewBuilding = Omit<Building, 'id' | DefaultedBuildingField | 'developer'> & Partial<Pick<Building, DefaultedBuildingField | 'developer'>>;
 
@@ -124,6 +131,7 @@ export function neutralBuildingFields(state: BuildingState): Pick<Building, Defa
     output: 0,
     wear: 0,
     facing: 0,
+    declined: 0,
   };
 }
 
@@ -157,7 +165,7 @@ export function addBuilding(store: BuildingStore, spec: NewBuilding): Building {
   if (taken !== undefined) {
     throw new Error(`Tile ${taken} already belongs to building ${world.building[taken]}`);
   }
-  const building: Building = { ...neutralBuildingFields(spec.state), developer: bridgeDeveloperOf(spec.kind), ...spec, id: store.nextBuildingId };
+  const building: Building = { ...neutralBuildingFields(spec.state), developer: defaultDeveloperOf(spec.kind), ...spec, id: store.nextBuildingId };
   store.nextBuildingId += 1;
   for (const i of tiles) world.building[i] = building.id;
   store.buildings.push(building);

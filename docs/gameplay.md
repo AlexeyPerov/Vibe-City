@@ -61,7 +61,18 @@ The highway always crosses the map on a level strip. The land stays as it was ma
   tiles of its zone with a road along its front. Houses and shops face the road with their width (1×1 to
   1×3 at first, up to 4×4 for towers); industry touches a road with any side and reaches up to 6 tiles deep.
   A building that outgrows its lot moves onto a larger one around it, taking the empty tiles and the lower
-  buildings of its zone next to it.
+  buildings next to it — of its own kind, or of a poorer kind it pushes out.
+- **Who builds.** Every building is one of twelve kinds: low-, medium- and high-wealth homes; shops of the three
+  wealth levels; medium- and high-wealth offices; farms; dirty industry, manufacturing and high-tech industry. The
+  zone and its density decide which kinds may come: any homes on residential land; only shops on low-density
+  commercial, shops and offices on medium and high; only farms on low-density industrial, the three industries on
+  medium and high. Of the kinds that may come, a kind whose demand is positive and that likes the lot is drawn —
+  the stronger its demand, the likelier. High-wealth homes, shops and offices and high-tech industry come only with
+  water; high tech also needs educated residents, so it waits for schools.
+- **Richer kinds push poorer ones out.** A medium-wealth home may replace low-wealth ones as it grows, offices
+  replace small shops, high tech replaces manufacturing and dirty industry — never the other way round. When a
+  building's own kind stops liking its lot, a poorer kind may move in: the building keeps its stage, a home holds
+  40 % more people, and it is worth a quarter less.
 - **Density**: pick it above the toolbar while a zone tool is active, or step it with `-` and `=`.
   - Low density lets homes and shops reach stage 3. Industry on low density is **farms**: fields of 4×4 to
     8×8 tiles that need no water.
@@ -79,18 +90,24 @@ The highway always crosses the map on a level strip. The land stays as it was ma
 **New City**, **Save / Load** and **Controls** pause the clock while they are open. The Budget and
 Services panels and City issues do not, so you can watch a change take effect.
 
-Builders come when there is demand, shown as bars in the bottom-left corner:
-- homes want jobs;
-- jobs want workers;
-- shops want customers.
+Builders come when there is demand. Demand is counted for each of the twelve kinds of building, from −1,000 to
++1,000; the bars in the bottom-left corner show the sum of a zone's kinds:
+- every job wants two residents of the wealth that works there (a high-tech plant wants mostly medium-wealth
+  workers, a dirty factory only low-wealth ones), and the staff of schools, clinics, stations and plants want
+  residents too;
+- every resident wants half a job, of the kinds their wealth and education go with: educated residents want offices
+  and high tech, the less educated want shops and dirty industry;
+- farms are wanted by the least educated residents only.
 
 **Click a bar** to open the demand panel. It lists every part of that zone's target with its figures:
-- jobs against workers, shoppers against shops, buyers against industry;
+- what the jobs or residents want against what the city has;
 - the tax rate in effect;
 - ordinances that slow a zone: Factory Smoke Limits, Power Saving and Water Saving hold industry back a little,
   Less Paper commerce (each takes under 1 % of the zone's balance);
-- how attractive homes are;
-- a power or water shortage.
+- a power or water shortage;
+
+and, folded under *By kind*, each kind of the zone with its demand (hover it for how many residents or jobs it has of
+those wanted).
 
 It also shows where demand is heading (at each month's end demand moves halfway to its target) and
 offers a fix for the biggest problem.
@@ -130,9 +147,10 @@ then a water tower and a pump
   their price.
 - A pump or tower needs a road and power from its grid. Each pipe network has its own supply; a building
   watered by two networks takes the nearer.
-- An empty lot is built on only with power, a road, demand and desirability of at least 50.
-- Buildings need power from stage 1. Homes and shops need water from stage 4, industry from stage 2;
-  farms never.
+- An empty lot is built on only with power, a road, a kind with positive demand and desirability of at least 50.
+- Buildings need power from stage 1. Low- and medium-wealth homes, shops and offices need water from stage 4,
+  dirty industry and manufacturing from stage 2; the high-wealth kinds and high tech need it from the start; farms
+  never.
 - What a building draws grows with the people it holds. A small house takes 1 MWh; a stage-8 tower of
   4,000 people about 270 MWh and 440 m³. Industry is the thirstiest: about 3 m³ a job. A city of ~30,000 people needs
   about one coal plant and two pumps. The Power Saving and Water Saving ordinances cut use by 10 %.
@@ -183,9 +201,18 @@ the other kinds.
 ## Growth and desirability
 
 Homes and shops grow through 8 stages, industry through 3: houses → apartment blocks → towers, workshops →
-factories. Each stage holds more people a tile: a small house 6 a tile, a stage-8 tower 250. A stage needs its
-age, desirability and demand; where steep, a lot rising over 4 m grows to stage 5 at most (industry 2), one
-over 6 m not at all.
+factories. Each stage holds more people a tile: a small house 6 a tile, a stage-8 tower 250. A stage opens when
+the city has enough of that kind: 300 medium-wealth residents for stage 2, 1,114 for stage 4, 25,952 for stage 7
+(low-wealth homes and shops get there sooner — stage 8 of low-wealth homes from 9,571); dirty industry, manufacturing
+and high tech reach stage 3 from 1,289 and 2,447 jobs. Even then builders keep a mix: a stage is built only while
+it is below its share of that kind's buildings, so a young city is mostly small buildings. A step also needs the
+kind's demand, desirability of 50 and the density; where steep, a lot rising over 4 m grows to stage 5 at most
+(industry 2), one over 6 m not at all.
+
+**How full a building is** follows desirability: full from 80, about half at 40. Residents and jobs count only
+those who are there. A building under 30 % full (desirability below 24) is abandoned once it is three months old;
+when its kind is wanted again and likes the spot, people move back in — the city waits for them rather than clearing
+it. A burnt-out or sunken building is cleared once its zone is wanted.
 
 Desirability starts at 50. These factors raise or lower it, depending on the zone:
 - air pollution (homes mind it most, industry hardly at all);
@@ -246,7 +273,8 @@ in two rows):
 
 **Taxes**:
 - The residential, commercial and industrial rates each run from 0 to 20 %. A new city starts at 9 %,
-  which is neutral for demand; a mark under each slider shows it.
+  which is neutral for demand; a mark under each slider shows it. Each kind of building has its own rate: for now
+  a slider sets all the kinds of its zone.
 - Income follows the rate at once.
 - Demand reads the highest rate of the last 90 days. So a raise hurts demand at once, and a cut helps
   only after three months.
@@ -294,4 +322,5 @@ Bulldozing a home, shop or factory costs $10 a tile per stage ($5 a tile once it
 price applies when a building placed with `Shift` replaces it.
 
 At 100 % tax, the smallest buildings bring $5 a resident, $6 a shop job and $5 a factory job a month;
-the largest bring up to 30 % less. At the starting 9 % that is about $0.32–0.54 a month each.
+the largest bring up to 30 % less, and a building taken over by poorer occupants a quarter less a level. Only the
+people who are there pay. At the starting 9 % that is about $0.32–0.54 a month each.

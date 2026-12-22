@@ -130,9 +130,9 @@ test('the inspector of a fire station and of a landfill tile: status, field, upk
   // A station's upkeep is by its funding slider in the building window (P3-13).
   await expect(info.getByTestId('building-funding-upkeep')).toHaveText(`$${details.upkeep}/mo`);
   await expect(info.getByTestId('info-overloaded')).toHaveCount(0);
-  // The primary school at (8, 40) gives all it has while homes in its reach go short: the overload marker's
-  // rule (demo-64 as regrown by P5-02: ~530 pupils for 500 places) — more users than places, its grade below 5.
-  await clickTile(page, { x: 8, y: 40 });
+  // The primary school at (29, 30) gives all it has while homes in its reach go short: the overload marker's
+  // rule (demo-64 as regrown by P5-03: ~690 pupils for 500 places) — more users than places, its grade below 5.
+  await clickTile(page, { x: 29, y: 30 });
   await expect(info.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
   const school = (await snapshot(page)).selected!.building!;
   expect(school.kind).toBe('primary_school');
@@ -141,16 +141,16 @@ test('the inspector of a fire station and of a landfill tile: status, field, upk
   await expect(info.getByTestId('info-overloaded')).toBeVisible();
   await expect(info.getByTestId('info-grade')).toContainText(`of 5: 500 places for ${Math.round(school.facility!.users!).toLocaleString('en-US')} pupils`);
   await expect(info.getByTestId('info-facility')).toContainText('Takes pupils from homes within 24 tiles of its centre');
-  // A police station (P3-05): no places and no overload — the strength at its centre and the radius of
-  // its field.
-  await clickTile(page, await find(page, 'police_station'));
+  // A police headquarters (P3-05): no places and no overload — the strength at its centre and the radius of
+  // its field (P5-03's demo city has a headquarters and kiosks, no station).
+  await clickTile(page, await find(page, 'police_headquarters'));
   await expect(info.getByTestId('info-facility')).toHaveAttribute('data-status', 'working');
   const police = (await snapshot(page)).selected!.building!;
-  expect(police.kind).toBe('police_station');
-  expect(police.facility).toMatchObject({ overloaded: false, served: null, nominal: 200, effective: 200, radius: 24 });
-  await expect(info.getByTestId('info-facility-capacity')).toHaveText('200 strength');
+  expect(police.kind).toBe('police_headquarters');
+  expect(police.facility).toMatchObject({ overloaded: false, served: null, nominal: 300, effective: 300, radius: 37 });
+  await expect(info.getByTestId('info-facility-capacity')).toHaveText('300 strength');
   await expect(info.getByTestId('info-serves')).toHaveCount(0);
-  await expect(info.getByTestId('info-facility')).toContainText('Strength fades out at 24 tiles from its centre');
+  await expect(info.getByTestId('info-facility')).toContainText('Strength fades out at 37 tiles from its centre');
 
   const landfill = await find(page, 'landfill');
   await clickTile(page, landfill);

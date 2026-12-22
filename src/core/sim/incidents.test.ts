@@ -6,7 +6,7 @@ import { cloneRng, fork } from '../rng.ts';
 import { blankGame, HIGHWAY_ROW, newContext, stampBuilding, stampPlant } from '../rules/test-helpers.ts';
 import { INCIDENT_SALT, type GameState } from '../state.ts';
 import { totalStoredMass } from '../world/waste-store.ts';
-import { capacityOf } from './economy.ts';
+import { buildingDesirability, occupancyShare, occupantsOf } from './developers.ts';
 import { firesAllowed, incidentsSystem } from './incidents.ts';
 import { openMonthClose, stepTick, SYSTEMS } from './tick.ts';
 import { recomputeUtilities } from './utilities.ts';
@@ -76,7 +76,7 @@ describe('the incidents step (ARCHITECTURE proto-3 §5 step 6)', () => {
     for (const f of burnt) {
       const b = state.buildingIndex.get(f.buildingId)!;
       expect(b).toMatchObject({ state: 'abandoned', abandonCause: 'fire' });
-      lost += capacityOf(b);
+      lost += occupantsOf(b, occupancyShare(buildingDesirability(state, b))); // its occupants (P5-03, AP-55)
       expect(f.chance).toBeGreaterThan(0);
     }
     expect(report.populationForTaxes - report.populationEnd).toBe(lost);
