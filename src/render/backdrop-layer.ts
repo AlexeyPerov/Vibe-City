@@ -12,7 +12,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import type { World } from '../core/world/world.ts';
 import type { MeshData } from '../procgen/mesh-data.ts';
-import { buildLand, buildOutsideHighway, concat, liftOutside } from './backdrop.ts';
+import { buildLand, buildOutsideHighway, buildOutsideRoads, concat, liftOutside, roadExitsKey } from './backdrop.ts';
 import type { TerrainSampler } from './terrain/height-sampler.ts';
 import { buildOutsideForest } from './backdrop-forest.ts';
 import { unlitVertexColorMaterial } from './materials.ts';
@@ -30,14 +30,14 @@ export interface Backdrop {
 }
 
 /**
- * The land around the map, the highway run on to the horizon and the trees. On terrain (P5-01) the land goes on at
+ * The land around the map, the highway and the roads to the edge (P5-04) run on to the horizon and the trees. On terrain (P5-01) the land goes on at
  * the height of the map's edge straight out from it (and so does the water: the sea of a coast, a river), and no
  * tree stands where the edge is water.
  */
 export function buildBackdrop(world: World, seed: number, terrain: TerrainSampler | null = null): Backdrop {
   const t = terrain && !terrain.flat ? terrain : null;
   const forest = buildOutsideForest(world, seed, t);
-  const ground = concat([buildLand(world, seed, t), buildOutsideHighway(world), forest.shadows]);
+  const ground = concat([buildLand(world, seed, t), buildOutsideHighway(world), buildOutsideRoads(world), forest.shadows]);
   const trees = forest.trees.filter((m) => m.indices.length > 0);
   if (t) {
     liftOutside(ground, t);
@@ -82,6 +82,8 @@ export class BackdropLayer {
   readonly #material: Material;
   #ground: Mesh | null = null;
   #forest: ForestSide[] = [];
+  /** The roads to the edge it was built with (`roadExitsKey`). */
+  #exits = '';
 
   constructor(scene: Scene, material: Material, world: World, seed: number, terrain: TerrainSampler | null = null) {
     this.#scene = scene;
@@ -96,6 +98,7 @@ export class BackdropLayer {
 
   rebuild(world: World, seed: number, terrain: TerrainSampler | null = null): void {
     this.#dispose();
+    this.#exits = roadExitsKey(world);
     const { ground, forest } = buildBackdrop(world, seed, terrain);
     this.#ground = this.#static(toMesh('backdrop', ground, this.#scene), unlitVertexColorMaterial(this.#scene));
     this.#forest = forest.map((trees, k) => {
@@ -103,6 +106,16 @@ export class BackdropLayer {
       const box = mesh.getBoundingInfo().boundingBox;
       return { mesh, bounds: { minX: box.minimumWorld.x, minZ: box.minimumWorld.z, maxX: box.maximumWorld.x, maxZ: box.maximumWorld.z } };
     });
+  }
+
+  /**
+   * After an edit: rebuilds when the roads to the map edge changed (P5-04: a road built to the edge or torn down there
+   * runs on outside, or no longer does); whether it rebuilt. Cheap otherwise: a walk round the border.
+   */
+  refreshRoads(world: World, seed: number, terrain: TerrainSampler | null = null): boolean {
+    if (roadExitsKey(world) === this.#exits) return false;
+    this.rebuild(world, seed, terrain);
+    return true;
   }
 
   /** Shows the forest sides that may be on screen; `visible` bounds the ground in view (and the treetops). */

@@ -271,8 +271,9 @@ export function isAllocatedService(value: unknown): value is AllocatedService {
 }
 
 /**
- * Ordinances of proto-3 (GAME_DESIGN proto-3 §6), own ids. `economy.ordinances` holds the enacted ones
- * in this order. Their prices, conditions and effects are P3-04's (`core/sim/ordinances.ts`).
+ * Ordinances of proto-3 (GAME_DESIGN proto-3 §6) and Tourism Promotion of proto-5 (§5, P5-04), own ids.
+ * `economy.ordinances` holds the enacted ones in this order. Their prices, conditions and effects are in
+ * `core/sim/ordinances.ts`.
  */
 export type OrdinanceId =
   | 'clean_air'
@@ -287,6 +288,7 @@ export type OrdinanceId =
   | 'power_saving'
   | 'smoke_detectors'
   | 'tire_recycling'
+  | 'tourism_promotion'
   | 'trash_presort'
   | 'water_saving'
   | 'youth_sports';
@@ -304,6 +306,7 @@ export const ORDINANCE_IDS: readonly OrdinanceId[] = [
   'power_saving',
   'smoke_detectors',
   'tire_recycling',
+  'tourism_promotion',
   'trash_presort',
   'water_saving',
   'youth_sports',

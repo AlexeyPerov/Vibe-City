@@ -38,6 +38,8 @@ function city(zones: Partial<Record<ZoneKey, Partial<ZoneDemandWhy>>> = {}, over
     powerShort: false,
     waterShort: false,
     noPowerCap: null,
+    connections: { highway: 2, road: 0 },
+    freightTrips: 0,
     ...over,
   };
 }
@@ -59,7 +61,7 @@ describe('demand texts', () => {
     // P5-03: the kinds of each zone are listed by name.
     expect(t.typeNames.Co3).toBe('Offices (high wealth)');
     expect(t.typeShort.R3).toBe('R$$$');
-    expect(t.typeDetail(412.4, 980)).toBe('412 of 980 wanted');
+    expect(t.typeDetail({ have: 412.4, wanted: 980, cap: null, capped: false })).toBe('412 of 980 wanted; no cap');
   });
 
   it('the tax term: neutral, low, high, and a higher rate demand still remembers', () => {

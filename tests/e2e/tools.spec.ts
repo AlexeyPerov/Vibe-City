@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
+  aimAt,
   collectConsoleErrors,
   dragTiles,
   funds,
@@ -10,8 +11,10 @@ import {
   screenOf,
   selectFamilyTool,
   selectZoneDensity,
+  snapshot,
   startDrag,
   tileInfo as tileAt,
+  waitForCameraIdle,
 } from './helpers.ts';
 
 // Build tools (T04): mouse drags with hotkeys, previews that match what gets applied, red tiles for
@@ -345,5 +348,27 @@ test('water pipe (P4-02): the tool shows Underground over the map on screen and 
   expect(beforeRemove - (await funds(page))).toBe(2);
   expect((await tileAt(page, at(10, 2))).pipe).toBe(0);
   expect((await tileAt(page, at(12, 2))).pipe).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('road to the map edge (P5-04): the tooltip promises the office cap, the built road connects and runs on past the edge', async ({ page }) => {
+  const errors = await boot(page);
+  const at = await highwayFrame(page);
+  const n = (await snapshot(page)).mapSize;
+  const h = at(0, 0);
+  const across = h.x === 0 ? h.y : h.x;
+  const toEdge = across < n / 2 ? -across : n - 1 - across;
+  await aimAt(page, at(20, Math.round(toEdge / 2)), 44); // tiles across the screen height: the whole road in view
+  await waitForCameraIdle(page);
+  await page.keyboard.press('r');
+  await startDrag(page, at(20, Math.sign(toEdge)), at(20, Math.sign(toEdge) * 2));
+  const b = await screenOf(page, at(20, toEdge));
+  await page.mouse.move(b.x, b.y, { steps: 10 });
+  await expect.poll(async () => (await preview(page))?.okTiles.length).toBe(Math.abs(toEdge));
+  await expect(page.getByTestId('tool-tooltip')).toContainText('Connects to SimNation: +10,000 office cap');
+  await page.mouse.up();
+  expect((await snapshot(page)).demandWhy.connections).toEqual({ highway: 2, road: 1 });
+  // The edge piece is straight (N | S or E | W): it leaves the map.
+  expect([5, 10]).toContain((await tileAt(page, at(20, toEdge))).roadMask);
   expect(errors).toEqual([]);
 });

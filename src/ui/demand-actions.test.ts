@@ -13,6 +13,8 @@ describe('demandFixAction', () => {
       water: { kind: 'tool', tool: 'place-water_pump', map: 'water' },
       taxes: { kind: 'budget', tab: 'overview' },
       desirability: { kind: 'map', map: 'desirability' },
+      park: { kind: 'tool', tool: 'place-plaza', map: 'parks' },
+      edge_road: { kind: 'tool', tool: 'road', map: 'access' },
     };
     for (const [fix, action] of Object.entries(all)) expect(demandFixAction(fix as DemandFix), fix).toEqual(action);
   });

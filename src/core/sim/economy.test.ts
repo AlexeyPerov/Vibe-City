@@ -250,7 +250,7 @@ describe('demand of the twelve types (GAME_DESIGN proto-5 §5)', () => {
     expect(at({ R1: 200 }).types.R1.sum).toBeLessThan(neutral.types.R1.sum);
   });
 
-  it('the demand ordinances (AP-09, P3-11): the types of C and I lose (1 − factor) of |balance|; homes untouched', () => {
+  it('the demand ordinances (AP-09, P3-11, P5-04): each type loses (1 − its factor) of |balance|; homes and shops untouched', () => {
     const state = blankGame();
     connectedRoad(state);
     stampRow(state, 10, 8, 15, { kind: 'R' });
@@ -261,11 +261,15 @@ describe('demand of the twelve types (GAME_DESIGN proto-5 §5)', () => {
     for (const id of ['clean_air', 'power_saving', 'water_saving', 'paper_reduction'] as const) run(state, { type: 'enactOrdinance', id });
     const ruled = computeDemand(state, stats);
     expect(ruled.types.R1.ordinances).toBe(0);
-    expect(ruled.types.IM.ordinances).toBeCloseTo((0.9967 * 0.995 * 0.995 - 1) * Math.abs(plain.types.IM.balance), 12);
-    expect(ruled.types.Cs1.ordinances).toBeCloseTo((0.9967 - 1) * Math.abs(plain.types.Cs1.balance), 12);
+    // Power Conservation 0.995, Water Conservation 0.9967 on IM (research 02 X11); Clean Air only on ID.
+    expect(ruled.types.IM.ordinances).toBeCloseTo((0.995 * 0.9967 - 1) * Math.abs(plain.types.IM.balance), 12);
+    expect(ruled.types.ID.ordinances).toBeCloseTo((0.9967 * 0.995 * 0.995 - 1) * Math.abs(plain.types.ID.balance), 12);
+    // Paper Reduction: offices only.
+    expect(ruled.types.Co2.ordinances).toBeCloseTo((0.9967 - 1) * Math.abs(plain.types.Co2.balance), 12);
+    expect(ruled.types.Cs1.ordinances).toBe(0);
     const why = explainDemand(state, stats);
     expect(why.zones.R.terms.some((t) => t.key === 'ordinances')).toBe(false);
-    expect(why.zones.I.ordinanceFactor).toBeCloseTo(0.9967 * 0.995 * 0.995, 12);
+    expect(why.zones.I.ordinanceFactor).toBeLessThan(1);
   });
 
   it('without a working power plant the homes are capped: +100 → −100 between 400 and 1 400 residents (× 10 a type)', () => {

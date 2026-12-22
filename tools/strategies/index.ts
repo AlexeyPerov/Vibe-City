@@ -97,6 +97,13 @@ const PRESETS = {
     earlyDensity: 'low',
     upzone: false,
   },
+  'no-parks': {
+    ...REASONABLE,
+    name: 'no-parks',
+    description: 'reasonable without parks or plazas (the demand caps of homes stay where they start, P5-04)',
+    parks: null,
+    caps: null,
+  },
   starter: {
     ...REASONABLE,
     name: 'starter',

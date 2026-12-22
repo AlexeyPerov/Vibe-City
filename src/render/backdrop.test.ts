@@ -8,6 +8,7 @@ import {
   backdropMargin,
   buildLand,
   buildOutsideHighway,
+  buildOutsideRoads,
   distanceOutside,
   HAZE,
   hazeDistance,
@@ -16,7 +17,11 @@ import {
   landColor,
   LAND_Y,
   RIM,
+  roadExits,
+  roadExitsKey,
 } from './backdrop.ts';
+import { recomputeRoadNetwork } from '../core/rules/roads.ts';
+import { RoadType } from '../core/types.ts';
 import { GRASS } from './chunks/ground.ts';
 
 /** Seed 42 on 64×64: the highway runs along X on row 39 (see ground.test.ts). */
@@ -118,6 +123,24 @@ describe('buildBackdrop', () => {
       if (distanceOutside(64, 64, x, z) < reach - 1e-4) continue;
       const c = colorOf(highway, i);
       for (let ch = 0; ch < 3; ch++) expect(c[ch]).toBeCloseTo(HAZE[ch]!, 6);
+    }
+  });
+
+  it('runs a road to the map edge on outside, like the highway (P5-04); none without one', () => {
+    expect(roadExits(world)).toEqual([]);
+    expect(buildOutsideRoads(world).indices.length).toBe(0);
+    const edged = createNewGame({ seed: 42, size: 64, createdAt: 'test' }).world;
+    for (let y = 0; y < 5; y++) edged.road[y * 64 + 10] = RoadType.Road;
+    recomputeRoadNetwork(edged);
+    expect(roadExits(edged)).toEqual([{ x: 10, y: 0, dx: 0, dy: -1 }]);
+    expect(roadExitsKey(edged)).not.toBe(roadExitsKey(world));
+    const roads = buildOutsideRoads(edged);
+    expect(roads.indices.length).toBeGreaterThan(0);
+    for (let i = 0; i < roads.positions.length / 3; i++) {
+      const [x, , z] = vertex(roads, i);
+      expect(x).toBeGreaterThanOrEqual(10 - 1e-4);
+      expect(x).toBeLessThanOrEqual(11 + 1e-4);
+      expect(z).toBeLessThanOrEqual(1e-4);
     }
   });
 

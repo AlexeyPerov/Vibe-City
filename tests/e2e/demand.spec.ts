@@ -4,6 +4,8 @@ import { formatSigned, roundToSum } from '../../src/ui/format.ts';
 import { demandTexts } from '../../src/ui/i18n/demand.ts';
 import {
   advance,
+  aimAt,
+  buildingsOfKind,
   clickTile,
   collectConsoleErrors,
   dragTiles,
@@ -19,6 +21,7 @@ import {
   settleChunks,
   snapshot,
   type Tile,
+  waitForCameraIdle,
 } from './helpers.ts';
 
 // Why demand is what it is (UX review Medium 5): a click on a demand bar opens the demand panel next to
@@ -187,6 +190,73 @@ test.describe('at 1280×800', () => {
     await expect(page.getByTestId('controls-dialog')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
+});
+
+// Demand caps (P5-04): a city without parks whose medium-wealth homes stand at their cap of 2 000 — the panel names
+// the cap, lists each kind's cap, and its fix picks the plaza; a plaza placed with the mouse lifts the cap by 4 000.
+test('a capped city: the cap holds homes back, the fix picks a plaza, the plaza raises the cap (P5-04)', async ({ page }) => {
+  test.slow(); // a 64×64 city and a few month closes on software WebGL
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const errors = collectConsoleErrors(page);
+  await gotoGame(page, { load: 'fixture:e2e-capped', speed: 0, autosave: 0 });
+  await settleChunks(page);
+  const before = await snapshot(page);
+  const r2 = before.demandWhy.zones.R.types.find((k) => k.type === 'R2')!;
+  expect(r2.capped).toBe(true);
+  expect(before.demandWhy.zones.R.driver).toEqual({ term: 'cap', sign: -1, fix: 'park' });
+
+  await page.getByTestId('demand-bar-R').click();
+  await expect(panel(page)).toBeVisible();
+  await expectPanelShows(page, 'R');
+  const capRow = panel(page).locator('li[data-term="cap"]');
+  await expect(capRow).toContainText('Demand caps');
+  await expect(capRow).toContainText(`R$$ ${Math.round(r2.cap!.used).toLocaleString('en-US')} of ${Math.round(r2.cap!.cap).toLocaleString('en-US')}`);
+  await expect(panel(page).getByTestId('demand-hint')).toContainText('Homes reached their cap: build parks or plazas to raise it.');
+  // Each kind with its cap, used of cap; shops have none.
+  await panel(page).getByTestId('demand-kinds').locator('summary').click();
+  const row = (type: string) => panel(page).locator(`[data-testid="demand-type"][data-type="${type}"]`);
+  await expect(row('R2')).toHaveAttribute('data-capped', 'true');
+  await expect(row('R2')).toHaveAttribute('data-cap', String(Math.round(r2.cap!.cap)));
+  await expect(row('R2').getByTestId('demand-type-cap')).toHaveText(demandTexts.typeCap(r2));
+
+  // The fix: the plaza tool with its map.
+  await expect(panel(page).getByTestId('demand-fix')).toHaveText('Build a plaza');
+  await panel(page).getByTestId('demand-fix').click();
+  await expect(page.getByTestId('tool-place-plaza')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel(page)).toHaveCount(0);
+
+  // A free 2×2 by a road connected to the highway (aiming: read the tiles).
+  const spot = await page.evaluate(() => {
+    const c = window.__city!;
+    const n = c.getSnapshot().mapSize;
+    const free = (x: number, y: number) => {
+      const t = c.getTile(x, y);
+      return t !== null && t.road === 0 && t.zone === 0 && t.building === 0 && t.powerLine === 0 && t.access === 1;
+    };
+    for (let y = 1; y < n - 2; y++) for (let x = 1; x < n - 2; x++) if (free(x, y) && free(x + 1, y) && free(x, y + 1) && free(x + 1, y + 1)) return { x, y };
+    return null;
+  });
+  expect(spot).not.toBeNull();
+  await aimAt(page, spot!);
+  await waitForCameraIdle(page);
+  await hoverTile(page, spot!);
+  await expect.poll(async () => (await preview(page))?.severity).toBe('ok');
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect.poll(async () => (await buildingsOfKind(page, 'plaza')).length).toBe(1);
+  // Built within a month or two; working, it relieves 4 000 at full parks funding (BALANCE §12).
+  let after = await snapshot(page);
+  for (let months = 0; months < 4 && after.demandWhy.zones.R.types.find((k) => k.type === 'R2')!.cap!.relief.parks === 0; months++) {
+    after = await advance(page, 30);
+  }
+  const lifted = after.demandWhy.zones.R.types.find((k) => k.type === 'R2')!;
+  expect(lifted.cap!.relief.parks).toBe(4000 * (after.funding.parks / 100));
+  expect(lifted.capped).toBe(false);
+  await page.getByTestId('demand-bar-R').click();
+  await panel(page).getByTestId('demand-kinds').locator('summary').click();
+  await expect(row('R2')).toHaveAttribute('data-cap', String(Math.round(lifted.cap!.cap)));
+  await expect(panel(page).locator('li[data-term="cap"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 // A new player's browser: the panel keeps off the first steps checklist, the maps panel and its legend,

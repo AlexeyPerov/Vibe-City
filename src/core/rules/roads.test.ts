@@ -4,6 +4,7 @@ import { createDirtySet } from '../world/chunks.ts';
 import { createWorld, idx, type World } from '../world/world.ts';
 import {
   HIGHWAY_NET,
+  outwardMask,
   recomputeAccess,
   recomputeConnectivity,
   recomputeRoadNetwork,
@@ -69,6 +70,26 @@ describe('road masks', () => {
     for (let x = 0; x < 5; x++) expect(at(world, 'roadMask', x, 1)).toBe(E | W);
     const vertical = paint(['.H.', '.H.', '.H.']);
     for (let y = 0; y < 3; y++) expect(at(vertical, 'roadMask', 1, y)).toBe(N | S);
+  });
+
+  it('let a road that runs straight into the border leave the map (P5-04, AP-52), not one along it', () => {
+    const world = paint([
+      '.#..##.', //
+      '.#...#.',
+      '.#.....',
+      '......#',
+      '#......',
+    ]);
+    expect(at(world, 'roadMask', 1, 0)).toBe(N | S); // into the north border: leaves
+    expect(outwardMask(world, 1, 0)).toBe(N);
+    expect(at(world, 'roadMask', 5, 0)).toBe(W | S); // along the border: a turn, not a crossing
+    expect(at(world, 'roadMask', 4, 0)).toBe(E);
+    expect(outwardMask(world, 4, 0)).toBe(0);
+    expect(at(world, 'roadMask', 6, 3)).toBe(0); // alone on the border: nothing behind it
+    expect(at(world, 'roadMask', 0, 4)).toBe(0);
+    // A road behind it makes the corner tile leave on that side only.
+    const corner = paint(['#..', '#..', '...']);
+    expect(at(corner, 'roadMask', 0, 0)).toBe(N | S);
   });
 
   it('updates the rect and its neighbours and reports the changed tiles', () => {

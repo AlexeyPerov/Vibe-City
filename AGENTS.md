@@ -42,7 +42,12 @@ it, content our own). Player and contributor docs: [`README.md`](README.md) and 
   growth draws a type by demand and may grow a building into a richer type, demand of the twelve types from the SC4
   matrices on ±1 000 (the R/C/I bars are their sums), twelve tax rates in tenths behind the three zone sliders (bridge
   until P5-06), population by type in the history and the CLI; 13 more balance targets by seed handed to P5-09
-  (DECISIONS P5-D21). Start the next task (P5-04 caps and SimNation, P5-05, P5-06) only when the user asks.
+  (DECISIONS P5-D21). **P5-04 is done** (2026-12-22): demand caps — `src/core/sim/demand-caps.ts` (nine SC4 caps, demand
+  at most `1000 · (1 − used / cap)`, relieved by parks × funding and clinics for homes, by connections to SimNation —
+  highway ends and roads that run into the map edge (`outwardMask` in `src/core/rules/roads.ts`, drawn running on
+  outside) — for offices, by approximate freight for industry); demand ordinances by type and Tourism Promotion; the
+  `no-parks` strategy and the `e2e-capped` fixture (DECISIONS P5-D22). Start the next task (P5-05, P5-06) only when the
+  user asks.
 - Start a new stage or implement a stage task only when the user explicitly asks for it.
 - Without `specs/`, the code, its tests and `docs/` are the source of truth.
 

@@ -295,20 +295,21 @@ export const PROTO3_BALANCE = {
   // ------------------------------------------------------------------ P3-04: ordinances (GAME_DESIGN §6)
 
   /**
-   * The 15 ordinances of proto-3 (`economy.ordinances`, `core/sim/ordinances.ts`; the five SC4 ones of later
-   * stages are out, P3-D08). Prices and effects are the SC4 game files (`research 02` «Таблица указов», E —
+   * The 15 ordinances of proto-3 and Tourism Promotion of proto-5 (`economy.ordinances`, `core/sim/ordinances.ts`; the
+   * four SC4 ones of later stages are out, P3-D08). Prices and effects are the SC4 game files (`research 02` «Таблица указов», E —
    * B04; BALANCE §7 E; where the guide differs, the files win: X10, X12, P3-D07). Per ordinance:
    * `enact` / `repeal` — one-off prices in §; the monthly price `constant + rate × base`, the base is the
    * city's residents or the month's exact expense of a group of buildings (§1 of funding: `health` — clinics
    * and medical centres, `parks`, `recycling` — recycling centres); `income` — money it brings a month
-   * (only gambling, +100: BALANCE §7 P + E); `effects` — multipliers by effect (`ordinanceFactor`); the
-   * demand ones (`demandI`, `demandC`) are the files' raw values applied once a month — AP-09 (X11);
+   * (only gambling, +100: BALANCE §7 P + E); `effects` — multipliers by effect (`ordinanceFactor`); `demand` —
+   * multipliers of the demand of developer types (proto-5 P5-04, `ordinanceDemandFactor`): the files' raw values by
+   * type applied once a month — AP-09 (X11; research 02 «Таблица указов»); one above 1 lifts only positive demand;
    * `requires` — buildings the city must have to enact it (BALANCE §7 E: four need one). Gambling also
    * opens a casino in SC4 — not in proto-3.
    */
   ordinances: {
-    // Clean Air Act: 20 / 10, 20 + 0.005 a resident; air ×0.90, demand ID ×0.9967 (our one I) — research 02 E, X11.
-    clean_air: { enact: 20, repeal: 10, constant: 20, rate: 0.005, base: 'residents', income: 0, effects: { airPollution: 0.9, demandI: 0.9967 }, requires: [] },
+    // Clean Air Act: 20 / 10, 20 + 0.005 a resident; air ×0.90, demand ID ×0.9967 — research 02 E, X11.
+    clean_air: { enact: 20, repeal: 10, constant: 20, rate: 0.005, base: 'residents', income: 0, effects: { airPollution: 0.9 }, demand: { ID: 0.9967 }, requires: [] },
     // Community CPR Training: 10 / 10, 50 + 0.005 a resident; HQ 110 % (our health target, AP-15) — research 02 E.
     cpr_training: { enact: 10, repeal: 10, constant: 50, rate: 0.005, base: 'residents', income: 0, effects: { healthTarget: 1.1 }, requires: [] },
     // Youth Curfew Act: 10 / 10, 40 + 0.002 a resident; crime ×0.95 — research 02 E.
@@ -326,19 +327,24 @@ export const PROTO3_BALANCE = {
     landfill_gas: { enact: 20, repeal: 10, constant: 20, rate: 0.001, base: 'residents', income: 0, effects: { landfillAir: 0.97 }, requires: ['landfill', 'gas_plant'] },
     // Neighborhood Watch: 10 / 10, 10 + 0.001 a resident (20 at 10 000: BALANCE §7 D); crime ×0.95; needs police — research 02 E.
     neighborhood_watch: { enact: 10, repeal: 10, constant: 10, rate: 0.001, base: 'residents', income: 0, effects: { crime: 0.95 }, requires: ['police'] },
-    // Paper Waste Reduction: 20 / 10, 20 + 0.005 a resident; garbage ×0.90, demand Co§§ ×0.9967 (our C) — research 02 E, X11.
-    paper_reduction: { enact: 20, repeal: 10, constant: 20, rate: 0.005, base: 'residents', income: 0, effects: { garbage: 0.9, demandC: 0.9967 }, requires: [] },
-    // Power Conservation Act: 20 / 10, 0.005 a resident; power ×0.90, demand ID ×0.995 — research 02 E, X11.
-    power_saving: { enact: 20, repeal: 10, constant: 0, rate: 0.005, base: 'residents', income: 0, effects: { power: 0.9, demandI: 0.995 }, requires: [] },
+    // Paper Waste Reduction: 20 / 10, 20 + 0.005 a resident; garbage ×0.90, demand Co§§ ×0.9967, Co§§§ ×0.9983 (the
+    // files: offices only, not shops) — research 02 E, X11.
+    paper_reduction: { enact: 20, repeal: 10, constant: 20, rate: 0.005, base: 'residents', income: 0, effects: { garbage: 0.9 }, demand: { Co2: 0.9967, Co3: 0.9983 }, requires: [] },
+    // Power Conservation Act: 20 / 10, 0.005 a resident; power ×0.90, demand ID, IM, IHT ×0.995 — research 02 E, X11.
+    power_saving: { enact: 20, repeal: 10, constant: 0, rate: 0.005, base: 'residents', income: 0, effects: { power: 0.9 }, demand: { ID: 0.995, IM: 0.995, IHT: 0.995 }, requires: [] },
     // Smoke Detector Program: 10 / 10, 0.001 a resident; flammability ×0.95 — research 02 E.
     smoke_detectors: { enact: 10, repeal: 10, constant: 0, rate: 0.001, base: 'residents', income: 0, effects: { flammability: 0.95 }, requires: [] },
     // Tire Recycling: 20 / 10, 20 + 0.001 a resident; garbage ×0.97 — research 02 E.
     tire_recycling: { enact: 20, repeal: 10, constant: 20, rate: 0.001, base: 'residents', income: 0, effects: { garbage: 0.97 }, requires: [] },
+    // Tourism Promotion Program (proto-5, P5-04): 10 / 10, 50 + 0.005 per § of landmark funding — no landmarks until
+    // proto-8, so 50; demand Cs§, Cs§§, Cs§§§ ×1.0033 while it is positive — research 02 E, X11.
+    tourism_promotion: { enact: 10, repeal: 10, constant: 50, rate: 0, base: 'residents', income: 0, effects: {}, demand: { Cs1: 1.0033, Cs2: 1.0033, Cs3: 1.0033 }, requires: [] },
     // Trash Presort Requirement: 20 / 10, 20 + 0.003 per § of recycling funding (X12: the files); garbage
     // ×0.97; needs a recycling centre — research 02 E.
     trash_presort: { enact: 20, repeal: 10, constant: 20, rate: 0.003, base: 'recycling', income: 0, effects: { garbage: 0.97 }, requires: ['recycling_center'] },
-    // Water Conservation: 10 / 10, 50 + 0.005 a resident; water ×0.90, demand ID ×0.995 — research 02 E, X11.
-    water_saving: { enact: 10, repeal: 10, constant: 50, rate: 0.005, base: 'residents', income: 0, effects: { water: 0.9, demandI: 0.995 }, requires: [] },
+    // Water Conservation: 10 / 10, 50 + 0.005 a resident; water ×0.90, demand IA ×0.9917, ID ×0.995, IM ×0.9967,
+    // IHT ×0.9983 — research 02 E, X11.
+    water_saving: { enact: 10, repeal: 10, constant: 50, rate: 0.005, base: 'residents', income: 0, effects: { water: 0.9 }, demand: { IA: 0.9917, ID: 0.995, IM: 0.9967, IHT: 0.9983 }, requires: [] },
     // Junior Sports: 20 / 10, 100 + 0.005 per § of park funding; crime ×0.95; needs a park — research 02 E.
     youth_sports: { enact: 20, repeal: 10, constant: 100, rate: 0.005, base: 'parks', income: 0, effects: { crime: 0.95 }, requires: ['park'] },
   },

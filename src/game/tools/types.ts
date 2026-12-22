@@ -99,8 +99,11 @@ export type PreviewInfo =
   | { type: 'line'; outlook: LineOutlook }
   | { type: 'pipe'; outlook: PipeOutlook }
   | { type: 'density'; change: DensityChange }
-  /** P5-01: the new road tiles over water (a bridge, AP-45) and what they cost of the price. */
-  | { type: 'road'; bridgeTiles: number; bridgeCost: number };
+  /**
+   * P5-01: the new road tiles over water (a bridge, AP-45) and what they cost of the price; P5-04: what the road adds to
+   * the cap of each kind of offices by connecting to SimNation at the map edge (0: none; negative never).
+   */
+  | { type: 'road'; bridgeTiles: number; bridgeCost: number; officeCap: number };
 
 /**
  * Results a tool may keep while the city stays at one moment (P2-D55): the controller hands the same memo

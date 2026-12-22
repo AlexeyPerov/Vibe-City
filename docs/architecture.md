@@ -62,6 +62,14 @@ rules, and also bans `Math.random`, the wall clock and browser APIs in `core` an
   the sums of the types. Growth draws the type of a new building, and of a building that grows into a richer type,
   among the candidates by their demand. The census of buildings by type and stage that the shares read is counted
   from the building table each day, so nothing extra is saved.
+- **Demand caps and SimNation.** `src/core/sim/demand-caps.ts` gives nine types a cap on their population and the
+  most demand they reach near it (`1000 · (1 − used / cap)`), raised by working parks and clinics (homes), by
+  connections to SimNation — highway ends and roads that run into the map edge on the highway's network
+  (`outwardMask` in `src/core/rules/roads.ts`; offices) — and by approximate freight trips (industry). Everything there
+  is derived from the buildings, roads, parks funding and the city's stats, never saved; `computeDemand` bounds each
+  type's target by it. The demand ordinances act by type (`ordinanceDemandFactors`): multipliers below 1 always, above
+  1 (Tourism Promotion) only on positive demand. The backdrop draws roads to the edge running on outside, like the
+  highway, and is rebuilt when they change.
 - **Determinism.** Randomness comes from seeded RNG streams kept in the state (`src/core/rng.ts`). The same
   seed and the same commands always give the same city. Tests check this with state hashes
   (`src/core/hash.ts`, `src/core/determinism.test.ts`).

@@ -54,6 +54,10 @@ The highway always crosses the map on a level strip. The land stays as it was ma
 
 - **Roads** (`R`) connect the city to the **highway** that crosses the map. The highway is the
   city's link to the outside world, and only roads connected to it count.
+- **Roads to the edge.** Beyond the map lies the rest of the country, SimNation. Both ends of the highway and every
+  connected road that runs straight into the map edge are **connections** to it: the road runs on past the edge, and
+  the road tool's tooltip says *Connects to SimNation: +10,000 office cap*. Connections raise the caps of offices (see
+  *Demand caps*).
 - **Zones**: residential (`1`), commercial (`2`), industrial (`3`). A lot develops only within
   **3 tiles** of a connected road. Lots beyond that show **yellow** in the preview: you can zone them
   and pay for them, but nothing is built there until a connected road comes close.
@@ -102,12 +106,34 @@ Builders come when there is demand. Demand is counted for each of the twelve kin
 **Click a bar** to open the demand panel. It lists every part of that zone's target with its figures:
 - what the jobs or residents want against what the city has;
 - the tax rate in effect;
-- ordinances that slow a zone: Factory Smoke Limits, Power Saving and Water Saving hold industry back a little,
-  Less Paper commerce (each takes under 1 % of the zone's balance);
+- ordinances, each on its own kinds: Factory Smoke Limits holds dirty industry back a little, Power Saving all three
+  industries, Water Saving farms and industry, Less Paper offices; Visit Our City draws shops while they are wanted
+  (each moves under 1 % of a kind's balance);
 - a power or water shortage;
+- the demand caps of the zone's kinds, when one is full;
 
-and, folded under *By kind*, each kind of the zone with its demand (hover it for how many residents or jobs it has of
-those wanted).
+and, folded under *By kind*, each kind of the zone with its demand and its cap, used of cap (hover it for how many
+residents or jobs it has of those wanted and where its cap comes from).
+
+### Demand caps
+
+Nine kinds have a cap on how many residents or jobs the city may hold of them, as in SimCity 4: low-wealth homes
+20,000, medium-wealth homes 2,000, high-wealth homes 1,000; medium-wealth offices 3,000, high-wealth offices 2,000;
+farms 30,000, dirty industry 14,000, manufacturing 7,000, high tech 4,000. Shops have none. The nearer a kind is to its
+cap, the less demand it can reach: at 1,800 of 2,000 at most a tenth of the scale, at the cap none — it stops growing
+whatever else wants it. The farms' cap fills with the jobs of every other shop, office and industry.
+
+What raises the caps:
+- **homes** — every working park raises the cap of all three kinds of homes, by its kind: a lawn, a small park or a
+  beach 250, a playground, a small plaza or a medium park 1,000, a large park 2,500, a medium plaza 4,000, a large plaza
+  9,000 — times parks funding (half at 50 %); every clinic and medical center 20;
+- **offices** — connections to SimNation: the first, second and third highway end 100,000, 58,496 and 41,504, the
+  first, second and third road to the edge 10,000, 5,850 and 4,150, less for each more;
+- **industry** (not farms) — freight to the map edge: until traffic comes (a later stage), each job of dirty industry,
+  manufacturing and high tech counts as a tenth of a truck a month, and each truck raises their caps by 20.
+
+Tear a park or a road to the edge down and the cap falls back. When a cap holds a zone back, the demand panel says so
+and offers to build a plaza (homes) or a road to the edge (offices).
 
 It also shows where demand is heading (at each month's end demand moves halfway to its target) and
 offers a fix for the biggest problem.
@@ -255,7 +281,7 @@ in two rows):
   the pipe tool relays one by hand. The Power, Water and Waste departments also strike below 100 %, as the
   services do: for up to a year their plants, pumps, treatment plants, landfills and waste plants work at
   20 %, until the funding is back at 90 %.
-- **Ordinances** — the 15 ordinances in groups (safety, health, clean air, less waste, power and water,
+- **Ordinances** — the 16 ordinances in groups (safety, health, clean air, less waste, power and water, business,
   income). Each shows whether it is in force, available or why not (none in a city's first month; some
   need a building, such as police for Street Watch Groups), its one-off prices to enact and to repeal, its
   monthly price now, and what it does. **Enact** and **Repeal** charge the one-off price at once; the

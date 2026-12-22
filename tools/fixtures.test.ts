@@ -10,7 +10,9 @@ import { BALANCE } from '../src/core/config/balance.ts';
 import type { LocalFireReport } from '../src/core/contracts.ts';
 import { EXPENSE_LINES, kindsOf, kindsOfRole } from '../src/core/config/civic.ts';
 import { hashState } from '../src/core/hash.ts';
+import { explainDemand } from '../src/core/sim/economy.ts';
 import { fireHazard } from '../src/core/sim/fires.ts';
+import { isParkKind } from '../src/core/sim/parks.ts';
 import { stateIssue } from '../src/core/state-check.ts';
 import { defaultFunding } from '../src/core/state.ts';
 import { DensityCode, isRciZone } from '../src/core/types.ts';
@@ -47,18 +49,21 @@ import { createStrategy, type StrategyName } from './strategies/index.ts';
  * flat city as it was (the flat preset draws what the proto-4 generator drew) and added `e2e-terrain`, a River town
  * with a bridge, a power line over the river and a pipe under it, zones on slopes and a beach. P5-02 (lots by the road,
  * stages 1–8, SC4 capacities, no 2×2 merge) regrew every city by the same recipes, `e2e-fire` from a new search (seed
- * 2034, 14 months).
+ * 2034, 14 months). P5-04 (demand caps, SimNation, ordinances by type, Tourism Promotion) regrew the autoplayer cities
+ * by the same recipes: the same cities (their plazas lift the caps before they bind), new hashes; the command-built
+ * towns regrow byte for byte.
  */
 const FIXTURES: Record<string, { hash: string }> = {
-  'demo-64': { hash: 'd1d89658e28e06c1' },
-  'stress-64': { hash: '4cc564960c30de57' },
-  'stress-128': { hash: 'd26d3c687811603a' },
-  'e2e-start': { hash: '9e4bb552bb49d56f' },
-  'e2e-fire': { hash: 'eaad3f91eef84e21' },
+  'demo-64': { hash: 'dbbab15f905ea43c' },
+  'stress-64': { hash: '179f27c172b29e8d' },
+  'stress-128': { hash: '374005691c24a941' },
+  'e2e-start': { hash: 'd37d4a5990e770e6' },
+  'e2e-fire': { hash: '0e59b75e209f1442' },
   'e2e-town-32': { hash: 'cfec4fc7fc778739' },
   'e2e-aging': { hash: '76e00a5d0dce3ac2' },
   'e2e-networks': { hash: 'b35a2248deb87110' },
   'e2e-terrain': { hash: '6f4d42e97c284759' },
+  'e2e-capped': { hash: '2f877517762664a4' },
 };
 
 /** The README recipes that take a second or two (stress-128 takes ~5 s and is left to the CLI). */
@@ -67,6 +72,7 @@ const RECIPES: { fixture: string; strategy: StrategyName; seed: number; size: 32
   { fixture: 'stress-64', strategy: 'stress', seed: 4, size: 64, months: 12 * 12, name: 'Stress Town' },
   { fixture: 'e2e-start', strategy: 'starter', seed: 2026, size: 32, months: 8, name: 'Starter Town' },
   { fixture: 'e2e-fire', strategy: 'starter', seed: 2033, size: 32, months: 13, name: 'Fire Town' },
+  { fixture: 'e2e-capped', strategy: 'no-parks', seed: 1, size: 64, months: 5 * 12, name: 'Capped Town' },
 ];
 
 const read = (path: string) => readFileSync(new URL(`../fixtures/saves/${path}`, import.meta.url), 'utf8');
@@ -95,6 +101,17 @@ describe('save fixtures', () => {
 });
 
 describe('what the fixtures show (P2-12, P2-14, P3-00, P3-15)', () => {
+  it('e2e-capped: no parks, medium-wealth homes at their demand cap, the cap drives R demand and asks for a park (P5-04)', () => {
+    const state = load('e2e-capped');
+    expect(state.buildings.some((b) => isParkKind(b.kind))).toBe(false);
+    const why = explainDemand(state);
+    const r2 = why.zones.R.types.find((k) => k.type === 'R2')!;
+    expect(r2.capped).toBe(true);
+    expect(r2.cap!.relief.parks).toBe(0);
+    expect(r2.cap!.used).toBeGreaterThanOrEqual(r2.cap!.cap);
+    expect(why.zones.R.driver).toEqual({ term: 'cap', sign: -1, fix: 'park' });
+  });
+
   it('demo-64: densities, parks, the four services, budget history and waste, a loan, ordinances, both waste plants', () => {
     const state = load('demo-64');
     const kinds = new Set<string>(state.buildings.map((b) => b.kind));

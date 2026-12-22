@@ -10,13 +10,13 @@
 // on top of it without z-fighting; the step is far below a pixel.
 
 import { hash32 } from '../core/rng.ts';
-import { RoadMask } from '../core/rules/roads.ts';
+import { outwardMask, RoadMask } from '../core/rules/roads.ts';
 import { RoadType } from '../core/types.ts';
 import type { World } from '../core/world/world.ts';
 import type { MeshData, Rgb } from '../procgen/mesh-data.ts';
 import { desaturate, hex, mix, shade } from '../procgen/palette.ts';
 import { GRASS, GRASS_DRY, GRASS_LUSH, roadPieceMesh } from './chunks/ground.ts';
-import { highwayPieceFor } from './chunks/road-pieces.ts';
+import { highwayPieceFor, roadPieceFor } from './chunks/road-pieces.ts';
 import type { TerrainSampler } from './terrain/height-sampler.ts';
 import { heightTint, waterColor } from './chunks/ground-terrain.ts';
 
@@ -139,6 +139,39 @@ interface Highway {
   dy: number;
 }
 
+/**
+ * Road tiles on the map edge that run on outside (P5-04, AP-52): a road that runs straight into the border is a
+ * connection to SimNation and is drawn going on past the edge, like the highway (`outwardMask`).
+ */
+export function roadExits(world: World): Highway[] {
+  const { width, height, road } = world;
+  const out: Highway[] = [];
+  const visit = (x: number, y: number): void => {
+    if (road[y * width + x] !== RoadType.Road) return;
+    const m = outwardMask(world, x, y);
+    if (m & RoadMask.N) out.push({ x, y, dx: 0, dy: -1 });
+    if (m & RoadMask.E) out.push({ x, y, dx: 1, dy: 0 });
+    if (m & RoadMask.S) out.push({ x, y, dx: 0, dy: 1 });
+    if (m & RoadMask.W) out.push({ x, y, dx: -1, dy: 0 });
+  };
+  for (let x = 0; x < width; x++) {
+    visit(x, 0);
+    if (height > 1) visit(x, height - 1);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    visit(0, y);
+    if (width > 1) visit(width - 1, y);
+  }
+  return out;
+}
+
+/** A key of the road exits: equal keys, equal outside roads (the backdrop is rebuilt when it changes). */
+export function roadExitsKey(world: World): string {
+  return roadExits(world)
+    .map((e) => `${e.x},${e.y},${e.dx},${e.dy}`)
+    .join('|');
+}
+
 /** Highway tiles on the map edge that run on outside (the highway crosses the whole map, D-30). */
 export function highwayExits(world: World): Highway[] {
   const { width, height, road } = world;
@@ -210,13 +243,23 @@ function terrainLandColor(terrain: TerrainSampler, seed: number, x: number, z: n
 }
 
 export function buildOutsideHighway(world: World): MeshData {
+  return buildOutside(world, highwayExits(world), RoadType.Highway);
+}
+
+/** Road pieces from each road to the edge outwards until they have faded into the haze (P5-04). */
+export function buildOutsideRoads(world: World): MeshData {
+  return buildOutside(world, roadExits(world), RoadType.Road);
+}
+
+function buildOutside(world: World, exits: readonly Highway[], type: RoadType): MeshData {
   const { width, height } = world;
   const fade = hazeDistance(width, height);
   const reach = Math.min(backdropMargin(width, height), Math.ceil(hazeReach(fade)));
   const parts: MeshData[] = [];
-  for (const exit of highwayExits(world)) {
+  for (const exit of exits) {
     const alongX = exit.dx !== 0;
-    const piece = roadPieceMesh(RoadType.Highway, highwayPieceFor(alongX ? RoadMask.E | RoadMask.W : RoadMask.N | RoadMask.S, alongX));
+    const mask = alongX ? RoadMask.E | RoadMask.W : RoadMask.N | RoadMask.S;
+    const piece = roadPieceMesh(type, type === RoadType.Highway ? highwayPieceFor(mask, alongX) : roadPieceFor(mask));
     for (let k = 1; k <= reach; k++) {
       const ox = exit.x + exit.dx * k;
       const oz = exit.y + exit.dy * k;

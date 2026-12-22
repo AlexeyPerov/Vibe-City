@@ -19,7 +19,7 @@ describe('road tool over water (P5-01, AP-45)', () => {
     const cmd = target.cmd!;
     const result = validateCommand(state, cmd);
     const bridge = 3 * BALANCE.money.road.cost * BALANCE.terrain.bridge.costFactor;
-    expect(roadTool.inform?.(state, { ...target, cmd }, result)).toEqual({ type: 'road', bridgeTiles: 3, bridgeCost: bridge });
+    expect(roadTool.inform?.(state, { ...target, cmd }, result)).toEqual({ type: 'road', bridgeTiles: 3, bridgeCost: bridge, officeCap: 0 });
     expect(result.cost).toBe(8 * BALANCE.money.road.cost + bridge);
     const land = roadTool.target(state, drag(2, 20, 8, 20));
     const landCmd = land.cmd!;

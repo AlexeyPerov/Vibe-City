@@ -1,7 +1,8 @@
-// Economy (GAME_DESIGN §9, proto-2 §4, proto-3 §5, §6, proto-5 §5): city stats by developer type, the demand of the
+// Economy (GAME_DESIGN §9, proto-2 §4, proto-3 §5, §6, proto-5 §5, §6): city stats by developer type, the demand of the
 // twelve types (P5-03: the SC4 matrices of jobs and residents, on the scale of ±1 000, AP-49) with the tax term of each
-// type's own rate and the demand ordinances as shares of the balance term (sim/taxes.ts, AP-03, AP-09), the HUD bars of
-// R/C/I as the sums of their types, and the month close of the budget. Runs once a month, after utilities and fields
+// type's own rate and the demand ordinances of each type as shares of the balance term (sim/taxes.ts, AP-03, AP-09;
+// P5-04: by type, Tourism Promotion), bounded by the demand caps (P5-04, sim/demand-caps.ts), the HUD bars of R/C/I as
+// the sums of their types, and the month close of the budget. Runs once a month, after utilities and fields
 // (they write power/water stats and desirability). Every number comes from BALANCE; the money formulas are in
 // finance.ts; the functions are pure except `economyMonthly`.
 
@@ -17,7 +18,8 @@ import type { ApplyContext } from '../rules/registry.ts';
 import { monthIndexOf } from './clock.ts';
 import { buildingDesirability, occupancyShare, occupantsOf, zoneOfType } from './developers.ts';
 import { cashflowOf, loanAfterPayment, loansAfterPayment, loansPaymentDue, operatingExpenses, sumExpenses, taxIncome, type CloseFacts } from './finance.ts';
-import { ordinanceFactor, ordinanceIncome, type OrdinanceEffect } from './ordinances.ts';
+import { demandCaps, type DemandCaps, type SimNationConnections, type TypeCap } from './demand-caps.ts';
+import { ordinanceDemandFactors, ordinanceIncome } from './ordinances.ts';
 import { demandTaxRates, percentOf, taxDemandFactor, taxMemoryUntil, zoneTypes } from './taxes.ts';
 import type { MonthClose, SimSystem } from './tick.ts';
 
@@ -177,7 +179,10 @@ export interface TypeDemandTerms {
   balance: number;
   /** `taxDemandFactor(rate) · |balance|` at the rate demand reads for the type (its peak while it holds). */
   tax: number;
-  /** `(demandOrdinanceFactor − 1) · |balance|`: the demand ordinances of its zone (C Paper Reduction, I Clean Air and the conservations). */
+  /**
+   * The demand ordinances of the type (`ordinanceDemandFactors`, P5-04): `(down − 1) · |balance|` (Clean Air, the
+   * conservations, Paper Reduction) plus `(up − 1) · |balance|` (Tourism Promotion) while the rest of the sum is positive.
+   */
   ordinances: number;
   /** `shortagePenalty` × 10 while power or water demand exceeds supply. */
   shortage: number;
@@ -185,7 +190,11 @@ export interface TypeDemandTerms {
   sum: number;
   /** The sum clamped to ±scale. */
   clamped: number;
-  /** Upper bound of the target: scale, for R types `noPowerCap(P)` × 10 while the city has no power supply. */
+  /** For R types `noPowerCap(P)` × 10 while the city has no power supply, else scale. */
+  noPower: number;
+  /** The most the type's demand cap lets it reach (`TypeCap.max`, P5-04); scale for shops. */
+  capMax: number;
+  /** Upper bound of the target: min(noPower, capMax). */
   cap: number;
   /** min(cap, clamped). */
   target: number;
@@ -196,23 +205,12 @@ export interface TypeDemandTerms {
 /** Demand of the twelve types and the bars of R, C and I. */
 export interface DemandBreakdown {
   types: PerType<TypeDemandTerms>;
+  /** The caps the targets were bounded by (P5-04). */
+  caps: DemandCaps;
   /** The bars after the close: the smoothed demand of the zone's types summed / `zoneBarDivisor`, clamped to ±100. */
   demand: PerZone<number>;
   /** The bars of the targets alike. */
   target: PerZone<number>;
-}
-
-/** The ordinance effect on each zone's demand (GAME_DESIGN proto-3 §6): our one C and one I (DECISIONS P3-D16). */
-const DEMAND_EFFECT: Readonly<Record<ZoneKey, OrdinanceEffect | null>> = { R: null, C: 'demandC', I: 'demandI' };
-
-/**
- * The demand ordinances in force on `zone`, a factor ≤ 1 (1 for R and without them): the files' monthly
- * multipliers (AP-09) multiply the demand of every month close — read here as a share of the balance term, the
- * way taxes multiply demand (AP-03), so the term always holds the zone back and stops the close after a repeal.
- */
-export function demandOrdinanceFactor(state: GameState, zone: ZoneKey): number {
-  const effect = DEMAND_EFFECT[zone];
-  return effect === null ? 1 : ordinanceFactor(state, effect);
 }
 
 /** The bar of a zone (±100) from the values of its types (±1 000). */
@@ -223,17 +221,30 @@ export function zoneBar(values: PerType<number>, zone: ZoneKey): number {
 }
 
 /**
- * Demand of every developer type from the stats and the tax rates demand reads (GAME_DESIGN proto-5 §5, AP-49):
+ * The ordinances term of a type (AP-09, P5-04): the files' monthly multipliers read as shares of |balance|, the way
+ * taxes multiply demand (AP-03) — those below 1 always hold the type back, those above 1 lift it only while the rest
+ * of its sum (`before`) is positive (Tourism Promotion: «if demand > 0», X11). 0 after a repeal from the next close.
+ */
+export function ordinancesTerm(state: GameState, t: DeveloperType, balance: number, before: number): number {
+  const { down, up } = ordinanceDemandFactors(state, t);
+  const held = (down - 1) * Math.abs(balance);
+  const lifted = before + held > 0 ? (up - 1) * Math.abs(balance) : 0;
+  return held + lifted + 0; // + 0: no −0 without a balance
+}
+
+/**
+ * Demand of every developer type from the stats and the tax rates demand reads (GAME_DESIGN proto-5 §5, §6, AP-49):
  * `scale · (overbuild · need + base − have) / max(have, floor)`, clamped, its balance share, the tax at its own rate,
- * the ordinances of its zone and the shortage, the no-power cap of homes, smoothed with the type's demand now. `rates`
- * defaults to what demand reads now (`demandTaxRates` at the state's tick: the monthly step runs on the month's last
- * day); an explanation of the next close passes the rates of that close's day.
+ * its ordinances and the shortage, bounded by the no-power cap of homes and by the type's demand cap (P5-04:
+ * `scale · (1 − used / cap)`), smoothed with the type's demand now. `rates` defaults to what demand reads now
+ * (`demandTaxRates` at the state's tick: the monthly step runs on the month's last day); an explanation of the next
+ * close passes the rates of that close's day.
  */
 export function computeDemand(state: GameState, stats: CityStats, rates: PerType<number> = demandTaxRates(state.economy, state.tick)): DemandBreakdown {
   const scale = TD.scale;
   const shortage = stats.powerDemand > stats.powerSupply || stats.waterDemand > stats.waterSupply ? D.shortagePenalty * PER_BAR : 0;
-  const ordinance: PerZone<number> = { R: 1, C: demandOrdinanceFactor(state, 'C'), I: demandOrdinanceFactor(state, 'I') };
   const homeCap = stats.powerSupply === 0 ? noPowerCap(stats.population) * PER_BAR : scale;
+  const caps = demandCaps(state, stats);
   const types = perType((t): TypeDemandTerms => {
     const zone = zoneOfType(t);
     const wanted = TD.overbuild * typeNeed(stats, t) + TD.base[t];
@@ -241,18 +252,21 @@ export function computeDemand(state: GameState, stats: CityStats, rates: PerType
     const raw = clamp((scale * (wanted - have)) / Math.max(have, TD.floor[zone]), -scale, scale);
     const balance = D.rawWeight * raw;
     const tax = taxDemandFactor(rates[t]) * Math.abs(balance) + 0; // + 0: no −0 without a balance
-    const ordinances = (ordinance[zone] - 1) * Math.abs(balance) + 0;
+    const ordinances = ordinancesTerm(state, t, balance, balance + tax + shortage);
     const sum = balance + tax + ordinances + shortage;
     const clamped = clamp(sum, -scale, scale);
-    const cap = zone === 'R' ? homeCap : scale;
+    const noPower = zone === 'R' ? homeCap : scale;
+    const capMax = caps.types[t]?.max ?? scale;
+    const cap = Math.min(noPower, capMax);
     const target = Math.min(cap, clamped);
     const demand = D.smoothing * state.economy.typeDemand[t] + (1 - D.smoothing) * target;
-    return { wanted, have, raw, balance, tax, ordinances, shortage, sum, clamped, cap, target, demand };
+    return { wanted, have, raw, balance, tax, ordinances, shortage, sum, clamped, noPower, capMax, cap, target, demand };
   });
   const smoothed = perType((t) => types[t].demand);
   const targets = perType((t) => types[t].target);
   return {
     types,
+    caps,
     demand: { R: zoneBar(smoothed, 'R'), C: zoneBar(smoothed, 'C'), I: zoneBar(smoothed, 'I') },
     target: { R: zoneBar(targets, 'R'), C: zoneBar(targets, 'C'), I: zoneBar(targets, 'I') },
   };
@@ -263,11 +277,11 @@ export function computeDemand(state: GameState, stats: CityStats, rates: PerType
 /**
  * A signed part of a zone's bar target, in the order the formula adds them (`computeDemand`), each the sum of its
  * zone's types / 10: `balance` — rawWeight · raw (homes: the workers the jobs need against residents; shops, offices and
- * industry: the jobs the residents need against jobs); `tax`; `ordinances` (C, I: the demand ordinances in force);
+ * industry: the jobs the residents need against jobs); `tax`; `ordinances` (the demand ordinances in force on the types);
  * `shortage` (power or water); `no_power` — what the R cap of a city without a working power plant takes off; `limit` —
- * what the clamps of the types and of the bar take off.
+ * what the clamps of the types and of the bar take off; `cap` — what the demand caps of the types take off (P5-04).
  */
-export type DemandTermKey = 'balance' | 'tax' | 'ordinances' | 'shortage' | 'limit' | 'no_power';
+export type DemandTermKey = 'balance' | 'tax' | 'ordinances' | 'shortage' | 'limit' | 'no_power' | 'cap';
 
 export interface DemandTerm {
   key: DemandTermKey;
@@ -275,8 +289,11 @@ export interface DemandTerm {
   value: number;
 }
 
-/** What the player can do about a driver of demand (the HUD turns it into a fix button). */
-export type DemandFix = 'zone_R' | 'zone_C' | 'zone_I' | 'road' | 'power' | 'water' | 'taxes' | 'desirability';
+/**
+ * What the player can do about a driver of demand (the HUD turns it into a fix button). P5-04: `park` lifts the caps of
+ * homes, `edge_road` (a road to the map edge) those of offices.
+ */
+export type DemandFix = 'zone_R' | 'zone_C' | 'zone_I' | 'road' | 'power' | 'water' | 'taxes' | 'desirability' | 'park' | 'edge_road';
 
 /** The term that moves a zone's target most, and what to do about it. */
 export interface DemandDriver {
@@ -302,6 +319,10 @@ export interface TypeDemandWhy {
   taxRate: number;
   /** The rate its demand reads at the next close, percent. */
   demandRate: number;
+  /** Its demand cap and what relieves it (P5-04); `null`: shops have none. */
+  cap: TypeCap | null;
+  /** The cap holds the type's target down now (its target is the cap's max, below what the sum would give). */
+  capped: boolean;
 }
 
 export interface ZoneDemandWhy {
@@ -312,9 +333,10 @@ export interface ZoneDemandWhy {
   /** Demand after the next month close if the city stayed as it is. */
   next: number;
   /**
-   * balance and tax always, the rest only where they apply: ordinances while a demand ordinance is in force (C, I),
+   * balance and tax always, the rest only where they apply: ordinances while a demand ordinance is in force on its types,
    * shortage while power or water is short, no_power for R while the city has no power supply (0 until the cap reaches
-   * the sum: it warns before it binds), limit when the clamps take something off.
+   * the sum: it warns before it binds), cap while the demand caps hold a type down (P5-04), limit when the clamps take
+   * something off.
    */
   terms: DemandTerm[];
   /** The two sides of `balance`, summed over the zone's types (`TypeDemandTerms.wanted` / `have`). */
@@ -330,7 +352,10 @@ export interface ZoneDemandWhy {
   memoryUntil: number | null;
   /** `taxDemandFactor(demandRate)`: the tax term as a share of |balance| (+0.35 … −3.5). */
   taxFactor: number;
-  /** `demandOrdinanceFactor`: the ordinances term is `(factor − 1) · |balance|` (1: none in force on this zone). */
+  /**
+   * The ordinances term as a factor of the zone's Σ|balance| (1 + term / Σ|balance|): below 1 they hold the zone back,
+   * above 1 Tourism Promotion lifts its shops (1: none in force or no balance).
+   */
   ordinanceFactor: number;
   /** `null`: nothing moves the target by `DRIVER_MIN` points or more. */
   driver: DemandDriver | null;
@@ -349,19 +374,31 @@ export interface DemandWhy {
   waterShort: boolean;
   /** The R cap while the city has no working power plant (`noPowerCap`), else `null`. */
   noPowerCap: number | null;
+  /** Connections to SimNation now (P5-04): what relieves the caps of offices. */
+  connections: SimNationConnections;
+  /** Freight trips a month that reach a connection (AP-51): what relieves the caps of industry. */
+  freightTrips: number;
 }
 
 /** A term below this many points does not drive a zone: the panel says nothing pushes it much. */
 export const DRIVER_MIN = 2;
 
-/** The term worth acting on: a binding no-power cap first, else the largest of the causes (the clamp is none). */
+/** What lifts the caps of a zone's types: parks for homes, a road to the edge for offices; industry's need traffic. */
+const CAP_FIX: Readonly<Record<ZoneKey, DemandFix | null>> = { R: 'park', C: 'edge_road', I: null };
+
+/**
+ * The term worth acting on: a binding no-power cap first, then binding demand caps (P5-04: no other cause moves a capped
+ * type), else the largest of the causes (the clamp is none).
+ */
 function driverOf(zone: ZoneKey, terms: readonly DemandTerm[], targets: PerZone<number>, stats: CityStats, taxRate: number): DemandDriver | null {
   const noPower = terms.find((t) => t.key === 'no_power');
   if (noPower && noPower.value <= -DRIVER_MIN) return { term: 'no_power', sign: -1, fix: 'power' };
+  const cap = terms.find((t) => t.key === 'cap');
+  if (cap && cap.value <= -DRIVER_MIN) return { term: 'cap', sign: -1, fix: CAP_FIX[zone] };
   let best: DemandTerm | null = null;
   for (const t of terms) {
     // The ordinances take at most ~1.3 % of the balance (AP-09): never the zone's driver.
-    if (t.key === 'limit' || t.key === 'no_power' || t.key === 'ordinances') continue;
+    if (t.key === 'limit' || t.key === 'no_power' || t.key === 'cap' || t.key === 'ordinances') continue;
     if (best === null || Math.abs(t.value) > Math.abs(best.value)) best = t;
   }
   if (best === null || Math.abs(best.value) < DRIVER_MIN) return null;
@@ -403,12 +440,17 @@ export function explainDemand(state: GameState, stats: CityStats = computeStats(
     if (ordinances !== 0) terms.push({ key: 'ordinances', value: ordinances });
     const shortage = sum('shortage') / PER_BAR;
     if (shortage !== 0) terms.push({ key: 'shortage', value: shortage });
-    if (z === 'R' && stats.powerSupply === 0) terms.push({ key: 'no_power', value: (sum('target') - sum('clamped')) / PER_BAR });
+    // What each bound takes off the clamped sum: the no-power cap of homes first, then the demand caps.
+    const unpowered = types.reduce((a, t) => a + Math.min(b.types[t].noPower, b.types[t].clamped), 0);
+    if (z === 'R' && stats.powerSupply === 0) terms.push({ key: 'no_power', value: (unpowered - sum('clamped')) / PER_BAR });
+    const capped = (sum('target') - unpowered) / PER_BAR;
+    if (capped < -1e-9) terms.push({ key: 'cap', value: capped });
     const listed = terms.reduce((a, t) => a + t.value, 0);
     const limit = b.target[z] - listed;
     if (Math.abs(limit) > 1e-9) terms.push({ key: 'limit', value: limit });
     const first = types[0]!;
     const taxRate = percentOf(state.economy.taxRates[first]);
+    const swing = types.reduce((a, t) => a + Math.abs(b.types[t].balance), 0);
     const wanting = types.filter((t) => b.types[t].wanted > 0 || b.types[t].have > 0);
     return {
       now: state.economy.demand[z],
@@ -422,7 +464,7 @@ export function explainDemand(state: GameState, stats: CityStats = computeStats(
       demandRate: percentOf(rates[first]),
       memoryUntil: taxMemoryUntil(state.economy, first, closeTick),
       taxFactor: taxDemandFactor(rates[first]),
-      ordinanceFactor: demandOrdinanceFactor(state, z),
+      ordinanceFactor: swing > 0 ? 1 + sum('ordinances') / swing : 1,
       driver: driverOf(z, terms, b.target, stats, taxRate),
       types: types.map((t) => ({
         type: t,
@@ -433,6 +475,8 @@ export function explainDemand(state: GameState, stats: CityStats = computeStats(
         have: b.types[t].have,
         taxRate: percentOf(state.economy.taxRates[t]),
         demandRate: percentOf(rates[t]),
+        cap: b.caps.types[t],
+        capped: b.types[t].capMax < Math.min(b.types[t].noPower, b.types[t].clamped),
       })),
     };
   };
@@ -445,6 +489,8 @@ export function explainDemand(state: GameState, stats: CityStats = computeStats(
     powerShort: stats.powerDemand > stats.powerSupply,
     waterShort: stats.waterDemand > stats.waterSupply,
     noPowerCap: stats.powerSupply === 0 ? noPowerCap(stats.population) : null,
+    connections: b.caps.connections,
+    freightTrips: b.caps.freightTrips,
   };
 }
 

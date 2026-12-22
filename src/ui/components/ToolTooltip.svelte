@@ -92,7 +92,10 @@
         warnings: t.zoneOffNetwork(info.outlook),
       };
     }
-    if (info.type === 'road') return { lines: [t.bridge(info.bridgeTiles, info.bridgeCost)], effects: [], warnings: [] };
+    if (info.type === 'road') {
+      const lines = [info.bridgeTiles > 0 ? t.bridge(info.bridgeTiles, info.bridgeCost) : null, info.officeCap > 0 ? t.simNation(info.officeCap) : null];
+      return { lines: lines.filter((l): l is string => l !== null), effects: [], warnings: [] };
+    }
     return { lines: t.densityLines(info.change), effects: [], warnings: [] };
   }
 

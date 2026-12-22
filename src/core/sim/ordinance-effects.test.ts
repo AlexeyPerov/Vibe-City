@@ -1,4 +1,4 @@
-// The 15 ordinances in their own systems (GAME_DESIGN proto-3 §6, PLAN K07, P3-11): enacting one moves its own
+// The 16 ordinances in their own systems (GAME_DESIGN proto-3 §6, PLAN K07, P3-11): enacting one moves its own
 // quantity the right way — through the function the month close runs for it — and nothing else it should not;
 // repealing it brings the quantity back exactly. Then one close with all of them in force against the same city
 // without: the steps of the close read them.
@@ -8,7 +8,7 @@ import { BALANCE } from '../config/balance.ts';
 import type { SimEvent } from '../events.ts';
 import { blankGame, HIGHWAY_ROW, run, stampBuilding, stampPlaceable, stampPlant, wire } from '../rules/test-helpers.ts';
 import type { GameState } from '../state.ts';
-import { ORDINANCE_IDS, type OrdinanceId } from '../types.ts';
+import { ORDINANCE_IDS, type DeveloperType, type OrdinanceId } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { airAt } from './air.ts';
 import { explainDemand } from './economy.ts';
@@ -56,6 +56,14 @@ function town(): Town {
   return { state, house, recycling };
 }
 
+/** The sum of the demand targets of `types` the next close would compute. */
+function typeTargets(t: Town, types: readonly DeveloperType[]): number {
+  const why = explainDemand(t.state);
+  let sum = 0;
+  for (const z of ['C', 'I'] as const) for (const k of why.zones[z].types) if (types.includes(k.type)) sum += k.target;
+  return sum;
+}
+
 /** What each ordinance effect moves, read the way its system reads it at the close. */
 const QUANTITIES = {
   /** A home's crime (`cityCrime`: desirability, maps, risks). */
@@ -79,9 +87,13 @@ const QUANTITIES = {
     t.house.health = before;
     return after;
   },
-  /** The demand targets of the economy step 8 (`computeDemand`): the sum of the zone's types, before the bar's clamp (P5-03). */
-  demandC: (t: Town) => explainDemand(t.state).zones.C.types.reduce((a, x) => a + x.target, 0),
-  demandI: (t: Town) => explainDemand(t.state).zones.I.types.reduce((a, x) => a + x.target, 0),
+  /** The demand targets of the economy step 8 (`computeDemand`) by developer type (P5-04: the ordinances act by type). */
+  demandCs: (t: Town) => typeTargets(t, ['Cs1', 'Cs2', 'Cs3']),
+  demandCo: (t: Town) => typeTargets(t, ['Co2', 'Co3']),
+  demandIA: (t: Town) => typeTargets(t, ['IA']),
+  demandID: (t: Town) => typeTargets(t, ['ID']),
+  demandIM: (t: Town) => typeTargets(t, ['IM']),
+  // IHT: no demand without educated residents (AP-39) — its factors are checked in ordinances.test.ts.
 } as const satisfies Record<string, (t: Town) => number>;
 
 type Quantity = keyof typeof QUANTITIES;
@@ -94,7 +106,7 @@ function measure(t: Town): Record<Quantity, number> {
 
 /** Each ordinance, the quantities it moves and which way (−1 down, +1 up); every other quantity stays (GAME_DESIGN §6). */
 const EFFECTS: Record<OrdinanceId, Partial<Record<Quantity, 1 | -1>>> = {
-  clean_air: { air: -1, wasteAir: -1, demandI: -1 },
+  clean_air: { air: -1, wasteAir: -1, demandID: -1 },
   cpr_training: { health: 1 },
   curfew: { crime: -1 },
   emission_checks: { air: -1, wasteAir: -1 },
@@ -102,12 +114,13 @@ const EFFECTS: Record<OrdinanceId, Partial<Record<Quantity, 1 | -1>>> = {
   gambling: { crime: 1 },
   landfill_gas: { wasteAir: -1 },
   neighborhood_watch: { crime: -1 },
-  paper_reduction: { garbage: -1, demandC: -1 },
-  power_saving: { power: -1, demandI: -1 },
+  paper_reduction: { garbage: -1, demandCo: -1 },
+  power_saving: { power: -1, demandID: -1, demandIM: -1 },
   smoke_detectors: { flammability: -1 },
   tire_recycling: { garbage: -1 },
+  tourism_promotion: { demandCs: 1 },
   trash_presort: { garbage: -1 },
-  water_saving: { water: -1, demandI: -1 },
+  water_saving: { water: -1, demandIA: -1, demandID: -1, demandIM: -1 },
   youth_sports: { crime: -1 },
 };
 

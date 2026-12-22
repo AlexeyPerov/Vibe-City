@@ -126,11 +126,11 @@ describe.each(TARGET_SEEDS)('PLAN §6 on 64×64, taxes 9%, seed %i', (seed) => {
     expect(o.drop).toBeLessThanOrEqual(0.2);
   });
 
-  target('ordinances')('all 15 ordinances: the city keeps an operating surplus every month at 9 %', SLOW, () => {
+  target('ordinances')('every ordinance (16 since P5-04): the city keeps an operating surplus every month at 9 %', SLOW, () => {
     const a = allOrdinancesScenario(seed);
     expect(a.enacted).toBe(ORDINANCE_IDS.length);
     // P5-02: SC4 lot capacities (AP-47), P5-09 retunes — the mature city's operating net (~300–500 a month) no longer
-    // carries all 15 ordinances (~830–890 a month): the worst month (−301…−986 on seeds 1–5) stays within 1.25 × the
+    // carries all of them (~830–890 a month): the worst month (−301…−986 on seeds 1–5) stays within 1.25 × the
     // ordinance line (was ≥ 0).
     expect(a.worstNet).toBeGreaterThanOrEqual(-1.25 * a.ordinanceLine);
   });

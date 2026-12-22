@@ -246,6 +246,8 @@ export const toolTexts = {
   familyCycle: (key: string): string => `Press ${key} again for the next`,
   /** P5-01: the part of a road over water (AP-45: ×5 a tile, straight, at most 16 tiles). */
   bridge: (tiles: number, cost: number): string => `Bridge ${formatCount(tiles)} ${tiles === 1 ? 'tile' : 'tiles'}: ${formatMoney(cost)}`,
+  /** P5-04: a road to the map edge on the city's network (AP-52). */
+  simNation: (officeCap: number): string => `Connects to SimNation: +${formatCount(officeCap)} office cap`,
   /** Accessible name of the palette (a group of buttons above the toolbar). */
   palette: (family: ToolFamily): string => `${familyNames[family]}: what to build`,
   warnings,

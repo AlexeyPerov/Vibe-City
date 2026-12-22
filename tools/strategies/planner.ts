@@ -31,6 +31,9 @@
 // streets reach the highway and give most of its lots access (`#viable`), zones prefer blocks of good land, and
 // buildings and landfill keep off water and footprints too steep to place. On a flat map none of this runs: every
 // decision is the one proto-4's planner made (the save fixtures depend on it).
+//
+// P5-04 (`CapPlan`): the demand caps — a plaza in a civic block when a kind of homes nears its cap (parks lift it), a
+// road to the map edge when a kind of offices nears its (a connection to SimNation lifts it).
 
 import { BALANCE } from '../../src/core/config/balance.ts';
 import { densityFor, maxStageOf } from '../../src/core/sim/stages.ts';
@@ -46,6 +49,7 @@ import { fireHazard } from '../../src/core/sim/fires.ts';
 import { loanPaymentDue, loanRefusal, loansPaymentDue, newLoan, totalDebt } from '../../src/core/sim/finance.ts';
 import { isEnacted, ordinanceAvailability, ordinanceCost, ordinanceNumbers } from '../../src/core/sim/ordinances.ts';
 import { isParkBuilding, isParkKind } from '../../src/core/sim/parks.ts';
+import { demandCaps, type CappedType } from '../../src/core/sim/demand-caps.ts';
 import { hasRoadAccess } from '../../src/core/sim/growth-rules.ts';
 import { footprintsDistance } from '../../src/core/sim/service-allocation.ts';
 import { allocateServices, servicePlaces, serviceCoverage, type CityServices } from '../../src/core/sim/services.ts';
@@ -202,6 +206,18 @@ export interface OrdinancePlan {
   landfillMonths: number;
 }
 
+/**
+ * Demand caps (proto-5 P5-04): when the used share of a cap reaches `nearShare` — of a kind of homes, a `park` in a free
+ * slot of a civic block (beyond `ParkPlan.perCivicBlock`, while the operating result pays twice its upkeep); of a kind
+ * of offices, the shortest straight road from the network to the map edge over free land (at most `edgeRoadMax`
+ * tiles).
+ */
+export interface CapPlan {
+  nearShare: number;
+  park: CivicKind;
+  edgeRoadMax: number;
+}
+
 export interface PlannerOptions {
   name: string;
   description: string;
@@ -223,6 +239,8 @@ export interface PlannerOptions {
   waste: WastePlan | null;
   services: ServicePlan | null;
   parks: ParkPlan | null;
+  /** Proto-5 (P5-04): parks and roads to the edge against the demand caps; unset or null: none. */
+  caps?: CapPlan | null;
   finance: FinancePlan | null;
   ordinances: OrdinancePlan | null;
   /** Streets reach the highway; `false` builds an isolated district (never touching it). */
@@ -286,6 +304,8 @@ export const REASONABLE: PlannerOptions = {
   waste: { fromMonth: 6, intakeShare: 1.2, roomMonths: 6, recyclingFrom: null, wasteToEnergyFrom: null },
   services: { fromPopulation: 1000, buildBelow: 0.9, minUse: 0.2, saveFrom: 4000, saveBelow: 0.8 },
   parks: { fromPopulation: 3000, perCivicBlock: 1, spare: 4000 },
+  // The Medium Plaza: 4 000 of relief for §210 and §25 a month, the most a § of the parks (BALANCE §12, §24).
+  caps: { nearShare: 0.8, park: 'plaza', edgeRoadMax: 24 },
   finance: { loan: true, loanCover: 2, trimFunding: true, parksLow: 60, buildingFunding: true, placesMargin: 0.1, plantFunding: true },
   ordinances: { fromPopulation: 5000, cover: 3, crimeAbove: 15, healthBelow: 70, landfillMonths: 12 },
   connected: true,
@@ -522,6 +542,7 @@ export class PlannerStrategy implements Strategy {
     if (!this.#service(ctx)) return;
     this.#ordinances(ctx);
     this.#plaza(ctx);
+    this.#capRelief(ctx);
     if (this.options.frozen) return;
     this.#upzone(ctx);
     for (let n = 0; n < this.options.maxExpansionsPerDecision; n++) {
@@ -1078,18 +1099,83 @@ export class PlannerStrategy implements Strategy {
     const last = state.economy.lastMonth;
     const spec = placeableSpec('plaza');
     if (!last || last.operatingNet < 2 * spec.upkeep || !this.#canPay(ctx, spec.cost + plan.spare)) return;
+    this.#parkInCivicBlock(ctx, 'plaza', plan.perCivicBlock);
+  }
+
+  /** A park of `kind` in the last free slot of the first civic block with fewer than `perBlock` parks; whether placed. */
+  #parkInCivicBlock(ctx: StrategyContext, kind: CivicKind, perBlock: number): boolean {
+    const { state } = ctx;
+    const spec = placeableSpec(kind);
     for (const [id, use] of this.#uses) {
       if (use !== 'civic') continue;
       const r = this.layout.blocks[id]!.rect;
       const parks = state.buildings.filter((b) => isParkKind(b.kind) && b.x >= r.x && b.y >= r.y && b.x < r.x + r.w && b.y < r.y + r.h);
-      if (parks.length >= plan.perCivicBlock) continue;
+      if (parks.length >= perBlock) continue;
       // The last free slot: services take the first ones.
       const slots = this.#freeSlots(ctx, r, spec.w, spec.h);
       const slot = (this.#rough ? slots.filter((c) => hasRoadAccess(state, { ...c, w: spec.w, h: spec.h })) : slots).at(-1);
       if (!slot) continue;
-      ctx.dispatch({ type: 'placeBuilding', kind: 'plaza', x: slot.x, y: slot.y });
-      return;
+      return ctx.dispatch({ type: 'placeBuilding', kind, x: slot.x, y: slot.y }).ok;
     }
+    return false;
+  }
+
+  /**
+   * The demand caps (`CapPlan`, P5-04): a park when a kind of homes nears its cap, a road to the map edge when a kind of
+   * offices nears its.
+   */
+  #capRelief(ctx: StrategyContext): void {
+    const plan = this.options.caps;
+    if (!plan) return;
+    const { state } = ctx;
+    const caps = demandCaps(state, state.stats);
+    const near = (types: readonly CappedType[]): boolean =>
+      types.some((t) => {
+        const c = caps.types[t];
+        return c !== null && c.used >= plan.nearShare * c.cap;
+      });
+    // A park still being built lifts nothing yet: one at a time.
+    const building = state.buildings.some((b) => isParkKind(b.kind) && b.state === 'construction');
+    if (!building && near(['R1', 'R2', 'R3'])) {
+      const spec = placeableSpec(plan.park);
+      const last = state.economy.lastMonth;
+      if (last && last.operatingNet >= 2 * spec.upkeep && this.#canPay(ctx, spec.cost)) this.#parkInCivicBlock(ctx, plan.park, Number.MAX_SAFE_INTEGER);
+    }
+    if (near(['Co2', 'Co3'])) this.#edgeRoad(ctx, plan.edgeRoadMax);
+  }
+
+  /**
+   * The shortest straight road from a street on the highway's network to the map edge over free land (no building,
+   * zone, water or road on the way), at most `max` tiles: a connection to SimNation (P5-04, AP-52).
+   */
+  #edgeRoad(ctx: StrategyContext, max: number): void {
+    const { state } = ctx;
+    const { world } = state;
+    const { width, height } = world;
+    let best: TileCoord[] | null = null;
+    for (let i = 0; i < world.road.length; i++) {
+      if (world.road[i] !== RoadType.Road || world.roadNet[i] !== HIGHWAY_NET) continue;
+      const x0 = i % width;
+      const y0 = (i - x0) / width;
+      for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
+        const steps = dx > 0 ? width - 1 - x0 : dx < 0 ? x0 : dy > 0 ? height - 1 - y0 : y0;
+        if (steps === 0 || steps > max || (best && steps + 1 >= best.length)) continue;
+        const path: TileCoord[] = [{ x: x0, y: y0 }];
+        let clear = true;
+        for (let k = 1; k <= steps && clear; k++) {
+          const x = x0 + dx * k;
+          const y = y0 + dy * k;
+          const j = y * width + x;
+          clear = world.road[j] === RoadType.None && world.building[j] === 0 && world.zone[j] === ZoneType.None && !isWaterTile(state, j);
+          path.push({ x, y });
+        }
+        if (clear) best = path;
+      }
+    }
+    if (!best) return;
+    const cmd: Command = { type: 'buildRoad', path: best };
+    const r = ctx.preview(cmd);
+    if (r.ok && this.#canPay(ctx, r.cost)) ctx.dispatch(cmd);
   }
 
   /**

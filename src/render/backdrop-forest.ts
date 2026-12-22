@@ -7,7 +7,7 @@ import { hash32 } from '../core/rng.ts';
 import type { World } from '../core/world/world.ts';
 import { decorTemplate, instancePoint, treeTransforms, type DecorInstance } from '../procgen/decor/index.ts';
 import type { MeshData } from '../procgen/mesh-data.ts';
-import { concat, distanceOutside, hazeAmount, hazeColor, hazeDistance, highwayExits, LAND_Y, landColor, valueNoise } from './backdrop.ts';
+import { concat, distanceOutside, hazeAmount, hazeColor, hazeDistance, highwayExits, LAND_Y, landColor, roadExits, valueNoise } from './backdrop.ts';
 import { SUN_DIRECTION } from './lighting.ts';
 import type { TerrainSampler } from './terrain/height-sampler.ts';
 
@@ -31,7 +31,8 @@ const FOREST_HIGHWAY_CLEAR = 2;
  */
 export function outsideTrees(world: World, seed: number, terrain: TerrainSampler | null = null): DecorInstance[][] {
   const { width, height } = world;
-  const exits = highwayExits(world);
+  // The highway and the roads to the edge (P5-04) run on outside: no trees on them.
+  const exits = [...highwayExits(world), ...roadExits(world)];
   // On the outside stretch of a highway, or within the clear distance of it.
   const nearHighway = (x: number, y: number): boolean =>
     exits.some((e) =>

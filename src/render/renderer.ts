@@ -153,7 +153,11 @@ export function createRenderer(canvas: HTMLCanvasElement, session: GameSession, 
   // New game or load: the land around the map follows the new world (highway, seed); another map
   // size also re-frames the camera and the grid.
   const unsubscribe = session.onChange((change) => {
-    if (!change.full) return;
+    // A road built to the map edge or torn down there (P5-04): the outside roads follow.
+    if (!change.full) {
+      backdrop.refreshRoads(world, session.state.meta.seed, terrain());
+      return;
+    }
     const next = session.state.world;
     const resized = next.width !== world.width || next.height !== world.height;
     world = next;

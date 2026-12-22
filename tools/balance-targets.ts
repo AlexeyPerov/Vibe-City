@@ -457,7 +457,7 @@ export interface AllOrdinancesResult {
   ok: boolean;
 }
 
-/** The mature city with all 15 ordinances for 12 months (taxes 9 %): it keeps an operating surplus every month. */
+/** The mature city with every ordinance (16 since P5-04) for 12 months (taxes 9 %): it keeps an operating surplus every month. */
 export function allOrdinancesScenario(seed: number): AllOrdinancesResult {
   const base = stateAt(seed, BRANCH.mature);
   const built: string[] = [];
@@ -1410,7 +1410,7 @@ export function formatReport(reports: readonly SeedReport[]): string {
     `${r.loans.draws.map((d) => `$${d.amount}@${d.month}`).join(' ')}; $${r.loans.debtAtEnd}; ${pct(r.loans.overpayment)} (annuity ${pct(annuityOverpayment())})`,
   ]);
   line('3 crime ordinances 12 mo: home crime; drop 10–20%', (r) => [r.ordinances.ok, `${r.ordinances.crime.join(' → ')}; ${pct(r.ordinances.drop)}`]);
-  line('all 15 ordinances 12 mo: worst / mean net', (r) => [
+  line('all ordinances 12 mo: worst / mean net', (r) => [
     r.allOrdinances.ok,
     `$${r.allOrdinances.worstNet} / $${r.allOrdinances.meanNet} (line $${r.allOrdinances.ordinanceLine}${r.allOrdinances.built.length ? `, +${r.allOrdinances.built.join(', ')}` : ''})`,
   ]);

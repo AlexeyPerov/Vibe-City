@@ -11,7 +11,8 @@
   // Why a zone's demand is what it is (UX review, Medium 5): the terms of the core's formula for the
   // target the next month close would compute (`explainDemand`, in every snapshot), where the smoothing
   // takes demand from its value now, and what to do about the main driver. Next to the demand bars.
-  // P5-03: the bar is the sum of the zone's developer types, listed below the terms (the full window — P5-08).
+  // P5-03: the bar is the sum of the zone's developer types, listed below the terms (the full window — P5-08);
+  // P5-04: each with its demand cap, used of cap.
 
   interface Props {
     zone: ZoneKey;
@@ -96,11 +97,19 @@
       </li>
     </ul>
     <details class="kinds" data-testid="demand-kinds">
-      <summary data-tip={t.typesHint}>{t.types}</summary>
+      <summary data-tip={`${t.typesHint}. ${t.capHint}`}>{t.types}</summary>
       <ul class="types" data-testid="demand-types">
         {#each z.types as kind (kind.type)}
-          <li data-testid="demand-type" data-type={kind.type} data-now={Math.round(kind.now)} data-tip={t.typeDetail(kind.have, kind.wanted)}>
+          <li
+            data-testid="demand-type"
+            data-type={kind.type}
+            data-now={Math.round(kind.now)}
+            data-cap={kind.cap === null ? '' : Math.round(kind.cap.cap)}
+            data-capped={kind.capped}
+            data-tip={t.typeDetail(kind)}
+          >
             <span class="label">{t.typeShort[kind.type]} · {t.typeNames[kind.type]}</span>
+            <span class={['num', 'cap', { full: kind.capped }]} data-testid="demand-type-cap">{t.typeCap(kind)}</span>
             <span class={['num', 'value', kind.now > 0 ? 'up' : kind.now < 0 ? 'down' : '']}>{formatSigned(Math.round(kind.now))}</span>
           </li>
         {/each}
@@ -263,9 +272,18 @@
 
   .types li {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr auto auto;
     column-gap: 8px;
     font-size: 12px;
+  }
+
+  .types .cap {
+    color: var(--hud-muted);
+    font-size: 11px;
+  }
+
+  .types .cap.full {
+    color: var(--hud-bad);
   }
 
   .types .up {

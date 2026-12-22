@@ -4,7 +4,8 @@
 // computes demand.
 
 import { BALANCE } from '../../core/config/balance.ts';
-import type { DemandDriver, DemandFix, DemandTermKey, DemandWhy } from '../../core/sim/economy.ts';
+import type { TypeCap } from '../../core/sim/demand-caps.ts';
+import type { DemandDriver, DemandFix, DemandTermKey, DemandWhy, TypeDemandWhy } from '../../core/sim/economy.ts';
 import type { DeveloperType, ZoneKey } from '../../core/types.ts';
 import { dateOf } from '../../core/sim/clock.ts';
 import { formatCount, formatMonthYear, formatSigned } from '../format.ts';
@@ -84,8 +85,23 @@ function termLabel(key: DemandTermKey, why: DemandWhy, zone: ZoneKey): string {
       return 'Limit';
     case 'no_power':
       return 'No power plant';
+    case 'cap':
+      return 'Demand caps';
   }
 }
+
+/** "R$$ 1,950 of 2,000": the capped kinds of a zone with how full their caps are. */
+function cappedKinds(why: DemandWhy, zone: ZoneKey): string {
+  const capped = why.zones[zone].types.filter((k) => k.capped && k.cap !== null);
+  return capped.map((k) => `${TYPE_SHORT[k.type]} ${whole(k.cap!.used)} of ${whole(k.cap!.cap)}`).join(', ');
+}
+
+/** What lifts the caps of a zone's kinds, in a clause. */
+const CAP_RELIEF: Record<ZoneKey, string> = {
+  R: 'parks, clinics and medical centers raise them',
+  C: 'roads to the map edge raise those of offices',
+  I: 'freight to the map edge raises those of industry',
+};
 
 /** The plain line under a term: the figures it comes from. */
 function termDetail(key: DemandTermKey, why: DemandWhy, zone: ZoneKey): string {
@@ -110,11 +126,15 @@ function termDetail(key: DemandTermKey, why: DemandWhy, zone: ZoneKey): string {
       return `Above ${neutralRate}% holds ${NOUNS[zone]} back: ${share}`;
     }
     case 'ordinances':
-      return `Ordinances in force hold ${NOUNS[zone]} back: -${((1 - z.ordinanceFactor) * 100).toFixed(1)}% of the balance above`;
+      return z.ordinanceFactor >= 1
+        ? `Ordinances in force draw ${NOUNS[zone]}: +${((z.ordinanceFactor - 1) * 100).toFixed(1)}% of the balance above`
+        : `Ordinances in force hold ${NOUNS[zone]} back: -${((1 - z.ordinanceFactor) * 100).toFixed(1)}% of the balance above`;
     case 'shortage':
       return `Every zone loses ${formatCount(-D.shortagePenalty)} while supply is short`;
     case 'limit':
       return `Each kind stays between -${formatCount(BALANCE.typeDemand.scale)} and +${formatCount(BALANCE.typeDemand.scale)}, the bar between ${D.min} and +${D.max}`;
+    case 'cap':
+      return `Full caps stop growth: ${cappedKinds(why, zone)}; ${CAP_RELIEF[zone]}`;
     case 'no_power':
       return why.noPowerCap !== null && why.noPowerCap < D.max
         ? `Homes capped at ${formatSigned(why.noPowerCap)} now; the cap is zero at ${formatCount(CAP_ZERO)} residents`
@@ -131,6 +151,10 @@ function hint(why: DemandWhy, zone: ZoneKey): string {
     case 'no_power':
       // Nothing is built without power since proto-3 (P3-08); the cap holds the homes that lost it.
       return `Without power nothing is built and homes stop near ${formatCount(CAP_ZERO)} residents: build a power plant.`;
+    case 'cap':
+      if (zone === 'R') return 'Homes reached their cap: build parks or plazas to raise it.';
+      if (zone === 'C') return 'Offices reached their cap: build a road to the map edge.';
+      return 'Industry reached its cap: its freight to the map edge raises it as it grows.';
     case 'shortage':
       return d.fix === 'power'
         ? 'A power shortage holds every zone back: build a power plant.'
@@ -161,7 +185,28 @@ const FIX_LABELS: Record<DemandFix, string> = {
   water: 'Build a water pump',
   taxes: 'Open the budget',
   desirability: 'Show desirability',
+  park: 'Build a plaza',
+  edge_road: 'Build a road to the edge',
 };
+
+/** Where a cap comes from: "2,000 to start, +4,000 parks, +20 clinics". */
+function capSources(cap: TypeCap): string {
+  const parts = [`${whole(cap.initial)} to start`];
+  const { parks, clinics, connections, freight } = cap.relief;
+  if (parks > 0) parts.push(`+${whole(parks)} parks`);
+  if (clinics > 0) parts.push(`+${whole(clinics)} clinics`);
+  if (connections > 0) parts.push(`+${whole(connections)} links to the map edge`);
+  if (freight > 0) parts.push(`+${whole(freight)} freight`);
+  return parts.join(', ');
+}
+
+/** One kind's tooltip: its demand now against what it has, and its cap (P5-04). */
+function typeDetail(kind: Pick<TypeDemandWhy, 'have' | 'wanted' | 'cap' | 'capped'>): string {
+  const base = `${formatCount(Math.round(kind.have))} of ${formatCount(Math.round(kind.wanted))} wanted`;
+  if (kind.cap === null) return `${base}; no cap`;
+  const full = kind.capped ? ' (holds it back)' : '';
+  return `${base}; cap ${whole(kind.cap.cap)}${full}: ${capSources(kind.cap)}`;
+}
 
 export const demandTexts = {
   title: 'Demand',
@@ -187,7 +232,10 @@ export const demandTexts = {
   typeShort: TYPE_SHORT,
   types: 'By kind',
   typesHint: `Demand of each kind of building, -${BALANCE.typeDemand.scale} to +${BALANCE.typeDemand.scale}; the bar is their sum`,
-  /** One kind's line: its demand now and what it has. */
-  typeDetail: (have: number, wanted: number): string => `${formatCount(Math.round(have))} of ${formatCount(Math.round(wanted))} wanted`,
+  /** One kind's line: its demand now, what it has and its cap. */
+  typeDetail,
+  /** The cap column of a kind: "1,950 / 2,000", or a dash for shops. */
+  typeCap: (kind: Pick<TypeDemandWhy, 'cap'>): string => (kind.cap === null ? '—' : `${whole(kind.cap.used)} / ${whole(kind.cap.cap)}`),
+  capHint: 'Used / cap: near its cap a kind stops growing',
   close: 'Close (Esc)',
 };

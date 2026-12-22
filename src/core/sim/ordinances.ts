@@ -1,5 +1,5 @@
-// Ordinances (GAME_DESIGN proto-3 §6, P3-04): the catalog of the 15 ordinances, when one may be enacted, what
-// it costs and what it multiplies. The numbers are `BALANCE.ordinances` (SC4 game files, research 02).
+// Ordinances (GAME_DESIGN proto-3 §6, P3-04): the catalog of the 16 ordinances (Tourism Promotion since P5-04), when
+// one may be enacted, what it costs and what it multiplies. The numbers are `BALANCE.ordinances` (SC4 game files, research 02).
 //
 // - Availability: none in the city's first month (month index 0, every city starts at tick 0); after it an
 //   ordinance whose `requires` lists buildings needs each of them finished (DECISIONS P3-D16). An enacted
@@ -8,7 +8,8 @@
 //   paid command), and a monthly price `constant + rate × base` that joins the `ordinances` expense line
 //   exactly and is rounded with the line once at the month close (P3-D04, `ordinanceUpkeep`). Gambling
 //   brings `income` instead (the `gambling` income line of the ledger and the report).
-// - Effects: `ordinanceFactor(state, effect)` — the product of the multipliers of the ordinances in force.
+// - Effects: `ordinanceFactor(state, effect)` — the product of the multipliers of the ordinances in force;
+//   `ordinanceDemandFactors(state, type)` — those of a developer type's demand (P5-04: by type, Tourism Promotion).
 //   The systems read it at the month close (P3-11 connects them), so an ordinance acts from the first close
 //   after it is enacted and stops at the first close after it is repealed — like its price.
 //
@@ -19,7 +20,7 @@
 import { BALANCE } from '../config/balance.ts';
 import { catalogSpec } from '../config/civic.ts';
 import type { GameState } from '../state.ts';
-import { ORDINANCE_IDS, ZoneType, type OrdinanceId } from '../types.ts';
+import { ORDINANCE_IDS, ZoneType, type DeveloperType, type OrdinanceId } from '../types.ts';
 import type { Building } from '../world/buildings.ts';
 import { capacityOf } from './stages.ts';
 import { monthIndexOf } from './clock.ts';
@@ -45,11 +46,7 @@ export type OrdinanceEffect =
   /** Water consumption (P3-10). */
   | 'water'
   /** The health target of housing (P3-07, AP-15). */
-  | 'healthTarget'
-  /** Industrial demand, applied once a month (AP-09). */
-  | 'demandI'
-  /** Commercial demand, applied once a month (AP-09). */
-  | 'demandC';
+  | 'healthTarget';
 
 export const ORDINANCE_EFFECTS: readonly OrdinanceEffect[] = [
   'crime',
@@ -60,8 +57,6 @@ export const ORDINANCE_EFFECTS: readonly OrdinanceEffect[] = [
   'power',
   'water',
   'healthTarget',
-  'demandI',
-  'demandC',
 ];
 
 /**
@@ -84,6 +79,8 @@ export interface OrdinanceNumbers {
   readonly base: OrdinanceBase;
   readonly income: number;
   readonly effects: Readonly<Partial<Record<OrdinanceEffect, number>>>;
+  /** Monthly multipliers of the demand of developer types (P5-04, AP-09): above 1 only while the demand is positive. */
+  readonly demand?: Readonly<Partial<Record<DeveloperType, number>>>;
   readonly requires: readonly OrdinanceRequirement[];
 }
 
@@ -275,11 +272,36 @@ export function ordinancePreview(state: GameState, id: OrdinanceId): OrdinancePr
 /**
  * The factor of `effect` from the ordinances in force: the product of their multipliers, 1 without any
  * (GAME_DESIGN §6: multipliers of one effect multiply). Crime with neighborhood watch, curfew and youth
- * sports is 0.95³; with gambling too, × 1.20. The demand factors are monthly multipliers (AP-09). The
- * product runs in `ORDINANCE_IDS` order, so it is the same number on every engine.
+ * sports is 0.95³; with gambling too, × 1.20. The product runs in `ORDINANCE_IDS` order, so it is the same number
+ * on every engine.
  */
 export function ordinanceFactor(state: GameState, effect: OrdinanceEffect): number {
   let factor = 1;
   for (const id of state.economy.ordinances) factor *= NUMBERS[id].effects[effect] ?? 1;
   return factor;
+}
+
+/** The demand ordinances of one developer type: what holds it back (≤ 1) and what lifts it while positive (≥ 1). */
+export interface DemandOrdinanceFactors {
+  /** Product of the multipliers below 1 (Clean Air, the conservations, Paper Reduction): 1 without any. */
+  down: number;
+  /** Product of the multipliers above 1 (Tourism Promotion on shops): they act only on positive demand (X11). */
+  up: number;
+}
+
+/**
+ * The demand multipliers of the ordinances in force on developer type `t` (GAME_DESIGN proto-5 §5, P5-04): the files'
+ * monthly values by type (AP-09, X11) — Clean Air ID; Water Conservation IA, ID, IM, IHT; Power Conservation ID, IM,
+ * IHT; Paper Reduction Co§§, Co§§§; Tourism Promotion Cs§, Cs§§, Cs§§§ (up). In `ORDINANCE_IDS` order.
+ */
+export function ordinanceDemandFactors(state: GameState, t: DeveloperType): DemandOrdinanceFactors {
+  let down = 1;
+  let up = 1;
+  for (const id of state.economy.ordinances) {
+    const f = NUMBERS[id].demand?.[t];
+    if (f === undefined) continue;
+    if (f < 1) down *= f;
+    else up *= f;
+  }
+  return { down, up };
 }

@@ -14,24 +14,52 @@ export const RoadMask = { N: 1, E: 2, S: 4, W: 8 } as const;
 /** `roadNet` id of the component that contains the highway; other components get ids ≥ 2. */
 export const HIGHWAY_NET = 1;
 
+/** The road layer and the map size: enough to tell how a tile links (the road tool's preview passes a copy, P5-04). */
+export interface RoadGrid {
+  readonly width: number;
+  readonly height: number;
+  readonly road: ArrayLike<number>;
+}
+
 /**
- * Mask of one tile. Where the highway runs into the map border it also connects outward (it leaves
- * the map there), so its end pieces are straight, not dead ends.
+ * Off-map links of tile (x, y): the bits of the sides where it leaves the map (0 inside it or not a road). The highway
+ * leaves where it runs into the border (the tile behind it is highway). A road leaves where it runs straight into the
+ * border (P5-04, AP-52: a road to the map edge is a connection to SimNation, DECISIONS P5-D10): a road behind it and none
+ * beside it along the border — a road along the border does not leave the map at every tile.
  */
-export function roadMaskAt(world: World, x: number, y: number): number {
+export function outwardMask(grid: RoadGrid, x: number, y: number): number {
+  const { width, height, road } = grid;
+  const type = road[y * width + x] ?? RoadType.None;
+  if (type === RoadType.None) return 0;
+  const at = (ax: number, ay: number): number => (ax >= 0 && ay >= 0 && ax < width && ay < height ? (road[ay * width + ax] ?? RoadType.None) : RoadType.None);
+  // Whether the tile leaves the map one step (dx, dy) out of it.
+  const leaves = (dx: number, dy: number): boolean => {
+    const behind = at(x - dx, y - dy);
+    if (type === RoadType.Highway) return behind === RoadType.Highway;
+    return behind !== RoadType.None && at(x + dy, y + dx) === RoadType.None && at(x - dy, y - dx) === RoadType.None;
+  };
+  let mask = 0;
+  if (y === 0 && leaves(0, -1)) mask |= RoadMask.N;
+  if (x === width - 1 && leaves(1, 0)) mask |= RoadMask.E;
+  if (y === height - 1 && leaves(0, 1)) mask |= RoadMask.S;
+  if (x === 0 && leaves(-1, 0)) mask |= RoadMask.W;
+  return mask;
+}
+
+/**
+ * Mask of one tile: its road neighbours inside the map, and where it leaves the map (`outwardMask`) — so the end
+ * pieces of the highway and of a road to the edge are straight, not dead ends.
+ */
+export function roadMaskAt(world: RoadGrid, x: number, y: number): number {
   const { width, height, road } = world;
   const i = y * width + x;
-  const type = road[i] ?? RoadType.None;
-  if (type === RoadType.None) return 0;
-  const highway = type === RoadType.Highway;
-  // Neighbour in a direction: a road inside the map, or — off the map — the highway continuing.
-  const link = (inside: boolean, j: TileIndex, opposite: TileIndex, oppositeInside: boolean): boolean =>
-    inside ? road[j] !== RoadType.None : highway && oppositeInside && road[opposite] === RoadType.Highway;
-  let mask = 0;
-  if (link(y > 0, i - width, i + width, y < height - 1)) mask |= RoadMask.N;
-  if (link(x < width - 1, i + 1, i - 1, x > 0)) mask |= RoadMask.E;
-  if (link(y < height - 1, i + width, i - width, y > 0)) mask |= RoadMask.S;
-  if (link(x > 0, i - 1, i + 1, x < width - 1)) mask |= RoadMask.W;
+  if ((road[i] ?? RoadType.None) === RoadType.None) return 0;
+  const link = (inside: boolean, j: TileIndex): boolean => inside && road[j] !== RoadType.None;
+  let mask = outwardMask(world, x, y);
+  if (link(y > 0, i - width)) mask |= RoadMask.N;
+  if (link(x < width - 1, i + 1)) mask |= RoadMask.E;
+  if (link(y < height - 1, i + width)) mask |= RoadMask.S;
+  if (link(x > 0, i - 1)) mask |= RoadMask.W;
   return mask;
 }
 
